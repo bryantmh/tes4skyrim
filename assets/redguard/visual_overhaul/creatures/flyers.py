@@ -4,7 +4,8 @@ from functools import partial
 import numpy as np
 
 from forms import ball, body, both, feather, foil, mix, mottle, ramp, rod, smooth
-from parts import sheet
+from parts import lathe, sheet
+from refine import unit
 from remodel import Model
 from asset_convert.nif.rigged import FRAME_RATE, Rig, quaternion
 
@@ -17,7 +18,10 @@ WHITE, PEARL, INK = (.98, .98, .97), (.62, .67, .72), (.10, .10, .12)
 BILL, LEG = (.93, .68, .16), (.86, .47, .30)
 RUST, WEB, DARK_WEB = (.42, .21, .13), (.50, .24, .15), (.24, .11, .08)
 LEAF, MOSS, LIME = (.16, .52, .09), (.08, .34, .07), (.30, .66, .12)
-YELLOW, NIGHT, EMBER, SHELL = (.96, .82, .10), (.05, .16, .16), (.75, .26, .06), (.84, .62, .50)
+YELLOW, NIGHT, EMBER, SHELL = (.96, .82, .10), (.05, .16, .16), (.58, .24, .05), (.84, .62, .50)
+LID, CERE = (.46, .42, .34), (.66, .52, .42)
+#: The parrot's right eye: its middle on the side of the head, and the way it looks.
+PARROT_EYE, PARROT_GAZE = np.array((2.00, -1.72, 10.6)), unit(np.array((.87, -.47, .10)))
 
 
 def wing_share(shoulder, elbow, soft, points):
@@ -155,29 +159,41 @@ def parrot_coat(rows):
 def flight_coat(rows):
     """Wing and tail feathers: green with dark, bluish wing tips and a yellow streak down the wing's front edge."""
     points = rows[:, :3]
-    tips = ramp(-.5, -3.6, points[:, 2]) * ramp(-6.4, -4.4, points[:, 2]) * ramp(1.2, 1.8, np.abs(points[:, 0]))
+    tips = ramp(-.5, -3.6, points[:, 2]) * ramp(1.5, 1.9, np.abs(points[:, 0]))
     streak = ramp(-.7, -1.3, points[:, 1]) * ramp(-2.5, 0, points[:, 2]) * ramp(1.2, 2, np.abs(points[:, 0]))
-    return mix(mix(mix(LEAF, MOSS, .35 + .3 * mottle(points, 4)), NIGHT, .85 * tips), YELLOW, .8 * streak)
+    return mix(mix(mix(LEAF, MOSS, .35 + .3 * mottle(points, 4)), NIGHT, .85 * tips), YELLOW, .22 * streak)
+
+
+def parrot_face(model):
+    """Hooked bill, the bare cere with its nostrils over it, and eyes level with the head in rings of bare skin."""
+    upper = ((0, -1.5, 10.5, 1.10, .8, 1.1), (0, -2.8, 10.65, 1.10, .78, 1.15), (0, -3.85, 10.25, .92, .62, 1.0), (0, -4.6, 9.4, .60, .44, .62),
+             (0, -4.75, 8.6, .28, .24, .28), (0, -4.55, 8.0, .05, .05, .05))
+    lower = ((0, -1.6, 9.2, .95, .6, .62), (0, -2.8, 9.05, .88, .6, .55), (0, -3.6, 9.15, .62, .45, .36), (0, -4.0, 9.35, .2, .15, .14))
+    for line in (upper, lower):
+        model.add("horn", rows := body(line, 22, 16, square=1.8), mix(SHELL, INK, .85 * ramp(9.6, 8.5, rows[:, 2]) * ramp(-3.4, -4.4, rows[:, 1])))
+    model.add("hide", lathe((0, -2.45, 10.45), (0, -1, .1), ((-.5, 1.0), (-.15, 1.13), (.08, 1.12), (.22, 1.02), (.26, .86)), 24, (1.0, 6.0)), CERE)
+    both(model, "horn", ball((.42, -2.74, 11.36), (.12, .09, .07), 8), INK)
+    ring = ((-.45, .50), (-.12, .46), (-.04, .40), (.03, .335), (.04, .30), (-.02, .26))
+    both(model, "hide", lathe(PARROT_EYE, PARROT_GAZE, ring, 20, (1.0, 4.0)), LID)
+    both(model, "eye", lathe(PARROT_EYE, PARROT_GAZE, ((-.09, .33), (0, .29), (.04, .23), (.055, .15), (.055, .02)), 18, (1.0, 4.0)), EMBER)
+    both(model, "eye", lathe(PARROT_EYE, PARROT_GAZE, ((.03, .205), (.062, .175), (.080, .10), (.085, .01)), 16, (1.0, 4.0)), INK)
 
 
 def parrot(_shell):
     """A green parrot standing as the source's does: hooked beak, folded wings, long tail."""
     model = Model()
-    spine = ((0, 2.9, -6.0, .5, .4, .4), (0, 2.3, -4.2, 2.0, 1.4, 1.6), (0, 1.2, -1.0, 3.2, 2.6, 2.8), (0, .5, 2.5, 3.5, 2.9, 3.1), (0, .2, 5.8, 3.0, 2.5, 2.7),
-             (0, -.2, 8.0, 2.4, 2.1, 2.2), (0, -.5, 9.9, 2.4, 2.3, 2.2), (0, -.4, 11.5, 1.8, 1.8, 1.8), (0, -.2, 12.5, .4, .4, .4))
-    model.add("plumage", rows := body(spine, 44, 22, up=(0, 1, 0), tile=(1.3, 13)), parrot_coat(rows))
-    upper = ((0, -2.2, 10.9, .95, .7, .6), (0, -3.4, 10.8, .85, .7, .6), (0, -4.5, 9.9, .5, .5, .5), (0, -4.8, 8.7, .1, .1, .1))
-    lower = ((0, -2.2, 9.5, .7, .4, .5), (0, -3.2, 9.1, .5, .3, .4), (0, -3.7, 9.0, .1, .1, .1))
-    for line in (upper, lower):
-        model.add("horn", rows := body(line, 14, 10), mix(SHELL, INK, .85 * ramp(9.7, 9.0, rows[:, 2]) * ramp(-3.6, -4.3, rows[:, 1])))
-    both(model, "eye", ball((1.95, -1.6, 10.5), (.3, .42, .42), 10), EMBER)
-    both(model, "eye", ball((2.12, -1.68, 10.5), (.2, .25, .25), 8), INK)
+    spine = ((0, 2.9, -6.0, .5, .4, .4), (0, 2.3, -4.2, 2.0, 1.4, 1.6), (0, 1.2, -1.0, 2.8, 2.6, 2.8), (0, .5, 2.5, 3.0, 2.9, 3.1), (0, .2, 5.6, 2.75, 2.5, 2.7),
+             (0, -.2, 7.7, 2.32, 2.1, 2.2), (0, -.5, 9.3, 2.42, 2.25, 2.3), (0, -.6, 10.7, 2.3, 2.2, 2.15), (0, -.5, 11.7, 1.85, 1.8, 1.7),
+             (0, -.35, 12.35, 1.1, 1.1, 1.05), (0, -.3, 12.6, .3, .3, .3))
+    model.add("plumage", rows := body(spine, 56, 60, up=(0, 1, 0), tile=(2.0, 9)), parrot_coat(rows))
+    parrot_face(model)
     for row, (count, high, reach) in enumerate(((7, 4.6, 5.2), (6, 2.6, 6.4), (6, .8, 8.6))):
         for i in range(count):
             t = i / (count - 1)
-            root = np.array((3.1 - .5 * t + .12 * (2 - row), -1.5 + 3.4 * t, high + .5 * np.sin(3 * t)))
+            root = np.array((2.72 - .35 * t + .12 * (2 - row), -.75 + 2.7 * t, high + .5 * np.sin(3 * t)))
             tip = root + (-1.0 - .35 * row, 1.2 + .5 * row, -reach)
             both(model, "feather", feather(root, tip, 1.9, (1, .25, .15), .07, 6), flight_coat)
+    both(model, "plumage", ball((2.45, .1, 2.7), (.95, 2.55, 3.7), 28), lambda rows: mix(LEAF, MOSS, .3 + .3 * mottle(rows[:, :3], 3)))
     for i in range(7):
         lean = (i - 3) / 3
         tip = (1.5 * lean, 5.2, -13.0 + 1.6 * abs(lean))

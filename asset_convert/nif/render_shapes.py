@@ -107,6 +107,32 @@ def uv_of(shape):
     return np.array([(t.u, t.v) for t in shape.data.uv_sets[0]])
 
 
+def carried_uv(old, new, faces, uv):
+    """The (m, 3, 2) corner UVs `uv` after the points moved from `old` to `new`: each goes along its face's own map, by
+    its point's move in the face's plane, weighted by area over the corners sharing a point and a UV.
+
+    See: docs/commentary/assets_redguard_visual_overhaul.md#worn-texture
+    """
+    corners = old[faces]
+    sides = np.stack([corners[:, 1] - corners[:, 0], corners[:, 2] - corners[:, 0]], 1)
+    turns = np.linalg.pinv(sides) @ np.stack([uv[:, 1] - uv[:, 0], uv[:, 2] - uv[:, 0]], 1)
+    share = np.linalg.norm(np.cross(sides[:, 0], sides[:, 1]), axis=1).repeat(3) + 1e-9
+    keys = np.column_stack([faces.ravel(), uv.reshape(-1, 2).round(4)])
+    index = np.unique(keys, axis=0, return_inverse=True)[1].ravel()
+    step = ((new[faces] - corners) @ turns).reshape(-1, 2) * share[:, None]
+    mean = np.stack([np.bincount(index, step[:, i]) for i in (0, 1)], 1) / np.bincount(index, share)[:, None]
+    return uv + mean[index].reshape(-1, 3, 2)
+
+
+def slide_points(shape, points) -> None:
+    """Move a shape's points to `points` with its texture lying on it as it lay."""
+    faces, uv = triangles_of(shape), uv_of(shape)
+    uv[faces.ravel()] = carried_uv(points_of(shape), points, faces, uv[faces]).reshape(-1, 2)
+    for corner, (u, v) in zip(shape.data.uv_sets[0], uv.tolist()):
+        corner.u, corner.v = u, v
+    set_points(shape, points)
+
+
 def set_points(shape, points) -> None:
     """Move a shape's points to `points`, its skin and transform untouched."""
     for vertex, (x, y, z) in zip(shape.data.vertices, points.tolist()):

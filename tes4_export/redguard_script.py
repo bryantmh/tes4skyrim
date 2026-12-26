@@ -66,7 +66,7 @@ def flag_table(def_text: str) -> list:
 
 #: Two-word verbs a label can start with (LabelOf); otherwise its first word is the verb.
 VERBS = ('Talk to', 'Look at', 'Pick up', 'Put in', 'Put on', 'Climb up', 'Climb down', 'Go to', 'Look in',
-         'Look through')
+         'Look through', 'Knock on')
 #: The label a script shows while the player holds a key.
 KEY_LABEL = 'PUT KEY'
 #: A Roman numeral of two letters or more, with a title's closing quote.

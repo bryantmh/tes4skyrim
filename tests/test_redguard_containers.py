@@ -32,6 +32,8 @@ def _at(name: str, cell: str, x: float, *more) -> list:
 def _run() -> SimpleNamespace:
     """An export holding crates in the catacombs and in town, a wall, a scripted crate and a one-piece chest."""
     out = defaultdict(list)
+    out['ACTI'] = [('acti:crate', ['Model.MODL=catacomb\\mkcrate1.nif']),
+                   ('acti:keg', ['Model.MODL=catacomb\\mkcrate1.nif', 'FULL=Keg'])]
     out['STAT'] = [(CRATE, ['Model.MODL=catacomb\\mkcrate1.nif']), (WALL, ['Model.MODL=catacomb\\wall.nif']),
                    (CHEST, ['Model.MODL=palace00\\ar_chest.nif'])]
     out['CELL'] = [('c1', ['EditorID=RGCATACOMB']), ('c2', ['EditorID=RGSILVER2'])]
@@ -53,6 +55,17 @@ def test_only_unscripted_crates_become_containers():
     held = dict(run.out['CONT'])
     assert (wall, scripted) == (WALL, CRATE) and catacomb != town
     assert all(line_value(held[fid], 'Model.MODL') == 'catacomb\\mkcrate1.nif' for fid in (catacomb, town))
+
+
+def test_a_scripted_crate_is_a_container_unless_its_script_uses_it():
+    """A crate whose script only watches it keeps the script and opens; one used by name, or moved, stays as it is."""
+    run = _run()
+    run.out['REFR'] = [('r1', _at('acti:crate', 'c2', 0, 'Papyrus.Script=TMRgG')), ('r2', _at('acti:keg', 'c2', 0, 'Papyrus.Script=TMRgK')),
+                       ('r3', _at('acti:crate', 'c2', 0, 'Papyrus.Script=TMRgM', 'ScriptMoved=1'))]
+    redguard_containers.export_containers(run)
+    watched, keg, moved = (lines for _, lines in run.out['REFR'])
+    assert line_value(watched, 'NAME') in dict(run.out['CONT']) and 'Papyrus.Script=TMRgG' in watched
+    assert (line_value(keg, 'NAME'), line_value(moved, 'NAME')) == ('acti:keg', 'acti:crate')
 
 
 def test_a_container_belongs_to_whoever_lives_there():

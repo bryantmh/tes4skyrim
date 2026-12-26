@@ -18,7 +18,7 @@ Int Property EntryPoint = 0 Auto
 Bool Property Interrupt = False Auto
 {Runs a second thread from block 0 every frame up to endint.}
 Bool Property Talks = False Auto
-{Skyrim's dialogue holds this actor's conversations: activating starts those, not the script's own talk.}
+{Skyrim's dialogue holds this object's conversations: activating it starts those, not the script's own talk.}
 Bool Property Shell = False Auto
 {An item's use script: runs at once on its own, then deletes itself (KillMe).}
 ObjectReference[] Property Objects Auto
@@ -29,6 +29,8 @@ ObjectReference[] Property Places Auto
 {Where this script's LoadWorld calls lead, by call.}
 ObjectReference Property Exit Auto
 {The load door this script's LoadWorld opens (S_OpenDoor), this object itself where the player uses the door.}
+Sound Property DoorSound Auto
+{That door's own sound, where Redguard's wooden one (effect 35) is wrong for it or its script plays none.}
 Bool Property Performs = False Auto
 {A prop drawn with Redguard's animation groups: it plays its idle one, and those its script pushes.}
 Bool Property Breaks Auto
@@ -50,11 +52,6 @@ Float[] Property Angles Auto
 Int[] Property UseItems Auto
 {Items the script checks the player's selected item against (ActiveItem() = n), and the menu to choose among them.}
 Message[] Property UseMenus Auto
-Message[] Property Menus Auto
-{The script's menus (a door that answers, a choice outside Skyrim's dialogue), their pages of nine items one after
-another: a button per item, shown when its RG.MenuShow global is 1, and "More..." on a page with more after it.}
-Int[] Property MenuStarts Auto
-{Where each menu's first page is in Menus, by menu number.}
 GlobalVariable[] Property Picks Auto
 {A talker's conversation menus: the item the player last picked in each, set by its topics (-1 none).}
 Int[] Property Leaves Auto
@@ -142,8 +139,9 @@ Float startAY
 Float startAZ
 Bool started = False
 Int chosenItem = -1
-Int[] menuIndex
 Int menuSel = -1
+; The conversation was left in a menu no item of which ends it: the script begins anew.
+Bool restart = False
 Bool killed = False
 Bool broken = False
 ; When the clip a prop was told to play ends (0: it plays its idle one).
@@ -161,6 +159,10 @@ Event OnInit()
   If Shell
     loaded = True
     RegisterForSingleUpdate(0.05)
+  ElseIf StillHere()
+    ; New to a save made in this very place: neither OnLoad nor OnCellAttach comes
+    ; (docs/commentary/tes4_export_redguard.md#new-script-properties).
+    Begin()
   EndIf
 EndEvent
 
@@ -366,6 +368,9 @@ Event OnActivate(ObjectReference akActionRef)
   If Hangable && RG.Mover && RG.Mover.HangFrom(Self)
     Return
   EndIf
+  If Talks
+    ForgetPicks()
+  EndIf
   usedItem = ChooseItem()
   used = True
   Begin()
@@ -445,8 +450,7 @@ Event OnUpdate()
   If Striker && !watching && !broken
     watching = RegisterForAnimationEvent(Striker, "HitFrame")
   EndIf
-  Actor me = (Self as ObjectReference) as Actor
-  If Talks && me && me.IsInDialogueWithPlayer()
+  If Talks && IsInDialogueWithPlayer()
     talked = True
     opening = 0.0
     RegisterForSingleUpdate(0.25)
@@ -703,6 +707,16 @@ EndFunction
 ; After a task of the given time, block b (or, for a task still waiting (Retry), this block again after that time).
 Function Task(Float seconds, Int b)
   _pc = b
+  If restart
+    restart = False
+    If thread == 0
+      sp0 = 0
+      _pc = EntryPoint
+    Else
+      sp1 = 0
+      _pc = 0
+    EndIf
+  EndIf
   If _retry
     _retry = False
     _retried = True
@@ -3283,7 +3297,7 @@ Int Function S_Sound(Int n, Int vol, Int rate)
 EndFunction
 
 Int Function S_FlatSound(Int n, Int vol, Int rate)
-  If n >= 0
+  If n >= 0 && !(n == 35 && DoorSound)
     StartSound("RGFlatSound", n, vol, rate, Game.GetPlayer())
   EndIf
   Return 0
@@ -3509,6 +3523,10 @@ Float Function S_showPlayerPan(Int t)
 EndFunction
 
 Int Function S_lockoutPlayer(Int on)
+  ; A talking thing's dialogue holds the player itself.
+  If Talks && !((Self as ObjectReference) as Actor)
+    Return 0
+  EndIf
   myLocks = (on != 0) as Int
   RG.Lockout(on != 0, Self)
   Return 0
@@ -3603,88 +3621,7 @@ Int Function S_LightOffset(Int ox, Int oy, Int oz)
   Return 0
 EndFunction
 
-; ---- menus (conversations not in Skyrim's dialogue) ----
-
-Int Function S_menuNew()
-  RG.ClearMenu()
-  menuIndex = new Int[63]
-  Int i = 0
-  While i < 63
-    menuIndex[i] = -1
-    i += 1
-  EndWhile
-  menuSel = -1
-  Return 0
-EndFunction
-
-; Item slot (the translator's: the item's place in this menu) added, answering index when chosen.
-Int Function S_menuAddItem(Int slot, Int index)
-  If !menuIndex
-    S_menuNew()
-  EndIf
-  If slot >= 0 && slot < menuIndex.Length
-    menuIndex[slot] = index
-  EndIf
-  Return 0
-EndFunction
-
-; The menu's pages, nine items each (RgScripts.MenuPages): a page shows the items added on it and, when items were
-; added on a later page, "More..." (its tenth button), which turns to the next page.
-Float Function S_menuProc(Int menu)
-  If !Menus || !menuIndex || menu < 0
-    Return 0.0
-  EndIf
-  Int first = menu
-  Int pages = 1
-  If MenuStarts && menu < MenuStarts.Length
-    first = MenuStarts[menu]
-    If menu + 1 < MenuStarts.Length
-      pages = MenuStarts[menu + 1] - first
-    Else
-      pages = Menus.Length - first
-    EndIf
-  EndIf
-  Int p = 0
-  While p < pages && first + p < Menus.Length
-    RG.ClearMenu()
-    ; The items of the buttons shown, in order: Message.Show answers with a button's place among those.
-    Int[] items = new Int[9]
-    Int shown = 0
-    Int b = 0
-    While b < 9
-      Int slot = p * 9 + b
-      If slot < menuIndex.Length && menuIndex[slot] >= 0
-        RG.ShowMenuItem(b)
-        items[shown] = menuIndex[slot]
-        shown += 1
-      EndIf
-      b += 1
-    EndWhile
-    Bool more = False
-    Int s = (p + 1) * 9
-    While s < menuIndex.Length && !more
-      more = menuIndex[s] >= 0
-      s += 1
-    EndWhile
-    If more && p + 1 < pages
-      RG.ShowMenuItem(9)
-    EndIf
-    Int pick = -1
-    If Menus[first + p]
-      pick = Menus[first + p].Show()
-    EndIf
-    RG.ClearMenu()
-    If pick == shown && more && p + 1 < pages
-      p += 1
-    Else
-      If pick >= 0 && pick < shown
-        menuSel = items[pick]
-      EndIf
-      Return 0.0
-    EndIf
-  EndWhile
-  Return 0.0
-EndFunction
+; ---- menus (Skyrim's dialogue holds them) ----
 
 Int Function S_menuSelection()
   Return menuSel
@@ -3705,16 +3642,13 @@ Bool Function StillOpening()
 EndFunction
 
 Function S_Converse()
-  talked = False
-  Int k = 0
-  While Picks && k < Picks.Length
-    If Picks[k]
-      Picks[k].SetValueInt(-1)
-    EndIf
-    k += 1
-  EndWhile
   Actor me = Who as Actor
-  If me && !me.IsInDialogueWithPlayer()
+  ; A talking thing's is open already: the player used it (OnActivate).
+  If !me
+    Return
+  EndIf
+  ForgetPicks()
+  If !me.IsInDialogueWithPlayer()
     RG.Greet(me)
     opening = Now() + 10.0
     opener = thread
@@ -3726,7 +3660,11 @@ EndFunction
 ; none left there after the player has left the dialogue, the menu's leaving item: Redguard's talk ends only by one.
 Function S_TalkMenu(Int k)
   menuSel = -1
-  If !Picks || k >= Picks.Length || !Picks[k]
+  ; A menu this save's script does not know (an older build had not converted it): the dialogue alone holds it.
+  If Picks && k >= Picks.Length
+    Retry(5.0)
+    Return
+  ElseIf !Picks || !Picks[k]
     Return
   EndIf
   Int pick = Picks[k].GetValueInt()
@@ -3734,11 +3672,25 @@ Function S_TalkMenu(Int k)
     pick = Leaves[k]
   EndIf
   If pick < 0
-    Retry(0.25)
+    restart = talked && !(Who as Actor)
+    If !restart
+      Retry(0.25)
+    EndIf
     Return
   EndIf
   Picks[k].SetValueInt(-1)
   menuSel = pick
+EndFunction
+
+Function ForgetPicks()
+  talked = False
+  Int k = 0
+  While Picks && k < Picks.Length
+    If Picks[k]
+      Picks[k].SetValueInt(-1)
+    EndIf
+    k += 1
+  EndWhile
 EndFunction
 
 ; ---- the story ----
@@ -3761,6 +3713,9 @@ EndFunction
 
 ; LoadWorld at a load door the script minds: opened when the script says so.
 Int Function S_OpenDoor()
+  If DoorSound
+    DoorSound.Play(Game.GetPlayer())
+  EndIf
   RG.MapChanged()
   Release(True)
   Game.GetPlayer().StopTranslation()

@@ -1,12 +1,16 @@
 """Redguard scripts: SOUP programs as Papyrus blocks, the export's ready-made Papyrus, and `Papyrus.*` keys as VMAD."""
 
 import struct
+from collections import defaultdict
 from types import SimpleNamespace
 
 from script_convert.context_setup import EXPORT_PAPYRUS, deploy_export_papyrus
-from tes4_export import redguard_scripts
+from tes4_export import redguard_menus, redguard_scripts, redguard_talkers
 from tes4_export.redguard_attach import does_something, start_angles
+from tes4_export.redguard_door_faces import door_sound
 from tes4_export.redguard_menus import Menus
+from tes4_export.redguard_doors import renew_references
+from tes4_export.redguard_talkers import export_talkers
 from tes4_export.redguard_model import Face, Model
 from tes4_export.redguard_movement import rope_model
 from tes4_export.redguard_pictures import read_gxa
@@ -135,6 +139,48 @@ def test_a_talker_opens_its_own_conversation_and_follows_the_picks():
     assert 'AddItem: its response does it' in out.source
 
 
+def test_a_menu_is_never_a_message_box():
+    """A menu no talk reaches still waits for the dialogue's pick; one of a script without a talk does nothing."""
+    names = ['NullFunction', 'menuNew', 'menuAddItem', 'menuProc']
+    body = [CallStmt(0, 1, ()), CallStmt(4, 2, (Num(5), Num(0), Num(0))), CallStmt(8, 3, ())]
+    talker, other = (Translator(names, set(), [], load_library('')).translate(
+        'TMRgTest_M', 'test', Program('M', body, [], [], 0), _Context(), talks, ()).source for talks in (True, False))
+    assert 'S_TalkMenu(0)' in talker and 'S_TalkMenu' not in other
+    assert 'S_None() ; menuNew' in other and 'S_None() ; menuProc' in other
+
+
+def test_a_prop_with_a_menu_becomes_a_talking_activator(monkeypatch):
+    """The parrot's prop stands on a TACT of its model that the dialogue knows as a speaker; a mute prop stays."""
+    monkeypatch.setattr(redguard_talkers, 'activate_labels', lambda *_: ['TALK TO PARROT'])
+    model = f'Model.MODL=g{chr(92) * 2}prrta001.nif'
+    out = defaultdict(list, REFR=[('r0', ['NAME=stat']), ('r1', ['NAME=stat'])], STAT=[('stat', [model])])
+    library = SimpleNamespace(
+        function_id=lambda name: 7, calls=lambda _s: [SimpleNamespace(actor='Parrot', function=7)],
+        scene=lambda _s: SimpleNamespace(objects=[SimpleNamespace(script='PARROT'), SimpleNamespace(script='BOX')]))
+    run = SimpleNamespace(out=out, library=library, derived={'shop:mpob:0': 'r0', 'shop:mpob:1': 'r1'}, form_id=lambda key: key)
+    people = SimpleNamespace(made={}, voices={})
+    export_talkers(run, people, ['SHOP'])
+    assert people.made == {'PARROT': 'tact:PARROT'} and people.voices['PARROT'] == ('redguard', False)
+    assert out['REFR'] == [('talk:SHOP:PARROT', ['NAME=tact:PARROT']), ('r1', ['NAME=stat'])]
+    assert run.derived['shop:mpob:0'] == 'talk:SHOP:PARROT'
+    assert out['TACT'][0][1][1:3] == ['FULL=Parrot', model]
+
+
+def test_a_renewed_reference_is_followed_by_all_that_names_it():
+    """The door back and a script's property name the new FormID; the other references keep theirs."""
+    out = {'REFR': [('01AA0001', ['NAME=01BB0000']), ('01AA0002', ['XTEL.Door=01AA0001', 'Papyrus.Prop[0].Value=01AA0002,01AA0001'])]}
+    renew_references(SimpleNamespace(out=out, renewed={'01AA0001': 'load-door:X'}, form_id=lambda key: '01CC0003'))
+    assert out['REFR'] == [('01CC0003', ['NAME=01BB0000']),
+                           ('01AA0002', ['XTEL.Door=01CC0003', 'Papyrus.Prop[0].Value=01AA0002,01CC0003'])]
+
+
+def test_a_door_sounds_like_what_it_is_made_of():
+    """Cloth and stone replace the wooden sound, a silent plank door gets it, and a script's own effect stays."""
+    assert door_sound('133/4', {35}).startswith('Skyrim:') and door_sound('191/0', {35}) == 17
+    assert door_sound('133/3', set()) == 35 and door_sound('133/3', {35}) is None
+    assert door_sound('191/0', {17}) is None and door_sound('133/6', {35}) is None and door_sound(None, set()) is None
+
+
 def test_a_generated_value_names_the_importers_record(monkeypatch):
     """`Generated:<EditorID>` is the record the importer made; an export quest naming the force-greet pool gets it a
     greeting slot."""
@@ -256,25 +302,16 @@ class _Run:
         return f'{abs(hash(key)) % 0xFFFFFF:08X}'
 
 
-class _Dialogue:
-    """No text for any tag."""
-    items, rtx = {}, {}
-
-    def text(self, _tag):
-        """No RTX text."""
-        return None
-
-
-def test_menu_pages_of_nine_with_more():
-    """Ten items make two pages: nine buttons and "More..." (its RGMenuShow9 condition), then one; a page is made once."""
-    run = _Run()
-    menus = Menus(run, _Dialogue(), {}, [f'{i:08X}' for i in range(10)])
-    tags = list(range(0x61616161, 0x61616161 + 10))
-    pages = menus.menu(tags)
-    assert len(pages) == 2 and menus.menu(tags) == pages and len(run.out['MESG']) == 2
+def test_use_menu_pages_of_nine_with_more(monkeypatch):
+    """Ten items make two pages: nine buttons and "More...", then one and "Nothing"; a set of items is asked once."""
+    run, dialogue = _Run(), SimpleNamespace(items={i: (f'{i:08X}', '') for i in range(10)}, rtx={})
+    monkeypatch.setattr(redguard_menus, 'item_names', lambda *_: {i: f'Rune {i}' for i in range(10)})
+    menus, asked = Menus(run, dialogue, {}), list(range(10))
+    pages = menus.use_menus(asked)
+    assert len(pages) == 2 and menus.use_menus(asked) == pages and len(run.out['MESG']) == 2
     first = run.out['MESG'][0][1]
     assert 'Button[9].Text=More...' in first and not any(ln.startswith('Button[10]') for ln in first)
-    assert sum(ln.startswith('Button[') and '.Text=' in ln for ln in run.out['MESG'][1][1]) == 1
+    assert sum(ln.startswith('Button[') and '.Text=' in ln for ln in run.out['MESG'][1][1]) == 2
 
 
 def test_rope_links_stack_downwards():

@@ -9,6 +9,7 @@ from pathlib import PureWindowsPath
 
 import numpy as np
 
+from asset_convert.nif.render_shapes import carried_uv
 from asset_convert.nif.sse_nif import read_nif
 from tools.nif.nif_render import collect_shapes
 
@@ -126,7 +127,7 @@ class Shell:
             np.add.at(total, links[:, 0], points[links[:, 1]])
             np.add.at(count, links[:, 0], 1)
             points[edge] += amount * (total[edge] / count[edge][:, None] - points[edge])
-        return Shell(points, self.faces, self.uv, self.page)
+        return Shell(points, self.faces, self.uv, self.page).painted_as(self)
 
     def edge_faces(self):
         """{(low point, high point): faces using that edge}; faces without area are left out."""
@@ -178,8 +179,15 @@ class Shell:
     def displaced(self, height):
         """Push every point along its normal by `height`, a value per face corner, averaged over the corners there."""
         way = self.averaged(corner_normals(self.points, self.faces, 180.0).reshape(-1, 3))
-        return Shell(self.points + way * self.averaged(np.asarray(height).reshape(-1, 1)), self.faces, self.uv,
-                     self.page)
+        moved = self.points + way * self.averaged(np.asarray(height).reshape(-1, 1))
+        return Shell(moved, self.faces, self.uv, self.page).painted_as(self)
+
+    def painted_as(self, before):
+        """`self`, its points moved from those of `before`, with the texture lying as it lay.
+
+        See: docs/commentary/assets_redguard_visual_overhaul.md#worn-texture
+        """
+        return Shell(self.points, self.faces, carried_uv(before.points, self.points, self.faces, before.uv), self.page)
 
     def rows(self, crease=40.0):
         """(3m, 8) corner rows of position, normal and uv, shaded smooth across edges under `crease`."""

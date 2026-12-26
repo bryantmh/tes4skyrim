@@ -26,8 +26,6 @@ TABLE = json.loads(Path(__file__).with_name('redguard_papyrus.json').read_text(e
 #: What a statement became: Skyrim's own behavior, approximated, no Skyrim counterpart, or held by the dialogue.
 NATIVE, APPROXIMATE, NO_EFFECT, DIALOGUE = 'native', 'approximate', 'noeffect', 'dialogue'
 CATEGORIES = (NATIVE, APPROXIMATE, NO_EFFECT, DIALOGUE)
-#: The most items a script's menu holds (nine a page).
-MENU_SLOTS = 63
 #: Tasks that may run again until done: a block of their own (TMRgSoup.Retry).
 RETRIED = ('SyncWithGroup', 'SyncWithUser', 'WaitOnTasks', 'WaitNonMulti', 'menuProc')
 #: Calls a conversation's responses already do (redguard_routes' give, attack, load and movie events).
@@ -99,7 +97,6 @@ class Output:
     global_locals: frozenset
     entry_block: int
     interrupt: bool
-    menus: list = field(default_factory=list)
     cyrus_lines: frozenset = frozenset()
     others_lines: dict = field(default_factory=dict)
     talk_menus: list = field(default_factory=list)
@@ -160,8 +157,6 @@ class State:
     talk_menus: list = field(default_factory=list)
     converse_at: set = field(default_factory=set)
     temp: int = 0
-    menus: list = field(default_factory=list)
-    menu: int = -1
     call_address: int = -1
     on_player: bool = False
     on_object: str = ''
@@ -232,7 +227,7 @@ class Translator:
         _dispatch(head, starts, 0, len(starts) - 1, '  ')
         source = _told_apart('\n'.join(head + ['EndFunction', ''] + blocks) + '\n')
         return Output(name, source, sum(st.counts.values()), st.counts, st.by_function, st.objects, st.places, [],
-                      st.global_locals, entry, program.entry > 0, st.menus, frozenset(st.cyrus_lines),
+                      st.global_locals, entry, program.entry > 0, frozenset(st.cyrus_lines),
                       st.others_lines, st.talk_menus)
 
     def _leaders(self, ins: list, addresses: Addresses, entry: int) -> list:
@@ -791,39 +786,24 @@ def _activate(tr: Translator, st: State, name: str, args: tuple, pre: list) -> t
 
 
 def _menu_new(_tr: Translator, st: State, _name: str, _args: tuple, _pre: list) -> tuple:
-    """menuNew outside the dialogue: a new message-box menu; in it, the menu whose pick `menuProc` waits for."""
-    if st.in_dialogue:
-        st.talk_menu = st.call_address
-        return 'S_None() ; menuNew', DIALOGUE
-    st.menus.append([])
-    st.menu = len(st.menus) - 1
-    return 'S_menuNew()', NATIVE
+    """menuNew: the menu whose pick `menuProc` waits for."""
+    st.talk_menu = st.call_address
+    return 'S_None() ; menuNew', DIALOGUE
 
 
 def _menu_add(tr: Translator, st: State, _name: str, args: tuple, pre: list) -> tuple:
-    """menuAddItem: a button of the current menu."""
-    a = _Args(tr, st, args, pre)
-    tag = a.const(0)
-    if st.in_dialogue or st.menu < 0 or tag is None:
-        a.rest(0)
-        return 'S_None() ; menuAddItem', APPROXIMATE
-    items = st.menus[st.menu]
-    if tag not in items and len(items) < MENU_SLOTS:
-        items.append(tag)
-    if tag not in items:
-        return f'S_None() ; menuAddItem (more than {MENU_SLOTS} items)', APPROXIMATE
-    return f'S_menuAddItem({items.index(tag)}, {a.of(2)})', NATIVE
+    """menuAddItem: a topic of the dialogue's."""
+    _Args(tr, st, args, pre).rest(0)
+    return 'S_None() ; menuAddItem', DIALOGUE
 
 
 def _menu_proc(_tr: Translator, st: State, _name: str, _args: tuple, _pre: list) -> tuple:
-    """menuProc: show the current menu; in a talker's conversation, wait for the player's pick in the dialogue."""
-    if st.in_dialogue and st.talks and st.talk_menu >= 0:
-        if st.talk_menu not in st.talk_menus:
-            st.talk_menus.append(st.talk_menu)
-        return f'S_TalkMenu({st.talk_menus.index(st.talk_menu)})', DIALOGUE
-    if st.in_dialogue or st.menu < 0:
-        return 'S_None() ; menuProc', DIALOGUE if st.in_dialogue else APPROXIMATE
-    return f'S_menuProc({st.menu})', NATIVE
+    """menuProc: wait for the player's pick in the talker's dialogue."""
+    if not st.talks or st.talk_menu < 0:
+        return 'S_None() ; menuProc', DIALOGUE
+    if st.talk_menu not in st.talk_menus:
+        st.talk_menus.append(st.talk_menu)
+    return f'S_TalkMenu({st.talk_menus.index(st.talk_menu)})', DIALOGUE
 
 
 def _line_up(_tr: Translator, st: State, _name: str, _args: tuple, _pre: list):

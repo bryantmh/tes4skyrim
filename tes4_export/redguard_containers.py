@@ -1,12 +1,14 @@
 """Redguard's crates, barrels, casks and loose chests as containers, each holding one kind of goods.
 
-Redguard draws them as scenery. A placed one with no script of its own stands on a CONT of the same model instead of its
-STAT; the scripted chests are redguard_chests'.
+Redguard draws them as scenery. A placed one stands on a CONT of the same model instead of its STAT, with the script it
+carries, unless that script has it used, broken or moved; the scripted chests are redguard_chests'.
 See: docs/commentary/tes4_export_redguard.md#containers-loot
 """
 
 import json
 from pathlib import Path
+
+from tes5_import.base.obstacles import REMOVES_ITSELF
 
 from .redguard_additions import form_named, line_value
 from .redguard_owners import owner_lines
@@ -18,15 +20,15 @@ USE_ALL = 0x04
 
 
 def export_containers(run) -> None:
-    """Point every unscripted crate, barrel, cask and loose chest at its place's container."""
-    models = _models(run.out['STAT'])
+    """Point every crate, barrel, cask and loose chest that is scenery at its place's container."""
+    models = _models(run.out['STAT'], '') | _models([a for a in run.out['ACTI'] if _is_scenery(a[1])], 'Papyrus.Script=')
     cells = {fid: line_value(lines, 'EditorID') for fid, lines in run.out['CELL']}
     made, count, owned = {}, 0, 0
     for _, lines in run.out['REFR']:
         static = line_value(lines, 'NAME')
-        if static not in models or any(ln.startswith('Papyrus.Script=') for ln in lines):
+        kind, model, script = models.get(static, ('', '', ''))
+        if not kind or 'ScriptMoved=1' in lines or not script and any(ln.startswith('Papyrus.Script=') for ln in lines):
             continue
-        kind, model = models[static]
         cell = cells[line_value(lines, 'ParentCELL')]
         place = place_of(cell)
         key = (place, model)
@@ -47,14 +49,19 @@ def place_of(cell: str) -> str:
     return max(found)[1] if found else TABLE['default']
 
 
-def _models(statics: list) -> dict:
-    """{STAT FormID: (kind, Model.MODL value)} of the statics whose model the table calls a container."""
+def _is_scenery(activator: list) -> bool:
+    """Whether a scripted prop's ACTI is no more than a script's place: not used by name, broken or taken away."""
+    return not any(ln.startswith(('FULL=', 'DEST.', f'{REMOVES_ITSELF}=')) for ln in activator)
+
+
+def _models(bases: list, script: str) -> dict:
+    """{base FormID: (kind, Model.MODL value, `script`)} of the bases whose model the table calls a container."""
     out = {}
-    for fid, lines in statics:
+    for fid, lines in bases:
         model = line_value(lines, 'Model.MODL')
         kind = TABLE['models'].get(model.split('\\')[-1].split('.')[0])
         if kind:
-            out[fid] = (kind, model)
+            out[fid] = (kind, model, script)
     return out
 
 

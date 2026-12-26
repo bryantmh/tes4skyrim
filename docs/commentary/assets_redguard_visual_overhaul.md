@@ -225,6 +225,14 @@ unit, which is soft underfoot on a deck; a redrawn 128-pixel source page at 1024
    `Shell.contour` a line at any texture value (the skiff's waterline and hoops).
 4. **Occlusion** is baked by Blender into vertex colors, because tiling skins cannot hold it.
 
+<a id="worn-texture"></a>**Moved points take their texture along** (`Shell.painted_as`, 2026-12-26). `softened` wears a
+sharp edge by pulling its points toward their neighbors, and some of that pull runs *along* the faces. The corners
+used to keep their old UV, so the drawing slid with the points and carved panels bent along every worn edge (up to 11 of
+the 246 units a porch column's page covers, `mkblg3a`; the broken diamonds the user saw there were
+[the lowered foot](tes4_export_redguard.md#footing-texture)). Each corner's UV now follows its own face's map by the distance
+its point moved in the face's plane, averaged by area over the corners that share the UV; seams stay seams. Every
+source quad there is mapped flat to 0.0 texels, so any bend in a remodel is ours.
+
 ## <a id="foliage"></a>Foliage: every source leaf regrown on its own outline
 
 **Code:** `foliage.py`, `palms/build.py`, `plants/build.py`.

@@ -309,6 +309,12 @@ is where Redguard has it, so neither it nor the references move.
 - The drop goes by model, the largest any placement needs, since the placements share one mesh.
 - The export leaves the table in `_generated/footings.json`. The Meshes step lowers the visual overhaul's meshes by it
   (`sink_overrides`); a mesh that already reaches down is left alone, so a second run changes nothing.
+- <a id="footing-texture"></a>The texture goes on down with the foot (`_carried`, `slide_points`). Until 2026-12-26 the lowered
+  corners kept their UVs, so each long thin triangle that touched the ground was stretched and its neighbor was not: inside
+  Gerrick's porch a diamond was pinched and the plaster ran in a herringbone (the user's shot, reproduced in game). Of the
+  area that touches a lowered foot in the overhaul's 126 meshes, 34.5% was bent by over a tenth, now 4.8% (shoals and rock,
+  whose slopes really are stretched); 241 neighbor pairs in 41 plain models kinked. A mesh lowered the old way cannot be told
+  from a right one: the overhaul's come right with the next packs, or by unpacking them again.
 - Boats are left out: they float.
 
 ### <a id="ground-blending"></a>Ground blending
@@ -774,16 +780,11 @@ idle; 1,275 lines; 22 sync groups.
 
 ### <a id="script-menus"></a>Script menus
 
-**Code:** `tes4_export/redguard_menus.py` (TamrielMerge's MenuPages, UseMenu).
+**Code:** `tes4_export/redguard_menus.py` (TamrielMerge's UseMenu).
 
-A menu built outside a conversation (`menuNew`, `menuAddItem`, `menuProc`:
-a door that answers, a choice) becomes message boxes of nine buttons per
-nine items, each button shown while its `RGMenuShow<n>` global is 1 (a
-GetGlobalValue condition on the button, carried by the MESG import); a page
-with items after it has a tenth button, "More...", shown by `RGMenuShow9`.
-`TMRgSoup.S_menuProc` sets the globals for the items `menuAddItem` added and
-turns the pages. A carrier's `Menus` holds every menu's pages in order and
-`MenuStarts` where each starts. Identical pages are made once.
+Every menu a script builds (`menuNew`, `menuAddItem`, `menuProc`) is talk, and Skyrim's dialogue holds it: a person's
+(below) or a [thing's](#talkers). Until 2026-12-26 the parrot, the goblins' password door and Avik's song had message
+boxes. The one box left picks an item, which Redguard's player did on his inventory bar.
 
 A script that compares the selected item with several (`UseItems`) asks
 "Use which item?" (`UseMenus`) on activation: a button per item, shown while
@@ -791,7 +792,7 @@ the player has it (GetItemCount > 0), nine items a page, then "More..." or
 "Nothing"; the torch (item 45) is used by holding it. `Message.Show` answers
 with the button's place among those SHOWN, not among all (measured on the
 rune dial, 2026-12-23: with the first rune gone, choosing the third inserted
-the second), so `AskItem` and `S_menuProc` count the shown ones. Until then a
+the second), so `AskItem` counts the shown ones. Until then a
 lock could try the wrong key when an earlier one was missing.
 Items of one name get the words Redguard's description has after it: the
 dial asked "Rune, Rune, Rune", now "Rune (with 2 lines on it)" (`item_names`).
@@ -1136,7 +1137,9 @@ references of their own, not a changed tavern mesh, so they are the same with an
 **Code:** `tes4_export/redguard_containers.py`, `redguard_loot.json`
 
 Redguard has no containers: its crates, barrels, casks, big baskets and loose chests are scenery, and its few chests are scripts.
-Each scenery one whose reference has no script stands on a CONT of the same model. It holds one roll of
+Each scenery one stands on a CONT of the same model, with any script it carries (until 2026-12-26 a scripted one stayed
+scenery: the crate and barrels by Gerrick's counter, whose script only has him complain when Cyrus climbs on them). Not
+those the player uses by name, breaks (the powder kegs a torch sets off) or a script moves. It holds one roll of
 its place's goods (town, smugglers, palace, dwemer, tombs) and does not refill. **One container, one kind of goods**
 (the user, 12-22): several potatoes, or bottles, or a set of odds and ends such as tankards and plates, never a mix.
 A line of `goods` is one kind, for the container `kinds` that carry it, with the amounts it comes in; a line with several
@@ -1541,6 +1544,26 @@ gets the recording's balance of tones and loudness. A cut lies in the quiet besi
 tone and pitch; a neighboring word goes too only where that saves 2 dB of difference at the join. The best take has the least
 difference at its joins and in pitch, with its words heard and the voice alike. Whole sentences were replaced until 2026-12-26. They ship as a pack (`redguard_her_voices.json` pins it). Without the pack a twin is shown and silent.
 
+### <a id="walk-in-doors"></a>Doors that are walked into
+
+**Code:** `tes4_export/redguard_doors.py` (`_new_ref`), `TMRgSoup.S_OpenDoor`
+
+Six triggers have no door to use: the script loads the map once `PlayerDistance` (the three axes' distances added up) is
+under 200 units, 300 in the Dwarven ruins. Their door is a hidden one the script opens on that very test. Until 2026-12-26
+they stood on Skyrim's AutoLoadDoorMinUse01 (`000180D8`), which loads at its own bounds: 600 units each way and 256 up.
+The way into the Goblin Caverns is a hole in the floor (its lip at z 566, its bottom at 294, the trigger at 390) with a
+rope down it, and that door took the player 325 units short of it. A flag-gated trigger was already opened this way.
+
+### <a id="door-sounds"></a>What a door sounds like
+
+**Code:** `tes4_export/redguard_door_faces.py` (`DOOR_SOUNDS`), `TMRgSoup.DoorSound`
+
+Redguard plays one wooden door (effect 35) at nearly every way through. A door's picture says what it is made of, so the
+ones that sound is wrong for have their own: the cloth hung in Gerrick's doorway (133/4) Skyrim's clothing (`ITMClothingUp`;
+Skyrim.esm has no curtain), the temple's stone door from outside (191/0) the stone effect Redguard itself plays on its inside
+(17), the Dwarven door (27/0), silent before, `DRSDwemerSmall01Open`. The smugglers' knock door (133/3) and the catacombs'
+knocker door (133/7) were silent too and have the wooden one. A door whose script plays another effect keeps that.
+
 ### <a id="coc-markers"></a>Where `coc` lands
 
 **Code:** `tes4_export/redguard_doors.py` (`coc_markers`)
@@ -1691,9 +1714,8 @@ that call it with no such test (START's `SCENEST`, `CATACOMB`'s `SCENE2` and
 `SCENE9`, `MGUILD`'s `SCENE4`) are cutscenes moving Cyrus: their LoadWorld moves
 the player (`S_LoadWorld`). As a door, START's left Cyrus at sea as the boats
 went away, and he drowned; the door the player
-sees is a separate static of the scene. Each such call becomes Skyrim's
-AutoLoadDoorMinUse01 (`000180D8`, loads when walked into, as Redguard's trigger
-did) where the object stands, persistent, with an XTEL to the destination
+sees is a separate static of the scene. Each such call becomes a load door
+where the object stands, persistent, with an XTEL to the destination
 scene's marker (8 over it). The player arrives facing away from the door they
 come out of (from that door's object to the marker). Redguard's `facing`
 argument agrees with that only for 0 and 1024: measured over the 2026-12-14
@@ -2237,6 +2259,36 @@ fight and handing it over, which need a friend there (`GetCombatGroupMemberCount
 type, so its recordings go in the source folder `creature` and the import files each under the voice types its template
 can have (`tes5_import/dialogue/template_voices.py` follows `TPLT` and leveled lists to `VTCK`). Until 2026-12-26 they
 were subtitles only, Barbas's and Clavicus Vile's talk included.
+
+### <a id="talkers"></a>Things that talk
+
+**Code:** `tes4_export/redguard_talkers.py`, `tes5_import/record_types/talking_activator_falloutnv.py`, `TMRgSoup`
+
+Gerrick's parrot and the goblins' password door are props whose scripts hold a conversation. Each stands on a talking
+activator (TACT) of its model, the record Skyrim's dialogue accepts as a speaker, and its script is exported as a talk the
+same way a person's is. The recordings go under the Redguard man's voice type (`VoiceRace`); responses are told apart by
+speaker, so sharing it mixes nothing. Using the thing opens the dialogue, and its script then follows the player's picks
+as a person's does ([speaker starts](#speaker-starts)): the door opens itself on the goblins' word. Two things differ. The
+script's lockout is left out, since the dialogue holds the player. And a talk left in a menu without a leaving item starts
+the script anew, where a person's waits for the next talk: the parrot would go quiet.
+
+<a id="talkers-new-reference"></a>**A talker is a new reference** (`talk:<scene>:<script>`), not the prop's old one. Both props are
+persistent, so every save holds their script with the properties it had then, whatever the plugin says now. On a save from
+before 2026-12-26 the parrot had no `Picks` and no `Talks`: its script ran through the whole conversation by itself while
+Cyrus talked, took each menu's last branch and cleared the riddle's variables, so Cyrus's half of the limerick lost its
+third and fourth lines. A reference the save does not know starts afresh.
+
+### <a id="new-script-properties"></a>A property an older save does not know
+
+**Code:** `redguard_doors.renew_references`
+
+Skyrim saves a persistent reference's script with its properties, and a property a later build adds stays empty on that save,
+for good. Every load door and scripted marker is persistent, so each is in every save from its first minute. The walk-in
+triggers got their `Exit` and six doors their `DoorSound` on 2026-12-26: on the older checkpoint Cyrus hung on the rope behind
+the falls and the caverns never loaded ("Cannot call Activate() on a None object"). A reference whose script gets a property
+it needs therefore gets a new FormID by `run.renewed`, and all that names it follows; the save starts it afresh.
+A save made in the very place gets no `OnLoad` or `OnCellAttach` for such a reference: until `TMRgSoup.OnInit` began a script
+whose place the player stands in, the rope out of the caverns led nowhere on a save made inside them (`caverns_out`).
 
 ### <a id="creatures"></a>Creatures
 

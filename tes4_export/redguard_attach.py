@@ -23,7 +23,7 @@ from .redguard_actors import CYRUS
 from .redguard_chests import CHESTS, REPLACED
 from .redguard_creatures import manners, speaks
 from .redguard_dialogue import GET_IS_ID, pick_global, place_name, sanitize
-from .redguard_door_faces import find_spot
+from .redguard_door_faces import door_sound, find_spot
 from .redguard_doors import MODEL_DIR, slab_nif
 from .redguard_footprint import floors, footprint, heights, lies_over, seen_from_above
 from .redguard_gremlin import write_gremlin
@@ -62,8 +62,6 @@ FLAG_READ = re.compile(r'\bFlag\((\d+)\)')
 FLAG_WRITE = re.compile(r'\b(?:SetFlag|ModFlag|S_SetGlobalFlag)\((\d+)')
 #: attr_health, attr_combat, attr_weapon, attr_hit_sound and attr_v_weapon (all that hurts it), for blows.
 HEALTH, COMBAT, WEAPON, HIT_SOUND, ONLY_WEAPON = STRUCK_ATTRS = (3, 14, 23, 86, 102)
-#: The menu-shown globals TMRgState keeps (nine items and "More...").
-MENU_SHOWS = 10
 #: A script light's color (TamrielMerge's), radius limits, the intensity of fade 1 and the fade limits.
 SCRIPT_LIGHT_RGB, RADIUS_LIMITS, LIGHT_INTENSITY, FADE_LIMITS = (0xFF, 0xD0, 0x90), (64, 2048), 56, (0.25, 2.5)
 #: TES4 LIGH DATA.Flags: flicker; REFR record flag: initially disabled.
@@ -111,8 +109,7 @@ class Attach:
         self.shell_list = self.line_list = ''
         self.counts = Counter()
         self.acted, self.line_topics, self.replaced, self.slaves, self.movers = {}, {}, {}, {}, {}
-        self.menu_shows = [self.glob(f'RGMenuShow{i}') for i in range(MENU_SHOWS)]
-        self.menus = Menus(self.run, scripts.dialogue, scripts.items, self.menu_shows)
+        self.menus = Menus(self.run, scripts.dialogue, scripts.items)
 
     def persistent(self, fid: str) -> str:
         """Make a reference persistent (scripts point at it); its FormID."""
@@ -223,13 +220,14 @@ def _carrier(att: Attach, scene: str, index: int, obj) -> tuple:
                 f'{ln[:5]}0.0' if ln.startswith('Rot') else ln for ln in lines[1:]]
             att.counts['spot'] += 1
             return prop, 'spot'
-        moved = base in att.stats and obj.script.upper() in moved_objects(att, scene)
+        talks = obj.script.upper() in att.s.people.made
+        moved = (talks or base in att.stats) and obj.script.upper() in moved_objects(att, scene)
         named = label_of(att, scene, obj.script.upper()) or breaks(att, scene, obj.script.upper())
         if base in att.stats and (named or not moved):
             lines[0] = f'NAME={_activator(att, scene, obj, base)}'
         if moved:
             lines.append('ScriptMoved=1')
-        att.counts['prop' if base in att.stats else 'door'] += 1
+        att.counts['prop' if talks or base in att.stats else 'door'] += 1
         return prop, 'prop'
     site = att.s.sites[scene]
     at = place_point(obj.position, site)
@@ -401,11 +399,14 @@ def _attach(att: Attach, scene: str, placed: tuple, groups: dict, watched: dict)
     props = entry_props(att, scene, actor, output, program)
     lines = output.cyrus_lines | _far_lines(att, scene, obj, output)
     props += speak_as_props(att, _speaking_place(att, scene, placed) if lines else fid, lines)
-    if kind == 'actor' and output.global_locals:
+    if output.global_locals:
         props.append(('Talks', 'bool', '1'))
     props += manners(att.run.table, actor, att.refs[fid]) if kind == 'actor' else []
     door = att.run.load_doors.get((scene, actor))
-    props += [('Exit', 'object', door[0])] if door else []
+    sound = _door_sound(att, scene, actor) if door else []
+    props += [('Exit', 'object', door[0])] + sound if door else []
+    if sound or door and kind == 'marker':
+        att.run.renewed[fid] = f'load-door:{scene}:{actor}'
     props += [('Unseen', 'bool', '1')] if kind == 'spot' else []
     props += [('Breaks', 'bool', '1')] if kind == 'prop' and breaks(att, scene, actor) else []
     props += _striker(att, scene, program.attributes) if kind == 'prop' else []
@@ -419,6 +420,20 @@ def _attach(att: Attach, scene: str, placed: tuple, groups: dict, watched: dict)
         props += [('SyncGroup', 'int', str(groups[group][0])), ('SyncMembers', 'int', str(groups[group][1]))]
     props += _locations(att, scene, obj, program) if program.locations else []
     att.refs[fid].extend(papyrus_lines(output.script_name, props))
+
+
+def _door_sound(att: Attach, scene: str, actor: str) -> list:
+    """`DoorSound` of a load door that Redguard's wooden one is wrong for, or that has none.
+
+    See: docs/commentary/tes4_export_redguard.md#door-sounds
+    """
+    library = att.run.library
+    plays = {library.function_id(name) for name in ('Sound', 'FlatSound')}
+    effects = {c.args[0] for c in library.calls(scene) if c.actor.upper() == actor and c.function in plays and c.args}
+    sound = door_sound(att.run.door_pictures.get((scene, actor)), effects)
+    if isinstance(sound, int):
+        sound = att.run.form_id(f'soun:RGSfx{sound:03d}Flat')
+    return [('DoorSound', 'object', sound)] if sound else []
 
 
 def _locations(att: Attach, scene: str, obj, program) -> list:
@@ -520,7 +535,6 @@ def entry_props(att: Attach, scene: str, actor: str, output, program) -> list:
         props.append(('UseItems', 'ints', ','.join(map(str, output.use_items))))
     if len(output.use_items) > 1:
         props.append(('UseMenus', 'objects', ','.join(att.menus.use_menus(output.use_items))))
-    props += _menu_props(att, output.menus)
     props += _pick_props(att, actor, output.talk_menus)
     attrs = program.attributes
     struck = len(attrs) > ONLY_WEAPON and (attrs[ONLY_WEAPON] or breaks(att, scene, actor))
@@ -549,17 +563,6 @@ def _striker(att: Attach, scene: str, attrs: bytes) -> list:
     wielders = [name for name, program in att.run.library.scripts(scene)[0].items()
                 if len(program.attributes) > WEAPON and program.attributes[WEAPON] == attrs[ONLY_WEAPON]]
     return [('Striker', 'object', _named(att, scene, wielders[0]))] if wielders else []
-
-
-def _menu_props(att: Attach, menus: list) -> list:
-    """Menus and MenuStarts: every menu's pages one after another, and where each menu's first page is."""
-    if not menus:
-        return []
-    pages, starts = [], []
-    for tags in menus:
-        starts.append(len(pages))
-        pages += att.menus.menu(tags)
-    return [('Menus', 'objects', ','.join(pages)), ('MenuStarts', 'ints', ','.join(map(str, starts)))]
 
 
 def _pick_props(att: Attach, actor: str, menus: list) -> list:
@@ -788,7 +791,6 @@ def write_state(att: Attach) -> None:
              ('Lines', 'object', att.line_list), ('Shells', 'object', att.shell_list),
              ('Fireball', 'object', skyrim('TrapFirebolt01')), ('Breath', 'object', skyrim('VoiceFireBreath1')),
              ('Zap', 'object', skyrim('TrapSparks01')),
-             ('MenuShow', 'objects', ','.join(att.menu_shows)),
              ('Mover', 'object', att.run.form_id(f'qust:{MOVEMENT_QUEST}')),
              ('Greeters', 'object', f'{GENERATED_PREFIX}{FORCE_GREET_QUEST}'),
              ('ClockBase', 'object', att.glob('RGClockBase')), ('RopeHeld', 'object', att.glob('RGRopeHeld'))]

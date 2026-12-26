@@ -41,7 +41,7 @@ from .redguard_containers import export_containers
 from .redguard_creatures import without_bodies
 from .redguard_crime import drop_old_law, export_crime
 from .redguard_dialogue import export_dialogue, write_dialogue
-from .redguard_doors import export_doors
+from .redguard_doors import export_doors, renew_references
 from .redguard_footing import footings, sunk, write_table
 from .redguard_grass import grassy_tiles, plant_grass, write_clear_grass
 from .redguard_her import HerLines
@@ -60,6 +60,7 @@ from .redguard_shouts import export_shouts
 from .redguard_hideout import export_hideout
 from .redguard_stations import export_stations
 from .redguard_scripts import export_scripts, write_sources
+from .redguard_talkers import export_talkers
 from .redguard_script import title_case
 from .redguard_treble import load_treble
 from .redguard_movement import export_movement
@@ -309,8 +310,16 @@ def _export_goods(run, people, dialogue, attach, voices: dict) -> None:
     export_clutter(run)
 
 
+def _export_speakers(run, sites: dict):
+    """The people, and the things that talk among them."""
+    people = export_people(run, sites)
+    export_talkers(run, people, sites)
+    return people
+
+
 def _write_run(run, scripts, out_dir: str) -> dict:
     """Write the run's records, scripts and header to `out_dir`, and the overhaul's plugin below it; the record counts."""
+    renew_references(run)
     counts = write_export(run.out, out_dir)
     write_sources(scripts, out_dir)
     run.overhaul.write(out_dir, REDGUARD_NAME)
@@ -354,7 +363,7 @@ def run_redguard_export(export_dir: str, config: dict) -> bool:
         write_table(assets, run.footings)
         export_doors(run, sites)
         export_movement(run, sites, run.form_id(f'qust:{SCRIPTS_QUEST}'))
-        people = export_people(run, sites)
+        people = _export_speakers(run, sites)
         dialogue = export_dialogue(run, people, sites)
         scripts = export_scripts(run, people, dialogue, sites)
         attach = attach_scripts(scripts)

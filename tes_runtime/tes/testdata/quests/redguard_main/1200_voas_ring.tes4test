@@ -4,10 +4,12 @@
 
 # "Drop through the hole and you will enter at A, hanging from a rope. Slide down the rope": 720 over the bridge.
 case caverns_arrive
-approach 01B1D833
-# With a hop: a search for ropes under way was carried through the door, and caught one outside on the line between (r323).
-press 1 Jump
-activate 01B1D833
+# The caverns load only once he is in the hole: at its lip, 180 short of the trigger, he is still outside.
+place 2590 11613 570 270
+wait 20
+expect player.GetInCell RGCAVERNS == 0
+shot lip -- the rope down the hole behind the falls, and Cyrus still on the island
+press 60 Forward!x<2440
 until 900 player.GetInCell RGCAVERNS == 1
 wait 30
 expect player.GetPos z > 1000
@@ -107,12 +109,12 @@ close ContainerMenu
 until 600 player.GetItemCount RGItem55KithralsJournal >= 1
 place 1262 5700 -79
 wait 2
-approach 00B1EA80
-activate 00B1EA80
-wait 60
+approach 0069AAD9
+activate 0069AAD9
+wait 5
 shot goblin_door -- what Cyrus can say at the goblins' door
-button 3
-until 900 00B1EA80.GetPos z > 390
+ask "Ubula"
+until 900 0069AAD9.GetPos z > 390
 wait 10
 end
 

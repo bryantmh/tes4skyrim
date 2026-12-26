@@ -9,6 +9,7 @@ See: docs/commentary/tes5_import_dialogue.md#fallout-talking-activators
 
 import struct
 
+from ..base.equivalents import VOICE_TYPE_MAP
 from ..base.owned_records import FALLOUT_VTYP_BY_SOURCE
 from ..base.text_reader import get_formid, get_int, get_str
 from ..base.writer import pack_formid_subrecord, pack_record, pack_string_subrecord, pack_subrecord
@@ -19,8 +20,8 @@ _KEPT_FLAGS = 0x00010000
 
 
 def tact_voice(rec: dict) -> int:
-    """The written voice type of a source TACT's VNAM, or 0."""
-    return FALLOUT_VTYP_BY_SOURCE.get(get_formid(rec, 'VNAM'), 0)
+    """The written voice type of a source TACT's VNAM, or of a man of its `VoiceRace` (Redguard's), or 0."""
+    return FALLOUT_VTYP_BY_SOURCE.get(get_formid(rec, 'VNAM')) or VOICE_TYPE_MAP.get((get_str(rec, 'VoiceRace'), 'Male'), 0)
 
 
 def convert_TACT(rec: dict) -> bytes:

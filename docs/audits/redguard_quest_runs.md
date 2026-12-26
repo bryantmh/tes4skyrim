@@ -35,7 +35,8 @@ Cases: `tes_runtime/tes/testdata/quests/redguard_main/`. Engine and conversion:
 
 - **A checkpoint keeps the script properties and variables of every cell entered before it.** After a script or property
   change, start before the cell was first entered; the soul gem's dragon could not die on an old save (his `AttrInit` was
-  empty there), and the isle's boat lay at its pier.
+  empty there), and the isle's boat lay at its pier. Players' saves do the same: a persistent reference that gains a property
+  gets a new FormID ([new properties](../commentary/tes4_export_redguard.md#new-script-properties)).
 - **No checkpoint on a moving floor** (the soul gem's rings, a boat): the save holds the place, not the ride.
 - **`approach` stands Cyrus before an object's face.** A door whose lock is on its other side (`S_PlayerArc(256, 512)`: the
   lighthouse, Iszara's lodge) must be used from there; the wrong side passed until the arcs were fixed (12-24).
@@ -111,6 +112,7 @@ Cases: `tes_runtime/tes/testdata/quests/redguard_main/`. Engine and conversion:
 | Oblivion master (12-22) | tobias_greeting, tobias_iszara_temple, catacomb_prisoner, nidal_iszara_kithral, ngasta_amulet | 5 | PASS with the master, on checkpoints made without it. `catacomb_prisoner` runs `--from palace_audience`: the 12-18 checkpoint it loaded, `mwtest_palace_audience` (deleted 12-23; `--checkpoints` makes a new one), crashed on load in `TMRgSoup.Tick`, whose code was rewritten 12-22 while the save holds it mid-run (Papyrus copies a broken array). HARNESS: a case's `00` id is always Redguard's own (`tes4_cases.index_plugin`) |
 | rope key hints (12-26) | rope_five 3/3; catacomb_rope_climb, catacomb_rope_up, lava_ropes, tall_room_rope, gem_ropes | 6 | USER: the rope controls had to be guessed. RUNTIME: key hints at a rope and on it ([key hints](../commentary/tes4_export_redguard.md#rope-prompt)); VR's Jump hook moved to its own slot (untried in VR). CASE rope_five: started 122 from the rope, out of the hands' reach of 100 -> 60. All PASS |
 | rope grab (12-26) | rope_five, ngasta_boat, ngasta_back, delivery_gate, palace_audience, smugglers_den, tower_boat, vile_riddle, catacomb_exit | 9 | USER: Activate took no rope at the foot of the caverns' rope. The docks' arrival (`BOATSTAR`) had locked him by the falls and an ordinary door never released it. ENGINE: a script's hold ends when he leaves its place; ropes and objects ask the game whether he may activate ([lockout](../commentary/tes4_export_redguard.md#lockout)); Activate is heard as soon as a rope is known (it was dead for the first seconds). `caverns_arrive` FAILED on this build: its door 01B1D833 is now a hidden one the script opens (another session's change of the entrance, which changes the case). `caverns_out` passed on the build before that change and FAILED after it from its old checkpoint, which keeps the way out's old properties; in a fresh game the rope's top leads out. Both need fresh checkpoints |
+| shop, doors and the falls (12-26) | caverns_arrive, caverns_out, ruins_door, smugglers_den, gerrick_parrot | 5 | USER: the cave behind the falls took him below at its mouth. The walk-in door is now hidden and its trigger's script opens it at the hole. Failed first on older checkpoints, for two reasons: the trigger's new `Exit` was empty on them (now 14 new references), then `caverns_out`, saved inside the caverns, never started the new one (`TMRgSoup.OnInit` begins it). 3/3 each, from the older checkpoints. CASES: `caverns_arrive` walks into the hole, `caverns_kithral` (3/3) picks the word in the dialogue, `smugglers_den` names the door's new id |
 | rope motion (12-26) | rope_five 3/3, tall_room_rope 3/3, catacomb_rope_climb, catacomb_rope_up, lava_ropes, gem_ropes, ngasta_boat, catacomb_exit | 8 | USER: two ropes while swinging, rough getting on and off, Skyrim's own key icons. RUNTIME: one rope, placed after the camera's update; clips for taking hold and letting go; a pose begins on one lean clip (its neighbor showed alone while clips were read); Activate read at the key ([rope animation](../commentary/tes4_export_redguard.md#rope-animation), [key hints](../commentary/tes4_export_redguard.md#rope-prompt)). All PASS on the final build. OPEN: `tall_room_rope` FAILED once in 35 runs of this work, on the build before: his leap passed 36 from the rope and did not take it. Ruled out: his path (the same to the unit), ropes dropped or missed by the naming (13 of 13 in 40 reloads). The log now names how many ropes a jump could catch and any dropped |
 
 ## Starting Out -- 🟢 COMPLETE (`0000_opening`, `0050_siona`, `0100_tobias`, `0200_nidal`)
@@ -464,6 +466,8 @@ its far edge and a second leap.
 - USER 12-26: no [carry limits](../commentary/tes4_export_redguard.md#carry-limits) (500 gold, 100 of a potion), 1000 gold once from each of
   the six catacomb heaps, Gerrick's compasses and shovels are his wares. In game 12-26: a bag at 2220 gold gave 16; a heap gave 1000 and
   then nothing; both compasses and a shovel taken (Gerrick, seeing it, takes one back, as Skyrim's people do).
+- USER 12-26: every crate and barrel is one, Gerrick's shop included: 215 more placed (196 of them owned, so taking is
+  stealing). Left as they are: powder kegs a torch sets off, and those a script moves or a camera uses. In game: "Steal from".
 - USER 12-26: the guild's reagents are [ingredients](../commentary/tes4_export_redguard.md#reagents) (Falicia sells all eight; N'Gasta's
   stay the quest's activators), the palace's halberds, spears and shields are [arms](../commentary/tes4_export_redguard.md#armory) (Krisandra
   sells one each), and quills, skulls, rolled maps, pans, pots and crystal balls are items. In game 12-26: one of each of the 18 kinds
@@ -503,6 +507,13 @@ Whiterun), so `press 5 Ready Weapon` lowers them; Siona as the victim (the brawl
   use one: their scripts place them. In the palace the guards must be calm first, as Skyrim allows no furniture in a fight.
 - 12-26: the [talk of the wares](../commentary/tes4_export_redguard.md#ware-talk) is back beside the barter menu (53 recorded lines had
   gone with the buying menus): the three barter cases now ask for a shovel and buy it, for ironskin, and for the Flora of Hammerfell.
+
+- USER 12-26, Gerrick's shop. The parrot talks in Skyrim's dialogue ([talkers](../commentary/tes4_export_redguard.md#talkers)); new
+  case `gerrick_parrot` (its whole riddle, then a crate) 3/3 from an older checkpoint. Failed first: on that save its script ran
+  through the talk by itself (old properties) until it was a new reference. The bin called Feathers holds feathers: the names
+  were right, the overhaul had misread the picture as fruit. The cloth doorway sounds of cloth.
+- The porch's diamonds were pinched: `_sink_nif` (12-26 00:39) lowered the feet of a model and left its texture where it was
+  ([footing](../commentary/tes4_export_redguard.md#footing-texture)). 126 overhaul meshes mended.
 
 ## Journal -- 🟢 13 quests in place of Cyrus's Log (2026-12-23)
 - `RGCyrusLog` is gone: its 138 entries are stages of 13 `RGQuest*` quests ([log quests](../commentary/tes4_export_redguard.md#log-quests)).
@@ -580,7 +591,6 @@ greeting at every opening; 14 more people heard once each, the four pirates' gen
 - Scripts of other places keep ticking (rg-39 `dps` in RGCATACOMB: island SHARK/SEAGULL, TAVERN DREEKIUS, PALACE
   DRAM in `MoveTo3`/`Tick`), and the VM still dumps suspended stacks. Redguard runs only the loaded map's scripts.
   Not looked at beyond the distance fix.
-- Avik, Kotaro and the parrot reach a menu in plain flow: both topics and message boxes (rg-39 build).
 - RGNECRTOWR navmesh: native `door_reach` flood ran >60 s alone (imports 09:29 and 09:44: 363 s; 10:24 on: 10 s,
   all 102 geometry-cache hits). Cause not found; watch the next import's navmesh time.
 - 10 voiced lines lose their `.fuz` in a fresh `output/Redguard.esm` (2026-12-17): the sound stage organises

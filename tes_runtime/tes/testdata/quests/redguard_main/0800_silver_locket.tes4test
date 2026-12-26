@@ -150,8 +150,8 @@ end
 
 # Below the Cartographer's: the voice behind the door asks for the password, and "spoon" opens it.
 case smugglers_den
-approach 004F4EF7
-activate 004F4EF7
+approach 0075D970
+activate 0075D970
 until 900 player.GetInCell RGSMDEN == 1
 end
 

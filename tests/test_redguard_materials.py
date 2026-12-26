@@ -3,8 +3,10 @@ import numpy as np
 
 from asset_convert.collision.collision_stairs import WORN_TILT_DEG, stairs_materials
 from tes4_export.record_types.morrowind_materials import CLOTH, METAL, SAND, STONE, WOOD
-from tes4_export.redguard_footing import ground_at, sink_overrides
+from asset_convert.nif.render_shapes import carried_uv
+from tes4_export.redguard_footing import ground_at, sink_overrides, sunk
 from tes4_export.redguard_materials import ground_lines, page_material
+from tes4_export.redguard_model import Face, Model
 
 WOODEN = 500811281
 
@@ -44,6 +46,25 @@ def test_the_land_between_its_points():
     """Heights are interpolated from the southwest corner."""
     heights = np.tile(np.arange(513.0), (513, 1))
     assert ground_at(heights, np.array([64.0]), np.array([0.0]))[0] == 256.5
+
+
+def test_a_lowered_foot_takes_its_texture_down():
+    """A wall of two triangles and a point inside: its foot goes 20 down and every corner keeps the wall's one map."""
+    old = np.array([(0, 0, 0), (100, 0, 0), (100, 0, 200), (0, 0, 200), (60, 0, 120)], float)
+    faces = np.array([(0, 1, 4), (1, 2, 4), (2, 3, 4), (3, 0, 4)])
+    uv = np.column_stack([old[:, 0] / 100, old[:, 2] / -200])
+    new = old - np.outer(old[:, 2] == 0, (0, 0, 20.0))
+    out = carried_uv(old, new, faces, uv[faces])
+    assert np.allclose(out, np.stack([new[faces][..., 0] / 100, new[faces][..., 2] / -200], -1))
+
+
+def test_a_lowered_plain_model_keeps_its_faces_maps():
+    """A gable (five corners, y down) goes 20 down at its foot: every corner keeps the face's map, the roof its UVs."""
+    corners = [(0, 0, 0), (100, 0, 0), (100, -200, 0), (50, -260, 0), (0, -200, 0)]
+    gable = Face(vertices=[0, 1, 2, 3, 4], solid=False, uv=[(x, y / 2) for x, y, _z in corners])
+    low = sunk(Model('v', vertices=corners, faces=[gable]), {'foot': 0.0, 'drop': 20.0})
+    assert [y for _x, y, _z in low.vertices] == [20, 20, -200, -260, -200]
+    assert np.allclose(low.faces[0].uv, [(x, y / 2) for x, y, _z in low.vertices])
 
 
 def test_an_older_export_sinks_nothing(tmp_path):

@@ -28,6 +28,10 @@ DOOR_FACES = {
     ('EXTPALAC', 'ENTPAL7'): ('PEKINGBT', (43,)),
     ('ISLAND', 'ENTOBSRV'): ('OB_EXT01', (5, 6)),
 }
+#: Redguard's effect at nearly every door: a wooden one.
+DOOR_EFFECT = 35
+#: A door's sound by its picture: Redguard's effect (17 is stone), or Skyrim's ITMClothingUp and DRSDwemerSmall01Open.
+DOOR_SOUNDS = {'133/3': 35, '133/7': 35, '133/4': 'Skyrim:000334A8', '191/0': 17, '27/0': 'Skyrim:0004BE99'}
 #: Models whose origin lies farther than this from the trigger are not searched.
 SEARCH = 4000
 #: The trigger stands at most this far off the door's plane, and projects at most this far outside its outline.
@@ -137,6 +141,15 @@ def find_door(library, scene: str, actor: str, position: tuple, hidden: str = ''
         return _shape([c for f in leaves for c in _grow(f, faces)], leaves)
     face = _searched(point, faces)
     return None if face is None else _shape(_grow(face, faces), [face])
+
+
+def door_sound(picture: str, effects: set):
+    """A door's sound by its `picture`, None where its script's `effects` have it.
+
+    See: docs/commentary/tes4_export_redguard.md#door-sounds
+    """
+    sound = DOOR_SOUNDS.get(picture)
+    return None if effects - {DOOR_EFFECT} or sound in effects else sound
 
 
 def find_spot(library, scene: str, actor: str, position: tuple, hidden: str = '') -> DoorShape:

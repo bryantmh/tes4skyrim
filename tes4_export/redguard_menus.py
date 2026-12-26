@@ -1,18 +1,15 @@
-"""Redguard's script menus (menuNew/menuAddItem/menuProc outside the conversations) as message boxes.
+"""Which of Cyrus's items he uses on a thing, asked in a message box.
 
-Ported from TamrielMerge's MenuPages and UseMenu (RgScripts.cs), permission granted. A menu is a page of nine buttons
-per nine items, each item's button shown when menuAddItem added it (its RGMenuShow global set), and on a page with
-more after it a tenth, "More...", shown by RGMenuShow9; TMRgSoup.S_menuProc goes through the pages. A script that
-compares the selected item with several asks "Use which item?" first: a button per item the player has, nine a page,
-and More... or Nothing.
+Ported from TamrielMerge's UseMenu (RgScripts.cs), permission granted. Redguard's player selects an item before using a
+thing; a script that compares the selected item with several asks "Use which item?" instead: a button per item the
+player has, nine a page, and More... or Nothing. Every menu of Redguard's own is talk (redguard_dialogue).
 See: docs/commentary/tes4_export_redguard.md#script-menus
 """
 
 from .record_types.common import escape_value
 from .record_types.morrowind_bark_conditions import ctda
-from .redguard_dialogue import GET_GLOBAL_VALUE, GET_ITEM_COUNT, OPERATORS
+from .redguard_dialogue import GET_ITEM_COUNT, OPERATORS
 from .redguard_items import form_number, item_names
-from .redguard_script import tag_string
 
 PAGE = 9
 #: The item "Use which item?" never offers (TamrielMerge's UseMenu: item 45).
@@ -22,26 +19,12 @@ GREATER = OPERATORS[3]
 
 
 class Menus:
-    """The run's menu pages and use menus, each made once."""
+    """The run's use menus, each made once."""
 
-    def __init__(self, run, dialogue, items: dict, shows: list):
-        """`items` ITEM.INI's table; `shows` the ten RGMenuShow globals' FormIDs."""
-        self.run, self.dialogue, self.items, self.shows = run, dialogue, items, shows
-        self.pages, self.asked = {}, {}
+    def __init__(self, run, dialogue, items: dict):
+        """`items` is ITEM.INI's table."""
+        self.run, self.dialogue, self.asked = run, dialogue, {}
         self.names = item_names(dialogue.rtx, items)
-
-    def menu(self, tags: list) -> list:
-        """The FormIDs of a menu's pages, in order."""
-        out = []
-        for first in range(0, max(1, len(tags)), PAGE):
-            page, more = tags[first:first + PAGE], first + PAGE < len(tags)
-            key = (tuple(page), more)
-            if key not in self.pages:
-                buttons = [(self.dialogue.text(t) or tag_string(t), self._shown(i)) for i, t in enumerate(page)]
-                buttons += [('More...', self._shown(PAGE))] if more else []
-                self.pages[key] = self._message(f'RGMenu{len(self.pages)}', '', buttons)
-            out.append(self.pages[key])
-        return out
 
     def use_menus(self, item_ids: list) -> list:
         """The pages of "Use which item?" for the items a script takes, in its order."""
@@ -58,10 +41,6 @@ class Menus:
         """The button of an item: its name, shown while the player has it."""
         fid = self.dialogue.items[index][0]
         return self.names[index], [(ctda(GET_ITEM_COUNT, form_number(fid), 0, GREATER), '')]
-
-    def _shown(self, slot: int) -> list:
-        """A button's condition: its RGMenuShow global is 1."""
-        return [(ctda(GET_GLOBAL_VALUE, int(self.shows[slot], 16), 1.0), '')]
 
     def _message(self, edid: str, text: str, buttons: list) -> str:
         """A message box of `buttons` [(text, conditions)]; its FormID."""

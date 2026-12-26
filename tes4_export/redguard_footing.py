@@ -11,7 +11,7 @@ from pathlib import Path
 
 import numpy as np
 
-from asset_convert.nif.render_shapes import nif_bytes, points_of, set_points, shapes_of
+from asset_convert.nif.render_shapes import nif_bytes, points_of, shapes_of, slide_points
 from asset_convert.nif.sse_nif import read_nif
 
 from .redguard_scene import to_skyrim_dir, to_skyrim_point, transform
@@ -56,9 +56,20 @@ def footings(library, scene: str, heights: np.ndarray) -> dict:
 
 
 def sunk(model, footing: dict):
-    """`model` (Redguard's axes, y down) with its foot `footing['drop']` lower."""
-    foot = -footing['foot'] - BAND
-    return replace(model, vertices=[(x, y + footing['drop'], z) if y > foot else (x, y, z) for x, y, z in model.vertices])
+    """`model` (Redguard's axes, y down) with its foot `footing['drop']` lower and each face's texture going on down it."""
+    old = np.array(model.vertices, float)
+    fall = np.zeros_like(old)
+    fall[old[:, 1] > -footing['foot'] - BAND, 1] = footing['drop']
+    faces = [replace(face, uv=_carried(old[face.vertices], fall[face.vertices], face.uv)) if face.uv else face
+             for face in model.faces]
+    return replace(model, vertices=[tuple(p) for p in (old + fall).tolist()], faces=faces)
+
+
+def _carried(corners: np.ndarray, moves: np.ndarray, uv: list) -> list:
+    """A flat face's `uv` once its `corners` have made `moves`, along the map they had."""
+    uv = np.array(uv, float)
+    along = np.linalg.pinv(corners - corners.mean(0), rcond=1e-3) @ (uv - uv.mean(0))
+    return [tuple(p) for p in (uv + moves @ along).tolist()]
 
 
 def write_table(assets: Path, table: dict) -> None:
@@ -68,7 +79,8 @@ def write_table(assets: Path, table: dict) -> None:
 
 
 def _sink_nif(path: Path, footing: dict) -> bool:
-    """Lower the foot of the render shapes of the NIF at `path`; False when it already reaches down."""
+    """Lower the foot of the render shapes of the NIF at `path`, their texture going on down; False when it already
+    reaches down."""
     data = read_nif(path.read_bytes())
     shapes = list(shapes_of(data))
     lowest, end = min(points_of(shape)[:, 2].min() for shape in shapes), footing['foot'] - footing['drop']
@@ -78,7 +90,7 @@ def _sink_nif(path: Path, footing: dict) -> bool:
     for shape in shapes:
         points = points_of(shape)
         points[points[:, 2] < foot + BAND, 2] -= foot - end
-        set_points(shape, points)
+        slide_points(shape, points)
     path.write_bytes(nif_bytes(data))
     return True
 

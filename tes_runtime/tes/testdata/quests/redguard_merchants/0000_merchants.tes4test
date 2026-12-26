@@ -24,6 +24,39 @@ until 600 player.GetItemCount RGItem43Shovel == 1
 bye
 end
 
+# Gerrick's parrot is a prop that talks: the same dialogue menu as any person's, and his crate is a container.
+case gerrick_parrot
+run
+coc RGGERRICKS
+wait 120
+place -205 10 0 270
+activate 0131814F
+shot parrot_topics -- the parrot's topics, in Skyrim's dialogue menu
+ask "I'm searching for a young lady."
+hear 900 0131814F I know your sister's name
+ask "Her dealings, I fear, were shady"
+hear 900 0131814F And rumors of her game
+ask "Make yourself clear"
+hear 900 0131814F I only rhyme
+ask "I'm confused here, I fear"
+hear 900 0131814F Bout half the time
+ask "Give us a break there, matey"
+hear 900 0131814F Whee whoooo
+# The parrot recites its half of the limerick, Cyrus his, and the last verse is the answer (Redguard's order).
+ask "I'm searching for a young lady."
+ask "Her dealings, I fear, were shady"
+ask "Make yourself clear"
+ask "I'm confused here, I fear"
+ask "Give us a break there, matey"
+hear 900 0131814F Pretty sister had her schemes
+hear 900 0131814F Buried there the gold still gleams
+bye
+activate 0136A51E
+wait 5
+shot crate_open -- the shop's crate opened
+close ContainerMenu
+end
+
 case falicia_barter
 run
 coc RGMGUILD

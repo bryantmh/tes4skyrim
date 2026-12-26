@@ -22,6 +22,21 @@ def test_softening_leaves_open_edges_where_another_model_meets_them():
     assert np.abs(worn.points[~end] - fine.points[~end]).max() > 1
 
 
+def test_a_worn_edge_does_not_drag_the_texture():
+    """Points worn off a square tube's edges take their texture place along: the drawing on each side stays straight."""
+    ring = np.array([(-50, 0, -50), (50, 0, -50), (50, 0, 50), (-50, 0, 50)], float)
+    points = np.concatenate([ring, ring + (0, 200, 0)])
+    faces = np.array([tri for i in range(4) for j in [(i + 1) % 4] for tri in ((i, j, j + 4), (i, j + 4, i + 4))])
+    uv = np.array([tri for _ in range(4) for tri in (((0, 0), (1, 0), (1, 2)), ((0, 0), (1, 2), (0, 2)))], float)
+    fine = Shell(points, faces, uv, np.repeat([f"side{i}" for i in range(4)], 2)).split(34.0)
+    worn = fine.softened(2, .4, 40)
+    for i in range(4):
+        on, along = worn.page == f"side{i}", (ring[(i + 1) % 4] - ring[i]) / 100
+        spots = worn.points[worn.faces[on]]
+        true = np.dstack([(spots - ring[i]) @ along / 100, spots[..., 1] / 100])
+        assert np.abs(worn.uv[on] - true).max() < 1e-6
+
+
 def test_rounding_never_swells_a_limb_beyond_a_true_arc():
     """A long, thin square limb is rounded by its width, however long its faces are."""
     ring = np.array([(-5, 0, -5), (5, 0, -5), (5, 0, 5), (-5, 0, 5)], float)

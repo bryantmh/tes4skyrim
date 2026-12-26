@@ -18,8 +18,6 @@ Quest[] Property LogQuests Auto
 Spell Property Fireball Auto
 Spell Property Breath Auto
 Spell Property Zap Auto
-GlobalVariable[] Property MenuShow Auto
-{Which buttons of a script's menu show (RGMenuShow0-9), as Redguard's menuAddItem added them.}
 FormList Property Pictures Auto
 {The screen pictures (ViewGXA's images) as notes that show the image, by the scripts' picture number.}
 FormList Property Shells Auto
@@ -490,23 +488,6 @@ EndFunction
 
 Bool Function LockedOut()
   Return lockouts > 0
-EndFunction
-
-Function ClearMenu()
-  If !MenuShow
-    Return
-  EndIf
-  Int i = 0
-  While i < MenuShow.Length
-    MenuShow[i].SetValue(0)
-    i += 1
-  EndWhile
-EndFunction
-
-Function ShowMenuItem(Int i)
-  If MenuShow && i >= 0 && i < MenuShow.Length
-    MenuShow[i].SetValue(1)
-  EndIf
 EndFunction
 
 Form Function Item(Int i)

@@ -1,4 +1,4 @@
-"""Build the odd pieces of shop, bell tower and yard: heaps of beans and fruit, the parrot's perch, the bell's rings and
+"""Build the odd pieces of shop, bell tower and yard: heaps of aloe leaves and feathers, the parrot's perch, the bell's rings and
 board, the chandelier rope, palace trusses and posts, the works' well, and the campfire's ring of stones."""
 from functools import partial
 from pathlib import Path
@@ -11,6 +11,8 @@ sys.path[:0] = [str(SOURCE.parents[3]), str(SOURCE.parent), str(SOURCE)]
 
 from building import house, settled
 from catacomb_rooms.pages import borrowed
+from creatures.coats import feather as vane, horn
+from creatures.forms import body, feather, mix, ramp
 from joinery import Joiner, material
 import palace.build as palace
 from palace_halls.pages import ROOFS, SKINS as HALLS
@@ -27,13 +29,13 @@ OLD = Stuff("Wood067", .8, relief=3.4, contrast=1.3, gloss=.12, hue=.35, turn=90
 PEEL = Stuff("Concrete034", .5, relief=.35, contrast=.35, gloss=.45, hue=.25)
 STONE = Stuff("Rock030", .7, relief=3.0, contrast=1.1, gloss=.12, hue=.3)
 ASH = Stuff("Ground048", .7, relief=3.6, contrast=1.3, gloss=.05, hue=.2)
-#: The heap's fruit, in the colors the source paints: skin, size, how much taller than wide.
-FRUIT = (("red", 3.7, .92), ("orange", 3.8, .96), ("plum", 2.9, 1.1), ("yellow", 3.1, 1.3), ("red", 3.5, .95), ("dark plum", 2.7, 1.08))
+#: Canah feathers in the colors the source paints: how many of ten, from the quill, to the tip.
+CANAH = ((5, (.82, .06, .05), (.60, .03, .10)), (2, (.80, .05, .05), (.88, .52, .10)), (1, (.92, .60, .14), (.62, .30, .06)), (2, (.10, .10, .62), (.04, .05, .28)))
+QUILL, LEAF, RIM = (.62, .64, .72), (.20, .46, .20), (.66, .66, .16)
 SKINS = {"61_4": partial(surface, "61_4", OAK, blur=2.0), "44_4": partial(surface, "44_4", OLD, scale=16, blur=1.4), "44_1": partial(surface, "44_1", OLD, blur=1.4, joints=1.6), **{page: partial(surface, page, OLD, scale=32, blur=1.4) for page in ("134_4", "134_5")},
          "127_1": partial(surface, "127_1", OAK, blur=2.4), "132_0": palace.SKINS["132_0"], "132_1": partial(borrowed, "town/pages.py", "132_1"), "16_1": partial(surface, "16_1", OAK, blur=1.6), "111_6": HALLS["111_6"], "302_43": partial(surface, "302_43", STONE, scale=16, blur=3.0),
          "333_3": partial(surface, "333_3", ASH, scale=16, blur=1.6), "rope": rigging.SKINS["rope"], "iron": rigging.SKINS["iron"], "perch": partial(material, OAK, (92, 72, 50), 3, 512), "slab": partial(material, OAK, (60, 52, 40), 4, 512),
-         "heart": partial(material, ASH, (26, 34, 14), 5, 512), "bean": partial(material, PEEL, (74, 118, 38), 6, 512), "red": partial(material, PEEL, (150, 26, 24), 7, 512), "orange": partial(material, PEEL, (204, 104, 26), 8, 512),
-         "yellow": partial(material, PEEL, (206, 164, 40), 9, 512), "plum": partial(material, PEEL, (84, 34, 84), 10, 512), "dark plum": partial(material, PEEL, (46, 34, 92), 11, 512), "stalk": partial(material, OAK, (74, 58, 34), 12, 256)}
+         "heart": partial(material, ASH, (26, 34, 14), 5, 512), "aloe": partial(material, PEEL, (226, 232, 214), 6, 512), "vane": vane, "quill": horn}
 
 
 def heaped(shell, apart, rng, most=900):
@@ -62,35 +64,49 @@ def core(shell, skin, inward):
     return model
 
 
-def beans(shell):
-    """A heap of green bean pods, lying every way over one another."""
-    shell, rng = settled(shell), np.random.default_rng(3)
-    spots, ways = heaped(shell, 2.7, rng, 1500)
-    low, high = shell.points.min(0) - .6, shell.points.max(0) + .8
-    model = core(shell, "heart", 1.6)
+def strewn(spots, ways, rng, lift):
+    """Per spot of a heap: where a thing lies, the way it points along the heap, and the way out."""
     for spot, way in zip(spots, ways):
         along = unit(np.cross(way, rng.normal(size=3)))
-        long, bend = rng.uniform(4.2, 6.4), unit(np.cross(way, along)) * rng.uniform(-1.4, 1.4) + way * rng.uniform(-.8, .3)
-        steps = np.linspace(-1, 1, 6)[:, None]
-        path = spot + way * rng.uniform(-.6, .5) + along * long * steps + bend * (1 - steps ** 2)
-        model.add("bean", sweep(np.clip(path, low, high), np.array((.14, .82, 1.06, 1.08, .8, .12)), 5, (.3, 12.0)), rng.uniform(.72, 1.2))
+        yield spot + way * rng.uniform(*lift), unit(along + way * rng.uniform(-.12, .3)), way
+
+
+def aloe(shell):
+    """A heap of cut aloe: thick leaves, hollowed above, running to a point, with small teeth down both edges."""
+    shell, rng = settled(shell), np.random.default_rng(3)
+    model = core(shell, "heart", 1.6)
+    low, high = shell.points.min(0) - .4, shell.points.max(0) + 2.2
+    for spot, along, way in strewn(*heaped(shell, 2.0, rng, 2600), rng, (-.5, 1.1)):
+        long, wide, across = rng.uniform(5.5, 8.5), rng.uniform(1.0, 1.45), unit(np.cross(along, way))
+        steps = np.linspace(-1, 1, 7)
+        curve = np.outer((1 - steps ** 2) * rng.uniform(.4, 1.5), way) + np.outer(steps ** 2 * rng.uniform(-1.2, 1.2), across)
+        path = np.clip(spot + np.outer(steps * long, along) + curve, low, high)
+        half = wide * np.array((.62, .95, 1.0, .88, .66, .36, .03))
+        rows = body(np.column_stack([path, half, half * .16, half * .5]), 9, 6, up=way, tile=(1.0, 14.0))
+        edge = np.abs((rows[:, :3] - spot) @ across) / wide
+        model.add("aloe", rows, mix(LEAF, RIM, .55 * ramp(.62, 1.0, edge)) * rng.uniform(.72, 1.15))
+        for step in (1, 3, 5):
+            for side in (-1, 1):
+                root = path[step] + across * side * half[step] * .9
+                tooth = np.array([root, root + across * side * .42 + along * .22])
+                model.add("aloe", sweep(tooth, np.array((.16, .02)), 3, (.2, 8.0)), RIM)
     return model
 
 
-def fruit(shell):
-    """A heap of mixed fruit: apples, oranges, plums and lemons."""
+def feathers(shell):
+    """A heap of canah feathers: red, a few gold and blue, lying every way with their gray quills showing."""
     shell, rng = settled(shell), np.random.default_rng(4)
-    spots, ways = heaped(shell, 4.3, rng, 3000)
-    model, turn = core(shell, "heart", 5.0), np.linspace(-np.pi / 2, np.pi / 2, 7)
-    for spot, way in zip(spots, ways):
-        skin, size, tall = FRUIT[rng.integers(len(FRUIT))]
-        axis = unit(way + rng.normal(size=3) * .8)
-        size *= rng.uniform(.9, 1.08)
-        outline = [(size * tall * np.sin(t) * (1 if abs(t) < 1.5 or skin == "yellow" else .84), max(size * np.cos(t), .02)) for t in turn]
-        middle = spot - way * size * .85
-        model.add(skin, lathe(middle, axis, outline, 10, (1.0, 14.0)), rng.uniform(.8, 1.15))
-        if skin in ("red", "plum") and rng.random() < .7:
-            model.add("stalk", sweep(np.array([middle + axis * size * tall * .8, middle + axis * (size * tall + 1.1)]), .22, 4, (.2, 8.0)))
+    model = core(shell, "heart", 1.8)
+    low, high = shell.points.min(0) - .4, shell.points.max(0) + 2.4
+    kinds = np.repeat(np.arange(len(CANAH)), [kind[0] for kind in CANAH])
+    for spot, along, way in strewn(*heaped(shell, 1.9, rng, 2600), rng, (-.3, 1.0)):
+        long, (_, near, far) = rng.uniform(4.2, 6.6), CANAH[rng.choice(kinds)]
+        root, tip = np.clip([spot - along * long, spot + along * long], low, high)
+        rows = feather(root, tip, rng.uniform(2.3, 3.2), way, rng.uniform(-.02, .10), 8, rng.uniform(-.14, .14))
+        rows[:, :3] = np.clip(rows[:, :3], low, high)
+        model.add("vane", rows, mix(near, far, ramp(.35, .85, rows[:, 7])) * rng.uniform(.75, 1.15))
+        shaft = np.clip([root - along * 1.7, root + along * .4, root + (tip - root) * .45 + way * .1], low, high)
+        model.add("quill", sweep(shaft, np.array((.10, .15, .07)), 4, (.2, 8.0)), QUILL)
     return model
 
 
@@ -136,11 +152,11 @@ def board(shell):
 
 
 WOODEN = partial(house, skins=SKINS, deep=0.0, wear=.16)
-MODELS = {"gr_bin1": beans, "gr_bin4": fruit, "perch": perch, "bt_ring": ring, "bt_board": board, "plchnrpe": cable, "campfire": partial(house, skins=SKINS, crease=46, deep=3.0, wear=.3),
+MODELS = {"gr_bin1": aloe, "gr_bin4": feathers, "perch": perch, "bt_ring": ring, "bt_board": board, "plchnrpe": cable, "campfire": partial(house, skins=SKINS, crease=46, deep=3.0, wear=.3),
           "pewell00": partial(house, skins=SKINS, roofs={"111_6": ROOFS["111_6"]}, crease=46, deep=0.0, wear=.12),
           **dict.fromkeys(("cg_box", "piswamsp", "2x4", "pirafter", "pirlpost", "pirlpst2"), WOODEN)}
 WAXED, ROUGH = Look(True, glossiness=50, specular=.5), Look(True, glossiness=22, specular=.35)
-LOOKS = {page: ROUGH for page in SKINS} | dict.fromkeys(("bean", "red", "orange", "yellow", "plum", "dark plum"), WAXED) | dict.fromkeys(("302_43", "333_3"), Look(True, glossiness=10, specular=.15)) | {
+LOOKS = {page: ROUGH for page in SKINS} | {"aloe": WAXED, "vane": Look(True, 18, .25), "quill": WAXED} | dict.fromkeys(("302_43", "333_3"), Look(True, glossiness=10, specular=.15)) | {
     page: rigging.FAMILY.looks[page] for page in ("iron", "rope")}
 FAMILY = Family("yard_pieces", MODELS, SKINS, LOOKS, reach=16.0, shade=.65)
 

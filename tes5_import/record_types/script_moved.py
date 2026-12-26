@@ -123,10 +123,10 @@ def twin_models(export_dir: str, mesh_roots: list) -> set:
 
 def moved_models(export_dir: str) -> set:
     """The Model.MODL of every base whose body a script moves, read straight from the export (the mesh stage's view):
-    the STATs above, and the activators whose every placement is marked `ScriptMoved=1`."""
+    the STATs above, and the activators, talking ones too, whose every placement is marked `ScriptMoved=1`."""
     refs = list(export_records(os.path.join(export_dir, 'REFR.txt'), ('NAME', 'EditorID', 'ScriptMoved')))
     models = set()
-    for signature, names in (('STAT', moved_names(export_dir)), ('ACTI', set())):
+    for signature, names in (('STAT', moved_names(export_dir)), ('ACTI', set()), ('TACT', set())):
         records = export_records(os.path.join(export_dir, f'{signature}.txt'), ('FormID', 'EditorID', 'Model.MODL'))
         bases = {rec.get('FormID', '').upper(): rec for rec in records}
         models |= {bases[base].get('Model.MODL', '') for base in moved_bases(names, bases, refs)}

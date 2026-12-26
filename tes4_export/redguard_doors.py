@@ -4,13 +4,14 @@ Ported from TamrielMerge's RgPluginBuilder (BuildDoors, LoadDoorBase) and RgScri
 Redguard has no door records: a way out is a model-less script object whose script calls LoadWorld(map, marker,
 facing), its door drawn as part of a building. One whose script waits for the use key (its ACTIVATE label) is a door
 the player opens by that name: a pick slab fitted to the door's own faces (redguard_door_faces), or the object's
-model where it has one. The rest are Skyrim's automatic load door. Each XTEL arrives at the destination's marker and
-names the trigger leading back.
+model where it has one. The rest are hidden doors their scripts open, on Redguard's own test of how near he is. Each
+XTEL arrives at the destination's marker and names the trigger leading back.
 See: docs/commentary/tes4_export_redguard.md#doors
 """
 
 import io
 import math
+import re
 from collections import Counter
 from dataclasses import dataclass
 
@@ -19,13 +20,10 @@ from asset_convert.nif.nif_flags import NIF_FLAGS
 from asset_convert.nif.nifcore import NifFormat
 
 from .record_types.common import escape_value
-from .redguard_door_faces import DOOR_FACES, find_door
+from .redguard_door_faces import DOOR_FACES, DOOR_SOUNDS, find_door
 from .redguard_script import activate_labels, thing_named, title_case
-from .redguard_soup import Flag, IfStmt
 from .redguard_world import PERSISTENT, place_point, ref_lines, site_point
 
-#: Skyrim.esm's AutoLoadDoorMinUse01: loads when walked into, as Redguard's triggers did.
-AUTO_LOAD_DOOR = '000180D8'
 #: Skyrim.esm's COCMarkerHeading: where the console's `coc` puts the player.
 COC_MARKER = '00000032'
 #: Named characters (TamrielMerge's People): their own map change by a scripted map is no door where they stand.
@@ -90,18 +88,6 @@ def door_actors(library, scene: str) -> set:
     return approached(library, scene) - NOT_DOORS
 
 
-def gated(library, scene: str, actor: str) -> bool:
-    """A script tests one of Redguard's flags in an `if`: its LoadWorld is not always open."""
-    program = library.scripts(scene)[0].get(actor.upper())
-    work = list(program.body) if program else []
-    while work:
-        st = work.pop()
-        work += getattr(st, 'body', [])
-        if isinstance(st, IfStmt) and any(isinstance(part, Flag) for test in st.conditions for part in test):
-            return True
-    return False
-
-
 def find_triggers(library, scenes) -> list:
     """Every scene object's walk-in LoadWorld with a constant marker, once per (scene, actor, map, marker),
     NOT_DOORS too."""
@@ -124,6 +110,21 @@ def find_triggers(library, scenes) -> list:
     return out
 
 
+def renew_references(run) -> None:
+    """Give each reference in `run.renewed` ({FormID: key}) the FormID of its key, and every line naming it that one.
+
+    See: docs/commentary/tes4_export_redguard.md#new-script-properties
+    """
+    if not run.renewed:
+        return
+    ids = {old: run.form_id(key) for old, key in run.renewed.items()}
+    named = re.compile('|'.join(ids))
+    refs = run.out['REFR']
+    for at, (fid, lines) in enumerate(refs):
+        lines[:] = [named.sub(lambda m: ids[m[0]], line) for line in lines]
+        refs[at] = (ids.get(fid, fid), lines)
+
+
 class DoorExport:
     """The load doors of one run, each paired with its way back."""
 
@@ -132,7 +133,7 @@ class DoorExport:
         self.run, self.sites, self.library = run, sites, run.library
         self.one_way, self.bases = None, {}
         self.triggers = find_triggers(self.library, sites)
-        run.load_doors = {}
+        run.load_doors, run.door_pictures, run.renewed = {}, {}, {}
 
     def scene_of_map(self, map_id: int):
         """The scene WORLD.INI gives a map id, or None."""
@@ -179,20 +180,20 @@ class DoorExport:
         else:
             form_id, lines = self._new_ref(t, label)
         lines.append(f'RecordFlags={PERSISTENT}')
-        if label or gated(self.library, t.scene, t.actor):
-            self.run.load_doors[(t.scene, t.actor.upper())] = (form_id, bool(label))
+        self.run.load_doors[(t.scene, t.actor.upper())] = (form_id, bool(label))
         arrival = place_point(self.library.scene(to).markers[t.marker], self.sites[to])
         return Door(t, form_id, lines, to, arrival)
 
     def _new_ref(self, t: Trigger, label) -> tuple:
-        """A model-less trigger's door: a pick slab on its door's faces with a label, else the automatic door,
-        or a hidden one its script opens where it is gated."""
+        """A model-less trigger's door: a pick slab on its door's faces with a label, else a hidden one its script opens.
+
+        See: docs/commentary/tes4_export_redguard.md#walk-in-doors
+        """
         form_id = self.run.form_id(f'door:{t.scene}:{t.actor}:{t.world}:{t.marker}')
         shape = label and find_door(self.library, t.scene, t.actor, t.at)
-        lines = ref_lines(AUTO_LOAD_DOOR, self.sites[t.scene], t.at)
-        shut = not label and gated(self.library, t.scene, t.actor)
-        lines[0] = f'NAME={self.hidden_door()}' if shut else f'NAME.Final={AUTO_LOAD_DOOR}'
+        lines = ref_lines(self.hidden_door(), self.sites[t.scene], t.at)
         if shape:
+            self.run.door_pictures[(t.scene, t.actor.upper())] = shape.picture
             pos = site_point(shape.center, self.sites[t.scene])
             lines[:5] = [f'NAME={self.slab_door(t, label, shape)}', f'ParentCELL={self.sites[t.scene].cell_at(pos)}',
                          f'PosX={pos[0]}', f'PosY={pos[1]}', f'PosZ={pos[2]}']
@@ -206,6 +207,8 @@ class DoorExport:
         stat = lines[0].split('=', 1)[1]
         model = next(k for fid, keys in self.run.out['STAT'] if fid == stat for k in keys if k.startswith('Model.'))
         lines[0] = f'NAME={self.door_base(f"door-base:{stat}:{label}", label, model)}'
+        drawn = (f'{face.bank}/{face.image}' for face in self.library.model(t.scene, t.model).faces if not face.solid)
+        self.run.door_pictures[(t.scene, t.actor.upper())] = next((p for p in drawn if p in DOOR_SOUNDS), '')
         return form_id, lines
 
     def name_cells(self) -> None:
