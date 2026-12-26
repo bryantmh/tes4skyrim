@@ -16,7 +16,7 @@ from tes4_export.redguard_movement import rope_model
 from tes4_export.redguard_pictures import read_gxa
 from tes4_export.redguard_scene import Placed
 from tes4_export.redguard_script import papyrus_lines
-from tes4_export.redguard_papyrus import Translator, load_library
+from tes4_export.redguard_papyrus import Translator, load_library, steady
 from tes4_export.redguard_scripts import SceneContext
 from tes4_export.redguard_soup import TASK, AssignStmt, CallStmt, Flag, FnValue, IfStmt, JumpStmt, Num, Other, Program
 from tes5_import.base.object_scripts import authored_vmad
@@ -125,8 +125,22 @@ def test_only_those_with_motions_of_their_own_play_a_pushed_group(monkeypatch):
     """The boatman plays the clip, N'Gasta casts with his casting group alone, and nobody else acts."""
     monkeypatch.setattr(redguard_scripts, 'clips', lambda *_: {'Push157': SimpleNamespace(seconds=2.5)})
     assert 'S_PushAnimation("Push157", 2.50)' in _pushes('BOATMAN', 157)
-    assert 'S_PushCast()' in _pushes('NGASTATW', 102)
+    assert 'S_PushCast(-1)' in _pushes('NGASTATW', 102)
     assert 'S_None() ; PushAnimation' in _pushes('NGASTATW', 5) and 'S_None() ; PushAnimation' in _pushes('DRAM', 102)
+
+
+def test_a_person_casts_with_the_group_he_changes_cyrus_with():
+    """The archmage's spell is the group pushed just before PushPlayer (13), not his gesture on entering (10)."""
+    assert 'S_PushCast(0)' in _pushes('JAGANVIR', 13) and 'S_PushCast' not in _pushes('JAGANVIR', 10)
+    assert 'S_PushCast(1)' in _pushes('DRAM', 10)
+
+
+def test_blocks_that_only_move_are_steady():
+    """Two strokes that follow each other run ahead; a block that does anything else does not."""
+    stroke = '  Task(S_RotateByAxis(1, 20, 5), {})'
+    swing = ['Function B0()', stroke.format(1), 'EndFunction', '', 'Function B1()', stroke.format(0), 'EndFunction', '']
+    assert '  Return b == 0 || b == 1' in steady(swing)
+    assert steady(swing[:5] + ['  S_Sound(1, 127, 0)', stroke.format(0), 'EndFunction', '']) == []
 
 
 def test_a_talker_opens_its_own_conversation_and_follows_the_picks():

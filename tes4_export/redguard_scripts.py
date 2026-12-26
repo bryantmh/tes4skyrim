@@ -16,11 +16,11 @@ from pathlib import Path
 from script_convert.context_setup import EXPORT_PAPYRUS
 
 from .redguard_actors import CYRUS
+from .redguard_casts import cast_of
 from .redguard_chests import REPLACED
 from .redguard_creatures import speaks
 from .redguard_doors import PEOPLE, door_actors
 from .redguard_groups import PERFORMERS, clips, push_name
-from .redguard_rig import CAST, RIGGED
 from .redguard_greetings import is_greeting
 from .redguard_items import description_tags
 from .redguard_papyrus import Translator, def_info, load_library
@@ -134,9 +134,13 @@ class SceneContext:
         """OpenShell's program index."""
         return self.scripts.shell(self.scene, program)
 
-    def casts(self, group) -> bool:
-        """Whether the pushed `group` is the one with which a person of his own body throws a spell."""
-        return self.actor in RIGGED and group == CAST
+    def cast(self, group, other: str = ''):
+        """The spell cast with a pushed `group` (redguard_casts.cast_of) by the program's object, or by `other`."""
+        return cast_of(other or self.actor, group)
+
+    def person(self, other: str = '') -> bool:
+        """Whether the program's object, or `other`, is a person or creature."""
+        return (other or self.actor).upper() in self.scripts.people.made
 
     def pushed(self, group, times):
         """(name, seconds) of the animation clip a prop drawn with its groups plays, None for any other object."""

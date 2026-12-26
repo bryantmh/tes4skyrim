@@ -20,6 +20,7 @@ from tes5_import.base.text_reader import GENERATED_PREFIX
 from .record_types.common import escape_value
 from .record_types.morrowind_bark_conditions import ctda
 from .redguard_actors import CYRUS
+from .redguard_casts import SUMMONS, write_casts
 from .redguard_chests import CHESTS, REPLACED
 from .redguard_creatures import manners, speaks
 from .redguard_dialogue import GET_IS_ID, pick_global, place_name, sanitize
@@ -788,7 +789,8 @@ def write_state(att: Attach) -> None:
     """The quest RGScripts and the lists, globals and Skyrim forms TMRgState reads."""
     s = att.s
     flags = [att.run.form_id(f'glob:{s.dialogue.global_for(f"F{i}", [])}') for i in range(len(s.dialogue.flag_defs))]
-    flags += [att.glob('RGCyrusSilent'), write_gremlin(att.run)]
+    casts = att.form_list('RGCasts', [*write_casts(att.run), SUMMONS])
+    flags += [casts, att.glob('RGCyrusSilent'), write_gremlin(att.run)]
     items = [s.people.items[i][0] if i in s.people.items else skyrim('XMarker') for i in range(max(s.items) + 1)]
     props = [('Flags', 'object', att.form_list('RGFlags', flags)), ('Items', 'object', att.form_list('RGItems', items)),
              ('KeptItems', 'objects', ','.join(items[i] for i in KEPT_ITEMS)),

@@ -82,6 +82,7 @@ from script_convert.constants import FORCE_FLEE_QUEST, FORCE_GREET_QUEST, TOUCH_
 from script_convert.chargen_plan import chargen_menu_plan
 from script_convert.context_setup import topic_reveals
 from .packages.force_flee import write_force_flee_quest
+from .packages.scripted_casts import write_scripted_casts
 from .packages.touch_cast_calls import build_touch_cast_slots
 from .packages.touch_cast_command import write_touch_cast_quest
 from .packages.use_weapon_calls import build_use_weapon_slots
@@ -1131,6 +1132,7 @@ def _prescan_outfits_hair_skin(by_type: dict, ctx, export_dir: str, writer):
     if n_races:
         print(f"  Fallout races: {n_races} written as races of their own")
     build_copied_races(by_type, writer)
+    write_scripted_casts(by_type, writer)
     _measure_morrowind_heads(by_type, ctx, export_dir)
 
 

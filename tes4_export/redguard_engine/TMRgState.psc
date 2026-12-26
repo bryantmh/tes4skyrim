@@ -666,6 +666,58 @@ Bool Function CyrusIsSilent()
   Return silent && silent.GetValue() != 0.0
 EndFunction
 
+; ---- spells cast in scenes (docs/commentary/tes4_export_redguard.md#scripted-casts) ----
+
+; The quest whose aliases cast, its spells in their order (0 changes Cyrus, 1 a shot, 2 undoes the change), and the
+; burst of a summoning. The list stands before the last two of Flags, which every save has.
+FormList Function Casts()
+  Return Flags.GetAt(Flags.GetSize() - 3) as FormList
+EndFunction
+
+Function CastBy(Actor a, Int kind)
+  FormList all = Casts()
+  If all && a
+    TES4Polyfill.ReplacePackage(all.GetAt(0) as Quest, kind, 1, a)
+  EndIf
+EndFunction
+
+; Until he has cast it (his package empties the alias), 5 seconds at most.
+Function AwaitCast(Actor a, Int kind)
+  FormList all = Casts()
+  If !all || !a
+    Return
+  EndIf
+  ReferenceAlias slot = (all.GetAt(0) as Quest).GetAlias(kind) as ReferenceAlias
+  Float waited = 0.0
+  While slot && slot.GetReference() == a && waited < 5.0
+    Utility.Wait(0.1)
+    waited += 0.1
+  EndWhile
+  If slot && slot.GetReference() == a
+    slot.Clear()
+    a.EvaluatePackage()
+  EndIf
+EndFunction
+
+Function BurstAt(ObjectReference r)
+  FormList all = Casts()
+  If all && r && !r.IsDisabled()
+    r.PlaceAtMe(all.GetAt(4))
+  EndIf
+EndFunction
+
+; Who talks with Cyrus casts spell `kind` at him: in a conversation no package runs, so it is Skyrim's gesture of a
+; one-handed spell and, a second into it, the spell itself.
+Function CastInTalk(Actor a, Int kind)
+  FormList all = Casts()
+  If all && a
+    Debug.SendAnimationEvent(a, "IdleMagic_01")
+    Utility.Wait(1.0)
+    (all.GetAt(kind + 1) as Spell).Cast(a, Game.GetPlayer())
+    Utility.Wait(0.5)
+  EndIf
+EndFunction
+
 ; What Cyrus wore, and held in his left and right hand, when he was changed.
 Form[] worn
 Form[] held
@@ -792,6 +844,7 @@ Function GremlinTick()
     flagged = True
   ElseIf flagged
     flagged = False
+    CastInTalk(TES4Polyfill.DialogueSpeaker(), 2)
     PopPlayer()
     SoundsSent += 1
     Game.GetPlayer().SendModEvent("RGFlatSound", "0 0", SPELL_LIFTED * 1024 + 127 + 512)

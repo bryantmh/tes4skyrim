@@ -14,7 +14,7 @@ CASTS_MIN, CASTS_MAX = 8, 9
 SPELL_SIG = 'SPEL'
 
 #: PLDT of an actor who casts where they stand: near self (12) at vanilla's own radius; at 0 nobody arrives.
-_WHERE_THEY_STAND = struct.pack('<iIi', 12, 0, 500)
+WHERE_THEY_STAND = struct.pack('<iIi', 12, 0, 500)
 
 
 def cast_inputs(pick, make_inputs):
@@ -24,7 +24,7 @@ def cast_inputs(pick, make_inputs):
     """
     casts = max(1, get_int(pick.rec, 'PTDT.Count', 0) or 0)
     inputs = make_inputs(USE_MAGIC)
-    inputs.set('location', pick.loc if get_int(pick.rec, 'PLDT.Type', -1) >= 0 else _WHERE_THEY_STAND)
+    inputs.set('location', pick.loc if get_int(pick.rec, 'PLDT.Type', -1) >= 0 else WHERE_THEY_STAND)
     if get_int(pick.rec, 'PTDT.Type', -1) >= 0:
         inputs.set('target', pick.tgt)
     inputs.set_slot(CASTS_MIN, casts)

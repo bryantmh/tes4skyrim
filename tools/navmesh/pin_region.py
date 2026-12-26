@@ -167,9 +167,9 @@ def without_near_new(ring, tol=6.0):
     return out
 
 
-def ring_of(verts, removed, poly, kept_edges):
-    """One part's ring `[(vertex index or None, x, y)]`; refuses one that would split a kept edge."""
-    lookup = {plan_key(v): k for k, v in enumerate(verts)}
+def ring_of(verts, removed, poly, kept_edges, floor):
+    """One part's ring `[(vertex index or None, x, y)]`, no vertex of another storey; refuses to split a kept edge."""
+    lookup = {plan_key(v): k for k, v in enumerate(verts) if on_floor(v, floor)}
     lookup.update({plan_key(verts[k]): k for t in removed for k in t[:3]})
     ring = [(lookup.get(plan_key((x, y))), x, y) for x, y in list(poly.exterior.coords)[:-1]]
     split = [((round(x), round(y)), [round(c) for c in verts[a][:3]], [round(c) for c in verts[b][:3]])
@@ -199,7 +199,7 @@ def hole(verts, tris, region, notch, gap, floor):
     kept_edges = {(t[a], t[b]) for i, t in enumerate(tris) if i not in gone
                   for a, b in ((0, 1), (1, 2), (2, 0))
                   if on_floor(verts[t[a]], floor) and on_floor(verts[t[b]], floor)}
-    rings = [ring_of(verts, [tris[i] for i in removed], p, kept_edges) for p in parts]
+    rings = [ring_of(verts, [tris[i] for i in removed], p, kept_edges, floor) for p in parts]
     rings = [with_on_edges(verts, r, {k for o in rings if o is not r for k, _x, _y in o if k is not None})
              for r in rings]
     return removed, list(zip(parts, rings))

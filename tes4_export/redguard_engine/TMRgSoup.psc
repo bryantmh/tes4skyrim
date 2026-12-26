@@ -496,8 +496,8 @@ Event OnUpdate()
     EndIf
   EndIf
   Float next = wait
-  If pc0 >= 0 && !polled0 && due0 - now < next
-    next = due0 - now
+  If pc0 >= 0 && !polled0 && due0 - Lead() - now < next
+    next = due0 - Lead() - now
   EndIf
   If Interrupt && pc1 >= 0 && !polled1 && due1 - now < next
     next = due1 - now
@@ -547,9 +547,9 @@ Function Tick()
     RunThread()
     pc1 = _pc
   EndIf
-  If pc0 >= 0 && now >= due0 && !killed && OnTheWay(0)
+  If pc0 >= 0 && now >= due0 - Lead() && !killed && OnTheWay(0)
     due0 = now + 0.25
-  ElseIf pc0 >= 0 && now >= due0 && !killed
+  ElseIf pc0 >= 0 && now >= due0 - Lead() && !killed
     thread = 0
     _pc = pc0
     RunThread()
@@ -620,10 +620,41 @@ Int Property FASTEN_AT_START = 12 AutoReadOnly Hidden
 
 ; Counts RunThread: Redguard starts every move and turn of one run at the same moment.
 Int _run = 0
+; Strokes that follow each other (Steady blocks) are sent up to 2.5 s before they begin, as one run: `_ahead` is how far
+; into that run, begun at `_base`, the main thread has got.
+; See: docs/commentary/tes4_export_redguard.md#chained-strokes
+Bool _chain = False
+Float _ahead = 0.0
+Float _base = 0.0
 
 Float Function Motion(ObjectReference r, Int op, Float seconds, Float v0, Float v1, Float v2)
-  r.SendModEvent("RGMotion", op + " " + seconds + " " + v0 + " " + v1 + " " + v2 + " " + StartOf(r) + " " + _run, 0.0)
+  Float after = 0.0
+  If thread == 0
+    after = _ahead
+  EndIf
+  r.SendModEvent("RGMotion", op + " " + seconds + " " + v0 + " " + v1 + " " + v2 + " " + StartOf(r) + " " + _run + " " + after, 0.0)
   Return seconds
+EndFunction
+
+; Now, or the time to come that the block being run is for.
+Float Function Moment()
+  If thread == 0 && _ahead > 0.0
+    Return _base + _ahead
+  EndIf
+  Return Now()
+EndFunction
+
+; Overridden by a converted script: whether block b only moves, turns or waits, by fixed amounts.
+Bool Function Steady(Int b)
+  Return False
+EndFunction
+
+; How long before it is due the main thread runs: a chain's next strokes must be sent before the last one ends.
+Float Function Lead()
+  If _chain
+    Return 1.0
+  EndIf
+  Return 0.0
 EndFunction
 
 String Function StartOf(ObjectReference r)
@@ -659,7 +690,20 @@ String Function StartAngles()
 EndFunction
 
 Function RunThread()
-  _run += 1
+  If thread == 0 && _chain
+    ; A pause or a slow machine ran the clock on: the chain goes on where it was.
+    Float late = Now() - _base - _ahead
+    If late > 0.0
+      _base += late
+    EndIf
+  Else
+    _run += 1
+    If thread == 0
+      _ahead = 0.0
+      _base = Now()
+    EndIf
+  EndIf
+  Bool chains = thread == 0 && !Interrupt && !((Self as ObjectReference) as Actor)
   _yield = 0.0
   _retried = False
   Int steps = 0
@@ -668,6 +712,14 @@ Function RunThread()
     _cur = _pc
     Dispatch(_pc)
     steps += 1
+    If chains && _yield > 0.0 && !_retried && Steady(_cur) && Steady(_pc)
+      _ahead += _yield
+      If _base + _ahead - Now() < 2.5
+        _yield = 0.0
+      EndIf
+    ElseIf chains
+      chains = _yield <= 0.0
+    EndIf
   EndWhile
   Who = Home()
   If _yield == 0.0 && _pc >= 0
@@ -675,13 +727,16 @@ Function RunThread()
   EndIf
   Bool poll = _pc >= 0 && _pc <= _cur && (_retried || _yield <= 0.01)
   If thread == 0
-    polled0 = poll
+    _chain = chains && _ahead > 0.0 && _pc >= 0
+    polled0 = poll && !_chain
   Else
     polled1 = poll
   EndIf
   If _yield > 0.0
-    If thread == 0
-      due0 = Now() + _yield
+    If _chain
+      due0 = _base + _ahead
+    ElseIf thread == 0
+      due0 = Moment() + _yield
     Else
       due1 = Now() + _yield
     EndIf
@@ -805,7 +860,7 @@ Bool Function SlotBusy(Int k)
   If mWalker[k]
     Return Walking(k)
   EndIf
-  Return Now() < mDue[k]
+  Return Moment() < mDue[k]
 EndFunction
 
 Int Function FreeSlot()
@@ -846,7 +901,7 @@ Function MultiAt(Int site, Float seconds)
     Return
   EndIf
   mSite[k] = site
-  mDue[k] = Now() + seconds
+  mDue[k] = Moment() + seconds
   If !mWalker[k]
     mMover[k] = Who
   EndIf
@@ -1940,6 +1995,7 @@ EndFunction
 ; PushPlayer('gremlin') / PopPlayer: the player as the gremlin and back (TMRgState; the argument, a script string,
 ; always names the gremlin: 27 and 30 uses, all of it).
 Int Function S_PushPlayer(Int a)
+  ReleaseSpell()
   RG.PushPlayer()
   Return 0
 EndFunction
@@ -2114,11 +2170,42 @@ Float Function S_PushAnimation(String clip, Float seconds)
   Return seconds
 EndFunction
 
-; PushAnimation of the group N'Gasta throws his spells with: his graph lifts his arms and holds the spell until the
-; script's shot leaves (S_OpenShell). See: docs/commentary/assets_redguard_visual_overhaul.md#ngasta-motion
-Int Function S_PushCast()
+; PushAnimation of the group a person casts with: he casts RG's spell `kind` as Skyrim's people do, and what the script
+; has it do (S_OpenShell's shot, S_PushPlayer) waits for it to leave his hand. -1 is N'Gasta: his own graph lifts his arms
+; and holds the spell. See: docs/commentary/tes4_export_redguard.md#scripted-casts
+Actor caster = None
+Int castKind = -1
+
+Int Function S_PushCast(Int kind)
   casting = True
-  Debug.SendAnimationEvent(Who, "Spell_FireForget_LH")
+  caster = Who as Actor
+  castKind = kind
+  If kind < 0
+    Debug.SendAnimationEvent(Who, "Spell_FireForget_LH")
+  Else
+    RG.CastBy(caster, kind)
+  EndIf
+  Return 0
+EndFunction
+
+; The spell pushed last leaves his hand.
+Function ReleaseSpell()
+  If !casting
+    Return
+  EndIf
+  casting = False
+  If castKind < 0
+    Debug.SendAnimationEvent(caster, "Spell_Release")
+  Else
+    RG.AwaitCast(caster, castKind)
+  EndIf
+EndFunction
+
+; FlatAnimate on a person: Skyrim's burst of a summoning where he stands, unless it is the spell he casts.
+Int Function S_Burst()
+  If !casting
+    RG.BurstAt(Who)
+  EndIf
   Return 0
 EndFunction
 
@@ -3245,10 +3332,7 @@ Int Function S_OpenShell(Int i)
   If RG.Shells && i >= 0 && i < RG.Shells.GetSize()
     Form f = RG.Shells.GetAt(i)
     RG.Shooter = Who
-    If casting
-      casting = False
-      Debug.SendAnimationEvent(Who, "Spell_Release")
-    EndIf
+    ReleaseSpell()
     If f as Activator
       Game.GetPlayer().PlaceAtMe(f)
     EndIf

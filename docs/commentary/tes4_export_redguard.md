@@ -631,6 +631,16 @@ A save made in an older build while `RunThread` ran can hang or crash on load: t
 changed script (2026-12-22; declaring the deleted `glide` variables again did not help). Scripts change between
 versions, so this is accepted (the user, 2026-12-22); test runs remake their checkpoints instead.
 
+<a id="every-frame"></a>**Every object is placed every frame.** The tick ran 30 times a second. Skyrim ends a glide that only turns in the frame it
+is asked for, so a turn was drawn as 30 steps a second, however fast the game ran, and what also moves in between: the guild's
+door went in steps of 0.84 degrees and its KEEP OUT sign, its slave, jumped up to 1.1 units against it (measured on the drawn nodes, 2026-12-26).
+
+<a id="chained-strokes"></a>**Strokes that follow each other are sent ahead.** The guild's pendulum is nine blocks of turns and waits, and
+begins again. Each block ran when Papyrus came to it, 0.15 s late, and going round again counted as a poll, 1 s or more: it stood
+still for 2.3 to 2.5 s at the bottom of every swing and 0.15 s between strokes (measured, 2026-12-26). Blocks that only move, turn or
+wait by fixed amounts are now named by the script (`Steady`), and an object without a second thread runs them up to 2.5 s ahead: each
+request says how long after the chain's first it starts. Redguard's own swing has three speeds and a rest of 0.7 s at each end; that is kept.
+
 <a id="slaves"></a>**Masters and slaves** (`tes4_export/redguard_slaves.py`, `redguard_motion.cpp` `Link`, 2026-12-23).
 SOUP386.DEF gives an actor `attr_master` (25) and `attr_slave` (26): an object with slave number N goes and turns with
 the scene's object that leads N. 103 pairs: the boatman (251) and his boat, the scarab's 12 parts, the
@@ -1528,6 +1538,23 @@ Dragonborn's Riekling, and Redguard.esm has no DLC for a master), and the case c
 - **Back again.** Joto's `PopPlayer` stands in the middle of his talk, of which the dialogue keeps only what it says, gives and sets: until
   2026-12-26 Cyrus left the Jail as a gremlin. `GremlinTick` gives him his body back when the talk clears flag 3 (`gremlin`).
 - **Water kills him**, as UESP says of Redguard.
+
+### <a id="scripted-casts"></a>Spells cast in scenes
+
+**Code:** `tes4_export/redguard_casts.py`, `tes5_import/packages/scripted_casts.py`, `TMRgSoup.S_PushCast`, `S_Burst`, `TMRgState.CastBy`
+
+Redguard shows a spell as an animation group of the caster (`PushAnimation`) and bursts of flat pictures (`FlatAnimate`). Until
+2026-12-26 only N'Gasta's was carried over: Jaganvir stood with his hands on his hips while Cyrus became a gremlin.
+
+- **Casters** (`CASTERS`): Jaganvir (group 13; his 10 is the "Silence!" on entering), Dram's two shots (10) and N'Gasta (102, on his own body). A person casts through a
+  `UseMagic` package on an alias, Skyrim's own way: glowing hand, gesture, bolt and the light on whom it hits. What the script has
+  the spell do waits until the package has ended, 5 seconds at most.
+- **The spells** are copies of Skyrim's that are only seen (archetype Script, no magnitude, cost or hostility): Paralyze for the
+  change, Courage for undoing it, Firebolt for a shot, its bolt unseen since [the script sends its own](#flask-catches).
+- **Joto** casts in the middle of a conversation, where no package runs: Skyrim's `IdleMagic_01` gesture, then the spell.
+- **A burst on a person who does not cast** is one coming or going by magic (N'Gasta, Dram's death, Mariah): Skyrim's burst of a
+  summoning (`SummonTargetFXActivator`).
+- **The list** of all this stands before the last two of `RGFlags`, which a script in a save already has.
 
 ### <a id="her-lines"></a>Lines said to a woman
 

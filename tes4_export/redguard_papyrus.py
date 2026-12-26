@@ -39,6 +39,11 @@ TOLD_APART = (('S_ResetGlobalFlag(', 'S_TestGlobalFlag(', 'S_TestOwnFlag('),
               ('S_LoadWorld(', 'S_projectileAI(', 'S_None('), ('S_adjustHealth(', 'S_projectileAI(', 'S_None('))
 CAMERA_NAMES = ('XResetCamera', 'updatePlayerViewAttrib', 'cameraController')
 ENDS = ('return', 'endint')
+#: A line of a block that only moves, turns or waits, by fixed amounts; and the block a line goes on to.
+STROKE = re.compile(r'\s*(Task\(S_(RotateByAxis|RotateToAxis|MoveByAxis|MoveAlongAxis|Wait)\([-\d, ]+\), \d+\)|If !TaskRunning\(\d+\)'
+                    r'|MultiBegin\(\)|MultiAt\(\d+, S_(RotateByAxis|RotateToAxis|MoveByAxis|MoveAlongAxis)\([-\d, ]+\)\)'
+                    r'|EndIf|EndTo\(\d+\)|Go\(\d+\))')
+NEXT_BLOCK = re.compile(r'(?:Task\(.*, |EndTo\(|Go\()(\d+)\)$')
 OPS = {1: '({} + {})', 2: '({} - {})', 3: '({} * {})', 4: 'Div({}, {})', 5: 'Shl({}, {})', 6: 'Shr({}, {})',
        7: 'BitAnd({}, {})', 8: 'BitOr({}, {})', 9: 'BitXor({}, {})'}
 CMPS = ('==', '!=', '<', '>', '<=', '>=')
@@ -223,7 +228,7 @@ class Translator:
         talk = self._conversation(st, ins, addresses, entry, program) if talks else set()
         blocks = self._blocks(st, ins, starts, addresses, talk)
         head = [f'ScriptName {name} extends TMRgSoup', '{' + description.replace('{', '(').replace('}', ')') + '}', '']
-        head += self._variables(st, program.locals) + ['', 'Function Dispatch(Int b)']
+        head += self._variables(st, program.locals) + ['', *steady(blocks), 'Function Dispatch(Int b)']
         _dispatch(head, starts, 0, len(starts) - 1, '  ')
         source = _told_apart('\n'.join(head + ['EndFunction', ''] + blocks) + '\n')
         return Output(name, source, sum(st.counts.values()), st.counts, st.by_function, st.objects, st.places, [],
@@ -577,6 +582,25 @@ class Translator:
         return [k for k, _ in sorted(counts.items(), key=lambda kv: (-kv[1][0], kv[1][1]))]
 
 
+def steady(blocks: list) -> list:
+    """The `Steady` function naming the blocks that only move, turn or wait, if two or more follow each other.
+
+    See: docs/commentary/tes4_export_redguard.md#chained-strokes
+    """
+    leads, start = {}, None
+    for line in blocks:
+        if line.startswith('Function B'):
+            start = int(line[len('Function B'):-2])
+            leads[start] = []
+        elif line and line != 'EndFunction':
+            leads[start].append(line)
+    after = {b: {int(n) for line in lines for n in NEXT_BLOCK.findall(line)} for b, lines in leads.items()
+             if lines and all(STROKE.fullmatch(line) for line in lines)}
+    if not any(n in after for ends in after.values() for n in ends):
+        return []
+    return ['Bool Function Steady(Int b)', '  Return ' + ' || '.join(f'b == {b}' for b in sorted(after)), 'EndFunction', '']
+
+
 def _returns_seconds(expr: str, name: str, lib: dict) -> bool:
     """The call's value is how long it takes: a line, or a library function returning Float."""
     entry = lib.get(name.lower())
@@ -838,16 +862,28 @@ def _told_apart(source: str) -> str:
 
 
 def _push_animation(tr: Translator, st: State, _name: str, args: tuple, pre: list) -> tuple:
-    """PushAnimation: a prop drawn with its groups plays the clip, for its time, and N'Gasta casts; nobody else acts.
+    """PushAnimation: a prop drawn with its groups plays the clip, for its time, and who casts with it casts.
 
     See: docs/commentary/tes4_export_redguard.md#animation-groups
     """
     a = _Args(tr, st, args, pre)
     own = not (st.on_player or st.on_object)
-    if own and st.ctx.casts(a.const(0)):
-        return 'S_PushCast()', NATIVE
+    spell = None if st.on_player else st.ctx.cast(a.const(0), st.on_object)
+    if spell is not None:
+        return f'S_PushCast({spell})', NATIVE
     clip = own and st.ctx.pushed(a.const(0), a.const(1))
     return (f'S_PushAnimation("{clip[0]}", {clip[1]:.2f})', NATIVE) if clip else ('S_None() ; PushAnimation', NO_EFFECT)
+
+
+def _flat_animate(tr: Translator, st: State, _name: str, args: tuple, pre: list):
+    """FlatAnimate, a flat picture's burst: on a person, the light in which he comes or goes by magic.
+
+    See: docs/commentary/tes4_export_redguard.md#scripted-casts
+    """
+    if st.on_player or not st.ctx.person(st.on_object):
+        return None
+    _Args(tr, st, args, pre).rest(0)
+    return 'S_Burst()', APPROXIMATE
 
 
 def _plain(call: str):
@@ -860,7 +896,7 @@ _SPECIAL = {
     'AmbientSound': _ambient_sound, 'ShowItem': _show_item, 'ShowItemNoRtx': _show_item, 'OpenShell': _open_shell,
     'shootPlayer': _open_shell, 'PlayerLineUp': _line_up,
     'AddLog': _add_log, 'LoadWorld': _load_world, 'SetAttribute': _set_attribute, 'SetMyAttr': _set_attribute,
-    'PushAnimation': _push_animation, 'ViewGXA': _view_gxa, 'InRectangle': _in_rectangle,
+    'PushAnimation': _push_animation, 'FlatAnimate': _flat_animate, 'ViewGXA': _view_gxa, 'InRectangle': _in_rectangle,
     'ACTIVATE': _activate, 'TorchActivate': _activate, 'menuNew': _menu_new, 'menuAddItem': _menu_add,
     'menuProc': _menu_proc, 'menuSelection': _plain('S_menuSelection()'), 'ActiveItem': _plain('S_ActiveItem()'),
 }

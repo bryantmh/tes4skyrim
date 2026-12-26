@@ -30,21 +30,28 @@ namespace tesruntime::redguard {
 namespace {
 
 constexpr const char* kEvent = "RGMotion";
-constexpr int kTickMs = 33;
+// Once a frame: Skyrim ends a turn in the frame it is asked for, so a slower tick shows as steps.
+// See: docs/commentary/tes4_export_redguard.md#every-frame
+constexpr int kTickMs = 1;
 // A tick aims this far ahead at least and at most: the time to the next one.
-constexpr double kShortestAim = 1.0 / 30.0;
+constexpr double kShortestAim = 1.0 / 240.0;
 constexpr double kLongestAim = 1.0;
 // An idle object this far from where its last task left it was put there by something else.
 constexpr float kMovedAway = 1.0f;
 // Requests of one run arrive within this long.
 constexpr double kRunLasts = 1.0;
+// A script's chained request this late starts its chain's clock anew.
+constexpr double kChainLate = 1.0;
 
 // Fastened to a boat, the player goes with it (PlayerOffsettask).
 constexpr std::uint32_t kPlayerFormId = 0x14;
 
 constexpr std::uint32_t kRecord = 'RGMO';
 constexpr std::uint32_t kLinksRecord = 'RGMS';
-constexpr std::uint32_t kRecordVersion = 1;
+constexpr std::uint32_t kRunsRecord = 'RGMC';
+// 1 held no wait before a task.
+constexpr std::uint32_t kRecordVersion = 2;
+constexpr std::uint32_t kRunsVersion = 1;
 // 1 held authored links only: the master's place and angles in place of `rest` and `turns`.
 constexpr std::uint32_t kLinksVersion = 2;
 
@@ -52,8 +59,8 @@ constexpr std::uint32_t kLinksVersion = 2;
 enum Op { kOpMove, kOpMoveOwnAxis, kOpTurnBy, kOpTurnTo, kOpReset, kOpSetAngle, kOpStop, kOpMoveTo, kOpPlaced,
           kOpLink, kOpFasten, kOpLetGo, kOpFastenAtStart };
 
-// "<op> <seconds> <a> <b> <c> <start x> <start y> <start z> <run>": Redguard's start angles, and which run of the
-// script sent it. A link, sent by the slave: "9 <master's FormID> <its place> <its angles> 0 <the slave's place> <its
+// "<op> <seconds> <a> <b> <c> <start x> <start y> <start z> <run> <wait>": Redguard's start angles, which run of the
+// script sent it, and how long after that run's first request it starts (chained strokes are sent ahead). A link, sent by the slave: "9 <master's FormID> <its place> <its angles> 0 <the slave's place> <its
 // angles>", both as authored. Fastened by a script (Offset), the same numbers: "10 ..." from where both stand now, "12 ..."
 // from where both started; let go: "11".
 struct Request {
@@ -68,7 +75,7 @@ struct Request {
     Angles ownAngles;
 };
 
-// The first request of a script's run: its later ones start with it, though they arrive frames later.
+// The first request of a script's run: its later ones count from it, though they arrive frames later.
 struct Run {
     int number = 0;
     double at = 0.0;
@@ -163,6 +170,28 @@ void AddTask(Body& body, const Request& req, TaskKind kind, int axis, const doub
     task.start = (std::max)(req.at, body.done);
     task.seconds = (std::max)(req.at + req.seconds - task.start, 0.001);
     body.motion.tasks.push_back(task);
+}
+
+// The angle on `axis` when a request sent ahead starts.
+double AngleAt(const Body& body, int axis, double at) {
+    Motion ahead = body.motion;
+    Advance(ahead, body.done, at);
+    return ahead.angles.at[axis];
+}
+
+// A stroke sent ahead joins those before it, which go on.
+void AddAhead(Body& body, const Request& req) {
+    const int axis = std::clamp(static_cast<int>(req.value[0]), 0, 2);
+    double amount[3] = {req.value[1], 0.0, 0.0};
+    if (req.op == kOpMove) {
+        AddTask(body, req, TaskKind::kMove, 0, req.value);
+    } else if (req.op == kOpMoveOwnAxis) {
+        AddTask(body, req, TaskKind::kMoveOwnAxis, axis, amount);
+    } else {
+        if (req.op == kOpTurnTo) amount[0] = WayTo(AngleAt(body, axis, req.at), req.value[1]);
+        AddTask(body, req, TaskKind::kTurn, axis, amount);
+    }
+    body.dirty = body.active = true;
 }
 
 void DropTurns(Body& body, int axis) {
@@ -268,6 +297,10 @@ void Apply(const Request& req) {
     void* ref = LiveRef(req.formId);
     if (!ref || req.op < kOpMove || req.op > kOpPlaced) return;
     Body& body = BodyOf(ref, req);
+    if (req.at > g_lastTick && req.op <= kOpTurnTo) {
+        AddAhead(body, req);
+        return;
+    }
     const double reached = body.done;
     const bool sameRun = req.run && body.run.number == req.run && body.run.at == req.at;
     if (sameRun) {
@@ -346,9 +379,10 @@ bool StepUnseen(std::uint32_t formId, void* ref, Body& body, double now, double 
     return true;
 }
 
-// Whether an object goes in one glide to its end: a single move, no master and no slaves.
+// Whether an object goes in one glide to its end: a single move under way, no master and no slaves.
 bool GoesPlain(std::uint32_t formId, const Body& body) {
-    return !body.motion.tasks.empty() && IsPlain(body.motion) && !g_masters.count(formId) && !g_links.count(formId);
+    return !body.motion.tasks.empty() && IsPlain(body.motion) && body.motion.tasks[0].start <= g_lastTick &&
+           !g_masters.count(formId) && !g_links.count(formId);
 }
 
 // Glides `ref` to where its tasks, and its master when that moved (`led`), put it `aim` seconds from now; a plain one,
@@ -461,11 +495,14 @@ int MotionSink::ReceiveEvent(const ModEvent* event, void*) {
     std::copy(numbers + 9, numbers + 12, req.ownPlace);
     std::copy(numbers + 12, numbers + 15, req.ownAngles.at);
     req.at = Now();
+    const double wait = req.op <= kOpPlaced ? numbers[9] : 0.0;
     std::lock_guard<std::mutex> hold(g_lock);
     if (req.run) {
         Run& run = g_runs[req.formId];
-        if (run.number != req.run || req.at - run.at > kRunLasts || req.at < run.at) run = Run{req.run, req.at};
-        req.at = run.at;
+        const double late = req.at - (run.at + wait);
+        const bool known = run.number == req.run && (wait > 0.0 ? late <= kChainLate : late <= kRunLasts && late >= 0.0);
+        if (!known) run = Run{req.run, req.at - wait};
+        req.at = run.at + wait;
     }
     g_pending.push_back(req);
     return 0;
@@ -506,9 +543,10 @@ void SaveMotion(SKSESerializationInterface* intfc) {
         for (const Task& task : body.motion.tasks) {
             const double left = std::clamp(task.start + task.seconds - body.done, 0.0, task.seconds);
             const double share = task.seconds > 0.0 ? left / task.seconds : 0.0;
-            const double rest[6] = {static_cast<double>(task.kind), static_cast<double>(task.axis),
-                                    task.amount[0] * share, task.amount[1] * share, task.amount[2] * share, left};
-            Put(out, rest, 6);
+            const double rest[7] = {static_cast<double>(task.kind), static_cast<double>(task.axis),
+                                    task.amount[0] * share, task.amount[1] * share, task.amount[2] * share, left,
+                                    (std::max)(0.0, task.start - body.done)};
+            Put(out, rest, 7);
         }
     }
     if (!out.empty()) {
@@ -523,6 +561,29 @@ void SaveMotion(SKSESerializationInterface* intfc) {
     }
     if (!out.empty()) {
         intfc->WriteRecord(kLinksRecord, kLinksVersion, out.data(), static_cast<UInt32>(out.size() * sizeof(double)));
+    }
+    out.clear();
+    std::lock_guard<std::mutex> pending(g_lock);
+    for (const auto& [formId, run] : g_runs) {
+        const double head[3] = {static_cast<double>(formId), static_cast<double>(run.number), run.at - Now()};
+        Put(out, head, 3);
+    }
+    if (!out.empty()) {
+        intfc->WriteRecord(kRunsRecord, kRunsVersion, out.data(), static_cast<UInt32>(out.size() * sizeof(double)));
+    }
+}
+
+// When each script's run began, so strokes it chains after the load keep their time.
+void LoadRuns(SKSESerializationInterface* intfc, const std::vector<double>& numbers) {
+    std::lock_guard<std::mutex> pending(g_lock);
+    Reader in{numbers};
+    while (in.at < numbers.size()) {
+        const auto saved = static_cast<std::uint32_t>(in.Next());
+        Run run;
+        run.number = static_cast<int>(in.Next());
+        run.at = Now() + in.Next();
+        std::uint32_t formId = 0;
+        if (intfc->ResolveFormId(saved, &formId)) g_runs[formId] = run;
     }
 }
 
@@ -553,11 +614,15 @@ void LoadLinks(SKSESerializationInterface* intfc, std::uint32_t version, const s
 
 bool LoadMotionRecord(SKSESerializationInterface* intfc, std::uint32_t type, std::uint32_t version,
                       const std::string& body) {
-    if (type != kRecord && type != kLinksRecord) return false;
-    if (version != kRecordVersion && !(type == kLinksRecord && version == kLinksVersion)) return true;
+    if (type != kRecord && type != kLinksRecord && type != kRunsRecord) return false;
+    if (version < 1 || version > (type == kRunsRecord ? kRunsVersion : type == kRecord ? kRecordVersion : kLinksVersion)) return true;
     std::vector<double> numbers(body.size() / sizeof(double));
     std::memcpy(numbers.data(), body.data(), numbers.size() * sizeof(double));
     std::lock_guard<std::mutex> hold(g_bodiesLock);
+    if (type == kRunsRecord) {
+        LoadRuns(intfc, numbers);
+        return true;
+    }
     if (type == kLinksRecord) {
         LoadLinks(intfc, version, numbers);
         return true;
@@ -577,7 +642,7 @@ bool LoadMotionRecord(SKSESerializationInterface* intfc, std::uint32_t type, std
             task.axis = std::clamp(static_cast<int>(in.Next()), 0, 2);
             in.Take(task.amount, 3);
             task.seconds = in.Next();
-            task.start = now;
+            task.start = now + (version > 1 ? in.Next() : 0.0);
             loaded.motion.tasks.push_back(task);
         }
         loaded.done = now;

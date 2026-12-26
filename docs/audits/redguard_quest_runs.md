@@ -476,6 +476,29 @@ its far edge and a second leap.
   other three pass. One krisandra run "GAME EXITED 0x8F" was a `timeout 115` around the runner killing the game (msys ends with 143).
 - Open: no potion was brewed in game; Vile's door not opened with the new items.
 
+## Stairs that turn back on themselves -- 🟢 three cells pinned (2026-12-26)
+The user saw people on the Mages Guild's stairs walk into the middle. Every sloped triangle of all 21 interiors was checked against
+the floor under it (off by more than 28 units), and the outdoor worlds the same way.
+- **Crossings, pinned** (`navmesh_pins/Redguard.esm.json`; `mesh_clean` 0/0/0/0 at all three stairs; two old overlaps at the guild's (-600, 182) and one old sliver in the jail stay): `RGMGUILD` (the lower flight was joined
+  to a corner of the upper one, and to the hall down its open side), `RGJAILINT` (two flights side by side joined across the wall between
+  them, and the lower hall's floor to the side of a flight 113 above it), `RGJFFERS` (mesh over the empty corner between his two flights).
+- **Before and after, in game:** Falicia, sent down the guild's stairs, left the upper flight at x 343, dropped to the lower one and stood
+  against its open side for 4 s; pinned, she goes round the landing (x 450) and down without a stop.
+- **Not crossings, left as they are:** thin fringes past the edge of a flight (N'Gasta's tower, the catacombs at (2655, -1909), the caverns'
+  bridge), and a closed ring of mesh with no floor under it in the palace, about (-3000, -1500), joined to no stairs.
+- A person sent by one path request (`Actor`, id 37893) stops after 2 to 3 s wherever he is, on the stairs or not: an unscripted
+  Skyrim housecarl stopped on the guild's flat floor in all ten walks of ten. Don't judge a stair by it, nor by Falicia, whose own script
+  walks her. The harness's `walk` with the height checked (`expect player.getpos z`): three climbs of three and two descents of two.
+- `pin_region.py` dragged a balcony's corner down to the stairs when it stood right above the hole's corner: fixed (`ring_of`).
+
+## Casts and moving things -- 🟢 seen, and in one motion (2026-12-26)
+- **Casts:** Jaganvir changed Cyrus with his hands on his hips. The script's own cast is a Redguard animation group, so each caster's group
+  now sends a real Skyrim cast ([scripted casts](../commentary/tes4_export_redguard.md#scripted-casts)). Seen in game: Jaganvir, Dram, Joto,
+  N'Gasta. `falicia_gremlin`, `joto`, `palace_audience`, `ngasta_fight` 3/3 each.
+- **Motion:** the guild's pendulum stopped 2.3 s at the bottom of every swing and the poster ran up to 1.09 units off its door. The runtime
+  glide now ticks [every frame](../commentary/tes4_export_redguard.md#every-frame) and gets a swing's strokes
+  [ahead](../commentary/tes4_export_redguard.md#chained-strokes): only the authored 0.7 s rests are left, the poster at most 0.42 off.
+
 ## Crime -- 🟢 Skyrim's: bounty, arrest, jail (`redguard_crime/`)
 `drawn_weapon`, `assault_bounty`, `arrest_jail`, `serve_sentence` pass on the final build (12-22); `delivery_gate` and
 `palace_audience` (the story cases with changed guards) still pass. What it is: [law](../commentary/tes4_export_redguard.md#law).
