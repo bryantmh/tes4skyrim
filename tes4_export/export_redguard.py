@@ -46,7 +46,7 @@ from .redguard_merchants import export_merchants
 from .redguard_furniture import export_furniture
 from .redguard_guard_voices import greeting_lines, inn_lines, line_voices, shop_lines
 from .redguard_inn import export_inn
-from .redguard_lighting import RELIT, interior_lines, place_flames, place_lights
+from .redguard_lighting import RELIT, burns, interior_lines, lit_static, place_flames, place_lights
 from .redguard_music import PlaceMusic
 from .redguard_oblivion import open_oblivion
 from .redguard_overhaul_plugin import OverhaulPlugin
@@ -89,7 +89,7 @@ class RedguardExport:
         self.taken, self.derived = set(), {}
         self.meshes = assets / 'meshes'
         self.textures = TextureWriter(library, assets / 'textures')
-        self.statics, self.lights, self.mesh_paths = {}, {}, {}
+        self.statics, self.stat_meshes, self.lights, self.mesh_paths = {}, {}, {}, {}
         self.missing = set()
         self.table = load_table()
         self.grassy = frozenset()
@@ -132,7 +132,12 @@ class RedguardExport:
         rel = self.write_mesh(f'{palette.lower()}\\{name.lower()}.nif',
                               model_nif(model, palette, self.textures, collide,
                                         living_only() if name.upper() in self.table['pierces'] else None))
+        return self.static_record(palette, name, rel)
+
+    def static_record(self, palette: str, name: str, rel: str) -> str:
+        """Write the STAT of the mesh `rel`; its FormID."""
         form_id = self.form_id(f'stat:{palette}:{name}')
+        self.stat_meshes[form_id] = rel
         self.out['STAT'].append((form_id, [f'EditorID={editor_id("RG", palette, name)}',
                                            f'Model.MODL={escape_value(rel)}']))
         return form_id
@@ -255,7 +260,10 @@ def body_model(item, bodies: dict):
 def _place_model(run: RedguardExport, scene: str, palette: str, site: Site, key: str, item) -> None:
     """A placed static or object, as a reference to its model's STAT."""
     name = item.model.split('.')[0]
-    base = name and run.static_for(scene, palette, name)
+    if scene in RELIT and burns(run.library.scene(scene), item):
+        base = lit_static(run, scene, palette)
+    else:
+        base = name and run.static_for(scene, palette, name)
     if base:
         run.out['REFR'].append((run.form_id(key), ref_lines(base, site, item.position, item.rotation)))
 

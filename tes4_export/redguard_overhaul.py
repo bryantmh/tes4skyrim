@@ -19,6 +19,7 @@ from output_layout import asset_root, forget_summary, ledger_file
 
 from .redguard_bodies import write_bodies
 from .redguard_footing import sink_overrides
+from .redguard_lighting import write_lit_candles
 from .redguard_pack import MOD_NAME, RECORD, add_files, fetch_packs, is_current, read_record, write_record
 from .redguard_performers import write_performers
 from .redguard_swaps import write_swaps
@@ -102,6 +103,7 @@ def apply_models(config: dict, export_dir, output_dir) -> bool:
     choice, folder = config.get(MODELS_KEY), Path(output_dir) / MOD_NAME
     done = True
     write_bodies(Path(output_dir) / 'Redguard.esm')
+    write_lit_candles(Path(output_dir) / 'Redguard.esm')
     write_made_for(Path(output_dir) / 'Redguard.esm' / 'meshes' / FOLDER, None)
     if choice == MODELS_OVERHAUL:
         assets = Path(asset_root(export_dir, REDGUARD_NAME)) / GENERATED
@@ -109,7 +111,8 @@ def apply_models(config: dict, export_dir, output_dir) -> bool:
         if done:
             output_files.unpack(folder / 'meshes')
             sink_overrides(folder, assets)
-            add_files(folder, [*write_wardrobe(folder), *write_swaps(folder, Path(output_dir) / 'Redguard.esm'), *write_performers(folder)])
+            add_files(folder, [*write_wardrobe(folder), *write_swaps(folder, Path(output_dir) / 'Redguard.esm'), *write_performers(folder),
+                               *write_lit_candles(folder)])
     elif choice == MODELS_VANILLA and (count := remove_overhaul(folder)):
         print(f"  Redguard's own models: {count} visual overhaul files removed from {folder}")
     forget_summary(folder)

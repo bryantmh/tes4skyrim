@@ -17,7 +17,7 @@ from .redguard_crime import place
 from .redguard_dialogue import (GET_GLOBAL_VALUE, GET_IS_ID, GET_ITEM_COUNT, GOODBYE, RUN_ON_TARGET, TOP_LEVEL,
                                 voice_folder)
 from .redguard_items import GOLD, GOLD_NAME
-from .redguard_lighting import CANDLE, FLAMES, FLICKER, TORCH_RGB
+from .redguard_lighting import CANDLE_MODEL, FLICKER, TORCH_RGB, lit_static
 from .redguard_nif import model_shapes, nif_bytes, textured_shape
 from .redguard_script import papyrus_lines
 from .redguard_talk import Speaker, Talk
@@ -37,8 +37,8 @@ FRAME, FRAME_WIDTH, FRAME_OUT = (188, 3), 8.0, 3.0
 DOOR_MODEL, DOOR_SIZE = 'LH_DOOR', (126.0, 186.0)
 #: What the fitted door's arch leaves open in a doorway's top corner: (distance from its side, height), a fan's order.
 ARCH = ((9.7, 140.9), (0.0, 97.5), (0.0, DOORWAY), (27.0, DOORWAY))
-#: Heights of a candle's parts and its flame over what it stands on, and its light's radius and brightness.
-CANDLE_PARTS, WICK = (('CANDBOT1', 32.0), ('CANDTOP1', 22.0)), 31.0
+#: A candle's stick, the heights of stick, burning end and wick, and its light's radius and brightness.
+CANDLE_STICK, STICK_UP, END_UP, WICK = 'CANDBOT1', 32.0, 22.0, 31.0
 CANDLE_RADIUS, CANDLE_FADE = 256, 1.3
 #: The rent in gold (Skyrim's), and the global holding the day the paid room is over (0: not rented).
 RENT, UNTIL = 10, 'RGRoomUntil'
@@ -76,10 +76,9 @@ def export_inn(run, people, lines: list, voices: dict) -> None:
 def _candle(run, cell: str, n: int, at: list) -> None:
     """A lit candle standing at `at`, and its light."""
     x, y, z = at
-    for model, up in CANDLE_PARTS:
-        place(run, f'inn:candle:{n}:{model}', run.static_for(SCENE, PALETTE, model), cell, (x, y, z + up), 0.0)
-    effect, scale, _ = dict(FLAMES)[CANDLE]
-    place(run, f'inn:candle:{n}:flame', f'Skyrim:{effect}', cell, (x, y, z + WICK), 0.0, f'XSCL.Scale={scale}')
+    for model, base, up in ((CANDLE_STICK, run.static_for(SCENE, PALETTE, CANDLE_STICK), STICK_UP),
+                            (CANDLE_MODEL, lit_static(run, SCENE, PALETTE), END_UP)):
+        place(run, f'inn:candle:{n}:{model}', base, cell, (x, y, z + up), 0.0)
     light = run.light_for(TORCH_RGB, CANDLE_RADIUS, CANDLE_FADE, FLICKER)
     place(run, f'inn:candle:{n}:light', light, cell, (x, y, z + WICK + 16), 0.0)
 

@@ -7,3 +7,5 @@
 {"run": true, "from": "rent_too_poor", "to": null, "finished": true, "cases": [["rent_too_poor", false, "88e93d223dfe"]], "build": "408e0b79b5271943a0628e8da789dad55082f815", "at": "2026-12-23T03:52:06"}
 {"run": true, "from": "rent_too_poor", "to": null, "finished": true, "cases": [["rent_too_poor", true, "f2f430054ad7"], ["rent_paid", false, "c505564efd73"]], "build": "408e0b79b5271943a0628e8da789dad55082f815", "at": "2026-12-23T03:53:36"}
 {"run": true, "from": "rent_over", "to": "rent_over", "finished": true, "cases": [["rent_over", true, "4cb77a46acb5"]], "build": "b72927e5e5a80c546361b79ef97cb9eab1ce4e70", "at": "2026-12-23T04:04:37"}
+{"run": true, "from": "rent_too_poor", "to": "rent_too_poor", "finished": true, "cases": [["rent_too_poor", true, "1e63d477e9a6"]], "build": "4b7262817cef5f56bc46aac5db3a5b68b485aa59", "at": "2026-12-26T02:16:07"}
+{"run": true, "from": "rent_too_poor", "to": "rent_too_poor", "finished": true, "cases": [["rent_too_poor", true, "1e63d477e9a6"]], "build": "2396fa699f8f730623f0d3992e1f3810d3026f98", "at": "2026-12-26T02:48:25"}

@@ -16,6 +16,7 @@ sys.path[:0] = [str(SOURCE.parents[2]), str(SOURCE)]
 
 from asset_convert.sources import output_files
 from overhaul_build import OUTPUT
+from tes4_export.redguard_lighting import is_lit_candle, write_lit_candles
 from tes4_export.redguard_overhaul import REPEATS
 from tes4_export.redguard_pack import PACK_PINS, pack_path, part_of, write_record
 from tes4_export.redguard_performers import GRAPH_FOLDER, PERFORMERS, without_borrowed, write_performers
@@ -68,7 +69,7 @@ def main():
     output_files.unpack(OUTPUT / "meshes")
     held = {f"{part}/{rel}".replace(chr(92), "/"): source for part in ("meshes", "textures")
             for rel, source in output_files.files_under(OUTPUT / part).items()}
-    names = sorted((n for n in held if GRAPH_FOLDER.lower() not in n and not is_swap(n)), key=lambda n: n.split("/"))
+    names = sorted((n for n in held if GRAPH_FOLDER.lower() not in n and not is_swap(n) and not is_lit_candle(n)), key=lambda n: n.split("/"))
     files = [held[name] for name in names]
     if not any(name.startswith("meshes/") for name in names):
         raise SystemExit(f"{OUTPUT} holds no models: build the families first")
@@ -76,7 +77,8 @@ def main():
     for pin in PACK_PINS:
         write_part(pin, dict(zip(names, files)), same)
         record_pack(pin.stem)
-    write_record(OUTPUT, {*names, *write_swaps(OUTPUT, OUTPUT.parent / "Redguard.esm"), *write_performers(OUTPUT)})
+    write_record(OUTPUT, {*names, *write_swaps(OUTPUT, OUTPUT.parent / "Redguard.esm"), *write_performers(OUTPUT),
+                          *write_lit_candles(OUTPUT)})
 
 
 if __name__ == "__main__":

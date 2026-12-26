@@ -5,6 +5,12 @@ See: docs/commentary/tes4_export_redguard.md#relighting
 """
 
 import math
+import shutil
+from pathlib import Path
+
+from asset_convert.nif.render_shapes import nif_bytes
+from asset_convert.nif.sse_nif import NifFormat, read_nif
+from asset_convert.sources import output_files
 
 from .redguard_world import ref_lines
 
@@ -13,14 +19,17 @@ RELIT = frozenset(('TAVERN', 'ISLAND'))
 #: MPSF (bank, image) of a flame sprite: (Skyrim.esm effect, its scale, the sprite's height in units).
 FLAMES = (
     ((352, 0), ('000CD823', 0.43, 44.5)),
-    ((352, 1), ('000B9FAD', 1.0, 13.0)),
     ((494, 0), ('00033DA4', 0.9, 96.0)),
     ((72, 0), ('00033DA4', 0.46, 61.5)),
 )
 HEARTH = (494, 0)
 CANDLE = (352, 1)
-#: The candle model whose top (units above its origin) carries a flame, and how near a light shows it lit.
-CANDLE_MODEL, CANDLE_TOP, CANDLE_LIT = 'CANDTOP1', 9.0, 64.0
+#: The candle model whose top (units above its origin) carries a flame, and how near a light or a sprite shows it lit.
+CANDLE_MODEL, CANDLE_TOP, CANDLE_LIT, CANDLE_SPRITE = 'CANDTOP1', 9.0, 64.0, 32.0
+#: The end of a burning candle's mesh name, and the addon node index of Skyrim's candle flame (MPSCandleFlame01).
+LIT, FLAME_ADDON = '_lit', 49
+#: NiAVObject flags of a mesh's node, and the BSXFlags bit of a mesh with addon nodes.
+NODE_FLAGS, HAS_ADDON = 0x0E, 0x10
 #: Smaller flame sprites this near a hearth fire are part of it.
 HEARTH_REACH = 100.0
 #: MPOB kind and script of a burning object, whose light gives an intensity and a radius but no color.
@@ -45,18 +54,59 @@ INTERIORS = (('TAVERN', INN),)
 # Flames
 # ----------------------------------------------------------------------------
 
-def _candles(data) -> list:
-    """The wick of each candle that a light shows is lit and no sprite already burns on."""
+def burns(data, item) -> bool:
+    """Whether a placed object is a candle that a light or a flame sprite beside it shows is lit."""
+    if item.model.split('.')[0].upper() != CANDLE_MODEL:
+        return False
     sprites = [p for p, bank, image in data.flats if (bank, image) == CANDLE]
     lights = [p for color, p, _ in data.lights if max(color) > 0] + [o.position for o in data.objects if o.light[1]]
-    found = []
-    for item in [*data.statics, *data.objects]:
-        if item.model.split('.')[0].upper() == CANDLE_MODEL:
-            x, y, z = item.position
-            if any(math.dist(p, item.position) < CANDLE_LIT for p in lights) \
-                    and not any(math.dist(p, item.position) < CANDLE_LIT / 2 for p in sprites):
-                found.append((x, y - CANDLE_TOP, z))
-    return found
+    return any(math.dist(p, item.position) < reach
+               for reach, points in ((CANDLE_LIT, lights), (CANDLE_SPRITE, sprites)) for p in points)
+
+
+def lit_static(run, scene: str, palette: str) -> str:
+    """The STAT of the burning candle: the candle's own mesh, to which `write_lit_candles` gives its flame; made once."""
+    name = CANDLE_MODEL + LIT
+    if (palette, name) not in run.statics:
+        rel = run.stat_meshes[run.static_for(scene, palette, CANDLE_MODEL)]
+        burning = rel.replace('.nif', f'{LIT}.nif')
+        shutil.copyfile(run.meshes / rel.replace(chr(92), '/'), run.meshes / burning.replace(chr(92), '/'))
+        run.statics[palette, name] = run.static_record(palette, name, burning)
+    return run.statics[palette, name]
+
+
+def is_lit_candle(rel: str) -> bool:
+    """Whether a file is a burning candle's mesh, which is made from the plain one."""
+    return Path(rel).name.lower() == f'{CANDLE_MODEL}{LIT}.nif'.lower()
+
+
+def write_lit_candles(folder: Path) -> list:
+    """Beside each candle mesh of the converted `folder`, the burning one: that mesh with a flame; the paths written.
+
+    See: docs/commentary/tes4_export_redguard.md#relighting
+    """
+    meshes, made = Path(folder) / 'meshes' / 'redguard', []
+    for rel in sorted(output_files.files_under(meshes, f'{CANDLE_MODEL.lower()}.nif')):
+        path = meshes / rel.replace(chr(92), '/')
+        burning = path.with_stem(path.stem + LIT)
+        output_files.write_output(str(burning), with_flame(output_files.read_bytes(path)))
+        made.append(burning.relative_to(folder).as_posix())
+    return made
+
+
+def with_flame(raw: bytes) -> bytes:
+    """A candle's mesh with the node that Skyrim burns a candle flame at, on its wick."""
+    data = read_nif(raw)
+    root = data.roots[0]
+    node = NifFormat.BSValueNode()
+    node.name, node.flags, node.scale, node.value = b'AddOnNode%d' % FLAME_ADDON, NODE_FLAGS, 1.0, FLAME_ADDON
+    node.rotation.set_identity()
+    node.translation.z = CANDLE_TOP
+    root.add_child(node)
+    for extra in root.extra_data_list:
+        if isinstance(extra, NifFormat.BSXFlags):
+            extra.integer_data |= HAS_ADDON
+    return nif_bytes(data)
 
 
 def flame_points(data) -> list:
@@ -66,13 +116,16 @@ def flame_points(data) -> list:
     hearths = [p for kind, p in sprites if kind == HEARTH]
     out = [(kind, (p[0], p[1] + height[kind] / 2, p[2])) for kind, p in sprites
            if kind == HEARTH or not any(math.dist(p, h) < HEARTH_REACH for h in hearths)]
-    return out + [(CANDLE, p) for p in _candles(data)]
+    wicks = [item.position for item in [*data.statics, *data.objects] if burns(data, item)]
+    return out + [(CANDLE, (x, y - CANDLE_TOP, z)) for x, y, z in wicks]
 
 
 def place_flames(run, scene: str, site) -> None:
-    """Skyrim's fire effect at every flame of the scene."""
+    """Skyrim's fire effect at every flame of the scene but a candle's, which is part of its mesh."""
     looks = dict(FLAMES)
     for index, (kind, position) in enumerate(flame_points(run.library.scene(scene))):
+        if kind == CANDLE:
+            continue
         effect, scale, _ = looks[kind]
         run.out['REFR'].append((run.form_id(f'{scene}:flame:{index}'),
                                 ref_lines(f'Skyrim:{effect}', site, position) + [f'XSCL.Scale={scale}']))

@@ -1176,6 +1176,10 @@ colors but take Skyrim's effects. Every other scene keeps the plain conversion a
   flame then starts at the torch's tip, and a candle's 26 pixels on its wick. The hearth's is a unit per pixel,
   which stands its foot in the logs. Each becomes a Skyrim fire effect.
   A candle (CANDTOP1) with no sprite burns when a light stands within 64 units.
+- **A candle's flame is a node of its own mesh.** `write_lit_candles` writes `candtop1_lit.nif` beside each `candtop1.nif`
+  (Redguard's and the overhaul's): the same mesh with `AddOnNode49`, where Skyrim burns `MPSCandleFlame01`, on its wick.
+  The plain mesh stays for candles that are out (Gerrick's wares, the catacombs). Until 2026-12-26 Skyrim's
+  `TESTCandleFlame01` was placed on the wick: that model is a whole candle, 17 units tall, with the flame on top.
 - **Lamps:** 197 of ISLAND's 519 MPSL lights are repeated entries; each is placed once. The adding part's hue is
   lifted toward white, because a channel at 0 turns Skyrim's textures one flat color. Radius is a third of
   Redguard's range outdoors, half indoors. `TORCH` objects (kind 4) give an intensity and a radius and get a flickering light.

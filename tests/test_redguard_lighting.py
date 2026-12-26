@@ -3,6 +3,10 @@
 from types import SimpleNamespace
 
 from tes4_export.redguard_lighting import CANDLE, HEARTH, INDOORS, flame_points, lamp_color, lamp_radius
+from asset_convert.nif.nifcore import NifFormat
+from asset_convert.nif.render_shapes import nif_bytes
+from asset_convert.nif.sse_nif import read_nif
+from tes4_export.redguard_lighting import CANDLE_TOP, FLAME_ADDON, HAS_ADDON, with_flame
 from tes4_export.redguard_weather import PARTS, WEATHERS, look_lines
 from tes5_import.record_types.weather_template import recolor
 
@@ -42,6 +46,27 @@ def test_candle_burns_only_where_a_light_shows_it():
     light = _thing(position=(2075, -122, 2446), light=(0, 1500, 255, 120, 0))
     assert flame_points(_scene(objects=[candle, light])) == [(CANDLE, (2074, -96.0, 2443))]
     assert flame_points(_scene(objects=[candle])) == []
+
+
+def test_candle_by_a_flame_sprite_burns_once():
+    """A sprite on a candle's wick lights it, and its flame is the mesh's alone."""
+    candle = _thing('CANDTOP1.', (2189, -72, 2334))
+    assert flame_points(_scene(flats=[((2189, -88, 2334), *CANDLE)], objects=[candle])) == [(CANDLE, (2189, -81.0, 2334))]
+
+
+def test_with_flame_adds_only_the_flame_node():
+    """The burning candle is the candle's own mesh and one addon node at its wick."""
+    root, flags = NifFormat.BSFadeNode(), NifFormat.BSXFlags()
+    flags.name, flags.integer_data = b'BSX', 131
+    root.num_extra_data_list = 1
+    root.extra_data_list.update_size()
+    root.extra_data_list[0] = flags
+    data = NifFormat.Data(version=0x14020007, user_version=12, user_version_2=83)
+    data.roots = [root]
+    burning = read_nif(with_flame(nif_bytes(data))).roots[0]
+    node, = burning.children
+    assert (node.name, node.value, node.translation.z) == (b'AddOnNode49', FLAME_ADDON, CANDLE_TOP)
+    assert burning.extra_data_list[0].integer_data == 131 | HAS_ADDON
 
 
 def test_recolor_moves_hue_and_keeps_brightness():
