@@ -3,6 +3,7 @@
 import ast
 import os
 import shutil
+import subprocess
 import sys
 from pathlib import Path
 from types import SimpleNamespace
@@ -14,6 +15,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 from core.gui import runner
 from core.gui.session import Session
 from core.phase_info import PHASE_INFO
+from core.subprocess_flags import POPEN_FLAGS
 
 slint = pytest.importorskip("slint")
 
@@ -28,6 +30,18 @@ def test_the_interface_compiles():
 
     app = slint.load_file(UI_FILE).App()
     assert app.Ui.view == "choose" and app.Theme.mode in ("system", "dark", "light")
+
+
+def test_the_window_imports_no_scipy():
+    """Every GUI module loads without scipy, which only the converter's own steps need.
+
+    See: docs/commentary/core_gui.md#light-imports
+    """
+    root = Path(__file__).resolve().parents[1]
+    names = [f"core.gui.{p.stem}" for p in (root / "core" / "gui").glob("*.py") if p.stem != "__init__"]
+    code = f"import sys, {', '.join(names)}; print('scipy' in sys.modules)"
+    out = subprocess.run([sys.executable, "-c", code], cwd=root, capture_output=True, text=True, **POPEN_FLAGS)
+    assert out.stdout.strip() == "False", out.stdout + out.stderr
 
 
 def test_uncounted_work_waits_for_the_first_counted_jobs_only():

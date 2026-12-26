@@ -16,7 +16,7 @@ LOD_ROOTS = ('meshes/landscape/lod', 'textures/landscape/lod')
 
 
 def edid_keyed_lod_tiles(tiles: dict) -> Counter:
-    """{lowercase worldspace edid: tile count} from `tiles` (`names_under` of `LOD_ROOTS`)."""
+    """{lowercase worldspace edid: tile count} from `tiles` (`own_files` of `LOD_ROOTS`)."""
     return Counter(name.split('\\', 1)[0] for sub in LOD_ROOTS for name in sorted(tiles[sub]) if '\\' in name)
 
 

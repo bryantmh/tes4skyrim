@@ -26,7 +26,7 @@ from .morroblivion_magic import restored_magic, start_scripts
 from .morroblivion_pair_scripts import pair_scripts, swap_lines
 from .morroblivion_pairs import (find_pairs, holder_overrides, left_half,
                                  restored_placements, right_half, split_pairs)
-from .export_morrowind import morroblivion_exports
+from .morroblivion import morroblivion_exports
 from .morroblivion_texture_map import prove_map
 from .morrowind_armor import body_models_from
 from .morrowind_ids import BASE_TYPES, START_SCRIPTS_SIG, IdIndex

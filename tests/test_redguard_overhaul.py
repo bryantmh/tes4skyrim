@@ -13,6 +13,7 @@ import output_layout
 from core import release_assets
 from core.gui import redguard
 from tes4_export import redguard_overhaul as overhaul
+from tes4_export import redguard_pack as packs
 
 MEMBERS = {'a': {'meshes/redguard/island/palm.nif': b'island palm', 'meshes/redguard/island/gone.nif': b'gone',
                  'meshes/redguard/island/palm_actorzone.nif': b'palm twin'},
@@ -41,10 +42,10 @@ def pack(tmp_path, monkeypatch):
     for folder in ('island', 'redcave'):
         (models / folder).mkdir(parents=True)
         (models / folder / 'palm.nif').write_bytes(b'source')
-    monkeypatch.setattr(overhaul, 'PACK_PINS', pins)
+    monkeypatch.setattr(packs, 'PACK_PINS', pins)
     for made in MADE_FROM_SKYRIM:
         monkeypatch.setattr(overhaul, made, lambda *_, **__: [])
-    monkeypatch.setattr(overhaul, 'DATA_ROOT', tmp_path)
+    monkeypatch.setattr(packs, 'DATA_ROOT', tmp_path)
     monkeypatch.setattr(output_layout, 'LEDGER_EXPORT', tmp_path / 'ledger')
     monkeypatch.delenv(release_assets.NO_DOWNLOAD_ENV_VAR, raising=False)
     server = http.server.ThreadingHTTPServer(('127.0.0.1', 0), functools.partial(
@@ -73,8 +74,8 @@ def test_overhaul_downloads_and_goes_to_every_folder_holding_the_model(pack):
 
     A texture repeated from another pack lands too, the grass at the path the plugin names, and a twin the conversion makes.
     """
-    assert overhaul.owed_bytes()
-    assert choose(pack, overhaul.MODELS_OVERHAUL) and not overhaul.owed_bytes()
+    assert packs.owed_bytes()
+    assert choose(pack, overhaul.MODELS_OVERHAUL) and not packs.owed_bytes()
     assert files(pack) == {'meshes/redguard/island/palm.nif': b'island palm',
                            'meshes/redguard/redcave/palm.nif': b'island palm',
                            'meshes/redguard/island/palm_actorzone.nif': b'palm twin',
@@ -125,7 +126,7 @@ def test_a_pack_that_cannot_be_had_fails_the_step(pack, monkeypatch, capsys, bre
     assert not choose(pack, overhaul.MODELS_OVERHAUL)
     assert ('pack_a.zip' if break_it == 'off' else 'pack_b.zip') in capsys.readouterr().out
     kept = [] if break_it == 'off' else ['pack_a.zip']
-    assert not pack.mod.exists() and [path.name for path in overhaul.pack_path(overhaul.PACK_PINS[0]).parent.glob('*')] == kept
+    assert not pack.mod.exists() and [path.name for path in packs.pack_path(packs.PACK_PINS[0]).parent.glob('*')] == kept
 
 
 @pytest.mark.parametrize('before, index, owed', [(None, 0, False), (None, 1, True), ('vanilla', 1, True),
@@ -146,7 +147,7 @@ def test_a_newer_pack_owes_the_meshes_step_again(pack, monkeypatch, choice, repi
     """Only a user of the overhaul is asked to convert again, and only when the converter pins another pack."""
     choose(pack, overhaul.MODELS_OVERHAUL)
     if repinned:
-        overhaul.PACK_PINS[1].write_text(json.dumps({'release': 'r2', 'sha256': 'f' * 64, 'bytes': 10}))
+        packs.PACK_PINS[1].write_text(json.dumps({'release': 'r2', 'sha256': 'f' * 64, 'bytes': 10}))
     monkeypatch.setattr(redguard, 'forget_step', lambda step, plugins: len(plugins))
     session = SimpleNamespace(cfg={overhaul.MODELS_KEY: choice}, out_root=lambda: pack.out)
     assert redguard.owe_new_pack(session) == owed
@@ -157,6 +158,6 @@ def test_a_family_stays_in_one_part_and_the_parts_share_the_load():
     names = [f'textures/redguard/family{n}/{page}.dds' for n in range(40) for page in range(3)]
     by_family = {}
     for name in names:
-        by_family.setdefault(name.split('/')[2], set()).add(overhaul.part_of(name))
+        by_family.setdefault(name.split('/')[2], set()).add(packs.part_of(name))
     assert all(len(parts) == 1 for parts in by_family.values())
-    assert set().union(*by_family.values()) == set(overhaul.PARTS)
+    assert set().union(*by_family.values()) == set(packs.PARTS)

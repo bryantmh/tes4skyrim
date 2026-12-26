@@ -194,10 +194,11 @@ _FILE_COMPRESS = 0x40000000
 _EXT_HASH_BITS = {'.kf': 0x80, '.nif': 0x8000, '.dds': 0x8080, '.wav': 0x80000000}
 
 
-def read_bsa_directory(fh):
+def read_bsa_directory(fh, under: tuple = ()):
     """Parse the directory of an open TES4/FO3/Skyrim LE/SE BSA (v103/104/105).
 
-    Returns (version, archive_flags, [(path, size, offset, compressed)]).
+    Returns (version, archive_flags, [(path, size, offset, compressed)]), of the
+    folders `under` alone (lowercase, each ending in a backslash) when given.
     Folder records are 24 bytes in v105 (64-bit offset) and 16 before it; file
     records are 16 in every version (xEdit wbBSArchive.pas).
     """
@@ -211,13 +212,19 @@ def read_bsa_directory(fh):
     records = []
     for count in counts:
         folder = fh.read(fh.read(1)[0]).rstrip(b'\x00').decode('latin-1')
-        records += [(folder, *struct.unpack('<8xII', fh.read(16))) for _ in range(count)]
+        table = fh.read(16 * count)
+        if under and not (folder.lower().replace('/', '\\') + '\\').startswith(under):
+            records += [None] * count
+            continue
+        records += [(folder, size, offset) for size, offset in struct.iter_unpack('<8xII', table)]
+    if under and not any(records):
+        return version, flags, []
     names = fh.read(names_len).decode('latin-1').split('\x00')
     default = bool(flags & _ARCH_COMPRESS)
     return version, flags, [
         ('\\'.join(filter(None, (folder, name))), size & ~_FILE_COMPRESS, offset,
          default ^ bool(size & _FILE_COMPRESS))
-        for (folder, size, offset), name in zip(records, names)]
+        for (folder, size, offset), name in ((r, n) for r, n in zip(records, names) if r)]
 
 
 class BsaHashIndex:
@@ -409,13 +416,16 @@ _CHUNK_FILES = 1500
 _POOL_MIN_BYTES = 16 * 1024 * 1024
 
 
-def list_entries(bsa_path):
-    """(codec, embedded names, [(path, size, offset, compressed)]) for a BSA of any generation."""
+def list_entries(bsa_path, under: tuple = ()):
+    """(codec, embedded names, [(path, size, offset, compressed)]) for a BSA of any generation.
+
+    `under` lets the reader skip every other folder (`read_bsa_directory`); a Morrowind table is always whole.
+    """
     if is_morrowind_bsa(bsa_path):
         table = read_morrowind_table(bsa_path)
         return 'zlib', False, [(name, size, start, False) for name, start, size in table]
     with open(bsa_path, 'rb') as fh:
-        version, flags, entries = read_bsa_directory(fh)
+        version, flags, entries = read_bsa_directory(fh, under)
     return ('lz4' if version >= 105 else 'zlib',
             bool(version >= 104 and flags & _ARCH_EMBED_NAME), entries)
 

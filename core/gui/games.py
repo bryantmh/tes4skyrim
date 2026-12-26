@@ -23,10 +23,9 @@ from core import gauntlet_option
 from core.collision_options import OBLIVION_PLUGINS
 from core.gui import eta, mods, remaster
 from core.gui.config import EXPORT_DIR, STEPS, load_config, scan_plugins
+from core.redguard_options import REDGUARD_NAME, SOURCE_KEY as REDGUARD_KEY
 from output_layout import record_dir, FINISHED_DIR_NAME, asset_root, paths
 from source_paths import find_game_path, installed_game_dirs
-from tes4_export.export_redguard import CONFIG_KEY as REDGUARD_KEY
-from tes4_export.export_redguard import REDGUARD_NAME
 from tes4_export.redguard_media import open_redguard
 from tes4_export.tes3_reader import is_tes3
 
@@ -218,8 +217,8 @@ def _asset_folders(plugin: str) -> set:
         folders |= _archive_folders(bsa)
     if source_registry.get(EXPORT_DIR, plugin):
         root = Path(source_registry.asset_root(EXPORT_DIR, plugin))
-        folders |= {sub.replace("/", "\\") for sub in ("trees", "meshes/creatures", "sound", "music")
-                    if source_files.is_dir(root / sub)}
+        found = source_files.own_files(root, ("trees", "meshes/creatures", "sound", "music"))
+        folders |= {sub.replace("/", "\\") for sub, files in found.items() if files or (root / sub).is_dir()}
     return folders
 
 

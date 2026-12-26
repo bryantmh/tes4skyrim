@@ -18,6 +18,7 @@ from pathlib import Path
 from asset_convert.sources.source_registry import asset_root, record_dir
 from asset_convert.sources.source_view import GENERATED
 from core.plugin_masters import REDGUARD_SOURCE
+from core.redguard_options import REDGUARD_NAME, SOURCE_KEY
 
 from .derived_formids import derive_unique
 from .export_morrowind import write_export, write_header
@@ -62,9 +63,6 @@ from .redguard_trade import export_trade
 from .redguard_water import dry_model
 from .redguard_world import Site, export_world, ref_lines
 
-REDGUARD_NAME = 'Redguard.esm'
-#: conversion_config.json key: the Redguard install folder, or its install disc (.cue, .bin or DATA1.CAB).
-CONFIG_KEY = 'redguardSource'
 #: A FormID written in an id's key: its master byte, then the record's own six digits.
 FORM_ID = re.compile(r'\b[0-9A-F]{2}([0-9A-F]{6})\b')
 #: MPOB kind of a local light, which carries its own radius and signed color.
@@ -308,15 +306,15 @@ def _open_run(files, config: dict, export_dir: str, assets: Path) -> RedguardExp
     """A new export run over `files`, with its music read from the play disc."""
     run = RedguardExport(RedguardLibrary(files, load_treble(config, record_dir(export_dir, REDGUARD_NAME))),
                          assets, *open_oblivion(config, export_dir))
-    run.music = PlaceMusic(run, config[CONFIG_KEY], assets)
+    run.music = PlaceMusic(run, config[SOURCE_KEY], assets)
     return run
 
 
 def run_redguard_export(export_dir: str, config: dict) -> bool:
-    """Export Redguard from `config[CONFIG_KEY]`; False (with the reason printed) on failure."""
-    source = config.get(CONFIG_KEY)
+    """Export Redguard from `config[SOURCE_KEY]`; False (with the reason printed) on failure."""
+    source = config.get(SOURCE_KEY)
     if not source or not Path(source).exists():
-        print(f'[{REDGUARD_NAME}] ERROR: set "{CONFIG_KEY}" in conversion_config.json to the Redguard '
+        print(f'[{REDGUARD_NAME}] ERROR: set "{SOURCE_KEY}" in conversion_config.json to the Redguard '
               f'install folder or install disc (.cue); got {source!r}')
         return False
     assets = asset_root(export_dir, REDGUARD_NAME) / GENERATED

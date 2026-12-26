@@ -20,9 +20,8 @@ from core.chargen_source import CHARGEN_SOURCE_KEY, candidates, chosen_source
 from core.python_cmd import python_cmd
 from core.gui.config import EXPORT_DIR, REPO_ROOT
 from core.plugin_masters import get_masters_from_binary
-from tes4_export.morroblivion import MORROBLIVION_PREFIX
-from tes4_export.export_morrowind import (MORROWIND_SOURCE_KEY, SOURCE_HYBRID, SOURCE_MORROBLIVION,
-                                          SOURCE_VANILLA, morroblivion_exports)
+from core.morrowind_options import MORROWIND_SOURCE_KEY, SOURCE_HYBRID, SOURCE_MORROBLIVION, SOURCE_VANILLA
+from tes4_export.morroblivion import MORROBLIVION_PREFIX, morroblivion_exports
 from version import forget_step
 from tes4_export.morrowind_patch import PATCH_NAME, PATCH_SOURCES, patch_exists, source_dir, source_paths
 

@@ -18,7 +18,7 @@ from asset_convert.lod.bake_record import BAKE_RECORD_NAME
 from asset_convert.remaster.install import MOD_NAMES as REMASTERED_ITEMS
 from asset_convert.sources.hybrid_assets import MOD_NAME as HYBRID_MOD
 from asset_convert.sources.stage_stamp import STAMP_NAME
-from tes4_export.redguard_overhaul import MOD_NAME as REDGUARD_OVERHAUL
+from tes4_export.redguard_pack import MOD_NAME as REDGUARD_OVERHAUL
 
 from output_layout import FINISHED_DIR_NAME, SUMMARY_NAME, finished_dir, ledger_file, write_mod_zip
 

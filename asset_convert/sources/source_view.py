@@ -18,6 +18,7 @@ See: docs/plans/source_view.md
 """
 
 import atexit
+import functools
 import hashlib
 import json
 import multiprocessing
@@ -63,9 +64,27 @@ ARCHIVES_ONLY_ENV = 'TES_SOURCE_ARCHIVES_ONLY'
 def archive_members(bsa, names=None, under: tuple = ()) -> dict:
     """{key: Member} for every entry of one archive of any generation; each stored name goes into `names`.
 
-    `under` keeps only the keys starting with one of its folders.
+    `under` keeps only the keys starting with one of its folders, and that listing is kept while the archive stays as it is.
     """
-    codec, embedded, entries = list_entries(Path(bsa))
+    if not under:
+        return _read_members(bsa, names, ())
+    stat = os.stat(bsa)
+    members, spelled = _members_under(str(bsa), stat.st_size, stat.st_mtime_ns, under)
+    if names is not None:
+        names.update(spelled)
+    return dict(members)
+
+
+@functools.lru_cache(maxsize=None)
+def _members_under(bsa: str, _size: int, _mtime: int, under: tuple) -> tuple:
+    """(members, names) of `archive_members` for one archive of this size and time."""
+    names = {}
+    return _read_members(bsa, names, under), names
+
+
+def _read_members(bsa, names, under: tuple) -> dict:
+    """`archive_members` read from the archive itself."""
+    codec, embedded, entries = list_entries(Path(bsa), under)
     version = 0 if is_morrowind_bsa(bsa) else (105 if codec == 'lz4' else 104)
     members = {}
     for path, size, offset, compressed in entries:
@@ -348,7 +367,11 @@ def own_sources(plugin: str, data_dir, export_dir, names=None, replaced=None, un
     if loose is None:
         loose = _loose_owned(plugin, data_dir, export_dir, own)
         write_owned(rec_dir, loose)
-    index = loose_assets.index_under(data_dir, under) if under else loose_assets.loose_index(data_dir)
+    if under:
+        loose = {key for key in loose if key.startswith(under)}
+        index = loose_assets.index_under(data_dir, under) if loose else {}
+    else:
+        index = loose_assets.loose_index(data_dir)
     for key in loose & index.keys():
         if key in own:
             replaced[key] = own[key]
@@ -587,12 +610,12 @@ def _own_layers(export_dir, plugin: str, names: dict, replaced: dict, under: tup
     return own
 
 
-def owned_under(export_dir, plugin: str, under: tuple) -> set:
-    """The keys `plugin` owns under the folders `under` (each ending in a backslash), without building its view.
+def owned_under(export_dir, plugin: str, under: tuple) -> dict:
+    """{key: source} of what `plugin` owns under the folders `under`, without building its view.
 
     See: docs/plans/source_view.md#listing-a-few-folders
     """
-    return {key for key in _own_layers(export_dir, plugin, {}, {}, under) if key.startswith(under)}
+    return {key: src for key, src in _own_layers(export_dir, plugin, {}, {}, under).items() if key.startswith(under)}
 
 
 def view_for(export_dir, plugin: str) -> SourceView:

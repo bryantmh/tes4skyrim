@@ -272,22 +272,23 @@ def files_under(directory, suffix: str = '') -> dict:
     return dict(found.values())
 
 
-def names_under(asset_dir, folders: tuple) -> dict:
-    """{folder: {lowercase path below it}} of every file under each of `folders` (forward-slash) of `asset_dir`.
+def own_files(asset_dir, folders: tuple) -> dict:
+    """{folder: {lowercase path below it: source}} of every file under each of `folders` (forward-slash) of `asset_dir`.
 
     What `files_under` lists for each, read without building the plugins' views.
     See: docs/plans/source_view.md#listing-a-few-folders
     """
     leads = {folder: folder.replace('/', '\\') + '\\' for folder in folders}
     root = _split_dir(os.path.abspath(os.path.join(str(asset_dir), folders[0])))[0]
-    keys = set()
+    owned = {}
     for rec in record_dirs_for_assets(root) if root else ():
-        keys |= source_view.owned_under(os.path.dirname(root), plugin_of(rec), tuple(leads.values()))
-    found = {folder: {k[len(lead):] for k in keys if k.startswith(lead)} for folder, lead in leads.items()}
+        owned |= source_view.owned_under(os.path.dirname(root), plugin_of(rec), tuple(leads.values()))
+    found = {folder: {k[len(lead):]: src for k, src in owned.items() if k.startswith(lead)} for folder, lead in leads.items()}
     for folder, names in found.items():
         base = os.path.join(str(asset_dir), folder)
         for path, _dirs, files in os.walk(base):
-            names.update(asset_refs.normalize(os.path.relpath(os.path.join(path, name), base)) for name in files)
+            below = os.path.relpath(path, base) if path != base else ''
+            names.update((asset_refs.normalize(os.path.join(below, name)), os.path.join(path, name)) for name in files)
     return found
 
 

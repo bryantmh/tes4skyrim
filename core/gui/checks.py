@@ -20,7 +20,7 @@ from core.subprocess_flags import POPEN_FLAGS
 from core.setup_check import (ADDRESS_LIBRARY_URL, CK_URL, ENGINE_FIXES_URL, ESL_SUPPORT, SKSE_URL,
                               address_library_name, esl_support, exe_version)
 from papyrus_compile import find_skse_source_scripts
-from tes4_export.export_morrowind import MORROWIND_SOURCE_KEY
+from core.morrowind_options import MORROWIND_SOURCE_KEY
 
 #: The SDK installer itself, its size, and xWMAEncode's path inside it (as TES Auto-Convert.cmd).
 DXSDK_DOWNLOAD = ("https://download.microsoft.com/download/A/E/7/AE743F1F-632B-4809-87A9-AA1BB3458E31/"

@@ -33,7 +33,7 @@ import numpy as np
 from asset_convert.sources import output_files
 from asset_convert.texture import parallax, spec_mask
 
-from tes4_export.redguard_overhaul import MOD_NAME as REDGUARD_OVERHAUL
+from tes4_export.redguard_pack import MOD_NAME as REDGUARD_OVERHAUL
 from tes5_import.record_types.common import landscape_texture_path
 
 # Specular mask value written into the new alpha channel.  Oblivion DXT5

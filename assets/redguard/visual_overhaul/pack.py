@@ -15,7 +15,8 @@ SOURCE = Path(__file__).resolve().parent
 sys.path[:0] = [str(SOURCE.parents[2]), str(SOURCE)]
 
 from overhaul_build import OUTPUT
-from tes4_export.redguard_overhaul import PACK_PINS, REPEATS, pack_path, part_of, write_record
+from tes4_export.redguard_overhaul import REPEATS
+from tes4_export.redguard_pack import PACK_PINS, pack_path, part_of, write_record
 from tes4_export.redguard_performers import GRAPH_FOLDER, PERFORMERS, without_borrowed, write_performers
 from tes4_export.redguard_swaps import is_swap, write_swaps
 from tes4_export.redguard_wardrobe import FOLDER as WORN, as_packed

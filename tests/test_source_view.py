@@ -177,7 +177,7 @@ def test_pointers_and_generated_files_read_through_the_view(tmp_path):
     source_files.forget()
 
 
-def test_names_under_lists_every_layer_without_building_a_view(tmp_path):
+def test_own_files_lists_every_layer_without_building_a_view(tmp_path):
     """Archived, owned loose, aliased, generated and real files under the folder; nobody's loose file and others not."""
     data, export = _registered(tmp_path)
     rec = export / 'Mod.esm'
@@ -188,9 +188,11 @@ def test_names_under_lists_every_layer_without_building_a_view(tmp_path):
         path.parent.mkdir(parents=True)
         path.write_bytes(b'made')
     source_files.forget()
-    got = source_files.names_under(rec, ('meshes', 'textures'))
+    listed = source_files.own_files(rec, ('meshes', 'textures'))
+    got = {folder: set(files) for folder, files in listed.items()}
     assert source_view.SNAPSHOT_ENV not in os.environ
     assert got == {'meshes': {'a.nif', 'b.nif', 'c.nif', 'x.nif', 'r.nif', 'sub' + BS + 'g.nif'}, 'textures': set()}
+    assert source_files.read_source(listed['meshes']['b.nif']) == b'archived b'
     assert got['meshes'] == {name.lower() for name in source_files.files_under(rec / 'meshes')}
     source_files.forget()
 

@@ -43,9 +43,11 @@ from tes4_export.morroblivion_companion import export_companion
 from tes4_export.morrowind_patch import (
     PATCH_NAME, register_source as register_patch_source, stage_pair_scripts)
 from tes4_export.morrowind_patch_build import run_patch_export
-from tes4_export.export_redguard import CONFIG_KEY as REDGUARD_SOURCE, REDGUARD_NAME, run_redguard_export
+from core.redguard_options import REDGUARD_NAME, SOURCE_KEY as REDGUARD_SOURCE
+from tes4_export.export_redguard import run_redguard_export
 from tes4_export.redguard_oblivion import redguard_masters
-from tes4_export.redguard_overhaul import MOD_NAME as REDGUARD_OVERHAUL, add_files, apply_models, read_record
+from tes4_export.redguard_overhaul import apply_models
+from tes4_export.redguard_pack import MOD_NAME as REDGUARD_OVERHAUL, add_files, read_record
 from tes4_export.redguard_overhaul_plugin import PLUGIN as OVERHAUL_PLUGIN
 from core.plugin_masters import (is_redguard_export, binary_master_chain, get_masters_from_binary,
                                  is_master_export, masters_first,

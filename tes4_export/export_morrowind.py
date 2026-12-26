@@ -18,11 +18,12 @@ import time
 from collections import Counter
 
 from output_layout import assets_for, record_dir
+from core.morrowind_options import (MORROWIND_SOURCE_KEY, SOURCE_HYBRID, SOURCE_MORROBLIVION, SOURCE_VANILLA,
+                                    VANILLA_MASTERS)
 from core.plugin_masters import masters_from_export_header
 from asset_convert.sources import asset_refs
 
-from .morroblivion import (MORROBLIVION_PREFIX, MorroblivionModels,
-                           remap_vanilla_models)
+from .morroblivion import MORROBLIVION_PREFIX, MorroblivionModels, morroblivion_exports, remap_vanilla_models
 from .morrowind_patch import PATCH_NAME, blacklisted_bases, patch_probes
 from .morroblivion_hybrid import VANILLA_PLUGINS, apply_hybrid, owner_roots, remove_copies
 from .morroblivion_markers import copied_markers, read_markers
@@ -75,15 +76,6 @@ EXPORTERS = {**MORROWIND_ITEM_EXPORTERS, **MORROWIND_ACTOR_EXPORTERS,
 
 #: TES3 allocates this many magic effect indices.
 _MAGIC_EFFECT_COUNT = 143
-
-#: conversion_config.json key choosing which converted plugins a Morrowind mod borrows from.
-MORROWIND_SOURCE_KEY = 'morrowindSource'
-SOURCE_VANILLA = 'vanilla'
-SOURCE_MORROBLIVION = 'morroblivion'
-SOURCE_HYBRID = 'hybrid'
-
-#: The vanilla ESMs Morroblivion replaces wholesale.
-VANILLA_MASTERS = ('morrowind.esm', 'tribunal.esm', 'bloodmoon.esm')
 
 #: SkyrimClimate (0x812), the climate vanilla Tamriel itself uses.
 _SKYRIM_CLIMATE = '00000812'
@@ -565,16 +557,6 @@ def morroblivion_allowed(plugin: str, source_path: str) -> bool:
     """
     return (plugin.lower() not in VANILLA_MASTERS
             and bool(read_masters(source_path)))
-
-
-def morroblivion_exports(export_dir: str) -> list:
-    """Every converted Morroblivion plugin, the ESM ahead of its patches."""
-    if not os.path.isdir(export_dir):
-        return []
-    names = [n for n in os.listdir(export_dir)
-             if n.lower().startswith(MORROBLIVION_PREFIX)]
-    return sorted(names, key=lambda n: (not n.lower().endswith('.esm'),
-                                        n.lower()))
 
 
 def export_plugin(source_path: str, export_dir: str, masters=(), hybrid: bool = False) -> dict:

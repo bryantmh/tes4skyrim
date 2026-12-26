@@ -330,8 +330,8 @@ def lod_capable_worldspaces(export_dir: Path, out_root: Path = None,
     # assets that would have told us were deleted", because the two look
     # identical from here and only one of them is the user's problem.
     _assets = assets_for(export_dir)
-    if not (any((_assets / d).is_dir() for d in FORMID_LOD_DIRS)
-            or any(source_files.names_under(_assets, FORMID_LOD_DIRS).values())):
+    listed = source_files.own_files(_assets, LOD_DIRS)
+    if not any(listed[d] or (_assets / d).is_dir() for d in FORMID_LOD_DIRS):
         return [], (f"{name}: the export has no landscape-LOD folders. If you "
                     f"deleted them, re-run the Export step "
                     f"(convert.py -f {name} --export-only); otherwise this "
@@ -383,6 +383,8 @@ def world_renames(export_dir) -> dict:
 
 #: Oblivion's LOD folders, their files keyed by the worldspace's decimal FormID.
 FORMID_LOD_DIRS = ('meshes/landscape/lod', 'textures/landscapelod/generated')
+#: Every folder a source game ships LOD in, listed together.
+LOD_DIRS = tuple(dict.fromkeys(FORMID_LOD_DIRS + LOD_ROOTS))
 
 
 def shipped_lod_worldspaces(export_dir: Path):
@@ -410,7 +412,7 @@ def shipped_lod_worldspaces(export_dir: Path):
     # 1. Collect decimal FormID prefixes from shipped LOD assets.
     from collections import Counter
     counts = Counter()
-    tiles = source_files.names_under(export_dir, tuple(dict.fromkeys(FORMID_LOD_DIRS + LOD_ROOTS)))
+    tiles = source_files.own_files(export_dir, LOD_DIRS)
     for sub in FORMID_LOD_DIRS:
         for name in sorted({path.split('\\', 1)[0] for path in tiles[sub]}):
             head = name.split('.', 1)[0]

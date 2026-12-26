@@ -526,7 +526,7 @@ class ChooseView:
 
     def _apply_mode(self, key: str, rebuild: bool) -> None:
         """Save the mode; Morroblivion builds its patch when missing or asked to."""
-        from tes4_export.export_morrowind import MORROWIND_SOURCE_KEY
+        from core.morrowind_options import MORROWIND_SOURCE_KEY
 
         self.ctx.session.save(MORROWIND_SOURCE_KEY, key)
         self.ctx.session.save(morrowind.MODE_ASKED_KEY, True)

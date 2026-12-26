@@ -254,7 +254,7 @@ Consequences:
   have children", every Nehrim mesh failed): `convert._run_phase` builds the
   plugin's view before each step in `SOURCE_STEPS`, and `_corrupt_keys` checks
   serially inside a pool worker.
-- <a id="listing-a-few-folders"></a>**Listing a few folders needs no view.** `source_files.names_under`
+- <a id="listing-a-few-folders"></a>**Listing a few folders needs no view.** `source_files.own_files`
   names what every layer holds under the folders asked for: each archive table filtered, only those loose
   folders walked. The GUI's Shared mods read asks for four LOD folders of all 43 plugins. Through full views
   that took 64 s cold: every asset of every plugin was indexed, and each new view rewrote the snapshot of all

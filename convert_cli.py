@@ -8,10 +8,10 @@ import argparse
 from asset_convert.remaster import install as remaster
 from core import gauntlet_option
 from core.collision_options import OBLIVION_PLUGINS
+from core.morrowind_options import MORROWIND_SOURCE_KEY, SOURCE_HYBRID, SOURCE_MORROBLIVION, SOURCE_VANILLA
 from core.navmesh_options import DEFAULT_GENERATOR, GENERATORS
-from tes4_export import redguard_overhaul, text_encoding
-from tes4_export.export_morrowind import (MORROWIND_SOURCE_KEY, SOURCE_HYBRID,
-                                          SOURCE_MORROBLIVION, SOURCE_VANILLA)
+from core.redguard_options import MODELS_KEY, MODELS_OVERHAUL, MODELS_VANILLA
+from tes4_export import text_encoding
 
 #: Pipeline steps in run order, with the `--*-only` flag that selects each alone.
 STEP_FLAGS = (
@@ -114,7 +114,7 @@ def apply_config_overrides(args, config: dict) -> None:
         confirm_mode_change(args, config)
         config[MORROWIND_SOURCE_KEY] = args.morrowind_source
     if args.redguard_models:
-        config[redguard_overhaul.MODELS_KEY] = args.redguard_models
+        config[MODELS_KEY] = args.redguard_models
     if args.split_gauntlets is not None:
         config[gauntlet_option.CONFIG_KEY] = args.split_gauntlets
     if args.split_skyrim_gauntlets is not None:
@@ -182,7 +182,7 @@ def _add_run_args(parser) -> None:
     parser.add_argument("--confirm-mode-change", action="store_true",
                         help="Answer yes to the --morrowind-source confirmation.")
     parser.add_argument("--redguard-models",
-                        choices=(redguard_overhaul.MODELS_VANILLA, redguard_overhaul.MODELS_OVERHAUL),
+                        choices=(MODELS_VANILLA, MODELS_OVERHAUL),
                         help="Redguard's own models or the visual overhaul's (downloaded), for this run only, "
                              "instead of the choice made in the window.")
     parser.add_argument("--split-gauntlets", action=argparse.BooleanOptionalAction, default=None,

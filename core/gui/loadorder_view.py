@@ -83,10 +83,8 @@ class LoadOrderView:
 
         def _read():
             """Which actions are current, the LOD choice, and each worldspace's plugins and staleness."""
-            current = {}
-            for _k, actions, *_r in ITEMS + EXTRAS:
-                for action in actions:
-                    current[action] = runner.global_is_current(session, action, stamps)
+            current = {key: all([runner.global_is_current(session, a, stamps) for a in actions])
+                       for key, actions, *_r in ITEMS + EXTRAS if key not in ("lod", "journal")}
             built = (session.out_root() / journal.MOD_NAME).is_dir()
             pick = loadorder.LodPick(session)
             return current, built, pick, loadorder.world_rows(session, pick)
@@ -100,9 +98,7 @@ class LoadOrderView:
         current, journal_built, self.lod, self.world_rows = got
         if self.ctx.session.selection.lod_order:
             self.ctx.session.selection.lod_plugins[:] = self.lod.checked()
-        self.status = {key: (journal_built if key == "journal" else all(current[a] for a in actions))
-                       for key, actions, *_r in ITEMS + EXTRAS}
-        self.status["lod"] = not any(stale for *_r, stale in self.world_rows)
+        self.status = {**current, "journal": journal_built, "lod": not any(stale for *_r, stale in self.world_rows)}
         self.paint()
 
     def ticked_worlds(self) -> list:

@@ -3,9 +3,8 @@
 Its names match `core.gui.morrowind`'s, so the Choose screen asks either question the same way.
 See: docs/commentary/core_gui.md#redguard-models
 """
-from tes4_export.export_redguard import REDGUARD_NAME
-from tes4_export.redguard_overhaul import (MOD_NAME, MODELS_KEY, MODELS_OVERHAUL, MODELS_VANILLA, PACK_PINS, is_current,
-                                           may_download, owed_bytes, pack_path)
+from core.redguard_options import MODELS_KEY, MODELS_OVERHAUL, MODELS_VANILLA, REDGUARD_NAME
+from tes4_export.redguard_pack import MOD_NAME, PACK_PINS, is_current, may_download, owed_bytes, pack_path
 from tes4_export.redguard_oblivion import CREATURES_KEY, OBLIVION, oblivion_ready, redguard_masters
 from core.gui.config import EXPORT_DIR
 from core.plugin_masters import masters_from_export_header

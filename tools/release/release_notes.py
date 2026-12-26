@@ -210,8 +210,16 @@ def _release_tags(tags: list[str]) -> list[str]:
     return sorted((t for t in tags if re.fullmatch(r"\d+\.\d{2,3}", t)), key=_tag_key)
 
 
+@functools.lru_cache(maxsize=1)
+def _unreleased() -> tuple:
+    """The full hash of every commit on a branch that no numbered tag holds, asked of git once per run."""
+    return tuple(_run(["rev-list", "--branches", "HEAD", "--not", "--tags=[0-9]*"]).split())
+
+
 def first_release_containing(sha: str) -> str | None:
     """The oldest release tag whose commit includes `sha`; None when no release does yet."""
+    if any(full.startswith(sha) for full in _unreleased()):
+        return None
     found = _release_tags(_run(["tag", "--contains", sha]).split())
     return found[0] if found else None
 

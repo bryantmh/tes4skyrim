@@ -22,7 +22,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from core.release_assets import CACHE_REPO, file_sha256
 from core.subprocess_flags import POPEN_FLAGS
 from output_layout import REPO_ROOT
-from tes4_export.redguard_overhaul import PARTS
+from tes4_export.redguard_pack import PARTS
 
 #: The size every release file must stay under (GitHub).
 FILE_LIMIT = 2 << 30

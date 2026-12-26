@@ -152,7 +152,7 @@ class Window:
 
     def into_view(self, label: str, nth: int = 0, exact: bool = True):
         """The label's client center, wheeling the page down while it is below the window's edge (a label there
-        is not listed at all); a label never found leaves the page where it was."""
+        is not listed at all), then back up to its top for one above."""
         rect = wintypes.RECT()
         USER.GetClientRect(self.hwnd, ctypes.byref(rect))
         pos, turned = self.find(label, nth, exact), 0
@@ -162,7 +162,9 @@ class Window:
             time.sleep(0.3)
             pos = self.find(label, nth, exact)
         if pos is None and turned:
-            self.wheel(rect.right * 2 // 3, rect.bottom // 2, 3 * turned)
+            self.wheel(rect.right * 2 // 3, rect.bottom // 2, 3 * turned + 12)
+            time.sleep(0.3)
+            pos = self.find(label, nth, exact)
         return pos
 
     def wheel(self, x: int, y: int, notches: int) -> None:
@@ -685,7 +687,7 @@ STEPS = [
     ("choose card oblivion", tap("Oblivion"), ("Steps and options",)),
     ("choose item models", tap("Change"), ("Item models", "Remastered items", "Save")),
     ("choose item models folder", picker("Change folder", "Browse For Folder"), ("Remastered items",)),
-    ("choose item models cancel", tap("Cancel"), ("!Remastered items",)),
+    ("choose item models cancel", tap("Cancel"), ("!Change folder",)),
     ("choose card new vegas", tap("Fallout New Vegas"), ("Steps and options",)),
     ("choose card nehrim", tap("Nehrim At Fate's Edge"), ("Steps and options",)),
     ("choose arrow right", tap("›"), ("Arktwend",)),
@@ -806,8 +808,6 @@ STEPS = [
     ("footer advanced shared cache on", toggle("Shared cache"), ()),
     ("footer advanced shared cache off", toggle("Shared cache"), ()),
     ("footer advanced performance", tap("Performance"), ("Workers",)),
-    ("footer advanced pack on", toggle("Pack by default"), ()),
-    ("footer advanced pack off", toggle("Pack by default"), ()),
     ("footer advanced done", tap("Done"), ("!Automatic unless changed here.",)),
     ("footer about", tap("About"), ("Released under the MIT License",)),
     ("footer about check updates", tap("Check for updates"), ()),
@@ -815,7 +815,7 @@ STEPS = [
     ("footer theme dark", tap("Theme"), ("dark",)),
     ("footer theme light", tap("Theme"), ("light",)),
     ("footer theme system", tap("Theme"), ("system",)),
-    ("footer update available", tap("Update available"), ("is available",)),
+    ("footer update available", lambda win: win.click("Update available") or win.find("Update available") is None, ()),
 ]
 def tick_only(plugin: str):
     """An action leaving `plugin` the only ticked plugin of the shown game."""

@@ -160,8 +160,24 @@ Measured again 2026-12-26 with 40 converted plugins, Shared mods was still blank
 window waited out `STARTUP_WAIT`; it is now filled in when the window shows, about 6 s after launch. The LOD
 scan built every plugin's whole source view (now [four folders](../plans/source_view.md#listing-a-few-folders):
 64 s to 2 s).
+Cut again the same day, 4.8 s to 2.35 s in a fresh process: [no exporter is imported](#light-imports); an
+unreleased commit is told from one `git rev-list` (19 `git tag --contains`, 1.4 s, since "no release yet" is
+never saved); an archive's table skips the folders not asked for, and is listed once however many plugins share
+it; loose LOD folders are walked only for a plugin owning a file there; the LOD stamp nobody read is gone. A
+shorter thread switch interval was tried and gained nothing repeatable.
+The estimate now runs just after the window shows and slows what is clicked meanwhile, so it was cut too: a
+tighter record walk (Oblivion.esm 0.92 s to 0.66 s) and an added mod's files listed without its masters' views
+(nine mods 7.6 s to 2.2 s). The menu preview opened at once draws in 4.4 s, against 7.3 s before those two.
 `script_convert/__init__.py` re-exports nothing, so importing one light submodule no longer loads the
 converter.
+
+#### <a id="light-imports"></a>The window imports no exporter
+
+Choose and Install imported `export_redguard`, `redguard_overhaul` and `export_morrowind` for a plugin name, a
+config key or the overhaul's pack size, and those import the whole mesh and audio converter: scipy's signal,
+stats, sparse and spatial, 1.2 s of a 1.8 s window build (2026-12-26). The names live in
+`core/redguard_options.py` and `core/morrowind_options.py`, the packs in `tes4_export/redguard_pack.py`.
+`tests/test_gui_window.py` fails when any GUI module brings scipy back.
 
 ## <a id="session"></a>Settings and the current choices
 

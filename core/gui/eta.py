@@ -25,11 +25,11 @@ from asset_convert.sources.bsa_extract_morrowind import is_morrowind_bsa, read_i
 from convert_cli import PACKED_OUTPUT_STEPS
 from core.gui.config import EXPORT_DIR, load_config
 from core.gui.eta_fit import CACHED, MODEL
+from core.morrowind_options import MORROWIND_SOURCE_KEY, SOURCE_HYBRID, VANILLA_MASTERS
 from core.phase_info import PHASE_INFO
 from core.plugin_masters import get_masters_from_binary
 from core.worldspace_names import converted_worldspace_edid
 from output_layout import DATA_ROOT
-from tes4_export.export_morrowind import MORROWIND_SOURCE_KEY, SOURCE_HYBRID, VANILLA_MASTERS
 from tes4_export.morrowind_grass import GRASS_MODEL_PREFIX
 from tools.navmesh import navmesh_cache
 
@@ -138,31 +138,30 @@ def _tes4_records(fh, size: int, header: int) -> Counter:
 
     Walks into every group, since pathgrids sit inside the cell groups.
     """
-    out, pos, top_end, label, world = Counter(), 0, 0, "", ""
+    out, seen, outdoors = Counter(), Counter(), Counter()
+    pos, top_end, last, label, world, unpack = 0, 0, size - header, "", "", struct.Struct("<4sI").unpack_from
     with mmap.mmap(fh.fileno(), 0, access=mmap.ACCESS_READ) as mm:
-        while pos + header <= size:
-            sig, length = mm[pos:pos + 4], struct.unpack_from("<I", mm, pos + 4)[0]
-            top = pos >= top_end
+        while pos <= last:
+            sig, length = unpack(mm, pos)
+            if pos >= top_end:
+                group = sig == b"GRUP"
+                label = (mm[pos + 8:pos + 12] if group else sig).decode("latin-1")
+                out[label] += length if group else header + length
+                top_end = pos + length if group else top_end
+                tally = outdoors if label == "WRLD" else seen
             if sig == b"GRUP":
-                if top:
-                    label = mm[pos + 8:pos + 12].decode("latin-1")
-                    out[label] += length
-                    top_end = pos + length
                 pos += header
                 continue
-            if top:
-                label = sig.decode("latin-1")
-                out[label] += header + length
-            if sig in COUNTED:
-                out["count:" + sig.decode("latin-1")] += 1
-            out[PATHGRIDS] += sig == b"PGRD"
-            out[OUTDOOR_PATHGRIDS] += sig == b"PGRD" and label == "WRLD"
+            tally[sig] += 1
             if sig == b"WRLD":
+                out.update({world: outdoors.pop(b"REFR", 0)})
                 world = WORLD_REFS + _world_edid(mm, pos + header).lower()
-            elif sig == b"REFR" and label == "WRLD":
-                out[world] += 1
-            out[EXTERIOR_CELLS] += sig == b"CELL" and label == "WRLD"
             pos += header + length
+    out.update({world: outdoors.pop(b"REFR", 0)})
+    out.pop("", None)
+    out[EXTERIOR_CELLS], out[OUTDOOR_PATHGRIDS] = outdoors[b"CELL"], outdoors[b"PGRD"]
+    out[PATHGRIDS] = seen[b"PGRD"] + outdoors[b"PGRD"]
+    out.update({"count:" + sig.decode("latin-1"): n for sig in COUNTED if (n := seen[sig] + outdoors[sig])})
     return out
 
 
@@ -219,12 +218,9 @@ def _archive_entries(bsa) -> list:
 
 def _mod_entries(root: Path) -> list:
     """[(path under `root`, stored bytes)] for every file an added mod's asset root holds, unpacked or read in place."""
-    out = []
-    for sub in ("meshes", "textures", "sound", "music", "trees"):
-        found = source_files.files_under(root / sub)
-        out += [(f"{sub}\\{rel}", os.path.getsize(src) if isinstance(src, str) else src.size)
-                for rel, src in found.items()]
-    return out
+    found = source_files.own_files(root, ("meshes", "textures", "sound", "music", "trees"))
+    return [(f"{sub}\\{rel}", os.path.getsize(src) if isinstance(src, str) else src.size)
+            for sub, files in found.items() for rel, src in files.items()]
 
 
 def asset_key(rel: str) -> str:
