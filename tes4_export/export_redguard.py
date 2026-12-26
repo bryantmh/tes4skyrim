@@ -26,6 +26,7 @@ from .redguard_library import RedguardLibrary
 from .redguard_media import open_redguard
 from .redguard_nif import TextureWriter, living_only, model_nif
 from .redguard_additions import export_additions
+from .redguard_armor import export_armor
 from .redguard_actors import ACTOR_KIND, export_people, listed, person_doubles, scene_actors
 from .redguard_weapons import load_table
 from .redguard_weather import export_climate
@@ -37,14 +38,17 @@ from .redguard_creatures import without_bodies
 from .redguard_crime import drop_old_law, export_crime
 from .redguard_dialogue import export_dialogue, write_dialogue
 from .redguard_doors import export_doors
-from .redguard_grass import grassy_tiles, plant_grass, unpack_grass
+from .redguard_grass import grassy_tiles, plant_grass, write_clear_grass
 from .redguard_merchants import export_merchants
 from .redguard_furniture import export_furniture
-from .redguard_guard_voices import inn_lines, line_voices
+from .redguard_guard_voices import greeting_lines, inn_lines, line_voices, shop_lines
 from .redguard_inn import export_inn
 from .redguard_lighting import RELIT, interior_lines, place_flames, place_lights
-from .redguard_oblivion import open_creatures
+from .redguard_oblivion import open_oblivion
+from .redguard_overhaul_plugin import OverhaulPlugin
 from .redguard_scene import to_skyrim_point
+from .redguard_hideout import export_hideout
+from .redguard_silversmith import export_silversmith
 from .redguard_stations import export_stations
 from .redguard_scripts import export_scripts, write_sources
 from .redguard_script import title_case
@@ -77,7 +81,7 @@ class RedguardExport:
     """The records of one export run, the models and lights already made, and FormID minting."""
 
     def __init__(self, library: RedguardLibrary, assets: Path, masters: list = (), oblivion: dict = None):
-        """Collect into `assets` (the `_generated` folder) for a plugin with `masters`; `oblivion`: its creatures' FormIDs."""
+        """Collect into `assets` (the `_generated` folder) for a plugin with `masters`; `oblivion`: its records' FormIDs."""
         self.library = library
         self.out = defaultdict(list)
         self.taken, self.derived = set(), {}
@@ -87,8 +91,10 @@ class RedguardExport:
         self.missing = set()
         self.table = load_table()
         self.grassy = frozenset()
+        self.clothes = {}
         self.terrain = frozenset()
         self.masters, self.oblivion = list(masters), oblivion or {}
+        self.overhaul = OverhaulPlugin(self)
 
     def form_id(self, key: str) -> str:
         """The FormID minted from an authored key; own FormIDs in it count without their master byte."""
@@ -266,14 +272,26 @@ def scenes_by_kind(library: RedguardLibrary) -> tuple:
 def _export_goods(run, people, dialogue, attach, voices: dict) -> None:
     """The added items, the shops' stock, what there is to search, use and sleep in, and the talk of it (`voices`)."""
     export_additions(run)
+    export_armor(run)
     export_merchants(run, people, dialogue)
     export_containers(run)
     export_chests(run, attach, dialogue)
     export_stations(run)
     export_crime(run, dialogue, voices)
     export_inn(run, people, inn_lines(), voices)
+    export_silversmith(run, people, dialogue, shop_lines(), voices)
+    export_hideout(run, people, greeting_lines(), voices)
     export_furniture(run)
     export_clutter(run)
+
+
+def _write_run(run, scripts, out_dir: str) -> dict:
+    """Write the run's records, scripts and header to `out_dir`, and the overhaul's plugin below it; the record counts."""
+    counts = write_export(run.out, out_dir)
+    write_sources(scripts, out_dir)
+    run.overhaul.write(out_dir, REDGUARD_NAME)
+    write_header(out_dir, run.masters, sum(counts.values()), 'The Elder Scrolls Adventures: Redguard', 1, REDGUARD_SOURCE)
+    return counts
 
 
 def run_redguard_export(export_dir: str, config: dict) -> bool:
@@ -286,14 +304,14 @@ def run_redguard_export(export_dir: str, config: dict) -> bool:
     assets = asset_root(export_dir, REDGUARD_NAME) / GENERATED
     shutil.rmtree(assets, ignore_errors=True)
     with open_redguard(source) as files:
-        run = RedguardExport(RedguardLibrary(files, load_treble(config, record_dir(export_dir, REDGUARD_NAME))), assets, *open_creatures(config, export_dir))
+        run = RedguardExport(RedguardLibrary(files, load_treble(config, record_dir(export_dir, REDGUARD_NAME))), assets, *open_oblivion(config, export_dir))
         interiors, worlds = scenes_by_kind(run.library)
         drop_old_law(run.library, [*interiors, *worlds])
         run.table['doubles'] = person_doubles(run.table, [scene_actors(run.library.files.read(f'maps/{s}.RGM'),
                                                                     run.library.scene(s).sections)
                                                        for s in [*interiors, *worlds]])
         sites = {scene: export_interior(run, scene, settings) for scene, settings in interiors.items()}
-        grounds = unpack_grass(assets, config)
+        grounds = write_clear_grass(assets)
         run.grassy = grassy_tiles(grounds)
         run.terrain = frozenset(worlds)
         for scene, entry in worlds.items():
@@ -311,8 +329,6 @@ def run_redguard_export(export_dir: str, config: dict) -> bool:
         export_pathgrids(run, sites)
         write_dialogue(dialogue)
     out_dir = str(record_dir(export_dir, REDGUARD_NAME))
-    counts = write_export(run.out, out_dir)
-    write_sources(scripts, out_dir)
-    write_header(out_dir, run.masters, sum(counts.values()), 'The Elder Scrolls Adventures: Redguard', 1, REDGUARD_SOURCE)
+    counts = _write_run(run, scripts, out_dir)
     print(f'[{REDGUARD_NAME}] Exported {counts}; models missing: {sorted(run.missing) or "none"}')
     return True

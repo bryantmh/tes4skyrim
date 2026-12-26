@@ -8,13 +8,15 @@ the scene's own .ROB segment (embedded, or naming a loose .3DC), else a loose
 
 from .redguard_formats import (ROB_EXTERNAL, load_palette, load_rob,
                                load_texture_bank, load_world, load_world_ini)
-from .redguard_model import load_model
+from .redguard_model import load_model, map_like
 from .redguard_scene import load_scene
 from .redguard_script import flag_table, function_names, load_rtx
 from .redguard_soup import load_programs
 from .redguard_treble import line_wav
 
 ART = '3dart'
+#: The 3dfx renderer's copies of the models, v4.0.
+FX_ART = 'fxart'
 
 
 class RedguardLibrary:
@@ -44,6 +46,16 @@ class RedguardLibrary:
         return self._models[key]
 
     def _find_model(self, scene: str, name: str):
+        """The model as drawn; one with frames takes its texture coordinates from the 3dfx copy.
+
+        See: docs/commentary/tes4_export_redguard.md#animated-uvs
+        """
+        model = self._art_model(scene, name)
+        if model is not None and model.frames and self.files.exists(f'{FX_ART}/{name}.3DC'):
+            map_like(model, load_model(self.files.read(f'{FX_ART}/{name}.3DC')))
+        return model
+
+    def _art_model(self, scene: str, name: str):
         """Resolve a model through the scene's ROB, then loose files."""
         segments, data = self.rob(scene)
         segment = segments.get(name)

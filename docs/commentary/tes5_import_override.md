@@ -885,6 +885,10 @@ in the master parent's children group:
   a duplicate.
 - **REFR/ACHR** go in type 8 when persistent (flag 0x400), else type 9, as the
   master's own builders do.
+- **A reply's script and voice** (2026-12-25). `bind_replies` gives the converter what it resolves script properties
+  with, and `_record_reply_voices` names the voice file by the master's topic and its quest, as the engine asks for it, and
+  keeps the transcript for the lips. Before, such a reply had no property, a wrong file name (so no sound) and no lips:
+  all three of Redguard's shopkeepers were mute with Oblivion as a master.
 - **INFO** (non-bark; bark INFOs go back to the dialogue builder) carries the
   plugin-origin gate when it names no speaker of its own
   ([origin faction](tes5_import_actors.md#origin-faction)). Without it,

@@ -173,6 +173,17 @@ Whiterun), so `press 5 Ready Weapon` lowers them; Siona as the victim (the brawl
   540), sold back for 4; `RGFlagFlaskstart` 0 to 1 and `RGCyrusLog` 48080 set by the purchase; shovel 30 (30), Dwarven
   Lore 52 (54), aloe 6 each (15 for three), feather 9 (10), health potion 24 (25). A one-of-a-kind ware leaves the list.
 - No FormID moved; 26 DIAL and 89 INFO of the old buying menus are gone. No `redguard_main` case is reached.
+- USER 12-25: Krisandra is a merchant too, Gerrick sells the islanders' clothes, and there is armor to buy, find and forge
+  ([silversmith](../commentary/tes4_export_redguard.md#silversmith), [armor](../commentary/tes4_export_redguard.md#armor),
+  [stations](../commentary/tes4_export_redguard.md#stations)). New case `krisandra_barter`.
+- 12-25, first run with Oblivion as a master: `gerrick_barter` failed, "I'd like to make a purchase." not listed but Oblivion's
+  "What have you got for sale?" and "Rumors". Cause: the importer's fallback line at the end of Oblivion's Barter topic comes
+  before every later plugin's line. Fix: PNAM order (`lead_barter`) and the No Rumors flag on Redguard's people.
+  The same lines were mute too: a reply in a master's topic got no script property, voice file name or lips
+  ([replies](../commentary/tes5_import_override.md#new-records-in-master-groups)). Krisandra and Gerrick 3/3, Falicia and J'ffer 2/2, `krisandra_lakene` 1/1.
+- 12-25, seen in game: the player uses every station in the right pose; Skyrim's housecarls, left to sandbox, use the grindstone,
+  workbench, anvil, smelter and campfire by themselves. None chose the enchanting table in 36 s. Redguard's own people never
+  use one: their scripts place them. In the palace the guards must be calm first, as Skyrim allows no furniture in a fight.
 
 ## Journal -- 🟢 13 quests in place of Cyrus's Log (2026-12-23)
 - `RGCyrusLog` is gone: its 138 entries are stages of 13 `RGQuest*` quests ([log quests](../commentary/tes4_export_redguard.md#log-quests)).
@@ -185,6 +196,11 @@ Whiterun), so `press 5 Ready Weapon` lowers them; Siona as the victim (the brawl
 ## Coverage
 Cyrus's log: 10 of the 138 entries the scripts write are reached by the cases (2026-12-16, last full run).
 
+## Greetings
+12-25, the user: a greeting is not a script. Were: said by each person's script as Cyrus neared, the talk itself opening in
+silence. Now Hello lines ([greetings](../commentary/tes4_export_redguard.md#greetings)). `redguard_merchants` 3/3 with a
+greeting at every opening; 14 more people heard once each, the four pirates' generated lines among them.
+
 ## Open
 - J'ffer's talk sometimes closes by itself at test speed (12-22: one tick after it opened in 3 of 8 talks, once just
   before his barter menu, which still opened, so `jffer_barter` failed its `bye` in 1 of 5 runs). In 2 of the 3 his
@@ -192,6 +208,11 @@ Cyrus's log: 10 of the 138 entries the scripts write are reached by the cases (2
   time, so at 20x the window is about 20 times play's. It did not come back on the same script: 0 of 14 talks, 0 of
   24 at varied waits. Yielding in `WalkTo` when a talk cuts a walk short had no measurable effect (reverted). Once
   in that session he fell through the floor at (340, -287) on a cell load (0 of 14 loads without talks).
+  12-25: it is anyone's talk (Gerrick, Krisandra): the menu opens and the engine has no speaker one tick later (the
+  runtime log's "conversation and menus over" with no "talked to the player" before it), 5 of 171 talks at 26x, one of
+  them with Oblivion's greetings still on. RULED OUT by doing each to an open talk: turning the speaker (0 of 16), a `Say`
+  just before or after it opens (0 of 32), Cyrus stepping up by `moveto`. Cause open; not seen at normal speed, nor
+  looked for there. The merchant cases press use again.
 - NEEDS CLIMBING, narrowed (12-22): of the two spots listed 12-18, only the right rune's ring (0730) is real: its top is
   z -502, 255 above the trench (not 140). A Potion or Ring of Leaping (Falicia sells both) at 5 times gets the
   player up; 3.5 and 4 times did not. The "210 step past door B" (0710) does not exist: the floor is level at z -496

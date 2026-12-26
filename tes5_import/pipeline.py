@@ -339,7 +339,7 @@ def _prescan_special_records(by_type: dict, ctx, writer, export_dir: str, _step_
     """
     _step_t = time.time()
     from .record_types.actor_common import (create_origin_faction, reset_origin_faction)
-    reset_origin_faction(getattr(ctx, 'master_index', None))
+    reset_origin_faction(getattr(ctx, 'master_index', None), own_people=is_redguard_export(export_dir))
     build_race_factions(by_type, ctx, writer)
     support_root = not ctx or not adopt_master_special_records(ctx, master_export_dirs(ctx))
     if support_root:

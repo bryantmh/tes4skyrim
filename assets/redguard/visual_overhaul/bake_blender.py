@@ -240,8 +240,8 @@ def unwrap(obj, boxes):
     bpy.ops.object.mode_set(mode="OBJECT")
 
 
-def reduce_mesh(obj, triangles, boxes):
-    """Collapse to about `triangles`, keeping the silhouette."""
+def reduce_mesh(obj, triangles, boxes, mirrored=False):
+    """Collapse to about `triangles`, keeping the silhouette, and alike on both sides of x = 0 when `mirrored`."""
     only(obj)
     points = np.empty((len(obj.data.vertices), 3), np.float32)
     obj.data.vertices.foreach_get("co", points.ravel())
@@ -251,7 +251,7 @@ def reduce_mesh(obj, triangles, boxes):
     group.add(np.flatnonzero(fine).tolist(), .55, "REPLACE")
     for name, kind, settings in (("ease", "SMOOTH", {"factor": .4, "iterations": 1}),
                                  ("reduce", "DECIMATE", {"ratio": triangles / (2 * len(obj.data.polygons)),
-                                                         "use_collapse_triangulate": True,
+                                                         "use_collapse_triangulate": True, "use_symmetry": mirrored,
                                                          "vertex_group": "coarse", "vertex_group_factor": 1.0})):
         modifier = obj.modifiers.new(name, kind)
         for key, value in settings.items():
@@ -352,6 +352,22 @@ def cast_metal():
     return g.material
 
 
+def painted(shadowed, channel):
+    """The sculpt's own painted color, or with `channel` its gloss, darkened by `shadowed` in the hollows."""
+    g = Graph(f"painted{channel}")
+    ao = g.tree.nodes.new("ShaderNodeAmbientOcclusion")
+    ao.samples, ao.inputs["Distance"].default_value = 16, 30.0
+    hollow = g.math("MULTIPLY", g.ramp(ao.outputs["AO"], .95, .30), shadowed)
+    return g.finish(g.mix(hollow, g.node("VertexColor", layer_name="amounts", out=channel), (.004, .002, .002, 1)))
+
+
+def own_surface():
+    """The sculpt's own surface alone, for the normal map."""
+    g = Graph("own")
+    g.node("OutputMaterial", g.node("BsdfDiffuse"))
+    return g.material
+
+
 def polish():
     """Gloss: worn edges and gilt shine, patina and crevices are dull."""
     g = Graph("gloss")
@@ -403,25 +419,26 @@ def save_mesh(mesh, path):
     np.savez(path, corners=np.column_stack([points[index], normals, uv]))
 
 
-def main(base, detail, out, triangles, size, fine="[]", paint="bronze"):
+def main(base, detail, out, triangles, size, fine="[]", paint="bronze", mirrored="0"):
     """Build the game mesh and all of its maps."""
     bpy.ops.wm.read_factory_settings(use_empty=True)
     use_gpu()
     out = Path(out)
     low = add_mesh("low", np.load(base))
     boxes = json.loads(fine)
-    reduce_mesh(low, int(triangles), boxes)
+    reduce_mesh(low, int(triangles), boxes, mirrored == "1")
     unwrap(low, boxes)
     save_mesh(low.data, out / "mesh.npz")
     slot = bpy.data.materials.new("target")
     slot.use_nodes = True
     low.data.materials.append(slot)
     high = add_mesh("high", np.load(detail), colors=True)
-    high.data.materials.append(cast_metal())
+    own = paint == "painted"
+    high.data.materials.append(own_surface() if own else cast_metal())
     bake(low, high, "normal", "NORMAL", int(size), out, 4)
-    high.data.materials[0] = aged(paint)
+    high.data.materials[0] = painted(.72, 0) if own else aged(paint)
     bake(low, high, "color", "EMIT", int(size), out, 16)
-    high.data.materials[0] = polish()
+    high.data.materials[0] = painted(.6, 1) if own else polish()
     bake(low, high, "gloss", "EMIT", int(size), out, 16)
     bpy.data.objects.remove(high)
     bpy.ops.wm.save_as_mainfile(filepath=str(out / "low.blend"))

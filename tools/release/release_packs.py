@@ -1,5 +1,5 @@
 #!/usr/bin/env python
-"""Publish the asset packs a commit pins (Redguard's visual overhaul, grass, guard voices and voice treble), each on a GitHub release of its own.
+"""Publish the asset packs a commit pins (Redguard's visual overhaul, guard voices and voice treble), each on a GitHub release of its own.
 
     python tools/release/release_packs.py --sha HEAD --dry-run   # what a push of this commit would upload
     python tools/release/release_packs.py --sha HEAD             # upload it by hand
@@ -19,14 +19,18 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
-from core.release_assets import CACHE_REPO
+from core.release_assets import CACHE_REPO, file_sha256
 from core.subprocess_flags import POPEN_FLAGS
 from output_layout import REPO_ROOT
+from tes4_export.redguard_overhaul import PARTS
+
+#: The size every release file must stay under (GitHub).
+FILE_LIMIT = 2 << 30
 
 
 @dataclass(frozen=True)
 class Pack:
-    """One pack: its name (of the pin, the folder and the zip), its sources, the script that builds it, its title."""
+    """One pack: its name (of the pin, the zip and, by default, its folder), its sources, build script and title."""
 
     name: str
     source: str
@@ -34,6 +38,8 @@ class Pack:
     title: str
     #: Files in `source` that never change what the pack holds.
     beside: tuple = ()
+    #: The zip's folder, for packs that share one.
+    folder: str = ''
 
     @property
     def pin(self) -> str:
@@ -43,13 +49,12 @@ class Pack:
     @property
     def zip(self) -> Path:
         """The built pack on this machine."""
-        return REPO_ROOT / self.name / f'{self.name}.zip'
+        return REPO_ROOT / (self.folder or self.name) / f'{self.name}.zip'
 
 
 PACKS = (
-    Pack('redguard_overhaul', 'assets/redguard/visual_overhaul', 'pack.py', 'Redguard visual overhaul',
-         ('pack.py', 'review.py', 'review_blender.py')),
-    Pack('redguard_grass', 'assets/redguard/grass', 'build.py', 'Redguard grass'),
+    *(Pack(part, 'assets/redguard/visual_overhaul', 'pack.py', f'Redguard visual overhaul, part {part[-1].upper()},',
+           ('pack.py', 'review.py', 'review_blender.py'), 'redguard_overhaul') for part in PARTS),
     Pack('redguard_voices', 'assets/redguard/guard_voices', 'build.py', 'Redguard guard voices'),
     Pack('redguard_treble', 'assets/redguard/voice_treble', 'build.py', 'Redguard voice treble'),
 )
@@ -104,10 +109,13 @@ def free_release(pack: Pack, release: str, digest: str) -> str:
 def record_pack(name: str) -> dict:
     """Pin the pack `name` as built on this machine, under a release name still free for it; the pin."""
     pack = next(p for p in PACKS if p.name == name)
-    path, digest = REPO_ROOT / pack.pin, hashlib.sha256(pack.zip.read_bytes()).hexdigest()
+    size = pack.zip.stat().st_size
+    if size >= FILE_LIMIT:
+        raise RuntimeError(f'{pack.zip} is {size / 2 ** 30:.2f} GiB; GitHub takes no release file of 2 GiB or more.')
+    path, digest = REPO_ROOT / pack.pin, file_sha256(pack.zip)
     before = json.loads(path.read_text('utf-8')) if path.exists() else {}
     release = free_release(pack, before.get('release', f'{name.replace("_", "-")}-1'), digest)
-    pin = {'release': release, 'sha256': digest, 'bytes': pack.zip.stat().st_size, 'source': working_source(pack)}
+    pin = {'release': release, 'sha256': digest, 'bytes': size, 'source': working_source(pack)}
     path.write_text(json.dumps(pin, indent=1) + '\n', 'utf-8')
     print(f'{pack.zip}: {pin["bytes"] / 1e6:.1f} MB, release {release}, sha256 {digest}')
     return pin
@@ -131,7 +139,7 @@ def owed(pack: Pack, pin: dict, sha: str):
     if there:
         raise RuntimeError(f'release {pin["release"]} already carries a different {pack.zip.name}, which older '
                            f'converters still download. To get a new release name, {again}.')
-    if not pack.zip.is_file() or hashlib.sha256(pack.zip.read_bytes()).hexdigest() != pin['sha256']:
+    if not pack.zip.is_file() or file_sha256(pack.zip) != pin['sha256']:
         raise RuntimeError(f'{pack.zip} is missing or is not the pack {pack.pin} names. To pin the one you have, {again}.')
     return True, there is not None
 

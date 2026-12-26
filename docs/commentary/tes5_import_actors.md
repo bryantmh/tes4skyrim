@@ -792,6 +792,9 @@ TR_Mainland, 0 of 9,264 NPCs carried the compatibility patch's origin faction
 while 4,322 of the patch's 4,647 voiced barks were gated on it, so nearly every
 vanilla Morrowind bark was silent on every Tamriel Rebuilt actor.
 
+A Redguard export joins no master's: Oblivion only lends it creatures
+([its own greetings](tes4_export_redguard.md#own-greetings)).
+
 🛑 **Only the masters the plugin's own header lists count, never the inherited
 ones.** A plugin also indexes its masters' masters so it can adopt their support
 records (see [phase 0](tes5_import_pipeline.md#phase-0-dependent-skips-support-records)).

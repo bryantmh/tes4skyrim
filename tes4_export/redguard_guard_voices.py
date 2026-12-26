@@ -1,4 +1,4 @@
-"""The lines the conversion adds (the town guards' on crime, Dreekius's on rent) and their voices: those Redguard
+"""The lines the conversion adds (the town guards' on crime, Dreekius's on rent, Krisandra's on trade, four greetings) and their voices: those Redguard
 recorded, the rest a downloaded pack in the speakers' own voices.
 
 See: docs/commentary/tes4_export_redguard.md#guard-voices
@@ -21,6 +21,10 @@ from output_layout import DATA_ROOT
 LINES = Path(__file__).with_name('redguard_crime_lines.json')
 #: The innkeeper's lines, all generated: key and text.
 INN_LINES = Path(__file__).with_name('redguard_inn_lines.json')
+#: The silversmith's lines, all generated: key and text.
+SHOP_LINES = Path(__file__).with_name('redguard_shop_lines.json')
+#: The hideout pirates' greetings, all generated: key, who and text.
+GREETING_LINES = Path(__file__).with_name('redguard_greeting_lines.json')
 #: The pack an export accepts: its release and SHA-256 (written by the pack's build.py).
 PACK_PIN = Path(__file__).with_name('redguard_voices.json')
 PACK_NAME = 'redguard_voices.zip'
@@ -43,6 +47,21 @@ def crime_lines() -> list:
 def inn_lines() -> list:
     """The innkeeper's lines on renting a room."""
     return json.loads(INN_LINES.read_text('utf-8'))
+
+
+def shop_lines() -> list:
+    """The silversmith's lines on trading."""
+    return json.loads(SHOP_LINES.read_text('utf-8'))
+
+
+def greeting_lines() -> list:
+    """The hideout pirates' greetings."""
+    return json.loads(GREETING_LINES.read_text('utf-8'))
+
+
+def added_lines() -> list:
+    """Every line the conversion adds."""
+    return crime_lines() + inn_lines() + shop_lines() + greeting_lines()
 
 
 def without(recording: bytes, start: float, stop: float) -> bytes:
@@ -89,9 +108,9 @@ def _pack_voices(config: dict) -> dict:
     """{line key: .wav bytes} of the pack's lines; {} (reason printed) without it."""
     path = pinned_pack(PACK_PIN, pack_path(), 'Guard voices', download_allowed(config))
     if path is None:
-        print('  Added voices: the guards speak of crime, and Dreekius of rent, in subtitles only in this export.')
+        print('  Added voices: the guards speak of crime, Dreekius of rent, Krisandra of trade and four pirates greet, in subtitles only in this export.')
         return {}
     with zipfile.ZipFile(path) as pack:
         said = json.loads(pack.read(PLAN_NAME))
-        return {line['key']: pack.read(f'{line["key"]}.wav') for line in crime_lines() + inn_lines()
+        return {line['key']: pack.read(f'{line["key"]}.wav') for line in added_lines()
                 if said.get(line['key']) == line['text']}

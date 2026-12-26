@@ -194,6 +194,11 @@ def pack_keywords(kwd_fids) -> bytes:
     return out
 
 
+def form_list(rec: dict, key: str) -> list:
+    """The FormIDs of a comma-separated value, each as `get_formid` reads one."""
+    return [get_formid({key: one}, key) for one in get_str(rec, key).split(',') if one]
+
+
 def mesh_path(rec: dict, model: str = '') -> str:
     """The MODL of a record: Skyrim's own mesh (`Skyrim.GroundModel`), else `model` or its Model.MODL."""
     return get_str(rec, 'Skyrim.GroundModel') or prefix_path(model or get_str(rec, 'Model.MODL'))

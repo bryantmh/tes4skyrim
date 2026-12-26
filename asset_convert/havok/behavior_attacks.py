@@ -14,6 +14,7 @@ from asset_convert.havok.behavior_clips import (
     SWIM_ATTACK_FIRST_ID,
     build_attack_events,
     clip_state_name,
+    gesture_states,
     swim_attacks,
 )
 from asset_convert.havok.behavior_nodes import (
@@ -212,6 +213,17 @@ def add_equips(gb, root, clips, hit_times):
                               transitions=[(gb.eid['returnToDefault'], 0,
                                             F_LOCAL)], exit_events=replies, root=True),
                      gb.eid[f'{kind}Start_{stance}'])
+
+
+def add_gestures(gb, root, clips, hit_times):
+    """One single-play state per gesture made while speaking.
+
+    See: docs/commentary/asset_convert_creature.md#gestures
+    """
+    for name, kf in gesture_states(clips):
+        clip = gb.clip(name, kf, False, gb.clip_triggers(hit_times.get(name, []), 'returnToDefault'))
+        root.add(gb.state(root.next_id, f'{name}State', clip.ref, transitions=[(gb.eid['IdleStop'], 0, F_LOCAL)], root=True),
+                 gb.eid[f'{name}Start'])
 
 
 def add_vocal_idles(gb, root, clips, hit_times, vocal_states):

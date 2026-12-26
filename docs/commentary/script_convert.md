@@ -2191,11 +2191,14 @@ axis no pass has renewed for 2.5 pass gaps (never under 0.5 s).
 - **Its clock is the engine's frame clock** (`PeerCalls().gameMs`), as the script's passes run on game time. On the wall
   clock, at 25x, Nehrim's signal beam (`MQ14Strahl01Script`) lagged its script by nearly 4 of its 6 seconds: the script
   had ended the rise before it saw the beam above 5300, and MQ14 stayed at 15 (2026-12-23).
-- **Without TESRuntime 5 or later,** `SpinAxis` falls back to `GlideAxis`.
+- **Without LegacyRuntime,** `SpinAxis` falls back to `GlideAxis` (`TES4Polyfill.RuntimeMoves`). <a id="runtime-name"></a>From
+  the merge of the runtimes until 2026-12-23 the scripts still asked for `TESRuntime` 5 or 6, a name no DLL had any more, so
+  every object fell back: Nehrim's mine crane (`001CADE9`, 0.4 degrees per frame, 12 a second) went 0.4 degrees every 0.4 s,
+  1 a second. A test compares the name with the DLL's.
 
 **Absolute moves go to the same tick.** A SetPos that computes the position
 itself (Nehrim's intro lift: a base height read once, plus elapsed time × speed)
-has no step to call a rate. With TESRuntime 6 or later, `GlideAxis` sends each
+has no step to call a rate. With LegacyRuntime, `GlideAxis` sends each
 target as a `TES4Track` event. TESRuntime moves the object from where it is
 headed to the new target over 1.5 pass gaps, re-aimed every tick, so a late
 pass never leaves it standing, and it lands exactly on the script's last target

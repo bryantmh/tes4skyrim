@@ -18,12 +18,14 @@ from ..actors.confidence import flee_memberships, flee_spells
 from ..actors.stat_factions import stat_memberships
 from ..base.constants import TES5_SKILL_ORDER
 from ..actors.creature_levels import TES5_HEALTH_LEVEL_BONUS
-from ..actors.creature_races import spell_record
+from ..actors.creature_races import get_creature_race, spell_record
+from ..actors.creature_speakers import RIG
 from ..actors.disease_contact import HUMANOID_ATTACKS, actor_diseases, attack_subs
 from ..packages.continue_in_combat_falloutnv import ecor_subrecord
 from ..actors import npc_face_morrowind as morrowind_faces
 from ..actors.npc_face_mapper import build_face_tail_subs, build_pnam_subs
 from ..actors.leveled_actors import template_npc
+from ..actors.stand_in_wear import outfit_of
 from ..actors.outfits import split_inventory
 from ..actors.vampirism_morrowind import carrier_bloods
 from ..packages.actor_wiring import (CSTY_DEFAULT, DPLT_NPC_LIST, authored_packages,
@@ -38,6 +40,7 @@ from .actor_common import (NAM5_UNKNOWN, SOUND_LEVEL_NORMAL,
                            resolve_actor_voice, resolve_npc_race)
 from ..base.writer import pack_snam
 from .common import (
+    get_float,
     get_formid,
     get_int,
     get_str,
@@ -64,9 +67,6 @@ _T4N_PC_LEVEL_OFFSET = 0x80
 
 #: ACBS bit 4, Auto calc stats: the only NPCs the engine gives a per-level health bonus.
 _AUTO_CALC_STATS = 0x10
-
-#: Export key naming a Skyrim.esm OTFT the NPC wears outright (Redguard's stand-in clothes).
-SKYRIM_OUTFIT = 'SkyrimOutfit'
 
 #: Export key: the source game leaves this actor standing until a script moves it (Redguard has no AI packages).
 STANDS_STILL = 'StandsStill'
@@ -228,7 +228,10 @@ def _crime_snams(rec: dict) -> bytes:
 
 
 def _hair_color_fid(rec: dict, writer) -> int:
-    """HCLF: a Morrowind hair texture's nearest vanilla color, else the authored HCLR's CLFM."""
+    """HCLF: a named color's own CLFM, a Morrowind hair texture's nearest vanilla color, else the authored HCLR's CLFM."""
+    named = morrowind_faces.named_hair_color(rec)
+    if named and writer is not None:
+        return hair_color_formid(writer, *named)
     mw_rgb = morrowind_faces.hair_color(rec)
     if mw_rgb:
         return map_hair_color(*mw_rgb)
@@ -249,17 +252,18 @@ def _appearance_subs(rec: dict, race_edid: str, gender: str, writer,
     See: docs/commentary/tes5_import_actors.md#required-nam-subrecords
     """
     female = gender == 'Female'
-    subs = build_pnam_subs(rec, race_edid, gender, writer)
+    subs = b'' if rec.get(RIG) else build_pnam_subs(rec, race_edid, gender, writer)
     if morrowind_faces.is_morrowind_face(rec):
         subs += morrowind_faces.head_part_subs(rec, skyrim_race, female)
-    subs += pack_formid_subrecord('HCLF', _hair_color_fid(rec, writer))
+    if not rec.get(RIG):
+        subs += pack_formid_subrecord('HCLF', _hair_color_fid(rec, writer))
 
     style = actor_combat_style(rec) or (CSTY_DEFAULT if get_formid(rec, 'ZNAM.CombatStyle') else 0)
     if style:
         subs += pack_formid_subrecord('ZNAM', style)
 
     subs += pack_subrecord('NAM5', NAM5_UNKNOWN)
-    subs += pack_subrecord('NAM6', struct.pack('<f', 1.0))
+    subs += pack_subrecord('NAM6', struct.pack('<f', get_float(rec, 'Height', 1.0)))
     weight = (morrowind_faces.weight(rec, skyrim_race, female)
               if morrowind_faces.is_morrowind_face(rec) else None)
     subs += pack_subrecord('NAM7', struct.pack('<f', 1.0 if weight is None else weight))
@@ -336,6 +340,8 @@ def convert_NPC_(rec: dict, writer=None) -> bytes:
     if rec.get('Template'):
         return template_npc(rec, writer)
     race_edid, skyrim_race, gender = resolve_npc_race(rec)
+    if rec.get(RIG):
+        skyrim_race = get_creature_race(get_formid(rec, RIG) & 0x00FFFFFF) or skyrim_race
 
     subs = b''
     edid = get_str(rec, 'EditorID')
@@ -359,8 +365,9 @@ def convert_NPC_(rec: dict, writer=None) -> bytes:
 
     subs += _appearance_subs(rec, race_edid, gender, writer, skyrim_race)
 
-    if get_str(rec, SKYRIM_OUTFIT):
-        subs += pack_formid_subrecord('DOFT', int(get_str(rec, SKYRIM_OUTFIT), 16))
+    own_outfit = outfit_of(rec, writer)
+    if own_outfit:
+        subs += pack_formid_subrecord('DOFT', own_outfit)
     elif writer is not None and outfit_fids:
         subs += pack_formid_subrecord(
             'DOFT', build_outfit(writer, (edid or 'NPC') + '_Outfit',
@@ -371,7 +378,8 @@ def convert_NPC_(rec: dict, writer=None) -> bytes:
     crime = _crime_faction_of(rec)
     if crime:
         subs += pack_formid_subrecord('CRIF', crime)
-    subs += _face_tail(rec, race_edid, gender, skyrim_race)
+    if not rec.get(RIG):
+        subs += _face_tail(rec, race_edid, gender, skyrim_race)
 
     return pack_record('NPC_', get_formid(rec, 'FormID'), get_int(rec, 'RecordFlags'), subs)
 

@@ -45,7 +45,7 @@ LOD_PRODUCING_STEP = "Create LOD"
 #: (repo-path regex, steps it stales); first match wins. See: docs/commentary/version_upgrade_planning.md#the-rules
 RULES: list[tuple[str, list[str]]] = [
     (r"\.md$",                    []),
-    (r"^tes4_export/redguard_overhaul\.", []),
+    (r"^tes4_export/redguard_overhaul[._]", []),
     (r"^assets/",                 []),
     (r"^tes4_export/",            ["1. Export", "5. Import"]),
     (r"^tes5_import/",            ["5. Import"]),

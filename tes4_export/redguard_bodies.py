@@ -18,6 +18,7 @@ from asset_convert.nif.sse_nif import NifFormat, read_nif
 from asset_convert.sources.skyrim_assets import get_asset_bytes
 from asset_convert.texture.image_transcode import encode_dds
 
+from .redguard_skeleton import skeleton_clothes
 from .redguard_swaps import dds, picture, tinted
 
 COW, COW_BODY = 'meshes/actors/cow/character assets/highlandcow.nif', 'highlandcow'
@@ -46,7 +47,7 @@ AROUND, ALONG, GROOVES = 12, 28, 9
 def write_bodies(converted: Path) -> list:
     """Write the bodies into the converted game's folder; the paths written."""
     files = {}
-    for name, made in (('bull', bull), ('vilehorns', horns)):
+    for name, made in (('bull', bull), ('vilehorns', horns), ('skeleton', partial(skeleton_clothes, textures=TEXTURES))):
         files[f'{MESHES}/{name}.nif'] = made(files)
     for rel, data in files.items():
         target = Path(converted) / rel

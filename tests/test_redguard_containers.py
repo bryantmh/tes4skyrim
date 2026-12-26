@@ -87,9 +87,11 @@ def test_a_station_stands_by_its_model():
         run.out['STAT'].append((f'stat:{stem}', [f'Model.MODL=x{SEP}{stem}.nif']))
         run.out['REFR'].append((f'ref:{number}:{stem}', _at(f'stat:{stem}', cell, 100)))
     run.out['CELL'] = [(fid, [f'EditorID={name}']) for name, fid in cells.items()]
+    run.static_for = lambda scene, palette, name: f'stat:{name}'
     redguard_stations.export_stations(run)
     refs = dict(run.out['REFR'])
     for number, station in enumerate(redguard_stations.STATIONS):
         placed = refs[f'refr:station:{station["key"]}']
+        assert line_value(placed, 'NAME') == (f'Skyrim:{station["form"]}' if 'form' in station else f'stat:{station["model"]}')
         assert float(line_value(placed, 'PosX')) == 100 + station['at'][0]
         assert (f'ref:{number}:{station["by"]}' in refs) != bool(station.get('instead'))

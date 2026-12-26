@@ -3,6 +3,7 @@ Tests for script_convert/ — TES4 script → Papyrus conversion.
 """
 
 import os
+import re
 import struct
 from pathlib import Path
 
@@ -6791,14 +6792,22 @@ class TestGameModeStepsAreRates:
         assert ('TES4Polyfill.SpinAxis(Self, 5, Self.GetAngleZ() + (-20) * '
                 'TES4_SecondsPassed, -20,') in out
 
-    def test_absolute_glide_hands_its_target_to_tesruntime(self):
-        """GlideAxis sends a non-actor's target to TESRuntime's tick when it can."""
+    def test_absolute_glide_hands_its_target_to_the_runtime(self):
+        """GlideAxis sends a non-actor's target to the runtime's tick when it can."""
         src = open('script_convert/static_scripts/TES4Polyfill.psc',
                    encoding='utf-8').read()
         body = src[src.index('Function GlideAxis('):]
         body = body[:body.index('EndFunction')]
         assert 'akRef.SendModEvent("TES4Track", aiAxis as String, afValue)' in body
-        assert '!(akRef as Actor)' in body
+        assert 'If RuntimeMoves(akRef)' in body
+
+    def test_the_polyfill_asks_for_the_runtime_by_its_own_name(self):
+        """The plugin name the scripts look up is the one the DLL registers, or its moves are never used."""
+        polyfill = open('script_convert/static_scripts/TES4Polyfill.psc', encoding='utf-8').read()
+        plugin = open('tes_runtime/legacy/plugin.cpp', encoding='utf-8').read()
+        name, least = re.search(r'!\(akRef as Actor\) && SKSE\.GetPluginVersion\("(\w+)"\) >= (\d+)', polyfill).groups()
+        assert '"%s",' % name in plugin
+        assert int(re.search(r'kPluginVersion = (\d+);', plugin).group(1)) >= int(least)
 
 
 class TestMovingRefTestedAlongItsPath:

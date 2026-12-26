@@ -541,6 +541,8 @@
     "TrapSparks01": "07E56B",
     "VoiceFireBreath1": "03F9EB",
     "XMarker": "00003B",
-    "PlayerRef": "000014"
+    "PlayerRef": "000014",
+    "ClothesBarKeeper": "05B6A1",
+    "ClothesBarKeeperShoes": "05B6A0"
   }
 }

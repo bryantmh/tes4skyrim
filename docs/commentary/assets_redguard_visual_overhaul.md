@@ -18,7 +18,7 @@ Which models to remodel, and which a vanilla Skyrim mesh should replace instead,
 ## <a id="how"></a>How a remodel replaces a model
 
 - **Loose overrides.** The overhaul is its own mod, `output/Redguard Visual Overhaul`: loose `meshes/` and
-  `textures/` that win over `Redguard.bsa`. It ships no plugin, so it can be added or removed at any time.
+  `textures/` that win over `Redguard.bsa`. Its [plugin](#overhaul-plugin) holds only its clothes.
 - **Same path, new render geometry, original collision.** Each family's `build.py` reads the converted NIF from
   `output/Redguard.esm/Redguard.bsa` (`model_references`) as its base form, and `render_shapes.replace_geometry` swaps
   its render shapes for the remodel while keeping the converted Havok collision byte for byte. The player still
@@ -198,7 +198,7 @@ rebuild after a conversion change leaves no orphaned override behind. Build agai
 | `ngasta` | `ncstatue`, `ncsthead` (the crouching giant and its turning head) | in the overhaul, [cage sculpting](#cage-sculpting), its relief read from the painted light |
 | `hunding` | `hunding` (statue with its chamber) | in the overhaul, by [cage sculpting](#cage-sculpting); its piece of the approach wall is refined |
 | `land` | every ground texture of `Redguard.esm`, 27 pages | in the overhaul, [land](#land) |
-| `ground_models` | `cave`, `cavfak` (catacomb pit), `dr_ext1` (dwarven hill), `dr_ext2a`-`d` (ruin cliffs), `waterfal` (mill and fall), `waterpat`, `rock1`-`5`, `watrock1`, `ncrock00`, `ncshol01`-`07`, `09`, `10`, `ncshols1`, `ncshols2` (shoals) | in the overhaul, [ground models](#ground-models) |
+| `ground_models` | `cave`, `cavfak` (catacomb pit), `dr_ext1` (dwarven hill), `dr_ext2a`-`d` (ruin cliffs), `waterfal` (mill and fall), `waterpat`, `rock1`-`5`, `cv_shelf` and `cv_ledge` ([shelves of ours](tes4_export_redguard.md#shelves), in the hideout's cavern rock) | in the overhaul, [ground models](#ground-models) |
 
 ## <a id="refining"></a>Refining: the source's own triangles, split and rounded
 
@@ -286,7 +286,7 @@ line, raises the metal and sinks the round ports, and `inlaid_page` paints the t
 and color cannot drift apart. The cut starts from a fine split and the [thinning](#polygon-count) takes the flat parts
 back out before the shading is baked. A skin whose `Look` has a `mirror` strength reflects Skyrim's bronze cube map, masked by its gloss.
 
-## <a id="choosing"></a>Choosing it, and the pack users download
+## <a id="choosing"></a>Choosing it, and the packs users download
 
 **Code:** `tes4_export/redguard_overhaul.py`, `core/gui/redguard.py`, `pack.py`, `core/release_assets.py` (`pinned_pack`).
 
@@ -294,18 +294,24 @@ Users never build the remodels: that takes Blender and an already converted Redg
 Visual overhaul (`redguardModels` in `conversion_config.json`; `--redguard-models` for one run), and Redguard's Meshes
 step then does the work:
 
-- **Overhaul:** downloads `redguard_overhaul.zip` from the release named in `tes4_export/redguard_overhaul.json` into
-  `redguard_overhaul/`, checks its SHA-256, and unpacks it into `output/Redguard Visual Overhaul`. Each model goes to every
-  folder this export holds it in ([paths](#paths)). When the pack cannot be had, the step fails and stays owed, rather
+- **Overhaul:** downloads the [four packs](#parts), each from the release its pin in `tes4_export/` names, into
+  `redguard_overhaul/`, checks each SHA-256, and unpacks them into `output/Redguard Visual Overhaul`. Each model goes to every
+  folder this export holds it in ([paths](#paths)). When a pack cannot be had, the step fails and stays owed, rather
   than passing Redguard's own models off as the overhaul. Choosing the overhaul is the consent to download, so the
   navmesh cache's download setting does not apply; `TESCONV_NO_CACHE_DOWNLOAD` does.
 - **Vanilla:** removes the files a pack put there, by the list the unpack recorded. Files put there by hand stay.
 - **No answer yet:** touches nothing, so a command-line build keeps a locally built overhaul.
 
-[Grass](tes4_export_redguard.md#grass) belongs to both.
+[Grass](tes4_export_redguard.md#grass-in-the-overhaul) is a family of the overhaul (`grass/`); Vanilla shows none.
 
-After a family changes, build it, run `python assets/redguard/visual_overhaul/pack.py`, and commit the pin with the
-sources. Pushing that commit to master uploads the pack ([pack releases](core_gui.md#pack-releases)).
+<a id="parts"></a>**Four packs** (`PARTS`: `redguard_overhaul_a.zip` to `_d.zip`). GitHub takes no release file of 2 GiB or
+more, and on 2026-12-25 the overhaul in one zip would have been about 3 GiB. A file's part is the CRC-32 of its family's
+folder modulo four (`part_of`), so a family stays in one part and a change to it is one new download, not all of them.
+A texture held once for several paths may lie in another part than the path that repeats it. `record_pack` refuses a pack at
+the limit; raising the number of parts moves families, so everyone then downloads all of them again.
+
+After a family changes, build it, run `python assets/redguard/visual_overhaul/pack.py`, and commit the pins with the
+sources. Pushing that commit to master uploads the packs that changed ([pack releases](core_gui.md#pack-releases)).
 
 The first from-scratch models (`Harbor Boats.blend`, `Redguard Palms.blend`, `Hunding Statue.blend`, 77 MB) are ignored by
 git: no build reads them.
@@ -327,7 +333,7 @@ Boats score 86-93%, the wall and the statue 95-98%, the bridge parts 74-96%. Pal
 feathered and curved leaves cover the flat facets only in part.
 
 Install with `python -m tools.release.vortex_install "Redguard Visual Overhaul"`; it loads after the Redguard conversion.
-The mod has no plugin, so `ROLES` in `core/gui/install_mods.py` names it.
+`ROLES` in `core/gui/install_mods.py` names it.
 
 ## <a id="skyrim-swaps"></a>Skyrim's own meshes in place of a remodel
 
@@ -386,6 +392,278 @@ The bull and Vile are actors in every choice of models, so their meshes go into 
 
 The user's decision of 2026-12-23: **schools of small fish** in the sea and rivers, and **more rocks and plants placed**
 around the island (new placements, not new models of placed things) are left for a later pass of their own.
+
+### <a id="performers"></a>The boatman and the sea serpents
+
+**Code:** `creatures/boatman.py`, `creatures/serpents.py`, `creatures/played.py`, `tes4_export/redguard_performers.py`,
+`tes4_export/redguard_groups.py`.
+
+These props play the clips their scripts ask for (tes4_export_redguard.md#animation-groups), so their models carry
+Redguard's frames as sequences (`rigged.Motion`), one per clip, instead of one loop.
+
+- **Reading a pose.** Redguard's frames move points, but every point belongs to a rigid piece: of `BMANA001`'s 142 points
+  134 fall into ten pieces that keep their shape within 1.5 units over all 69 frames, and `SERPA001` is a head, a jaw and
+  seven rings. `played.fitted` finds the turn and shift that carries a piece from the rest pose to each frame.
+- **The serpent** is a neck of seven links with a head and a jaw. Each link turns as the line between the source's rings
+  does. The dead one (`X_SERPNT`) is still; its script drifts it.
+- **The boatman** is half a skeleton holding an oar 540 units long, 1.65 times the size of a man. Skyrim's raised skeleton
+  (`skeletonnecroskin.nif`) is just such an upper half. Its spine and head turn as the source's pieces do; its arms are
+  a little longer than the source's, so each is bent (shoulder, elbow, wrist) to bring its palm to where the source's hand
+  is, the elbow on the source's side. The oar hangs on the right hand, and the left hand's goal moves by what the right hand
+  missed, so both stay on it while he rows. The fingers are closed round it once, in the bind pose.
+- **What ships.** The pack holds the oar and the empty bones; `write_performers` hangs the player's own skeleton on them at
+  the Meshes step (its shapes are named `Skyrim:...`, and `pack.py` leaves them out) and writes each prop's behavior graph
+  beside it, named by its folder: `BMANA001` stands in two scenes.
+
+### <a id="worn"></a>What people wear
+
+**Code:** `asset_convert/character/worn.py`
+
+A worn mesh is modeled where Skyrim's body meshes hang (arms half lowered, the ground at 0) and hung on the bones by name.
+`resting` reads each bone's place and axes from the player's own body meshes; the file holds only those numbers and our
+geometry. Skyrim measures its body meshes from the head's bone, 120.34 above the ground, and so does the file. Every
+partition needs a body part: a worn mesh with a plain `NiSkinInstance` is never drawn.
+
+### <a id="wardrobe"></a>The islanders' clothes
+
+**Code:** `wardrobe/figure.py`
+
+Clothes are sculpted twice, over Skyrim's thin man and over her thin woman (`Garment.cut_for`), from the same strokes, which measure
+from whichever body is being cut on. A man's waistband is drawn 3 units higher on a woman (`risen`). Only the heavy end of the weight
+slider is bent from the thin sculpt (`fitted`), as the game blends the two point by point. Necklaces and bracelets are sculpted twice too
+(one chain made for both sat on a woman's breast as it hangs on a man's); headgear is sculpted once.
+
+### <a id="fitted-cloth"></a>How clothes fit
+
+Every garment ships as `<name>_m_0`, `_m_1`, `_f_0`, `_f_1` (his and hers at both ends of the weight slider) and `_gnd`.
+The thin ones are the sculpts, the heavy ones are bent from them (`figure.fitted`):
+
+- **Arms, shoulders and trouser legs** move with the nearest skin.
+- **The trunk and whatever hangs from it** move by the difference of the two bodies' girths: a tape drawn tight round the
+  trunk and legs at every height (`figure.girth`), never narrowing faster than `CLING` below the chest. The nearest-skin rule
+  added a woman's hips to a skirt and pinched its waist, so it stood out like a bell.
+- Under the arms cloth lies flat against a wall (`cuts.side_wall`) instead of being cut away there: a cut tore the vests' sides.
+- The trunk's cloth moves at least as far as the skin right under it: a thigh or a breast grows more than the tape does.
+- **No correction follows the sculpt on the same sex.** Four were tried and each mangled sound models: lifting cloth where skin came
+  through (`cleared`) copied pushes from points that face the other way and took the heavy woman's tunic from 2.8 units off the
+  breast to 1.3 (150 square units of skin showing, 1.5 without it); a lift to a wanted room moved points by up to 6.4 units and
+  crushed or stretched 1 to 6 percent of all edges; and the last, which held every layer to a least and a most distance (`layers.kept`), moved
+  women's waistbands by up to 2.5 units and sleeves by 1.6, which made wavy waists, a thorn on the elbow of the guard's mail and torn cuffs. Room belongs in the sculpt, where the surface is made anew.
+
+The two weights of one mesh have the same points, triangles and bone shares in the same order: the game blends them point by
+point, and files made separately tore into patches on everyone but the thinnest and the heaviest.
+
+The dyes are taken from the source's palettes, then graded (`worn_down`): 17 of Skyrim's own clothes have a median brightness
+of 52 and saturation of 37 percent, ours came out of the paint at 99 and 54 and looked like a cartoon beside them.
+
+A skirt lies on the hips where they are widest and falls from there (`cuts.hung`). A fixed oval 14.2 wide at the hip, the first
+try, flared by 4 units over a man's 10.7 and looked unnatural on every tunic. Skyrim's man has his hips in the underwear shape,
+not in the body's own: a girth measured without it is nonsense between 68 and 80 units up.
+
+### <a id="clothes-layers"></a>Clothes over clothes
+
+**Code:** `wardrobe/layers.py`, `wardrobe/check.py`
+
+Any top can be worn with any trousers, boots and gloves, so where two garments meet each has its layer (`layer_of`) and keeps to it on
+all four bodies. `check.py` measures it: the outermost cloth of both about the trunk, the leg or the arm, by height and direction.
+
+The room is made in the sculpt, in units off the skin:
+
+| Where | Inside | Outside |
+|---|---|---|
+| Waist | tucked tops .25, trousers .85, their sashes up to 2.6 | `cuts.over_hips`: what hangs over them, at least `HIPS` (2.9) |
+| Forearm | close sleeves .8, mail 1.35 | gloves from 1.3, their cuffs to 2.3; wide sleeves over those (`over_gloves`, `GLOVED` 2.9) |
+| Calf | close trousers .95 | boots from 1.2; breeches that blouse over those about 2.1 (`BLOUSED`) |
+
+**Cut rules that hold for every garment:**
+
+- Cloth edges are rounded over `tailor.RIM` (`cornered`). With a razor-sharp edge the game mesh gave parts of the front the shade of
+  the rim's underside: hems and necklines looked torn in dark teeth, though the edge itself was right to a tenth of a unit.
+- Men's clothes lie at least `BROAD` (1.15) off the skin above the waist, women's `LEAST` (.6): a man's back and shoulders grow with his
+  weight, and at .6 the skin came through beside the armpits of every sleeveless top.
+- A woman's armhole begins at the shoulder joint (`SEAT`). Farther out it left a step above the round cut of the armpit.
+- A robe's sleeves are its own cloth, colored from the seam down (`robes.sleeved`), as the jerkin's cuffs are the end of its sleeves.
+  Laid on as pieces of their own they left ledges, scraps and gaps with skin in them.
+- A lining (`hollow`) is made only where nothing else fills the inside (`LINED`). Full linings in a robe worn over a robe took so many
+  of its triangles that the reduction tore the front.
+- A scarf round the neck is `cuts.wound`: two rolls about the neck, blended over .04 units, as a wider blend mixed the two cloths' paint.
+- Piping along a lapel is measured along the cloth (`cuts.over_cloth`), or it grows wide where the breast slopes.
+- Trousers crease at the crotch by one rule (`cuts.trouser_pits`), which fades out upward. Four copies cut it off at one height and drew
+  a line across the hips.
+- `Garment.bare` is a range of heights whose skin is always shown, for ankles over low shoes and knees under torn hems. A triangle
+  counts when any of it reaches into the range.
+- The child's clothes grow and shrink with the skin right under them alone; the girth rule made the vest bulge.
+- One garment's cloths keep a hard border (`parts_told`): blended, the two paints met in specks of color.
+- What hangs with no legs of its own follows a heavier body by its girth alone below the hips (`fitted`). With the thigh's own growth
+  added, a skirt bulged at the thigh and drew in under it.
+- A vest or shawl over a lined shirt is `LINED` too: its own solid core filled the shirt's hollow, and the V of the folded shirt showed
+  an unpainted wall. A sash, panel or robe laid on other cloth is `thick` enough to reach into it, or a dark gap shows along its edge.
+- Boots stand `ease` 1.0 off the calf and end at 33 where breeches blouse over them; the thigh boots are cut by a `wall` in the middle.
+- Bare skin (`build.bare_skin`) counts a triangle covered only when its middle is too, and keeps one that reaches into an opening.
+
+What is a sleeve and what is the hip is told by one function (`cuts.upper_arm`), whose border leaves the trunk as the arm does. A plain
+border 13 units out gave a man's hips a sleeve's fullness and cut a notch into the guard's mail there. Cloth laid over cloth presses it down (`tailor.press`), but never nearer the skin than
+`PRESSED_TO`: pressed thinner than the mesh holds, a shirt tore open beside every strap, scarf and belt.
+
+### <a id="folded-clothes"></a>Clothes on the ground
+
+Skyrim's ground models of clothes lie front up, 5 to 15 units thick and about 45 long, sleeves drawn in, a robe's skirt folded
+under at the hip (`monkrobesgnd`, `mdcuirassgnd`, `minerclothesgo`). `wardrobe/folded.py` does that to ours: it presses the
+depth, turns the arms in, and lays the length in layers with a real bend, the triangles cut along the bends. A collar or hood above the shoulders (`SHOULDERS`) is not counted in the length. Every two units
+of the length are pressed to the same thickness (5.6 for tops, 3.6 for trousers; past half of it cloth is squeezed ever closer, never cut flat, or the layers of a robe cross): with one share of the depth for the whole
+garment the bend was as wide as the chest, and the thinner cloth below it gaped like a bent tube. Armor (`stiff`) and jewelry
+are only laid down, not folded, and keep their shape from front to back. Boots, hats and the like stand as they are. The mesh is drawn from both sides, for the back's inside to show through an open vest. The Meshes
+step gives it a convex body of its own shape, with the weight and material of the Skyrim item it stands in for. That item has
+to fall itself: `RedguardOutfit_GO` and nine of Skyrim's ten circlets are in the static layer and hang where they are put.
+
+### <a id="sheets-that-touch"></a>Sheets that touch
+
+Two layers of cloth closer together than one cell of the mesher's grid used to share that cell's vertex, so the edge
+between them had four faces. Blender's reducer cannot collapse such an edge: the coarse mesh of Cyrus's vest and shirt
+had 1,877 of them, came out at 29,373 triangles instead of 9,000, and everything between was reduced so hard that the
+bake missed it (black patches on the back and sleeves). `surface_nets.parted` takes the sheets apart: of the four faces,
+the two around the same grid corner inside belong together. Two things help it: all cloth is at least `tailor.STOUT` (.9) thick, in
+the coarse mesh and in the baked detail alike (detail thinner than the mesh left slits and dark dashes at hems), and the relaxing afterwards moves each sheet by itself.
+
+### <a id="skeleton-clothes"></a>The skeletons' clothes
+
+**Code:** `tes4_export/redguard_skeleton.py`
+
+Redguard's skeleton fighters wear a crimson tabard over a mail collar, leather straps and brown boots. Skyrim's armored
+skeletons (`EncSkeletonNecroSC01Melee1H`) are the upper half of a body, but the Stormcloak one wears a torn tabard with
+crossed straps that is fitted to the same bones, so it goes over the whole skeleton (`02D2D4`) as a worn mesh on slot 32;
+the skeleton's own skin lies on the head's slot and stays. The tabard's blue is dyed by how much bluer than red a texel
+is, which leaves its leather and hide alone. The boots are a merchant's: each point moves from where a man's leg bones
+stand to where the skeleton's do, by its own weights. `NPC L Foot` is spelled `[LLft ]` on the skeleton, so bones are
+matched by the name before the bracket. The tabard's vertex colors are soot (0.047 all over), which made it black in game; they
+are switched off. These files offset their shapes by a node transform that the skin's overall
+transform takes back; `drawn` folds it into the bones' bindings, or a shape moved to another file hangs in the wrong place.
+
+### <a id="worn-skin"></a>The skin beside the clothes
+
+**Code:** `asset_convert/character/worn_skin.py`, `tes4_export/redguard_wardrobe.py`, `wardrobe/build.py` (`bare_skin`)
+
+An item that claims the torso hides the whole torso, so an open collar would show nothing under it. Skyrim's own clothes
+carry the skin they show; ours may not, as it is Bethesda's. `skin.json` beside the worn meshes lists, per garment and
+sex, the numbers of the body's triangles whose points no cloth covers at either end of the weight slider: a point is covered
+when the garment's surface lies within 5 units of it, ahead along its normal, or up to `SUNK` under it (that skin is hidden, so
+the cloth shows). Strands and spots of fewer than `OPENING` triangles are the fit's doing and left out, and the skin of a real
+opening goes on `TUCK` units under the cloth's edge. The numbers follow `body_slots.slot_shapes`, the body cut at the waist,
+which is the same on every computer. The Meshes step copies those triangles from the player's own game into each mesh,
+named `Skyrim:...` so that `pack.py` leaves them out, each in its own part of the body: gauntlets still hide the
+forearms' and boots the calves'. Skyrim's bodies have no skin under their underwear, so where an open vest shows any of it, the whole
+piece is copied. Skin is left out only where the outermost cloth lies under it (`sunk`): counting the lining tore every neckline.
+
+### <a id="clothes-as-items"></a>Clothes as items
+
+**Code:** `tes4_export/redguard_wardrobe.py`, `redguard_wardrobe.json`
+
+Every garment is a CLOT record of its own in the overhaul's [plugin](#overhaul-plugin), worth what Skyrim asks for clothes
+of its kind, so it can be taken, sold and worn with anything else. A pair of gloves is a left and a right item, each with
+half its worth, cut by the same code as [other games' gauntlets](asset_convert_armor.md#split-gauntlets) (`_split_pair`). The import names the meshes `_0`/`_1` and `1stPerson...` as for any
+clothing. A garment is cut only where Skyrim's body is (waist, wrists, neck, under the knee), so all of them go together.
+
+Tops and gloves claim Skyrim's forearm slot for their armature (`Skyrim.CoverSlots`): a partition draws only where its own
+armature claims it, and bare arms ended in a see-through ring above the hand.
+
+An item with `armor` is an ARMO record. `slots` are TES4 biped flags; `biped` names Skyrim's own slots outright where TES4 has
+none (a face wrap on 44, bracelets that leave the right hand alone, a hat). `worn_by` goes by script or by the start of one
+(`GUARD`, `DEADGUARD`). Clavicus Vile is a child, whose body fits nobody else's clothes: his are no items (`made_for`),
+cut to Skyrim's child and worn like his horns; without the overhaul the same files hold Skyrim's children's clothes.
+
+The [ground model](#folded-clothes) is the garment itself, folded, and falls like Skyrim's `falls_like`. `pack.py` leaves out the
+first-person copies, the gloves' halves, the skin and the falling bodies: each player's
+conversion makes them (`redguard_wardrobe.as_packed`).
+
+`wardrobe/build.py` writes clothes without skin. With the overhaul chosen, the Meshes step finishes them (`apply_models`); in a
+developer's `output/Redguard Visual Overhaul` run `write_wardrobe(folder)` after every build, or arms and midriffs are missing in game.
+
+### <a id="overhaul-plugin"></a>The overhaul's plugin
+
+**Code:** `tes4_export/redguard_overhaul_plugin.py`, `tes5_import/redguard_overhaul_import.py`, `convert_pipeline._import_overhaul`
+
+`Redguard.esm` alone dresses everybody in Skyrim's own outfits (`outfit`, `outfits` in `redguard_actors.json`) and holds no
+clothes of ours. Until 2026-12-25 it held the garments too, with pieces cut out of Skyrim's outfits as their models: 70 items
+that were neither Skyrim's nor Redguard's. They are now in `Redguard Visual Overhaul.esp`, in the overhaul's mod:
+
+- the garments, and the recipes that improve the armored ones;
+- each person of `worn_by`, with only the outfit changed;
+- Gerrick's and Krisandra's chests, with the garments they sell (`overhaul` in the people table) added;
+- `RGStartClothes`, the list of what Cyrus starts in (`TMRgStart.Clothes`), which is Skyrim's barkeeper's clothes without it.
+
+The export writes those records and `_CHANGES.json` into a folder below Redguard's. The import copies the changed records
+from the converted `Redguard.esm` byte for byte but for the one field, so it runs after every import of Redguard and after the
+Meshes step puts the overhaul in place. Choosing Vanilla deletes the plugin with the mod's other files.
+
+**Left and right gauntlets without the overhaul** are the body patch's setting for Skyrim's gauntlets (`splitSkyrimGauntlets`):
+everything on a hand in `Redguard.esm` is Skyrim's own item, so whatever the patch does to those holds here.
+
+### <a id="ngasta"></a>N'Gasta the Sload
+
+**Code:** `sload/head.py`, `sload/body.py`, `sload/build.py`
+
+No Skyrim race comes near a Sload, so N'Gasta is a creature of his own, on [his own bones](#ngasta-motion). His own model (`NGASA001`) gives the proportions and places; Bethesda's concept drawing (UESP,
+"RG-concept-N'Gasta") says what its few pixels stand for: a furrowed, almost human face with puckered lips over rows of
+teeth, whiskers, a crumpled ear of flushed skin (flesh, not a bag or a stud) behind each cap strap, a dark hide edged with yellow fur on the right shoulder with a
+beast's long skull on it, and a fat ringed tail. The medallion is only in the game's model. The skin's realism is measured
+against ESO's Sea Sload: drawn folds, leathery plates and pores in the sculpt, and mottled color.
+
+- His model stands with straight arms, 102 units high. The sculpt carries it over to Skyrim's lowered arms: the head 1.22
+  times larger about the shoulders, the gown to the ground, and slimmer at the hips so that hanging hands stay outside it.
+- The game mesh is reduced from a smooth base (`Statue.base`, `coarse`), alike on both sides (`mirrored`), with the teeth and
+  the skull as parts of their own: reduced from the full detail in one piece, both came out torn and lopsided.
+- Fur is strips of drawn hairs with see-through tips, as Skyrim's fur trims are; sculpted tufts read as spikes.
+- `Drawn` sculpts have no source model below them; the first stroke clears the clay (`bare`).
+
+### <a id="ngasta-motion"></a>How N'Gasta moves
+
+**Code:** `tes4_export/redguard_rig.py`, `sload/build.py`, `npc.py` (`RIG`), `TMRgSoup.S_PushCast`
+
+He has a skeleton of his own and the motions of his own model (the user's request, 2026-12-24). Until then he hung on the
+skeleton of Skyrim's people, whose animations do not fit him: his face lies 60 units ahead of a person's head bone, so that a
+glance at the player, up to 75 degrees, swung the whole giant head aside; every pose that folds an elbow pulled his short arms
+through the gown; and his spells left him standing still.
+
+**The bones** (`BONES`) are where `NGASA001` itself bends. The model has no skeleton, only 100 frames of its points. Points that keep
+their distances through all frames belong to one bone (`MOVED`, fitted to 0.1 to 1.2 units): the back, the head, each sleeve, each
+hand and two joints of the tail. The hem never moves. A bone's turn in a frame is the rotation that best carries its points
+there from the frame he stands in (`carried`). The model's sleeves turn 26 units farther out than the overhaul's slimmer arms, so
+the source's body has arm bones of its own (`SLEEVES`), which turn as the overhaul's do (`ARMS`).
+
+**The clips** are his animation groups: 0 idle, 20 walk, 102 cast, 121 death, and the gestures. Beaten, he throws back his
+head and arms and holds that pose, laughing, until his script hides him (blocks 50 to 57); the steps of group 121 name frames
+up to 107, and the last there is stands for those past it. The Creatures step builds
+his behavior graph from them as from any creature's `.kf` files. His head turns 3 degrees at most against his body when he stands
+or talks, 5 when he walks, 19 when he leans into a cast; nothing tracks the player with it. The model never travels, so the walk is
+given the pace of Skyrim's people (`PACE`).
+
+**His body in the physics** is one capsule round the trunk (`skeleton`), as Oblivion's ghosts have one, so he can be hit but has no
+ragdoll: he dies by his own clip, and his script then dissolves him. Written as a Morrowind NIF, his skeleton was given
+[synthetic ragdoll bodies](asset_convert_creature.md#morrowind-synthetic-ragdolls) on every bone his body's skin listed, the
+weightless root and `NonAccum` among them. Those got capsules 0.6 units thick with next to no inertia, and on 2026-12-24 the
+game hung as he was spawned (one thread for ever in Havok's union-find of linked bodies, `SkyrimSE.exe+0xbf7ed0` on 1.6.1170) or
+crashed on the second. A skin's bone list must hold only bones that move points.
+
+**The race.** The export writes a CREA that is never placed and names it in his NPC_ (`Rig`). `convert_NPC_` gives him that
+creature's race and no face or hair; his name, stats, voice and lines stay a person's, and the race lets the player talk to it.
+
+**Casting.** `NGASTATW` pushes group 102, waits for its frame 10 and sends off `ngasball`. `S_PushCast` enters the graph's cast
+(`Spell_FireForget_LH`): he rears back, lifts his hands and holds them; the shot sends `Spell_Release` as it leaves
+(`S_OpenShell`), and he throws them forward. The bolt itself is still the script's, for [the Flask](tes4_export_redguard.md#flask-catches).
+
+**Talking.** All 79 of his lines to Cyrus are said through `rtxAnim(line, first, middle, last)`: 153-155-153, 153-10-153,
+153-11-153, 155-154-153 or 153-154-153. Each of the five is a [gesture](asset_convert_creature.md#gestures) its responses name.
+
+Without the overhaul the same bones carry the source's own figure (`own_body`). The overhaul's file, a loose one at the converted
+body's path, wins over it; bodies stand in no scene, so the pack's own paths hold (`OWN_PATHS`).
+
+### <a id="painted-sculpts"></a>Painted sculpts
+
+**Code:** `grain.py`, `statue.py` (`Statue.painter`), `bake_blender.py` (`painted`)
+
+The `PAINTS` of statues tint one noise between a few tones, which reads as stone or metal but as a toy on skin and cloth.
+A sculpt with a `painter` gives every point its own color and gloss instead, and the bake only darkens the hollows.
+`grain.py` has what living surfaces need: noise in several sizes, leathery cells, creases along drawn lines.
 
 ## <a id="joinery"></a>Joinery: small things put together of boards
 

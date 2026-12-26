@@ -14,30 +14,37 @@ from core import release_assets
 from core.gui import redguard
 from tes4_export import redguard_overhaul as overhaul
 
-MEMBERS = {'meshes/redguard/island/palm.nif': b'island palm', 'meshes/redguard/island/gone.nif': b'gone',
-           'textures/redguard/palm_remodel/bark.dds': b'bark'}
+MEMBERS = {'a': {'meshes/redguard/island/palm.nif': b'island palm', 'meshes/redguard/island/gone.nif': b'gone',
+                 'meshes/redguard/island/palm_actorzone.nif': b'palm twin'},
+           'b': {'textures/redguard/palm_remodel/bark.dds': b'bark', 'meshes/landscape/grass/redguard_fern.nif': b'fern'}}
+#: The steps that make files from Skyrim's own meshes: no part of a pack, and a minute's work.
+MADE_FROM_SKYRIM = ('write_bodies', 'write_wardrobe', 'write_swaps', 'write_performers')
 #: A ground of the palace grounds that shares its page with the palm's bark, held once in the pack.
 REPEATED = 'textures/redguard/sunset/302_2.dds'
 
 
 @pytest.fixture
 def pack(tmp_path, monkeypatch):
-    """A pinned pack not yet downloaded, an export holding `palm` in two folders, and a release server."""
+    """Two pinned packs not yet downloaded, an export holding `palm` in two folders, and a release server."""
     served, export = tmp_path / 'served', tmp_path / 'export'
     served.mkdir()
-    with zipfile.ZipFile(served / 'pack.zip', 'w') as archive:
-        for name, raw in MEMBERS.items():
-            archive.writestr(name, raw)
-        archive.writestr(overhaul.REPEATS, json.dumps({REPEATED: 'textures/redguard/palm_remodel/bark.dds'}))
-    pin = tmp_path / 'pin.json'
-    digest = hashlib.sha256((served / 'pack.zip').read_bytes()).hexdigest()
-    pin.write_text(json.dumps({'release': 'r1', 'sha256': digest, 'bytes': 10}))
+    pins = tuple(tmp_path / f'pack_{part}.json' for part in MEMBERS)
+    for pin, members, listed in zip(pins, MEMBERS.values(), ({REPEATED: 'textures/redguard/palm_remodel/bark.dds'}, {})):
+        packed = served / f'{pin.stem}.zip'
+        with zipfile.ZipFile(packed, 'w') as archive:
+            for name, raw in members.items():
+                archive.writestr(name, raw)
+            archive.writestr(overhaul.REPEATS, json.dumps(listed))
+        raw = packed.read_bytes()
+        pin.write_text(json.dumps({'release': 'r1', 'sha256': hashlib.sha256(raw).hexdigest(), 'bytes': len(raw)}))
     models = export / 'Redguard.esm' / overhaul.GENERATED / 'meshes'
     for folder in ('island', 'redcave'):
         (models / folder).mkdir(parents=True)
         (models / folder / 'palm.nif').write_bytes(b'source')
-    monkeypatch.setattr(overhaul, 'PACK_PIN', pin)
-    monkeypatch.setattr(overhaul, 'pack_path', lambda: tmp_path / 'packs' / 'pack.zip')
+    monkeypatch.setattr(overhaul, 'PACK_PINS', pins)
+    for made in MADE_FROM_SKYRIM:
+        monkeypatch.setattr(overhaul, made, lambda *_, **__: [])
+    monkeypatch.setattr(overhaul, 'DATA_ROOT', tmp_path)
     monkeypatch.setattr(output_layout, 'LEDGER_EXPORT', tmp_path / 'ledger')
     monkeypatch.delenv(release_assets.NO_DOWNLOAD_ENV_VAR, raising=False)
     server = http.server.ThreadingHTTPServer(('127.0.0.1', 0), functools.partial(
@@ -46,7 +53,7 @@ def pack(tmp_path, monkeypatch):
     fetch = release_assets.download
     monkeypatch.setattr(release_assets, 'download', lambda url, dest, label: fetch(
         f'http://127.0.0.1:{server.server_port}/{url.rsplit("/", 1)[1]}', dest, label, quiet=True))
-    yield SimpleNamespace(export=export, out=tmp_path / 'out', served=served / 'pack.zip',
+    yield SimpleNamespace(export=export, out=tmp_path / 'out', served=served / 'pack_b.zip',
                           mod=tmp_path / 'out' / overhaul.MOD_NAME)
     server.shutdown()
 
@@ -62,10 +69,17 @@ def files(pack) -> dict:
 
 
 def test_overhaul_downloads_and_goes_to_every_folder_holding_the_model(pack):
-    """The palm lands in both its folders; a model this export lacks does not land at all."""
-    assert choose(pack, overhaul.MODELS_OVERHAUL)
+    """The palm lands in both its folders; a model this export lacks does not land at all.
+
+    A texture repeated from another pack lands too, the grass at the path the plugin names, and a twin the conversion makes.
+    """
+    assert overhaul.owed_bytes()
+    assert choose(pack, overhaul.MODELS_OVERHAUL) and not overhaul.owed_bytes()
     assert files(pack) == {'meshes/redguard/island/palm.nif': b'island palm',
                            'meshes/redguard/redcave/palm.nif': b'island palm',
+                           'meshes/redguard/island/palm_actorzone.nif': b'palm twin',
+                           'meshes/redguard/redcave/palm_actorzone.nif': b'palm twin',
+                           'meshes/landscape/grass/redguard_fern.nif': b'fern',
                            'textures/redguard/palm_remodel/bark.dds': b'bark', REPEATED: b'bark'}
 
 
@@ -98,7 +112,10 @@ def test_a_second_run_leaves_files_in_place(pack):
 
 @pytest.mark.parametrize('break_it', ['missing', 'wrong', 'off'])
 def test_a_pack_that_cannot_be_had_fails_the_step(pack, monkeypatch, capsys, break_it):
-    """Not on the release, another file, or downloads off: the step fails, says why, and leaves no partial file."""
+    """Not on the release, another file, or downloads off: the step fails, says why, and leaves no partial file.
+
+    A part already fetched is kept for the next try.
+    """
     if break_it == 'missing':
         pack.served.unlink()
     elif break_it == 'wrong':
@@ -106,8 +123,9 @@ def test_a_pack_that_cannot_be_had_fails_the_step(pack, monkeypatch, capsys, bre
     else:
         monkeypatch.setenv(release_assets.NO_DOWNLOAD_ENV_VAR, '1')
     assert not choose(pack, overhaul.MODELS_OVERHAUL)
-    assert 'pack.zip' in capsys.readouterr().out
-    assert not pack.mod.exists() and not list(overhaul.pack_path().parent.glob('*'))
+    assert ('pack_a.zip' if break_it == 'off' else 'pack_b.zip') in capsys.readouterr().out
+    kept = [] if break_it == 'off' else ['pack_a.zip']
+    assert not pack.mod.exists() and [path.name for path in overhaul.pack_path(overhaul.PACK_PINS[0]).parent.glob('*')] == kept
 
 
 @pytest.mark.parametrize('before, index, owed', [(None, 0, False), (None, 1, True), ('vanilla', 1, True),
@@ -128,7 +146,17 @@ def test_a_newer_pack_owes_the_meshes_step_again(pack, monkeypatch, choice, repi
     """Only a user of the overhaul is asked to convert again, and only when the converter pins another pack."""
     choose(pack, overhaul.MODELS_OVERHAUL)
     if repinned:
-        overhaul.PACK_PIN.write_text(json.dumps({'release': 'r2', 'sha256': 'f' * 64, 'bytes': 10}))
+        overhaul.PACK_PINS[1].write_text(json.dumps({'release': 'r2', 'sha256': 'f' * 64, 'bytes': 10}))
     monkeypatch.setattr(redguard, 'forget_step', lambda step, plugins: len(plugins))
     session = SimpleNamespace(cfg={overhaul.MODELS_KEY: choice}, out_root=lambda: pack.out)
     assert redguard.owe_new_pack(session) == owed
+
+
+def test_a_family_stays_in_one_part_and_the_parts_share_the_load():
+    """Every file of a folder goes to the same part, so a changed family is one new download."""
+    names = [f'textures/redguard/family{n}/{page}.dds' for n in range(40) for page in range(3)]
+    by_family = {}
+    for name in names:
+        by_family.setdefault(name.split('/')[2], set()).add(overhaul.part_of(name))
+    assert all(len(parts) == 1 for parts in by_family.values())
+    assert set().union(*by_family.values()) == set(overhaul.PARTS)

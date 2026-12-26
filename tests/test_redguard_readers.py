@@ -14,7 +14,7 @@ import pytest
 from tes4_export.redguard_formats import (HEIGHT_TABLE, WLD_SIZE, load_rob, load_texture_bank,
                                           load_world, load_world_ini)
 from tes4_export.redguard_media import RAW_SECTOR, SECTOR_DATA, SECTOR_HEADER, Cabinet, PlainFile, RawTrack
-from tes4_export.redguard_model import load_model, unwrap
+from tes4_export.redguard_model import load_model, map_like, unwrap
 from tes4_export.redguard_scene import (grid_point_to_skyrim, load_scene, skyrim_matrix,
                                         to_skyrim_point, transform)
 
@@ -113,6 +113,17 @@ def test_unwrap_brings_a_corner_back_by_whole_textures():
     model = load_model(_model_v26([(0, 0), (16 * 64, 0), (16 * 64 * 3, 16 * 64), (0, 0)]))
     assert unwrap(model, model.faces[0], 64, 64)
     assert model.faces[0].uv[2] == pytest.approx((64.0, 64.0))
+
+
+def test_map_like_takes_the_coordinates_of_the_same_faces():
+    """An animated model is drawn with the coordinates of its 3dfx copy; a model of other faces lends none."""
+    animated = load_model(_animated_v26(1, [_QUAD, _QUAD]))
+    copy = load_model(_model_v26([(0, 0), (16 * 64, 0), (0, 16 * 64), (0, 0)]))
+    assert map_like(animated, copy)
+    assert animated.faces[0].uv == copy.faces[0].uv
+    copy.faces[0].vertices = copy.faces[0].vertices[::-1]
+    assert not map_like(animated, copy)
+    assert not map_like(animated, None)
 
 
 def test_rob_segments():

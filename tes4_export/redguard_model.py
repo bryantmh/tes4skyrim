@@ -230,6 +230,16 @@ def face_uv(model: Model, face: Face):
             uv[i] = _affine(e1, e2, uv[0], uv[1], uv[2], _sub(pts[i], pts[0]))
 
 
+def map_like(model: Model, copy) -> bool:
+    """Give `model` the texture coordinates of `copy`, a model with the same faces in the same order; False for any other."""
+    if copy is None or [f.vertices for f in copy.faces] != [f.vertices for f in model.faces]:
+        return False
+    for face, other in zip(model.faces, copy.faces):
+        face.raw = list(other.raw)
+        face_uv(model, face)
+    return True
+
+
 def _uv_from_fourth(pts: list, uv: list, raw: list) -> bool:
     """Map a face whose first three corners are in a line from corners 0, mid and 3; False if those are too."""
     span1, span2 = _sub(pts[1], pts[0]), _sub(pts[2], pts[0])

@@ -46,6 +46,12 @@ def idle_trap_path(path: str) -> str:
     return _suffixed(path, _IDLE_SUFFIX)
 
 
+def twin_source(path: str) -> str:
+    """The path of the mesh a twin's `path` was made from; any other path as it is."""
+    stem, ext = os.path.splitext(path)
+    return stem.removesuffix(_ACTOR_SUFFIX).removesuffix(_IDLE_SUFFIX) + ext
+
+
 def _phantoms(data) -> list:
     return [b for b in data.blocks if isinstance(b, NifFormat.bhkSimpleShapePhantom)]
 

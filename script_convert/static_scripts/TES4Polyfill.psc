@@ -334,6 +334,12 @@ Float Function SweptDistance(ObjectReference akRef, ObjectReference akTarget, Fl
   Return d
 EndFunction
 
+; Whether LegacyRuntime moves akRef on its own tick; an actor keeps the glides.
+; See: docs/commentary/script_convert.md#gamemode-steps-are-rates
+Bool Function RuntimeMoves(ObjectReference akRef) Global
+  Return !(akRef as Actor) && SKSE.GetPluginVersion("LegacyRuntime") >= 1
+EndFunction
+
 ; A SetPos/SetAngle inside a converted GameMode poll.  TES4 moved objects by
 ; calling them every frame; Skyrim's SetPosition/SetAngle reload the 3D, which
 ; fades back in, so called every poll the object never finishes fading.  Each
@@ -347,14 +353,14 @@ EndFunction
 ; aiAxis: 0-2 position, 3-5 angle.  afSeconds is the measured gap since the
 ; last pass, so the glide ends as the next one begins even when the VM is late;
 ; a near-zero gap (two passes armed at once) floors at half the fastest poll.
-; With TESRuntime 6 or later a non-actor's target goes to its 30 Hz tick
+; With LegacyRuntime a non-actor's target goes to its 30 Hz tick
 ; instead ("TES4Track"), which reaches it over 1.5 pass gaps.
 ; See: docs/commentary/script_convert.md#gamemode-steps-are-rates
 Function GlideAxis(ObjectReference akRef, Int aiAxis, Float afValue, ObjectReference[] akRefs, Float[] afGoals, Float afSeconds) Global
   If akRef == None
     Return
   EndIf
-  If !(akRef as Actor) && SKSE.GetPluginVersion("TESRuntime") >= 6
+  If RuntimeMoves(akRef)
     akRef.SendModEvent("TES4Track", aiAxis as String, afValue)
     Return
   EndIf
@@ -422,17 +428,17 @@ EndFunction
 
 ; A SetPos/SetAngle that steps from the object's own pose, inside a converted
 ; GameMode poll: TES4 turned or moved it that much every frame.  afRate is the
-; step as a rate per second.  TESRuntime turns it at that rate on its own 30 Hz
+; step as a rate per second.  LegacyRuntime turns it at that rate on its own 30 Hz
 ; tick, re-aimed each tick like MorrowindRuntime's Rotate, so the motion does
-; not wait on the next Papyrus pass; each pass renews the rate and TESRuntime
+; not wait on the next Papyrus pass; each pass renews the rate and LegacyRuntime
 ; stops the object once passes stop.  An actor (the player's view in a
-; cutscene) and a game without TESRuntime take a GlideAxis glide instead.
+; cutscene) and a game without LegacyRuntime take a GlideAxis glide instead.
 ; See: docs/commentary/script_convert.md#gamemode-steps-are-rates
 Function SpinAxis(ObjectReference akRef, Int aiAxis, Float afValue, Float afRate, ObjectReference[] akRefs, Float[] afGoals, Float afSeconds) Global
   If akRef == None
     Return
   EndIf
-  If !(akRef as Actor) && SKSE.GetPluginVersion("TESRuntime") >= 5
+  If RuntimeMoves(akRef)
     akRef.SendModEvent("TES4Spin", aiAxis as String, afRate)
   Else
     GlideAxis(akRef, aiAxis, afValue, akRefs, afGoals, afSeconds)

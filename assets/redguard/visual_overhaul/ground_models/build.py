@@ -1,5 +1,5 @@
 """Build the models that stand in for land: cave mouth, catacomb pit, dwarven hill and cliffs, the mill's fall, and the
-boulders on it.
+boulders on it, and the shelves the conversion adds in the goblin caverns.
 
 Each keeps the converted collision and the faces that are not ground. Build the land's textures (land/build.py) as well.
 See: docs/commentary/assets_redguard_visual_overhaul.md#ground-models
@@ -29,13 +29,14 @@ from works import ROCK, Work, land_uv, layers, materials, mossed, paged, roughen
 CLIFF = Work(105.0, 40.0, calm=300.0)
 #: Boulders, which stand in many places: worked alone, mossy where they face up.
 BOULDERS = dict.fromkeys(("rock1", "rock2", "rock3", "rock4", "rock5"), Work(24.0, 6.0, 4.0)) | {
-    "watrock1": Work(14.0, 3.5, 2.0), "ncrock00": Work(70.0, 12.0, 5.0)}
+    "cv_shelf": Work(20.0, 9.0, 2.0), "cv_ledge": Work(20.0, 9.0, 2.0), "watrock1": Work(14.0, 3.5, 2.0), "ncrock00": Work(70.0, 12.0, 5.0)}
 #: The shoals off N'Gasta's isle, large and small, and the textures of their two pages.
 SHOALS = {**{f"ncshol{n:02d}": Work(84.0, 13.0, 4.0) for n in (1, 2, 3, 4, 5, 6, 7, 9, 10)}, "ncshols1": Work(44.0, 13.0, 5.0), "ncshols2": Work(44.0, 13.0, 5.0)}
 BOULDERS |= SHOALS
 SHORE = {"261_2": "ground_models/shoal", "264_13": "ground_models/shoal_top"}
-#: {boulder: its stone, what grows on it, up to how much}.
+#: {boulder: its stone, what grows on it, up to how much}; a shelf's is its wall's.
 LOOKS = dict.fromkeys(BOULDERS, ("ground_models/boulder", "island/302_28", .8)) | {
+    "cv_shelf": ("goblin_caverns/164_1", "island/302_28", 0), "cv_ledge": ("goblin_caverns/160_1", "island/302_28", 0),
     "watrock1": ("ground_models/boulder", "island/302_28", 0)}
 WORKS = {"cave": Work(42.0, 13.0), "cavfak": Work(64.0, 6.0, 1.5, ("302_2", "302_49", "302_63")), "dr_ext1": Work(140.0, 85.0, calm=600.0),
          "dr_ext2a": CLIFF, "dr_ext2b": CLIFF, "dr_ext2c": CLIFF, "dr_ext2d": CLIFF,

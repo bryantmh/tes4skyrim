@@ -1497,6 +1497,13 @@ off and deletes itself; its `FF` id then went to the next form made, the Script 
 (`SkyrimSE+0x33fb4c`, 1.6.1170). A player cannot do this. The bridge now refuses a `ref` whose form is not a
 reference and says which type holds the id.
 
+## <a id="lineup"></a>People side by side
+
+`python -m tools.live.lineup --instance N --plugin X.esm --out temp/<task>/faces --view face body back <EditorID>...`
+spawns the named people (all of the plugin's NPC_ records when none is named) in the land arena of the running game,
+restrained and facing north, freezes the world for each photograph and lays one labeled sheet per view. `--equip`
+dresses all of them in the same items first, which is how a garment is checked on several bodies.
+
 ## <a id="creature-sweep"></a>Creature sweep: every rig, weapon class and spell delivery
 
 **Code:** `tools/live/creature_plan.py`, `tools/live/creature_sweep.py`, `tools/live/creature_verdict.py`,

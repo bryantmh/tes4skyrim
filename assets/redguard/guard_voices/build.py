@@ -1,4 +1,4 @@
-"""Voice the lines Redguard never recorded (guards on crime, Dreekius on rent) in their own voices, as a pinned pack.
+"""Voice the lines Redguard never recorded (guards on crime, Dreekius on rent, Krisandra on trade) in their own voices, as a pinned pack.
 
     python assets/redguard/guard_voices/build.py          # speak what is missing, the listening page, the pack, its pin
 
@@ -22,7 +22,7 @@ sys.path.insert(0, str(SOURCE.parents[2]))
 from asset_convert.audio.audio_converter import find_ffmpeg
 from core.subprocess_flags import POPEN_FLAGS
 from output_layout import DATA_ROOT, REPO_ROOT
-from tes4_export.redguard_guard_voices import PLAN_NAME, crime_lines, inn_lines, pack_path, recorded_voices
+from tes4_export.redguard_guard_voices import PLAN_NAME, added_lines, crime_lines, pack_path, recorded_voices
 from tes4_export.redguard_library import RedguardLibrary
 from tes4_export.redguard_media import open_redguard
 from tes4_export.redguard_treble import Treble
@@ -84,7 +84,7 @@ def prepare(plan: dict, work: Path) -> None:
 
 def texts() -> dict:
     """{key: words} of the lines to generate."""
-    return {line['key']: line['text'] for line in crime_lines() + inn_lines() if 'recorded' not in line}
+    return {line['key']: line['text'] for line in added_lines() if 'recorded' not in line}
 
 
 def stage(environment: str, script: str, work: Path) -> None:
@@ -95,12 +95,12 @@ def stage(environment: str, script: str, work: Path) -> None:
 
 
 def chosen(plan: dict, scores: dict) -> dict:
-    """{line key: take name}: the one picked by ear, else the clearest, the nearest to its speaker's voice among equals."""
+    """{line key: take name}: the one picked, else the clearest, then one ending in silence, then the likest voice."""
     picks = {}
     for key, how in plan['lines'].items():
         takes = [name for name in scores if name.split('__')[0] == key]
         picks[key] = (f'{key}__{how["take"]:02d}' if 'take' in how else
-                      min(takes, key=lambda name: (scores[name]['missed'], -scores[name]['likeness'])))
+                      min(takes, key=lambda name: (scores[name]['missed'], not scores[name]['silent_end'], -scores[name]['likeness'])))
     return picks
 
 

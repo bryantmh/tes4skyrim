@@ -483,18 +483,19 @@ def create_origin_faction(writer, support_root: bool, by_type: dict) -> int:
     return _origin_faction_fid
 
 
-def reset_origin_faction(master_index=None) -> None:
+def reset_origin_faction(master_index=None, own_people: bool = False) -> None:
     """Clear origin-faction state, then adopt the FACTs of the masters the header lists.
 
-    An inherited master sits below the header's first slot and is never joined.
+    An inherited master sits below the header's first slot and is never joined; nor is any by `own_people`, the actors
+    of another game than their masters'.
     See: docs/commentary/tes5_import_actors.md#origin-faction
     """
     global _origin_faction_fid, _origin_tes4_index, _support_root
     _origin_faction_fid = _origin_tes4_index = 0
     _support_root = False
     _gate_origin_fids.clear()
-    found =(master_index.find_all_by_edid(b'FACT', _ORIGIN_EDID)
-             if master_index is not None else [])
+    found = (master_index.find_all_by_edid(b'FACT', _ORIGIN_EDID)
+             if master_index is not None and not own_people else [])
     _master_origin_fids[:] = [f for f in found
                               if f >> 24 >= get_formid_index_offset()]
 

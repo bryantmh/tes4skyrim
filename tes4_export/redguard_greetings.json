@@ -1,0 +1,103 @@
+{
+  "FAVIS": [
+    {"lines": ["1zz1", "1zz2", "1zz3"]}
+  ],
+  "MAIKO": [
+    {"lines": ["6zz1", "6zz2", "6zz3"]}
+  ],
+  "GERRICK": [
+    {"lines": ["gzz1", "gzz2"]}
+  ],
+  "PRNELL": [
+    {"lines": ["pzz1", "pzz2", "pzz3"]}
+  ],
+  "BASIL": [
+    {"lines": ["bxz1", "bxz2", "bxz3"]}
+  ],
+  "YAELI": [
+    {"lines": ["yzz1"]}
+  ],
+  "YAELIISL": [
+    {"when": {"talked": 0}, "lines": ["yzz1"]},
+    {"lines": ["yzz2"]}
+  ],
+  "AVIK": [
+    {"when": {"V2": 0}, "lines": ["ah1a"]},
+    {"lines": ["ah2a", "ah3a", "ah4a"]}
+  ],
+  "BRENNAN": [
+    {"when": {"F3": 1}, "lines": ["bgr1"]},
+    {"lines": ["bzz1", "bzz2"]}
+  ],
+  "COYLE": [
+    {"when": {"F3": 1, "F98": 1}, "lines": ["ogrx"]},
+    {"when": {"F3": 1}, "lines": ["ogre"]},
+    {"when": {"F26": 0}, "lines": ["ozz1", "ozz2"]},
+    {"lines": ["os5a", "os6a"]}
+  ],
+  "CRENDAL": [
+    {"when": {"F3": 1}, "lines": ["xgr1"]},
+    {"when": {"V21": 1}, "lines": ["xxa1", "xxa2"]},
+    {"lines": ["xch3"]}
+  ],
+  "KOTARO": [
+    {"when": {"F3": 1}, "lines": ["5gra"]},
+    {"when": {"V7": 0}, "lines": ["5h1e", "5h1a", "5h1b", "5h1d"]},
+    {"lines": ["5chd"]}
+  ],
+  "LAKENE": [
+    {"when": {"F3": 1}, "lines": ["lxx8"]},
+    {"when": {"F95": 1, "V28": 0, "V17": 0}, "lines": ["lxx2"]},
+    {"when": {"F95": 1, "V28": 0}, "lines": ["lxx3"]},
+    {"lines": ["lzz1", "lxx1", "lzz2", "lzz3"]}
+  ],
+  "MARIAH": [
+    {"when": {"F3": 1}, "lines": ["mgra"]},
+    {"when": {"V2": 0}, "lines": ["mcha"]},
+    {"lines": ["mzz3", "mzz2", "mchb", "mchd", "mzz1"]}
+  ],
+  "SABAN": [
+    {"when": {"F3": 1}, "lines": ["3chd"]},
+    {"lines": ["3h3a", "3h4a", "3h2a"]}
+  ],
+  "SIONA": [
+    {"when": {"F3": 1}, "lines": ["sgra"]},
+    {"when": {"F102": 1}, "lines": ["schb"]},
+    {"lines": ["scha", "sh7a", "sh8a", "sh9a"]}
+  ],
+  "TRITHICK": [
+    {"when": {"F3": 1}, "lines": ["hg1a"]},
+    {"lines": ["hzz1", "hzz2"]}
+  ],
+  "JFFER": [
+    {"lines": ["jzz1", "jzz2", "jzz3"]}
+  ],
+  "FALICIA": [
+    {"lines": ["fzz1", "fzz2", "fzz3"]}
+  ],
+  "ERASMO": [
+    {"lines": ["ezz2", "ezz3"]}
+  ],
+  "ROLLO": [
+    {"lines": ["wzz1", "wzz2", "wzz3"]}
+  ],
+  "KRISAND": [
+    {"lines": ["kzz1", "kzz2", "kzz3"]}
+  ],
+  "URIK": [
+    {"lines": ["uzz1", "uzz2", "uzz3"]}
+  ],
+  "DREEKIUS": [
+    {"when": {"F32": 0}, "lines": ["dzz1"]},
+    {"lines": ["dzz2", "dzz3", "dzz4"]}
+  ],
+  "TOBIAS": [
+    {"lines": ["tzz1", "tzz2", "tzz3"]}
+  ],
+  "NIDAL": [
+    {"lines": ["nzz1", "nzz2", "nzz3"]}
+  ],
+  "PRISONER": [
+    {"when": {"V7": 0}, "lines": ["9zz1"]}
+  ]
+}

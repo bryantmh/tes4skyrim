@@ -394,7 +394,7 @@ def _emit_conversation_topics(dials, topic_args, bark_dials, conv_synth_fids,
     return all_dial_content, all_dlbr
 
 
-def _run_vtyp_edids() -> dict:
+def run_vtyp_edids() -> dict:
     """This run's {VTYP FormID: EditorID}, with the recorded-voice index bound to it.
 
     Read from what the writer RECORDED; the CUSTOM_VTYP_EDIDS table is only the
@@ -463,7 +463,7 @@ def build_dialog_groups(by_type: dict, writer, npc_to_vtyp: dict,
         _quest_lookup_tables(by_type, dials, fid_to_edid, generic_quest_fid,
                              offset, script_vars)
 
-    vtyp_edid_by_fid = _run_vtyp_edids()
+    vtyp_edid_by_fid = run_vtyp_edids()
 
     # TES4 quest priorities: Oblivion picks the first passing INFO in QUEST
     # PRIORITY order (highest first), NOT file order. Our flattened topics are
@@ -706,7 +706,7 @@ def _info_gate_bytes(info_rec, owner_qfid, ctx):
     return quest_gate_bytes, quest_cond_bytes, bc_gate
 
 
-def _record_voice_entry(info_rec, owner_qfid, ctx) -> None:
+def record_voice_entry(info_rec, owner_qfid, ctx) -> None:
     """Record one INFO's voice-file prefix and response transcripts.
 
     The prefix is built from the OWNING quest's EditorID; an NPC-specific line
@@ -982,7 +982,7 @@ def _convert_topic_infos(child_infos, owner_qfid, ctx):
                 if first_gated_bytes is None:
                     first_gated_bytes = info_bytes
             if ctx['voice_map'] is not None:
-                _record_voice_entry(info_rec, owner_qfid, ctx)
+                record_voice_entry(info_rec, owner_qfid, ctx)
         except Exception as e:
             print(f"  ERROR info under {ctx['edid'] or '?'}: {e}")
 

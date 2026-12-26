@@ -84,6 +84,9 @@ EQUIP_STANCES = {
     GUN_STANCE: ([], [], (GUN_HAND_TYPE,)),
 }
 
+#: The kf stem of a gesture made while speaking, played by the response that names it (`gesture_states`).
+GESTURE = 'gesture_'
+
 #: Combat idles, most-armed stance first. See: docs/commentary/asset_convert_creature.md#combat-idle-clips
 COMBAT_IDLE_CANDIDATES = ['twohandidle', 'onehandidle', 'staffidle',
                           'bowidle', 'handtohandidle']
@@ -412,8 +415,9 @@ def classify_clips(creature_dir: str) -> dict:
 
     out = {'idle': None, 'locomotion': {}, 'attacks': [], 'single': {},
            'extra': [], 'run': None, 'equip': {}, 'cast': {}, 'swim': {},
-           'block': {}, 'combat_idle': None, 'run_back': None, 'bow': None}
-    used = set()
+           'block': {}, 'combat_idle': None, 'run_back': None, 'bow': None,
+           'gestures': [kfs[name] for name in sorted(kfs) if name.startswith(GESTURE)]}
+    used = {name for name in kfs if name.startswith(GESTURE)}
     out['gun'], gun_equip, out['gun_aim'] = claim_gun_clips(creature_dir, kfs, used)
     if gun_equip:
         out['equip'][GUN_STANCE] = gun_equip
@@ -719,7 +723,16 @@ def state_defs(clips: dict) -> list:
     defs += [(gun_state_name(cls), kf, False, None, 'returnToDefault')
              for cls, kf in clips.get('gun', {}).items()]
     defs += [(aim_state(cls), kf, True, None, None) for cls, kf in clips.get('gun_aim', {}).items()]
+    defs += [(name, kf, False, f'{name}Start', 'returnToDefault') for name, kf in gesture_states(clips)]
     return defs
+
+
+def gesture_states(clips: dict) -> list:
+    """[(graph state, kf path)] of the gestures; a state's event is its name and `Start`.
+
+    See: docs/commentary/asset_convert_creature.md#gestures
+    """
+    return [(clip_state_name(kf).capitalize(), kf) for kf in clips.get('gestures', [])]
 
 
 def gun_state_name(cls: str) -> str:

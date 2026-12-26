@@ -19,6 +19,9 @@ from .redguard_actors import CYRUS
 from .redguard_chests import REPLACED
 from .redguard_creatures import speaks
 from .redguard_doors import door_actors
+from .redguard_groups import PERFORMERS, clips, push_name
+from .redguard_rig import CAST, RIGGED
+from .redguard_greetings import is_greeting
 from .redguard_papyrus import Translator, def_info, load_library
 from .redguard_routes import talk_starts
 from .redguard_script import function_names, sentence_case, tag_string
@@ -119,6 +122,10 @@ class SceneContext:
             speaker = made.get(other.upper()) if speaks(self.scripts.run.table, other.upper()) else None
         return self.scripts.line(tag, made.get(CYRUS) if cyrus else speaker)
 
+    def greeting(self, tag: int) -> bool:
+        """The line is a greeting of the program's person, said by the talk instead."""
+        return is_greeting(self.actor, tag)
+
     def has_rtx(self, tag: int) -> bool:
         """The RTX has the tag."""
         return tag_string(tag) in self.scripts.rtx
@@ -126,6 +133,17 @@ class SceneContext:
     def shell(self, program: str) -> int:
         """OpenShell's program index."""
         return self.scripts.shell(self.scene, program)
+
+    def casts(self, group) -> bool:
+        """Whether the pushed `group` is the one with which a person of his own body throws a spell."""
+        return self.actor in RIGGED and group == CAST
+
+    def pushed(self, group, times):
+        """(name, seconds) of the animation clip a prop drawn with its groups plays, None for any other object."""
+        if self.actor not in PERFORMERS or None in (group, times):
+            return None
+        name = push_name(group, times)
+        return name, clips(self.scripts.run.library, self.scene, self.actor)[name].seconds
 
     def item_text(self, item: int) -> str:
         """An item's description."""

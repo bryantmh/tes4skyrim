@@ -4,19 +4,18 @@ Skyrim plants grass on land alone, so a model that passes for land carries its o
 See: docs/commentary/assets_redguard_visual_overhaul.md#ground-models
 """
 from functools import lru_cache
-import json
 import re
 
 import numpy as np
 
 from asset_convert.nif.render_shapes import points_of, shapes_of, triangles_of
 from asset_convert.nif.sse_nif import read_nif
-from overhaul_build import ARCHIVE, ROOT, archive_files
+from overhaul_build import OUTPUT
 from refine import crosses
+from tes4_export.redguard_grass import load_grounds
 
 from works import roughness
 
-PLAN = ROOT / "assets/redguard/grass/plants.json"
 #: The side of the block of land the plan's densities are for, and the places the game tries in one, for each plant.
 BLOCK, TRIES = 256.0, 9
 #: How much thicker plants stand along the line where a model meets the land, and how far up from it.
@@ -27,17 +26,15 @@ SINK = 4.0
 
 @lru_cache(None)
 def plant(name):
-    """(points, triangles, uv) of a converted grass model."""
-    path = f"meshes/redguard/grass/{name}.nif"
-    shape = shapes_of(read_nif(archive_files(ARCHIVE, {path})[path]))[0]
+    """(points, triangles, uv) of a grass model of grass/build.py."""
+    shape = shapes_of(read_nif((OUTPUT / f"meshes/landscape/grass/redguard_{name}.nif").read_bytes()))[0]
     return points_of(shape), triangles_of(shape), np.array([(t.u, t.v) for t in shape.data.uv_sets[0]])
 
 
 def planted_grounds():
     """{ground texture's tile: {plant: chance a try succeeds}} on the island's palette."""
-    plan = json.loads(PLAN.read_text("utf-8"))["grounds"]
     return {str(tile): {name: density / 100 for name, density in ground["plants"].items()}
-            for ground in plan if "ISLAND" in ground["palettes"] for tile in ground["tiles"]}
+            for ground in load_grounds() if "ISLAND" in ground["palettes"] for tile in ground["tiles"]}
 
 
 def sown(shell, place, shares, terrain, seed=17):

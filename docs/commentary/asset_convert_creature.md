@@ -4177,3 +4177,13 @@ now write 32 when no record states a slot (ported from the ThyMrMan fork, `3f8d1
 Gutsy/Handy body and most of New Vegas's Super Mutant armor (boots 37,
 greaves 49, gauntlets 33, headgear 131).
 
+## <a id="gestures"></a>Gestures made while speaking
+
+A kf whose stem starts with `gesture_` is a motion a creature makes while it says a line. Each becomes a single-play state
+of the root machine (`add_gestures`), entered by its name and `Start`, left when it ends or on `IdleStop`. The importer
+writes one IDLE per state (`_build_gestures`: parent, sibling and DATA verbatim from vanilla `Dragon_PerchRoar`), and an
+export's `Response[i].Gesture=<folder>:<state>` puts it in the response's `SNAM`. That is how Skyrim itself moves a
+creature that talks: 37 responses in Skyrim.esm name `Dragon_PerchRoar` (Paarthurnax), 316 name an idle of people's.
+
+No Oblivion, Nehrim, Morrowind or Fallout creature has a kf of that name; Redguard's N'Gasta is the one that uses it
+([his rig](assets_redguard_visual_overhaul.md#ngasta-motion)).

@@ -1,7 +1,7 @@
 """What Redguard's creatures add to an actor: what a stand-in wears, how it behaves, and the bodies of the dead.
 
-redguard_actors.json's `creatures` may carry `outfit` (a Skyrim outfit worn outright), `wear` (a mesh of ours, with what
-else), `still` (stays where it stands), `grounded` (never flies, and is put back where it was placed), `answers` (used
+redguard_actors.json's `creatures` may carry `outfit` (a Skyrim outfit worn outright), `wear` (a mesh of ours, those
+`also` worn, and with what else), `still` (stays where it stands), `grounded` (never flies, and is put back where it was placed), `answers` (used
 like an object), `recorded` (its lines are the recordings) and `corpse` (stays where its script hides it). `corpses` are
 the scripts of objects that are a dead creature or person, `corpse_models` their models, `pinned` the scripts of those
 hung on something, `pierces` the models that run through them, `bodies` those a kill shows.
@@ -49,14 +49,20 @@ def speaks(table: dict, script: str) -> bool:
 
 
 def own_lines(kind: dict) -> list:
-    """What a creature kind's NPC_ keeps of its own: standing still, and Skyrim's outfit or a mesh of ours to wear."""
+    """What a creature kind's NPC_ keeps of its own: standing still, and what it wears."""
     lines = ['StandsStill=1'] if kind.get('still') else []
     lines += [f'SkyrimOutfit={kind["outfit"]}'] if 'outfit' in kind else []
-    wear = kind.get('wear')
-    if wear:
-        lines += [f'Wear.Model={escape_value(wear["model"])}', f'Wear.Race={wear["race"]}', f'Wear.Slots={wear["slots"]}',
-                  f'Wear.With={",".join(wear.get("with", []))}']
-    return lines
+    return lines + wear_lines(kind)
+
+
+def wear_lines(entry: dict) -> list:
+    """The keys of the mesh of ours a creature kind or a person wears, if the table names one, and of those `also` worn."""
+    wear = entry.get('wear')
+    if not wear:
+        return []
+    meshes = [wear, *wear.get('also', ())]
+    return [f'WearCount={len(meshes)}', f'Wear.Race={wear["race"]}', f'Wear.With={",".join(wear.get("with", []))}',
+            *(line for i, mesh in enumerate(meshes) for line in (f'Wear[{i}].Model={escape_value(mesh["model"])}', f'Wear[{i}].Slots={mesh["slots"]}'))]
 
 
 def corpse_kind(table: dict, item):

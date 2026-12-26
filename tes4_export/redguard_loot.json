@@ -82,7 +82,8 @@
       {"kinds": ["chest"], "items": {"RGItem04HealthPotion": [1]}}
     ]},
     "dwemer": {"none": 20, "goods": [
-      {"items": {"DwarvenScrapMetal": [2, 3]}},
+      {"items": {"DwarvenScrapBent": [1, 2]}},
+      {"items": {"DwarvenPlateMetalSmall": [1, 2]}},
       {"items": {"DwarvenCog": [2, 3]}},
       {"items": {"DwarvenGear": [1, 2]}},
       {"items": {"DwarvenGyro": [1, 2]}},

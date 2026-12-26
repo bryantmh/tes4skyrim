@@ -1,8 +1,10 @@
 """Redguard scripts: SOUP programs as Papyrus blocks, the export's ready-made Papyrus, and `Papyrus.*` keys as VMAD."""
 
 import struct
+from types import SimpleNamespace
 
 from script_convert.context_setup import EXPORT_PAPYRUS, deploy_export_papyrus
+from tes4_export import redguard_scripts
 from tes4_export.redguard_attach import does_something
 from tes4_export.redguard_menus import Menus
 from tes4_export.redguard_model import Face, Model
@@ -10,6 +12,7 @@ from tes4_export.redguard_movement import rope_model
 from tes4_export.redguard_pictures import read_gxa
 from tes4_export.redguard_script import papyrus_lines
 from tes4_export.redguard_papyrus import Translator, load_library
+from tes4_export.redguard_scripts import SceneContext
 from tes4_export.redguard_soup import TASK, AssignStmt, CallStmt, Flag, IfStmt, JumpStmt, Num, Other, Program
 from tes5_import.base.object_scripts import authored_vmad
 from tes5_import.base.owned_records import WELL_KNOWN_PROPERTIES
@@ -102,6 +105,23 @@ def test_a_shot_runs_its_projectile_program():
     source = tr.translate('TMRgTest_C', 'test', Program('C', body, ['loadball', 'nothing'], [], 0), _Shells(),
                           False, ()).source
     assert 'S_OpenShell(3)' in source and 'S_shootPlayer(' in source
+
+
+def _pushes(actor: str, group: int) -> str:
+    """The source of `actor`'s program that only pushes `group`."""
+    context = SceneContext(SimpleNamespace(use_scripts=(), dialogue=SimpleNamespace(log=SimpleNamespace(script_mark=lambda *_: None)),
+                                          run=SimpleNamespace(library=None)), 'SCENE', actor, None)
+    tr = Translator(['NullFunction', 'PushAnimation'], set(), [], load_library(''))
+    return tr.translate(f'TMRgSCENE_{actor}', 'test', Program('P', [CallStmt(0, 1, (Num(group), Num(1)))], [], [], 0),
+                        context, False, ()).source
+
+
+def test_only_those_with_motions_of_their_own_play_a_pushed_group(monkeypatch):
+    """The boatman plays the clip, N'Gasta casts with his casting group alone, and nobody else acts."""
+    monkeypatch.setattr(redguard_scripts, 'clips', lambda *_: {'Push157': SimpleNamespace(seconds=2.5)})
+    assert 'S_PushAnimation("Push157", 2.50)' in _pushes('BOATMAN', 157)
+    assert 'S_PushCast()' in _pushes('NGASTATW', 102)
+    assert 'S_None() ; PushAnimation' in _pushes('NGASTATW', 5) and 'S_None() ; PushAnimation' in _pushes('DRAM', 102)
 
 
 def test_a_talker_opens_its_own_conversation_and_follows_the_picks():

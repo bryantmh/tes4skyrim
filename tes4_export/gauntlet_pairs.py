@@ -67,12 +67,12 @@ _BACKSLASH = chr(92)
 # Record files
 # ---------------------------------------------------------------------------
 
-def _fields(lines: list) -> dict:
+def fields(lines: list) -> dict:
     """The last value of each key of a record block's lines, still escaped."""
     return dict(line.split('=', 1) for line in lines if '=' in line)
 
 
-def _with(lines: list, values: dict) -> list:
+def with_values(lines: list, values: dict) -> list:
     """`lines` with the values of the keys in `values` replaced."""
     keys = (line.split('=', 1)[0] for line in lines)
     return [f'{key}={values[key]}' if key in values else line for key, line in zip(keys, lines)]
@@ -202,7 +202,7 @@ def candidates(folder: Path, own_index: int) -> dict:
         path = folder / f'{sig}.txt'
         text = path.read_text(encoding='utf-8') if path.is_file() else ''
         for block in text.split(_BEGIN.decode())[1:]:
-            rec = _fields(block.splitlines())
+            rec = fields(block.splitlines())
             if (int(rec['FormID'], 16) >> 24 == own_index
                     and int(rec.get('BMDT.BipedFlags') or 0) & _SLOT_BITS == _HANDS_ONLY
                     and 'SCRI' not in rec and not int(rec.get('RecordFlags') or 0) & _QUEST_ITEM):
@@ -309,19 +309,19 @@ class _Split:
 
     def item(self, lines: list) -> list:
         """An item's block as its right and its left hand."""
-        rec = _fields(lines)
+        rec = fields(lines)
         fid = rec['FormID'].upper()
         models, layout = self.meshes.halves(rec)
         if layout:
             self.pairs['layouts'][fid] = layout
-        right = _half(lines, rec, models, 1)
-        left = _with(_half(lines, rec, models, 0), {'FormID': self.pairs['items'][fid],
+        right = half_item(lines, rec, models, 1)
+        left = with_values(half_item(lines, rec, models, 0), {'FormID': self.pairs['items'][fid],
                                                     'EditorID': rec.get('EditorID', fid) + _LEFT})
         return [right, [line for line in left if not line.startswith(('ENAM', 'ANAM'))]]
 
     def holder(self, lines: list) -> list:
         """An actor's or container's block with a left hand listed for every pair it holds."""
-        rec, extra = _fields(lines), []
+        rec, extra = fields(lines), []
         count = total = int(rec['ItemCount'])
         for i in range(count):
             left = self.pairs['items'].get(rec.get(f'Item[{i}].FormID', '').upper())
@@ -330,12 +330,12 @@ class _Split:
                 extra += [f'Item[{total}].{name}={value}' for name, value in (entry | {'FormID': left}).items()]
                 total += 1
         last = max(i for i, line in enumerate(lines) if line.startswith('Item'))
-        lines = _with(lines, {'ItemCount': total})
+        lines = with_values(lines, {'ItemCount': total})
         return [lines[:last + 1] + extra + lines[last + 1:]]
 
     def leveled(self, lines: list) -> list:
         """A leveled list's block with each pair replaced by the list that gives both hands."""
-        return [_with(lines, {key: self._new_id('lists', value.upper()) for key, value in _fields(lines).items()
+        return [with_values(lines, {key: self._new_id('lists', value.upper()) for key, value in fields(lines).items()
                               if key.startswith('Entry[') and key.endswith('.FormID')
                               and value.upper() in self.pairs['items']})]
 
@@ -348,21 +348,21 @@ class _Split:
 
     def placed(self, lines: list) -> list:
         """A placed pair's block as its right hand, and its left hand beside it."""
-        rec = _fields(lines)
+        rec = fields(lines)
         item = rec['NAME'].upper()
         twin = {'FormID': self._new_id('refs', rec['FormID'].upper()), 'NAME': self.pairs['items'][item]}
         layout = self.pairs['layouts'].get(item)
         right, left = _spots(rec, layout) if layout else ({}, {})
         kept = [line for line in lines if not line.startswith('EditorID=')]
-        return [_with(lines, right), _with(kept, left | twin)]
+        return [with_values(lines, right), with_values(kept, left | twin)]
 
     def _replaced(self, lines: list):
         """A master's placed pair that this plugin deletes or swaps for another item: its left hand starts disabled."""
-        rec = _fields(lines)
+        rec = fields(lines)
         if rec.get('NAME', '').upper() in self.pairs['items']:
             return None
         flags = int(rec.get('RecordFlags') or 0) | _DISABLED
-        return [lines, _with(lines, {'FormID': self.pairs['refs'][rec['FormID'].upper()], 'RecordFlags': flags})]
+        return [lines, with_values(lines, {'FormID': self.pairs['refs'][rec['FormID'].upper()], 'RecordFlags': flags})]
 
     def run(self) -> None:
         """Choose the items, then rewrite every record file that holds one."""
@@ -389,7 +389,7 @@ class _Split:
         return {k: v for k, v in self.pairs[kind].items() if k not in self.known[kind]}
 
 
-def _half(lines: list, rec: dict, models: dict, side: int) -> list:
+def half_item(lines: list, rec: dict, models: dict, side: int) -> list:
     """One hand's block (`side` 0 left, 1 right): its own models, half the weight, value and armor rating."""
     values = {key: halves[side].replace(_BACKSLASH, _BACKSLASH * 2) for key, halves in models.items()}
     for key in ('DATA.Value', 'DATA.ArmorRating'):
@@ -399,7 +399,7 @@ def _half(lines: list, rec: dict, models: dict, side: int) -> list:
         values['DATA.Weight'] = float(rec['DATA.Weight']) / 2
     if rec.get('FULL'):
         values['FULL'] = f"{rec['FULL']} ({'LR'[side]})"
-    return _with(lines, values) + [f"MorrowindWearableType={_SIDE_TYPES[rec['Signature']][side]}"]
+    return with_values(lines, values) + [f"MorrowindWearableType={_SIDE_TYPES[rec['Signature']][side]}"]
 
 
 def _left_too(statement: str, moves) -> str:

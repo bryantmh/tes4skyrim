@@ -134,12 +134,18 @@ def finished(path: Path, line: dict, judge: Judge, target: float) -> tuple:
             {**judge.scores(audio[:stop * HOP], line), 'silent_end': silent})
 
 
+def current(raw: Path, take: Path) -> bool:
+    """Whether the finished `take` was made from this `raw` one, not from one spoken before it."""
+    return take.exists() and take.stat().st_mtime >= raw.stat().st_mtime
+
+
 def main() -> None:
-    """Every take of `raw/` not yet in `takes/`, its scores saved in scores.json as it is done."""
+    """Every take of `raw/` not yet in `takes/`, or spoken again since, its scores saved in scores.json as it is done."""
     work = Path(sys.argv[1])
     lines, saved = json.loads((work / 'lines.json').read_text('utf-8')), work / 'scores.json'
     scores = json.loads(saved.read_text('utf-8')) if saved.exists() else {}
-    waiting = [path for path in sorted((work / 'raw').glob('*.wav')) if path.stem not in scores]
+    waiting = [path for path in sorted((work / 'raw').glob('*.wav'))
+               if path.stem not in scores or not current(path, work / 'takes' / path.name)]
     if not waiting:
         return
     judge = Judge(work / 'prompts')

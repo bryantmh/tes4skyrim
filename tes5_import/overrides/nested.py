@@ -330,6 +330,11 @@ class OverrideContext:
         # than re-running convert_LAND, which is the heaviest per-record
         # converter in the pipeline (~1 ms each).
         self.land_cache = None
+        self.bind_replies(None, {})
+
+    def bind_replies(self, xref, well_known: dict) -> None:
+        """What new replies under a master's topics resolve their scripts' properties with; `replies` lists them."""
+        self.xref, self.well_known, self.replies = xref, well_known, []
 
     def __len__(self):
         return len(self.master_export)
@@ -998,7 +1003,7 @@ def _nested_land(rec: dict, ctx: OverrideContext, parent_out: int) -> tuple:
     return record_bytes, ((6, label), (9, label))
 
 
-def _nested_info(rec: dict, ctx: OverrideContext) -> bytes:
+def _nested_info(rec: dict, ctx: OverrideContext, topic: int) -> bytes:
     """A new reply under a master's topic, gated as that topic's own replies are.
 
     Under the Barter or Training topic it carries the service gate and opens
@@ -1010,8 +1015,9 @@ def _nested_info(rec: dict, ctx: OverrideContext) -> bytes:
     gate = service_gate(service) if service else b''
     if service and not gate:
         return b''
-    return convert_INFO(rec, injected_ctdas=gate + origin_gate(rec),
-                        service_menu=service)
+    ctx.replies.append((rec, topic))
+    return convert_INFO(rec, injected_ctdas=gate + origin_gate(rec), service_menu=service,
+                        xref=ctx.xref, well_known_props=ctx.well_known)
 
 
 def _convert_nested(sig: str, rec: dict, ctx: OverrideContext, parent_out: int,
@@ -1022,7 +1028,7 @@ def _convert_nested(sig: str, rec: dict, ctx: OverrideContext, parent_out: int,
     """
     label = struct.pack('<I', parent_out)
     if sig == 'INFO':
-        return _nested_info(rec, ctx), ((7, label),)
+        return _nested_info(rec, ctx, parent_out), ((7, label),)
     if sig == 'LAND':
         return _nested_land(rec, ctx, parent_out)
     if sig == 'PGRD':

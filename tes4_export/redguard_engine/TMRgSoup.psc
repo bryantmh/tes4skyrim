@@ -27,6 +27,8 @@ FormList Property Markers Auto
 {The scene's markers (MPMK), by index.}
 ObjectReference[] Property Places Auto
 {Where this script's LoadWorld calls lead, by call.}
+Bool Property Performs = False Auto
+{A prop drawn with Redguard's animation groups: it plays its idle one, and those its script pushes.}
 Bool Property Unseen Auto
 {The object stays though its script hides it: a creature whose own corpse lies where Redguard shows another.}
 ; What a creature's stand-in must be told (docs/commentary/tes4_export_redguard.md#dead-creatures).
@@ -114,6 +116,12 @@ Int chosenItem = -1
 Int[] menuIndex
 Int menuSel = -1
 Bool killed = False
+; When the clip a prop was told to play ends (0: it plays its idle one).
+Float clipEnds = 0.0
+; A spell pushed with S_PushCast is held, its shot not gone yet.
+Bool casting = False
+; The idle group it plays now (-1: none, as after loading).
+Int idling = -1
 
 ; ---- the engine ----
 
@@ -234,6 +242,7 @@ EndFunction
 
 Function Begin()
   Setup()
+  idling = -1
   Manners()
   If !loaded && !killed
     loaded = True
@@ -290,6 +299,7 @@ Event OnUpdate()
   EndIf
   AmbientRun()
   Tick()
+  Idles()
   If killed || (pc0 < 0 && (!Interrupt || pc1 < 0)) && !AmbientRunning() && !slid
     Return
   EndIf
@@ -324,6 +334,9 @@ Event OnUpdate()
   EndIf
   If Interrupt && pc1 >= 0 && !polled1 && due1 - now < next
     next = due1 - now
+  EndIf
+  If clipEnds > now && clipEnds - now < next
+    next = clipEnds - now
   EndIf
   If next < 0.05
     next = 0.05
@@ -1609,6 +1622,32 @@ Int[] Function Attributes()
   Return attrs
 EndFunction
 
+; PushAnimation, for a prop drawn with Redguard's animation groups: its clip once, then its idle group (attribute 44)
+; again. How long the clip takes.
+; See: docs/commentary/tes4_export_redguard.md#animation-groups
+Float Function S_PushAnimation(String clip, Float seconds)
+  clipEnds = Now() + seconds
+  idling = -1
+  PlayAnimation(clip)
+  Return seconds
+EndFunction
+
+; PushAnimation of the group N'Gasta throws his spells with: his graph lifts his arms and holds the spell until the
+; script's shot leaves (S_OpenShell). See: docs/commentary/assets_redguard_visual_overhaul.md#ngasta-motion
+Int Function S_PushCast()
+  casting = True
+  Debug.SendAnimationEvent(Who, "Spell_FireForget_LH")
+  Return 0
+EndFunction
+
+; The idle clip of a prop that Performs, once the pushed one has ended.
+Function Idles()
+  If Performs && idling != attrs[44] && Now() >= clipEnds && Is3DLoaded()
+    idling = attrs[44]
+    PlayAnimation("Idle" + idling)
+  EndIf
+EndFunction
+
 Int Function S_SetAttribute(Int attr, Int v)
   If attr < 0 || attr >= 128
     Return 0
@@ -2396,6 +2435,10 @@ EndFunction
 ; player: RGShells, by the translator's number).
 Int Function S_OpenShell(Int i)
   If RG.Shells && i >= 0 && i < RG.Shells.GetSize()
+    If casting
+      casting = False
+      Debug.SendAnimationEvent(Who, "Spell_Release")
+    EndIf
     Form f = RG.Shells.GetAt(i)
     If f as Activator
       Game.GetPlayer().PlaceAtMe(f)

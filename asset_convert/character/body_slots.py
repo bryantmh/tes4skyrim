@@ -198,7 +198,8 @@ def _apply_cut(ss: SlotShape, c) -> SlotShape:
         if attr in arrays:
             arrays[attr] /= np.maximum(np.linalg.norm(arrays[attr], axis=1, keepdims=True), 1e-12)
     w = arrays['weights']
-    w[w < -np.sort(-w, axis=1)[:, [_BONES_PER_VERTEX - 1]]] = 0.0
+    if w.shape[1] > _BONES_PER_VERTEX:
+        w[w < -np.sort(-w, axis=1)[:, [_BONES_PER_VERTEX - 1]]] = 0.0
     arrays['weights'] = w / np.maximum(w.sum(axis=1, keepdims=True), 1e-12)
     parts = ss.parts[c.src]
     parts[c.side & (parts == SBP_32_BODY)] = SBP_49_LOWER_BODY

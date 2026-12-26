@@ -30,6 +30,12 @@ def test_inherited_master_origin_is_never_joined():
         reset_origin_faction()
 
 
+def test_another_games_people_join_no_master():
+    """Redguard's people, whose master Oblivion only lends creatures, get none of its generic lines."""
+    reset_origin_faction(_OriginIndex(), own_people=True)
+    assert origin_memberships() == []
+
+
 def _export(root, name: str, masters: list) -> str:
     """An export record folder for `name` whose header lists `masters`."""
     folder = os.path.join(root, name)

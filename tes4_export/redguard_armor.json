@@ -1,0 +1,36 @@
+{
+  "materials": {"iron": "06BBE3", "steel": "06BBE6", "leather": "06BBDB", "imperial light": "06BBE0"},
+  "pieces": {"cuirass": "06C0EC", "boots": "06C0ED", "helmet": "06C0EE", "gauntlets": "06C0EF", "shield": "0965B2"},
+  "tempered_with": {"iron": "IngotIron", "steel": "IngotSteel", "leather": "Leather01", "imperial light": "Leather01"},
+  "perks": {"steel": "0CB40D"},
+  "oblivion": {
+    "IronCuirass": {"material": "iron", "made_of": {"IngotIron": 3, "LeatherStrips": 2}},
+    "IronGreaves": {"material": "iron", "made_of": {"IngotIron": 2, "LeatherStrips": 1}},
+    "IronBoots": {"material": "iron", "made_of": {"IngotIron": 3, "LeatherStrips": 2}},
+    "IronGauntlets": {"material": "iron", "made_of": {"IngotIron": 2, "LeatherStrips": 2}},
+    "IronHelmet": {"material": "iron", "made_of": {"IngotIron": 3, "LeatherStrips": 2}},
+    "IronShield": {"material": "iron", "made_of": {"IngotIron": 4, "LeatherStrips": 1}},
+    "ChainmailCuirass": {"material": "steel", "made_of": {"IngotSteel": 3, "Leather01": 1, "LeatherStrips": 2}},
+    "ChainmailGreaves": {"material": "steel", "made_of": {"IngotSteel": 2, "Leather01": 1, "LeatherStrips": 1}},
+    "ChainmailBoots": {"material": "steel", "made_of": {"IngotSteel": 2, "Leather01": 1, "LeatherStrips": 2}},
+    "ChainmailGauntlets": {"material": "steel", "made_of": {"IngotSteel": 1, "Leather01": 1, "LeatherStrips": 2}},
+    "ChainmailHelmet": {"material": "steel", "made_of": {"IngotSteel": 2, "Leather01": 1, "LeatherStrips": 1}},
+    "ChainmailShield": {"material": "steel", "made_of": {"IngotSteel": 3, "LeatherStrips": 2}}
+  },
+  "own": {
+    "RGClothes_guard_helmet": {"material": "imperial light", "piece": "helmet"},
+    "RGClothes_guard_cuirass": {"material": "imperial light", "piece": "cuirass"},
+    "RGClothes_guard_gauntlets": {"material": "imperial light", "piece": "gauntlets"},
+    "RGClothes_guard_boots": {"material": "imperial light", "piece": "boots"},
+    "RGClothes_dram_top": {"material": "leather", "piece": "cuirass"},
+    "RGClothes_dram_gauntlets": {"material": "leather", "piece": "gauntlets"},
+    "RGClothes_dram_boots": {"material": "leather", "piece": "boots"}
+  },
+  "found": [
+    {"key": "dwarven boots", "form": "01394C", "cell": "RGDRINT", "at": [1645, -5885, -172]},
+    {"key": "dwarven gauntlets", "form": "01394E", "cell": "RGDRINT", "at": [690, -6700, 532]},
+    {"key": "dwarven cuirass", "form": "01394D", "cell": "RGDRINT", "at": [6490, -5450, -510]},
+    {"key": "dwarven shield", "form": "013950", "cell": "RGDRINT", "at": [3800, 4560, -178]},
+    {"key": "dwarven helmet", "form": "01394F", "cell": "RGDRINT", "at": [2520, -3130, 922]}
+  ]
+}

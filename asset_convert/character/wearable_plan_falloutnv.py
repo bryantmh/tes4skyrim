@@ -35,13 +35,16 @@ _SLIDER_BITS = {False: 0b111100, True: 0b1011100}
 def uses_weight_slider(rec: dict) -> bool:
     """Whether a wearable record's worn meshes take `_0`/`_1` weight variants.
 
-    FO3/FNV armor carries `DNAM.DR`, which no TES3/TES4 record has; its bit 5 is the weapon, 6 the Pip-Boy.
+    FO3/FNV armor carries `DNAM.DR`, which no TES3/TES4 record has; its bit 5 is the weapon, 6 the Pip-Boy. Redguard's
+    clothes say it outright (`Skyrim.WeightSlider`), jewelry and hats included.
     See: docs/commentary/asset_convert_armor.md#weight-slider-variants
     """
     try:
         flags = int(rec.get('BMDT.BipedFlags', '0') or 0)
     except ValueError:
         return False
+    if 'Skyrim.WeightSlider' in rec:
+        return True
     morrowind = 'MorrowindWearableType' in rec
     return bool(flags & (_SLIDER_BITS['DNAM.DR' in rec] | _AMULET_BIT * morrowind))
 

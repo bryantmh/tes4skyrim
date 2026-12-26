@@ -43,6 +43,7 @@ CTDA condition translation lives in dialog_conditions.py.
 import re
 import struct
 
+from ..actors.creature_idles import GESTURES
 from ..base.master_export import records_of
 from ..base.text_reader import (get_formid_index_offset, info_result_script,
                                 remap_formid)
@@ -579,9 +580,9 @@ def convert_INFO(rec: dict, *, injected_ctdas: bytes = b'',
                  service_menu: str = '', bark_dial_fids: set = None,
                  menu_topic_fids=(), script_vars: dict = None,
                  speaker: bytes = b'', follow_up: int = 0) -> bytes:
-    """INFO record: EDID [VMAD] ENAM CNAM [TCLT...] [TRDT NAM1 NAM2 NAM3]* CTDAs [RNAM] [ANAM ONAM].
+    """INFO record: EDID [VMAD] ENAM [PNAM] CNAM [TCLT...] [TRDT NAM1 NAM2 NAM3]* CTDAs [RNAM] [ANAM ONAM].
 
-    injected_ctdas: packed Skyrim-required gates. reveal_props
+    injected_ctdas: Skyrim-required gates. reveal_props
     ({global_name: GLOB formid}): AddTopic globals its End fragment sets.
     service_menu ('barter'/'training'): the menu its fragment opens.
     bark_dial_fids / menu_topic_fids (bark INFOs only): the TCLT filter's
@@ -600,6 +601,8 @@ def convert_INFO(rec: dict, *, injected_ctdas: bytes = b'',
     tclt = pack_formid_subrecord('TCLT', follow_up) if follow_up else _info_tclt(rec, bark_dial_fids, menu_topic_fids)
     offers = tclt or get_int(rec, 'ChoiceCount') > 0 or get_formid(rec, 'TCLT.Choice')
     subs += _info_enam(rec, bark_dial_fids if not offers else None, bool(said_once), bool(follow_up))
+    if 'Skyrim.PrevInfo' in rec:
+        subs += pack_formid_subrecord('PNAM', get_formid(rec, 'Skyrim.PrevInfo'))
     subs += pack_subrecord('CNAM', struct.pack('<B', 0))
     subs += tclt
     subs += _info_responses(rec)
@@ -760,12 +763,12 @@ def set_unemitted_topics(by_type: dict, master_index) -> int:
 
 
 def _info_responses(rec: dict) -> bytes:
-    """TRDT [NAM1] NAM2 NAM3 per response, in source order.
+    """TRDT [NAM1] NAM2 NAM3 [SNAM] per response, in source order.
 
     TES4's 12-byte TRDT becomes TES5's 24-byte one: EmotionType(U32)
     EmotionVal(U32) Unused(4) RespNum(U8) Unused(3) Sound(FormID=0)
     Flags(U8=1 UseEmotionAnim) Unused(3). Text and emotion are preserved.
-    A `Response[i].Silent` line is one space, so Skyrim lists its topic.
+    A `Response[i].Silent` line is one space, so Skyrim lists its topic. `Response[i].Gesture` is the speaker's idle.
     See: docs/commentary/tes4_export_redguard.md#silent-responses
     """
     out = b''
@@ -783,6 +786,9 @@ def _info_responses(rec: dict) -> bytes:
             out += pack_string_subrecord('NAM1', text)
         out += pack_string_subrecord('NAM2', actor_notes or '')
         out += pack_string_subrecord('NAM3', '')
+        gesture = GESTURES.get(get_str(rec, f'Response[{i}].Gesture').lower())
+        if gesture:
+            out += pack_formid_subrecord('SNAM', gesture)
     return out
 
 

@@ -1,26 +1,26 @@
-"""Build the grass pack a Redguard export plants: grow the plants, write each as a NIF and a DDS, zip them.
+"""Build the overhaul's grass: grow the plants, and write each as a finished grass model and its texture.
 
-Needs Node and `npm install` in this folder. Writes `redguard_grass/redguard_grass.zip` (the file the release
-carries) and records its hash in `tes4_export/redguard_grass.json`, which is what an export accepts.
+Needs Node and `npm install` in this folder. The conversion plants a model that shows nothing at the same paths.
 See: docs/commentary/tes4_export_redguard.md#grass
 """
 import json
 import subprocess
 import sys
 import tempfile
-import zipfile
 from pathlib import Path
 
 import numpy as np
 
 SOURCE = Path(__file__).resolve().parent
-sys.path.insert(0, str(SOURCE.parents[2]))
+sys.path[:0] = [str(SOURCE.parents[3]), str(SOURCE.parent), str(SOURCE)]
 
+from asset_convert.game_paths import set_namespace
+from asset_convert.nif.grass_profile import apply_grass_profile, grass_model_dest
+from asset_convert.nif.nif_converter import convert_nif
 from asset_convert.texture.image_transcode import encode_mips
 from core.subprocess_flags import POPEN_FLAGS
-from tes4_export.redguard_grass import PLAN_NAME, pack_path
+from overhaul_build import OUTPUT, publish
 from tes4_export.redguard_nif import nif_bytes, textured_shape
-from tools.release.release_packs import record_pack
 
 from bake import bake
 
@@ -34,8 +34,8 @@ LEAN_SIDES = np.array([1, -1, 1])
 SHRINK = 0.3
 #: Triangles of the generator's own crossed cards; a plant with more is a full model to paint onto cards.
 CARD_TRIANGLES = 6
-#: Every member's date, so equal plants give an equal zip.
-ZIP_DATE = (1998, 10, 31, 0, 0, 0)
+#: The folder the converted game has its models in.
+NAMESPACE = 'redguard'
 
 
 def grown(folder: Path) -> None:
@@ -117,23 +117,32 @@ def plant_dds(mips: list, tint: list) -> bytes:
     return encode_mips([(level * np.array([*tint, 1])).round().astype(np.uint8) for level in mips])
 
 
+def finished(folder: Path, key: str, raw: bytes) -> bytes:
+    """A plant's NIF as the conversion makes it: Skyrim's format, with its grass shader and wind weights."""
+    source, made = folder / 'grass' / f'{key}.nif', folder / 'made' / f'{key}.nif'
+    source.parent.mkdir(exist_ok=True)
+    source.write_bytes(raw)
+    result = convert_nif(str(source), str(made), src_meshes_dir=str(folder))
+    if not result['converted']:
+        raise RuntimeError(f'{key} did not convert: {result}')
+    apply_grass_profile(made)
+    return made.read_bytes()
+
+
 def main() -> None:
-    """Grow, convert, zip and pin."""
-    plan = json.loads((SOURCE / 'plants.json').read_text('utf-8'))
-    members = {PLAN_NAME: json.dumps({'grounds': plan['grounds']}, indent=1).encode()}
-    with tempfile.TemporaryDirectory() as folder:
-        grown(Path(folder))
-        for key, settings in sorted(plan['plants'].items()):
-            plant, mips = on_cards(Path(folder), key)
-            members[f'meshes/grass/{key}.nif'] = plant_nif(key, plant, settings)
-            members[f'textures/grass/{key}.dds'] = plant_dds(mips, settings.get('tint', [1, 1, 1]))
-    members['LICENSE.txt'] = (SOURCE / 'node_modules' / 'threejs-tree-gen' / 'LICENSE').read_bytes()
-    target = pack_path()
-    target.parent.mkdir(parents=True, exist_ok=True)
-    with zipfile.ZipFile(target, 'w', zipfile.ZIP_DEFLATED) as pack:
-        for name, data in members.items():
-            pack.writestr(zipfile.ZipInfo(name, ZIP_DATE), data, zipfile.ZIP_DEFLATED)
-    record_pack(target.stem)
+    """Grow, convert and publish."""
+    plants, files = json.loads((SOURCE / 'plants.json').read_text('utf-8'))['plants'], {}
+    set_namespace(NAMESPACE)
+    with tempfile.TemporaryDirectory() as name:
+        folder = Path(name)
+        grown(folder)
+        for key, settings in sorted(plants.items()):
+            plant, mips = on_cards(folder, key)
+            path = grass_model_dest(f'{key}.nif').replace(chr(92), '/')
+            files[f'meshes/{path}'] = finished(folder, key, plant_nif(key, plant, settings))
+            files[f'textures/{NAMESPACE}/grass/{key}.dds'] = plant_dds(mips, settings.get('tint', [1, 1, 1]))
+    publish(OUTPUT, files, ())
+    print(f'{len(plants)} grasses in {OUTPUT}')
 
 
 if __name__ == '__main__':

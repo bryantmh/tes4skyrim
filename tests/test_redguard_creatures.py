@@ -38,7 +38,7 @@ def test_own_lines_carry_stance_and_outfit():
     """The dragon stands still in a Skyrim outfit; the bull wears a mesh of ours."""
     kinds = {k['prefix']: creatures.own_lines(k) for k in TABLE['creatures']}
     assert kinds['DRAGON'] == ['StandsStill=1', 'SkyrimOutfit=0EBC0C']
-    assert kinds['BULL'][0] == 'StandsStill=1' and any(line.startswith('Wear.Model=') for line in kinds['BULL'])
+    assert kinds['BULL'][0] == 'StandsStill=1' and any(line.startswith('Wear[0].Model=') for line in kinds['BULL'])
 
 
 def test_dead_creatures_draw_nothing_themselves():

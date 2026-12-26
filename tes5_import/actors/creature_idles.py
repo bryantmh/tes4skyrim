@@ -367,6 +367,33 @@ def _build_block_idles(writer, base: str, dnam: str, cast_left: bool) -> None:
               bytes.fromhex(data), ctda=_ctda(_FN_GET_WANT_BLOCKING, wants))
 
 
+#: {'<folder>:<gesture>': IDLE FormID} of the gestures this run's projects hold.
+GESTURES = {}
+#: ANAM parent and DATA of an idle a response plays, verbatim from vanilla Dragon_PerchRoar.
+_GESTURE_DATA = bytes.fromhex('000001750000')
+
+
+def _build_gestures(writer, folder: str, dnam: str, states: list) -> None:
+    """One IDLE per gesture state, for the responses that name it.
+
+    See: docs/commentary/asset_convert_creature.md#gestures
+    """
+    for name in states:
+        GESTURES[f'{folder}:{name}'.lower()] = _idle(writer, f'TES4{folder}{name}', dnam, f'{name}Start', 0, 0, _GESTURE_DATA)
+
+
+def _build_aware_idle(writer, base: str, dnam: str, proj: dict) -> None:
+    """The way into the graph's AwareVocal state (CSDT Aware slot), laid out as vanilla WolfIdleWarn.
+
+    ActionIdleWarn fires during an aggro warning: the engine's equivalent of Oblivion's 'Aware' sound. The Idle slot has
+    no record, as `_ACTIONS` says of ActionIdle.
+    """
+    for v in proj.get('vocal_events') or []:
+        if v.get('event') == 'awareVocalStart':
+            _idle(writer, f'{base}IdleWarn', dnam, 'awareVocalStart',
+                  _ACTIONS['ActionIdleWarn'], 0, _VOCAL_WARN_DATA)
+
+
 def build_creature_idles(writer, folder: str, proj: dict) -> None:
     """The per-project action-routing IDLE set (once per creature folder)."""
     # The engine picks a creature's IDLE root (several unchained roots hang
@@ -444,13 +471,5 @@ def build_creature_idles(writer, folder: str, proj: dict) -> None:
         _build_block_idles(writer, base, dnam, has_cast)
     if proj.get('has_bow') or proj.get('has_gun'):
         _build_bow_idles(writer, base, dnam, has_cast, bool(proj.get('has_bow')), bool(proj.get('has_gun')))
-
-    # Aware vocal: the entry point for the graph's AwareVocal state (CSDT
-    # Aware slot). ActionIdleWarn fires during an aggro warning — the exact
-    # vanilla WolfIdleWarn layout, and the engine-native equivalent of
-    # Oblivion's 'Aware' sound. (The Idle slot has NO record here — see the
-    # ActionIdle warning above.)
-    for v in proj.get('vocal_events') or []:
-        if v.get('event') == 'awareVocalStart':
-            _idle(writer, f'{base}IdleWarn', dnam, 'awareVocalStart',
-                  _ACTIONS['ActionIdleWarn'], 0, _VOCAL_WARN_DATA)
+    _build_aware_idle(writer, base, dnam, proj)
+    _build_gestures(writer, folder, dnam, [name for name in proj.get('clips') or [] if name.startswith('Gesture')])

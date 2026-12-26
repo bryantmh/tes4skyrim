@@ -16,14 +16,16 @@ from statistics import median
 
 from .record_types.common import escape_value
 from .record_types.morrowind_actors import RACE_FORMIDS
-from .redguard_creatures import own_lines, place_corpses
+from .redguard_creatures import own_lines, place_corpses, wear_lines
 from .redguard_crime import TOWN_GUARDS, guard_lines
 from .redguard_scene import to_skyrim_dir
 from .redguard_soup import ACTOR_PREFIX, ACTOR_SIZE
 from .redguard_items import export_items
 from .redguard_script import proper_nouns
+from .redguard_rig import RIGGED, rig_id, write_rig
 from .redguard_weapons import export_weapons, load_item_ini
 from .redguard_world import ref_lines
+from .redguard_wardrobe import export_wardrobe
 
 #: MPOB kind of an actor or scripted prop.
 ACTOR_KIND = 1
@@ -37,8 +39,8 @@ RAAN_OFFSET, NAME_AT = 41, 4
 RAAN_PATH = 5
 #: Bytes of attributes per actor in RAAT.
 ATTR_BYTES = 256
-#: TES4 ACBS flags: female, essential.
-FEMALE, ESSENTIAL = 0x1, 0x2
+#: TES4 ACBS flags: female, essential, and never offering Oblivion's Rumors topic.
+FEMALE, ESSENTIAL, NO_RUMORS = 0x1, 0x2, 0x2000
 #: Share of the body's height, from the top, that is its head.
 HEAD_SHARE = 0.14
 #: Share of the head, from the top, read as hair.
@@ -47,8 +49,6 @@ HAIR_SHARE = 0.3
 BROW_TO_NOSE = 0.6
 #: Share of the head's depth, from the front (+Y: Redguard bodies face it), read as the face.
 FRONT_SHARE = 0.35
-#: A table entry's `skin` value for a head that hides its skin (veil, helmet): the race's color is used.
-RACE_SKIN = 'race'
 #: Skill range an attack or defense skill (Redguard 50..127) maps onto: Skyrim's 15..50.
 SKILL_LOW, SKILL_HIGH, RG_SKILL_LOW, RG_SKILL_HIGH = 15, 50, 50, 127
 #: Health per level of a fighter: Redguard's health over this is its Skyrim level.
@@ -193,22 +193,27 @@ def npc_lines(people: People, script: str, scene: str, entry: tuple, actor: Acto
     flags = (FEMALE if female else 0) | (ESSENTIAL if kind is None and data.get('essential', True) else 0)
     health = people.value(actor, 'attr_health')
     lines = [f'EditorID=RG{script}', f'FULL={escape_value(data["name"])}',
-             f'RNAM.Race={RACE_FORMIDS[data["race"]]:08X}', f'ACBS.Flags={flags}',
+             f'RNAM.Race={RACE_FORMIDS[data["race"]]:08X}', f'ACBS.Flags={flags | NO_RUMORS}',
              f'ACBS.Level={max(1, health // HEALTH_PER_LEVEL) if health else CIVILIAN_LEVEL}',
              f'DATA.Blade={skill_rank(people.value(actor, "attr_attack_skill"))}',
              f'DATA.Block={skill_rank(people.value(actor, "attr_defense_skill"))}',
-             f'SkyrimOutfit={data.get("outfit") or _pick(data["outfits"], script)}', 'StandsStill=1']
+             'StandsStill=1']
+    outfit = data.get('outfit') or _pick(data.get('outfits', []), script)
+    lines += [f'SkyrimOutfit={outfit}'] if outfit else []
+    lines += wear_lines(data)
+    lines += [f'Rig={rig_id(people.run)}'] if script in RIGGED else []
+    lines += [f'Height={data["height"]}'] if 'height' in data else []
     lines += guard_lines(people.run) if script in TOWN_GUARDS else CIVIL_AI
     lines += faction_lines(people.run, kind is not None and script not in TOWN_GUARDS)
     if health:
         lines.append(f'DATA.Health={health}')
     weapon = people.weapons.get(people.value(actor, 'attr_weapon'))
-    lines += [f'ItemCount={1 if weapon else 0}'] + ([f'Item[0].FormID={weapon}', 'Item[0].Count=1'] if weapon else [])
+    lines += ['ItemCount=1', f'Item[0].FormID={weapon}', 'Item[0].Count=1'] if weapon else []
     return lines + face_lines(people, script, scene, data, actor)
 
 
 def face_lines(people: People, script: str, scene: str, data: dict, actor: Actor) -> list:
-    """The `Face*` keys: hair and beard picks, measured skin (unless the table says race) and hair color, sliders."""
+    """The `Face*` keys: hair and beard picks, skin and hair color (the table's, else measured off the head), sliders."""
     key = (scene, actor.body)
     if key not in people.colors:
         people.colors[key] = head_colors(people.run.library, scene, actor.body)
@@ -216,10 +221,9 @@ def face_lines(people: People, script: str, scene: str, data: dict, actor: Actor
     hair_pick = data['hair'] if 'hair' in data else _pick(data.get('hairs', []), script)
     beard = data.get('beard', _pick(data.get('beards', []), script))
     lines = [f'FaceHair={hair_pick}', f'FaceBeard={beard}']
-    if skin and data.get('skin') != RACE_SKIN:
-        lines.append(f'FaceSkin={",".join(map(str, skin))}')
-    if hair:
-        lines.append(f'FaceHairColor={",".join(map(str, hair))}')
+    for name, color in (('FaceSkin', data.get('skin', skin)), ('FaceHairColor', data.get('hair_color', hair))):
+        if color:
+            lines.append(f'{name}={",".join(map(str, color))}')
     return lines + [f'FaceMorph.{k}={v}' for k, v in data.get('morph', {}).items()]
 
 
@@ -261,9 +265,17 @@ def place_people(run, scene: str, site, people: People) -> None:
             people.made[key] = run.form_id(f'npc_:{key}')
             people.voices[key] = (entry[0]['race'], is_female(people, entry[0], actors[script]))
             run.out['NPC_'].append((people.made[key], npc_lines(people, key, scene, entry, actors[script])))
+            _dress(run, people.made[key], key, entry[1])
         people.made[script], people.voices[script] = people.made[key], people.voices.get(key)
         people.placed.add(script)
         _place_actor(run, site, (scene, index), people.made[script], item, actors[script])
+
+
+def _dress(run, fid: str, script: str, kind) -> None:
+    """Note what the overhaul's plugin puts on the actor `fid`: its script's garments, else its kind's."""
+    clothes = run.clothes.get(script) or run.clothes.get(kind['prefix'] if kind else '')
+    if clothes:
+        run.overhaul.outfits[fid] = clothes
 
 
 def _creature(run, kind: dict) -> str:
@@ -280,6 +292,7 @@ def _creature(run, kind: dict) -> str:
                  *([] if borrowed and not kind.get('named') else [f'FULL={escape_value(kind["name"])}']),
                  f'Template={run.oblivion[kind["oblivion"]] if borrowed else "Skyrim:" + kind["template"]}'] + ([] if kind['hostile'] else ['TemplatePeaceful=1'])
         run.out['NPC_'].append((run.form_id(key), lines + own_lines(kind) + faction_lines(run, kind['hostile'])))
+        _dress(run, run.form_id(key), kind['prefix'], None)
     return run.form_id(key)
 
 
@@ -315,6 +328,7 @@ def export_people(run, sites: dict) -> People:
     items = load_item_ini(run.library.files.read('item.ini').decode('latin1'))
     weapons = export_weapons(run, items)
     people = People(run, weapons)
+    run.clothes = export_wardrobe(run.overhaul)
     people.nouns = proper_nouns((e.text for e in run.library.rtx_entries().values()),
                                 [p['name'] for p in people.table['people'].values()])
     people.items = export_items(run, items, weapons, people.nouns)
@@ -326,4 +340,5 @@ def export_people(run, sites: dict) -> People:
     for scene in order:
         place_people(run, scene, sites[scene], people)
         place_corpses(run, scene, sites[scene], partial(_creature, run))
+    write_rig(run)
     return people

@@ -91,6 +91,14 @@ def test_an_unpublished_pack_keeps_its_release_name(repo):
     assert release_packs.record_pack(PACK.name)['release'] == 'demo-pack-1'
 
 
+def test_a_pack_too_big_for_a_release_is_refused(repo, monkeypatch):
+    """GitHub takes no file of 2 GiB, so the pack is never pinned."""
+    monkeypatch.setattr(release_packs, 'FILE_LIMIT', len(b'pack one'))
+    with pytest.raises(RuntimeError, match='2 GiB'):
+        release_packs.record_pack(PACK.name)
+    assert not (repo[0] / PACK.pin).exists()
+
+
 def test_a_release_left_empty_by_a_failed_upload_is_filled(repo):
     """The release exists without the zip: upload to it instead of creating it."""
     _, github = repo

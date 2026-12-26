@@ -27,7 +27,7 @@ MORTAR_TEXTURES = {'mortar.dds': 'clutter/alchemyworkbench01.dds', 'mortar_n.dds
 #: TES4 APPA type (mortar and pestle), and the quality that leaves Skyrim's potion strength as it is.
 MORTAR_TYPE, MORTAR_QUALITY, MORTAR_VALUE = 0, 50.0, 15
 #: The record types a named item may be.
-ITEM_KINDS = ('MISC', 'ALCH', 'APPA', 'CLOT', 'INGR', 'WEAP')
+ITEM_KINDS = ('MISC', 'ALCH', 'APPA', 'ARMO', 'CLOT', 'INGR', 'WEAP')
 
 
 def export_additions(run) -> None:

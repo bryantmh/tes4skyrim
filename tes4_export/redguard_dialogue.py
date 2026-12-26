@@ -17,9 +17,11 @@ from pathlib import Path
 
 from .record_types.common import escape_value
 from .record_types.morrowind_bark_conditions import RUN_ON_PLAYER, ctda
+from .redguard_greetings import add_greetings
 from .redguard_merchants import wares
 from .redguard_items import form_number
 from .redguard_quests import QuestLog
+from .redguard_rig import gesture_state, gestures
 from .redguard_routes import EQ, Cursor, Talk, follow, menu_items
 from .redguard_script import function_names, sentence_case, tag_string
 
@@ -73,6 +75,7 @@ class Dialogue:
         self.nouns = people.nouns
         self.log = QuestLog(run, self.rtx, self.nouns)
         self.quest = run.form_id(f'qust:{DIALOGUE_QUEST}')
+        self.gestures = gestures(run)
         self.globals, self.edids = {}, set()
         #: Pick global -> the item of its menu that ends the conversation (the player leaving the dialogue).
         self.leaves = {}
@@ -135,6 +138,7 @@ def export_dialogue(run, people, scenes) -> Dialogue:
 def write_dialogue(dialogue: Dialogue) -> None:
     """The dialogue's records into `run.out` and its voice files under the run's assets."""
     write_records(dialogue)
+    lead_barter(dialogue.run)
     write_voices(dialogue)
     print(f'[Redguard.esm] Dialogue written: {len(dialogue.voices)} voiced lines')
 
@@ -168,6 +172,7 @@ class Conversation:
             first = next((e for e in route.events if e[0] in ('npc', 'player')), None)
             if first:
                 self.add_path(opened.get(first) or opened.setdefault(first, self._opening(first)), route, self.main)
+        add_greetings(self)
         while self.pending:
             self._menu(self.pending.pop(0))
         for info, menu in self.link_later:
@@ -346,6 +351,18 @@ def route_segments(events: list) -> list:
 # Records and voice files
 # ----------------------------------------------------------------------------
 
+def lead_barter(run) -> None:
+    """Put this export's Barter lines, in order, before those Oblivion's own topic already has.
+
+    See: docs/commentary/tes4_export_redguard.md#merchants
+    """
+    before = '00000000'
+    for fid, lines in run.out['INFO']:
+        if f'ParentDIAL={BARTER}' in lines:
+            lines.append(f'Skyrim.PrevInfo={before}')
+            before = fid
+
+
 def write_records(d: Dialogue) -> None:
     """DIAL and INFO per topic, a GLOB per global, the dialogue quest and Cyrus's log."""
     run, topics = d.run, [t for t in d.topics if t['kind'] not in SHARED]
@@ -384,7 +401,7 @@ def _dial_lines(d: Dialogue, edid: str, name: str, flags: int, sites=(), kind: i
 def _info_lines(d: Dialogue, parent: str, info: dict, fids: dict) -> list:
     """A response's INFO keys."""
     lines = [f'ParentDIAL={parent}', 'DATA.DialogType=0', 'DATA.NextSpeaker=0',
-             f'DATA.Flags={GOODBYE if info["goodbye"] else 0}', f'QSTI.Quest={d.quest}']
+             f'DATA.Flags={(GOODBYE if info["goodbye"] else 0) | info.get("random", 0)}', f'QSTI.Quest={d.quest}']
     if info['prompt']:
         lines.append(f'RNAM={escape_value(info["prompt"])}')
     said = [d.text(tag) or '' for tag in info['lines']] or ['']
@@ -393,6 +410,7 @@ def _info_lines(d: Dialogue, parent: str, info: dict, fids: dict) -> list:
         lines += [f'Response[{i}].EmotionType=0', f'Response[{i}].EmotionValue=50',
                   f'Response[{i}].ResponseNumber={i + 1}', f'Response[{i}].ResponseText={escape_value(text)}',
                   f'Response[{i}].ActorNotes='] + ([] if text else [f'Response[{i}].Silent=1'])
+    lines += [f'Response[{i}].Gesture={gesture_state(d.gestures[tag])}' for i, tag in enumerate(info['lines']) if tag in d.gestures]
     lines.append(f'ConditionCount={len(info["conditions"])}')
     for i, (raw, run_on) in enumerate(info['conditions']):
         lines.append(f'Condition[{i}].Raw={raw}')

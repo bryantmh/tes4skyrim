@@ -5,9 +5,11 @@ See: docs/commentary/assets_redguard_visual_overhaul.md#statues
 """
 import argparse
 from concurrent.futures import ProcessPoolExecutor
-from dataclasses import dataclass
+from copy import copy
+from dataclasses import dataclass, replace
 from functools import lru_cache, partial
 import hashlib
+import json
 import os
 from pathlib import Path
 import subprocess
@@ -25,7 +27,7 @@ from asset_convert.nif.shape_export import build_shape, corner_payload, lighting
 from overhaul_build import ARCHIVE, OUTPUT, ROOT, model_references, publish
 from refine import read_shell
 from remodel import BLENDER, BRONZE, doubled_area, model_shapes, skin_files
-from surface_nets import mesh_form
+from surface_nets import mesh_form, sculptors
 
 WORK = ROOT / "temp/redguard_remodels/statues"
 GILT, TEXELS = 1.0, 8
@@ -36,7 +38,10 @@ class Statue:
     """One model: its strokes, material amounts, rounding, how much larger it is sculpted, mesh and texture sizes.
 
     `tones(points)` gives (dark cloth, gold, painted shade) amounts; `paint` names the colors `bake_blender` uses; work
-    farther than `reach` from the source's surface is not seen. `fittings` is a Family with joined parts for the same model.
+    farther than `reach` from the source's surface is not seen. `painter(points, material)`, for the paint "painted", gives
+    each place its own (red, green, blue, gloss) instead. The game mesh is reduced from the strokes `base` (all, when empty)
+    sampled `coarse` times wider than the detail; the boxes `fine`, (low, high) corners, keep more of its triangles, and a
+    `mirrored` one is reduced alike on both sides of x = 0. `fittings` is a Family with joined parts for the same model.
     """
 
     strokes: tuple
@@ -52,6 +57,11 @@ class Statue:
     detail: float = 1.75
     reach: float = 70.0
     fittings: object = None
+    painter: object = None
+    base: tuple = ()
+    coarse: float = 1.7
+    fine: tuple = ()
+    mirrored: bool = False
 
 
 @lru_cache(64)
@@ -213,9 +223,35 @@ class Form:
         return brush.clay
 
 
+#: How far beyond itself, in the clay's units, a stroke of a Drawn form is felt: the coarsest sampling must notice it.
+SPREAD = 36.0
+
+
+class Drawn(Form):
+    """A form with no source model below it: its first stroke clears the clay, and it is sampled wherever clay is near."""
+
+    def __init__(self, statue):
+        """Sculpt `statue` in empty space."""
+        self.statue, self.reach = statue, statue.reach
+
+    def guide(self, points):
+        """The distance to the finished surface itself."""
+        return self(points).dist
+
+    def __call__(self, points):
+        """Sculpt the clay at `points`."""
+        brush = Brush(Clay(points, np.full(len(points), 60.0 * self.statue.size, np.float32), spread=SPREAD), self.statue.size)
+        for stroke in self.statue.strokes:
+            stroke(brush)
+        return brush.clay
+
+
 def amounts(form, points):
     """(gilt, cloth, gold, shade) of the finished surface at `points`, in a worker."""
-    return np.column_stack([form(points).material, form.statue.tones(points / form.statue.size)]).astype(np.float32)
+    material, spots = form(points).material, points / form.statue.size
+    if form.statue.painter:
+        return np.clip(form.statue.painter(spots, material), 0, 1).astype(np.float32)
+    return np.column_stack([material, form.statue.tones(spots)]).astype(np.float32)
 
 
 #: The most vertices a sculpt may have; the largest sound one so far has 3.8 million.
@@ -227,7 +263,7 @@ def sculpted(form, bounds, step, out):
     verts, quads = mesh_form(form, bounds, step)
     if len(verts) > MOST:
         raise ValueError(f"{len(verts):,} vertices at step {step}: a sound sculpt has under {MOST:,}, and baking this one would use up the memory")
-    with ProcessPoolExecutor(max(1, os.cpu_count() - 1)) as pool:
+    with ProcessPoolExecutor(sculptors()) as pool:
         tint = np.concatenate(list(pool.map(partial(amounts, form), np.array_split(verts, len(verts) // 20000 + 1))))
     np.savez(out, verts=verts.astype(np.float32), quads=quads.astype(np.int32), material=tint[:, 0], region=tint[:, 1:])
     return len(quads)
@@ -248,24 +284,34 @@ def bake(name, statue, raw, blender):
     shell = read_shell(raw)
     corners = np.round(shell.points[shell.faces], 1)
     tris = capped(corners[doubled_area(corners) > 1e-6]) * statue.size
-    form, bounds = Form(caged(work, tris), statue), (tris.min((0, 1)) - 40, tris.max((0, 1)) + 40)
+    return bake_form(name, Form(caged(work, tris), statue), (tris.min((0, 1)) - 40, tris.max((0, 1)) + 40), blender)
+
+
+def bake_form(name, form, bounds, blender):
+    """Sculpt `form` within `bounds`, (low, high) in its clay's units, and bake it; returns its work folder."""
+    work, statue = WORK / name, form.statue
+    work.mkdir(parents=True, exist_ok=True)
     meshes = [str(work / f"{kind}.npz") for kind in ("base", "detail")]
-    for path, step in zip(meshes, (statue.detail * 1.7, statue.detail)):
-        print(name, f"{sculpted(form, bounds, step, path):,} quads", flush=True)
+    plain = copy(form)
+    plain.statue = replace(statue, strokes=statue.base or statue.strokes)
+    for path, shape, step in zip(meshes, (plain, form), (statue.detail * statue.coarse, statue.detail)):
+        print(name, f"{sculpted(shape, bounds, step, path):,} quads", flush=True)
+    boxes = (np.array(statue.fine, float) * statue.size).tolist()
     script = str(Path(__file__).with_name("bake_blender.py"))
     subprocess.run([str(blender), "--background", "--factory-startup", "--python-exit-code", "1", "--python", script,
-                    "--", *meshes, str(work), str(statue.triangles), str(statue.texture), "[]", statue.paint],
+                    "--", *meshes, str(work), str(statue.triangles), str(statue.texture), json.dumps(boxes), statue.paint, str(int(statue.mirrored))],
                    check=True, stdout=subprocess.DEVNULL, **POPEN_FLAGS)
     return work
 
 
-def baked_textures(folder, name, baked):
-    """{path: DDS bytes} of one bake: color, normal with gloss in alpha, and the reflection mask."""
+def baked_textures(folder, name, baked, grade=None):
+    """{path: DDS bytes} of one bake: color (put through `grade`), normal with gloss in alpha, and the reflection mask."""
+    color = Image.open(baked / "color.png").convert("RGB")
     gloss = Image.open(baked / "gloss.png").convert("L")
     normal = Image.open(baked / "normal.png").convert("RGB")
     normal.putalpha(gloss.point(lambda v: min(254, int(20 + v * 1.1))))
     mask = gloss.point(lambda v: min(255, int(v * .8))).resize((gloss.width // 2,) * 2)
-    return {folder / f"{name}.dds": encode_dds(Image.open(baked / "color.png").convert("RGB")),
+    return {folder / f"{name}.dds": encode_dds(grade(color) if grade else color),
             folder / f"{name}_n.dds": encode_dds(normal), folder / f"{name}_m.dds": encode_dds(mask)}
 
 

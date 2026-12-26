@@ -640,7 +640,8 @@ def _line(tr: Translator, st: State, name: str, args: tuple, pre: list) -> tuple
     cyrus, tag = name.startswith('RTXp'), a.const(0)
     if tag is None:
         return 'Line(-1, "", 0.0, False)', APPROXIMATE
-    index, text, seconds = (-1, '', 0.0) if st.in_dialogue else st.ctx.line(tag, cyrus, st.on_object)
+    silent = st.in_dialogue or not (cyrus or st.on_object) and st.ctx.greeting(tag)
+    index, text, seconds = (-1, '', 0.0) if silent else st.ctx.line(tag, cyrus, st.on_object)
     if cyrus and index >= 0:
         st.cyrus_lines.add(index)
     return f'Line({index}, "{escape(text)}", {number(seconds)}, {cyrus})', NATIVE
@@ -797,6 +798,19 @@ def _responded(name: str, call: CallStmt) -> bool:
     return name in RESPONDED and len(known) == 2 and all(known) and (name == 'LoadWorld' or call.args[1].v != 0)
 
 
+def _push_animation(tr: Translator, st: State, _name: str, args: tuple, pre: list) -> tuple:
+    """PushAnimation: a prop drawn with its groups plays the clip, for its time, and N'Gasta casts; nobody else acts.
+
+    See: docs/commentary/tes4_export_redguard.md#animation-groups
+    """
+    a = _Args(tr, st, args, pre)
+    own = not (st.on_player or st.on_object)
+    if own and st.ctx.casts(a.const(0)):
+        return 'S_PushCast()', NATIVE
+    clip = own and st.ctx.pushed(a.const(0), a.const(1))
+    return (f'S_PushAnimation("{clip[0]}", {clip[1]:.2f})', NATIVE) if clip else ('S_None() ; PushAnimation', NO_EFFECT)
+
+
 def _plain(call: str):
     """A function whose call is fixed."""
     return lambda *_: (call, NATIVE)
@@ -807,7 +821,7 @@ _SPECIAL = {
     'AmbientSound': _ambient_sound, 'ShowItem': _show_item, 'ShowItemNoRtx': _show_item, 'OpenShell': _open_shell,
     'shootPlayer': _open_shell, 'PlayerLineUp': _line_up,
     'AddLog': _add_log, 'LoadWorld': _load_world, 'SetAttribute': _set_attribute, 'SetMyAttr': _set_attribute,
-    'ViewGXA': _view_gxa, 'InRectangle': _in_rectangle,
+    'PushAnimation': _push_animation, 'ViewGXA': _view_gxa, 'InRectangle': _in_rectangle,
     'ACTIVATE': _activate, 'TorchActivate': _activate, 'menuNew': _menu_new, 'menuAddItem': _menu_add,
     'menuProc': _menu_proc, 'menuSelection': _plain('S_menuSelection()'), 'ActiveItem': _plain('S_ActiveItem()'),
 }

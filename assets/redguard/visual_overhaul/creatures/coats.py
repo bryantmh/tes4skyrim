@@ -1,5 +1,6 @@
 """The creatures' skins: pale plumage, feathers, hide, scales, membrane, horn and eyes, colored by the model's points."""
 import numpy as np
+from scipy.spatial import cKDTree
 
 from skins import Skin, grid, noise, step
 
@@ -60,10 +61,22 @@ def rough_hide():
 
 
 def scales():
-    """Overlapping reptile scales, keeled along the middle."""
-    a, b, own = shingled(1024, 18, 22)
-    edge = np.clip(step(.75, 1, b) + step(.8, 1, np.abs(a)), 0, 1)
-    return skin_of(.9 + .12 * own - .4 * edge, 6 * (1 - b) + 3 * np.exp(-(a / .12) ** 2) - 3 * edge, .42)
+    """Uneven reptile scales, no two alike: domed, weakly keeled, tucked under each other, with skin in the gaps."""
+    shape, across, down = (1024, 1024), 22, 28
+    rng = np.random.default_rng(5)
+    row, column = np.divmod(np.arange(across * down), across)
+    middles = np.column_stack([column + .5 * (row % 2), row]) + rng.uniform(-.21, .21, (across * down, 2))
+    middles = np.mod(middles / (across, down), 1) * (across, down)
+    u, v = grid(shape)
+    spots = np.column_stack([np.ravel(u + .006 * noise(shape, (9, 9), 3, 41)) % 1 * across, np.ravel(v + .006 * noise(shape, (9, 9), 3, 42)) % 1 * down])
+    gaps, whose = cKDTree(middles, boxsize=(across, down)).query(spots, k=2, workers=-1)
+    off = (spots - middles[whose[:, 0]] + (across / 2, down / 2)) % (across, down) - (across / 2, down / 2)
+    a, b, rim = off[:, 0].reshape(shape), off[:, 1].reshape(shape), (gaps[:, 1] - gaps[:, 0]).reshape(shape)
+    own = rng.random(across * down)[whose[:, 0]].reshape(shape)
+    gap, wear = step(.20, .02, rim), noise(shape, (70, 70), 3, 43)
+    keel = np.exp(-(a / .10) ** 2) * step(.55, .2, np.abs(b))
+    tone = .84 + .15 * own + .05 * wear + .07 * keel - .5 * gap - .10 * step(.1, .5, b)
+    return skin_of(tone, 7 * np.sqrt(np.clip(rim, 0, 1)) - 3 * b + 1.6 * keel + .5 * wear - 3 * gap, .5 - .35 * gap + .06 * wear)
 
 
 def fur():
@@ -88,10 +101,17 @@ def horn():
     return skin_of(.94 + .06 * lines, .7 * lines, .6)
 
 
+def grain():
+    """Close wood grain running along the oar, with a few dark checks."""
+    shape = (1024, 256)
+    strands, checks = noise(shape, (5, 60), 4, 31), step(1.7, 2.3, noise(shape, (9, 26), 3, 32))
+    return skin_of(.9 + .11 * strands - .3 * checks, 2.2 * strands - 5 * checks, .2)
+
+
 def eye():
     """A wet eye, even in color."""
     shape = (64, 64)
     return skin_of(np.full(shape, .98, np.float32), np.zeros(shape, np.float32), .95)
 
 
-COATS = {painter.__name__: painter for painter in (plumage, feather, hide, rough_hide, scales, fur, membrane, horn, eye)}
+COATS = {painter.__name__: painter for painter in (plumage, feather, hide, rough_hide, scales, fur, membrane, horn, grain, eye)}

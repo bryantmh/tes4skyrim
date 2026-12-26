@@ -83,6 +83,7 @@ def _init_dispatch() -> None:
         convert_STAT,
         convert_TREE,
     )
+    from .record_types.recipe import convert_COBJ
     from .record_types.region import (
         convert_LSCR,
         convert_REGN,
@@ -132,6 +133,7 @@ def _init_dispatch() -> None:
         'SLGM': convert_SLGM,
         'ANIO': convert_ANIO,
         'CONT': convert_CONT,
+        'COBJ': convert_COBJ,
         'SBSP': convert_STAT,
         'WEAP': convert_WEAP,
         'ARMO': convert_ARMO,

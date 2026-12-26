@@ -1,11 +1,14 @@
 # Redguard's three shopkeepers trade through Skyrim's barter menu: Gerrick (general goods, RGGERRICKS), Falicia (the
 # Mage's Guild's potions, RGMGUILD) and J'ffer (books, RGJFFERS). Each keeps Cyrus's own line for it and their own
-# answer; the menu opens when the answer ends.
+# answer; the menu opens when the answer ends. The second `talk` takes an open conversation as it is; when the engine
+# dropped it as it opened (3% at test speed), Cyrus presses use again.
 
 case gerrick_barter
 run
 coc RGGERRICKS
 wait 120
+talk RGGERRICK
+shot gerrick_greets -- how the talk opens: Redguard's own words, never Oblivion's
 talk RGGERRICK
 ask "I'd like to make a purchase."
 hear 600 RGGERRICK What do you need
@@ -20,6 +23,7 @@ run
 coc RGMGUILD
 wait 120
 talk RGFALICIA
+talk RGFALICIA
 ask "What's for sale?"
 hear 600 RGFALICIA Magical potions
 wait 90
@@ -33,10 +37,31 @@ run
 coc RGJFFERS
 wait 120
 talk RGJFFER
+talk RGJFFER
 ask "I'd like to buy a book."
 hear 600 RGJFFER wisdom and folly
 wait 90
 shot jffer_shop -- what J'ffer's shop offers Cyrus
+close BarterMenu
+bye
+end
+
+# Krisandra the silversmith (RGSILVER1) sold nothing in Redguard; ours sells metal, silver, iron armor and chainmail. Her
+# first answer is said once, her usual one after it.
+case krisandra_barter
+run
+coc RGSILVER1
+wait 120
+talk RGKRISAND
+shot krisandra_greets -- how the talk opens: Redguard's own words, never Oblivion's
+talk RGKRISAND
+ask "What do you have for sale?"
+hear 600 RGKRISAND the old smith left behind
+wait 420
+shot krisandra_shop -- what the silversmith offers Cyrus
+close BarterMenu
+ask "What do you have for sale?"
+hear 600 RGKRISAND Take your time
 close BarterMenu
 bye
 end

@@ -68,6 +68,7 @@ from asset_convert.havok.behavior_attacks import (
     add_attacks,
     add_equips,
     add_interrupts,
+    add_gestures,
     add_vocal_idles,
     swim_attack_states,
 )
@@ -300,6 +301,7 @@ def _action_layer(gb, behavior_name, clips, hit_times, speeds, movement_types,
     root.extend(*build_bow(gb, clips, hit_times, root.next_id, default_sm))
     root.extend(*build_gun(gb, clips, hit_times, attack_ml, root.next_id))
     add_vocal_idles(gb, root, clips, hit_times, vocal_states)
+    add_gestures(gb, root, clips, hit_times)
     eems = [begin_cast_modifier(gb, cast_defs),
             istate_modifier(gb, movement_types)]
     default_gen_ref = combat_idle_generator(gb, cast_defs, default_sm)

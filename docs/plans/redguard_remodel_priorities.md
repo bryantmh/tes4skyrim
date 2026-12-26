@@ -1,6 +1,29 @@
 # Plan — Redguard remodel priorities
 **Status: IN PROGRESS.** A ranked list of Redguard models worth remodeling, plus the ones a vanilla Skyrim mesh should replace instead. What is finished: [contents of the overhaul](../commentary/assets_redguard_visual_overhaul.md#contents). Next up: [the ranked list](#next-50), and [more items Skyrim can replace](#more-swaps). All are in the overhaul ([how](../commentary/assets_redguard_visual_overhaul.md#skyrim-swaps)).
 
+## <a id="concept-art"></a>What the concept drawings show (12-24)
+
+The user pointed to Bethesda's drawings on UESP (`RG-concept-<name>`) as a guide for people and clothes, and to ESO's Sea
+Sload (`ON-concept-Sea_Sload`) for the detail and realism wanted: "we aren't making a cartoon". The game's models still
+decide what each person wears; the drawings say what their few pixels mean.
+
+- **Cyrus:** short black hair, goatee. Oxblood sleeveless vest worn open; white shirt laced at an open neck, sleeves rolled
+  to the elbow; ocher trousers gathered below the knee into tall soft black boots; black belt with a square steel buckle,
+  and a slanted sword belt set with steel squares.
+- **Dram:** gray-skinned elf, black hair tied back. Green cloth wound over nose, mouth and neck; dark green jerkin with
+  steel studs on the chest; black strap with a square buckle and three throwing knives; green sash with a long end in
+  front; blue-gray shirt and loose trousers; brown gauntlets flared to mid forearm; brown boots cross-laced to the knee,
+  with ragged pale fur at the top and steel at toe and ankle.
+- **Tobias:** long blond hair, horseshoe mustache, chin tuft, hairy chest. Dark green coat with broad lapels, the cuffs
+  edged with gold points; open white shirt; rust trousers; black belt; brown boots with wide turned-down tops.
+- **Richton:** very stout, black hair in a tail with a red ribbon. Blue tunic to mid thigh edged in red, its shoulders
+  standing out in points; red sash from the right shoulder; red belt with round gold bosses; puffed upper sleeves over
+  tight blue ones; gold chain with a round jewel; baggy blue breeches; high black boots.
+- **Iszara:** long loose brown curls with fairer strands, large gold hoop earrings, dark red lips.
+- **N'Gasta:** see [how he is made](../commentary/assets_redguard_visual_overhaul.md#ngasta).
+- **Sea serpent:** pale green scales, broad smooth belly plates, a dark ragged mane down the neck, webbed fins behind the
+  jaw, long curved feelers over the eyes and from the jaw.
+
 ## <a id="direction"></a>What the user asked for
 
 - **The source model is the base** (12-21): detail is added to the very low-polygon original. No rework from scratch; the
@@ -34,11 +57,10 @@ temple (12), the swamp trees (7), the observatory's exterior (22), the two fount
 
 ## <a id="creatures"></a>Skipped: better as creatures or skinned meshes
 
-Still to make, all drawn as their source models:
-
-- **The boatman** (`bmana001`, ISLAND and NECRISLE): a Skyrim person. His paddling is made from the 69 frames of his model, whose
-  joints are read as the [corpses' poses](../commentary/tes4_export_redguard.md#corpse-poses) are; the oar is a model of its own.
-- **The serpents** (`x_serpnt`, `serpa001`): rigged models, as the dolphins are.
+Done 2026-12-24: the boatman (`bmana001`), a rowing skeleton on Skyrim's bones; the serpents (`x_serpnt`, `serpa001`);
+N'Gasta the Sload; the skeleton fighters' tabard and boots; and [72 garments](../commentary/assets_redguard_visual_overhaul.md#fitted-cloth)
+modeled on the source's own clothes, for every person, guard, sailor and corpse. Bare skin in a garment
+takes the fur or scales of a Khajiit or Argonian who wears it, over a human's shape.
 
 Done 2026-12-23: gulls, dolphins (`dolphin`), sharks, bats (`bat`), tentacles, the parrot, the cobra, fireflies, the giant
 fish (`megafish`) and the cavern river fish are [rigged models](../commentary/assets_redguard_visual_overhaul.md#creatures),
@@ -454,7 +476,7 @@ with them the list covers the whole game.
 | ~~207~~ | **Done.** Dead rat (`rat`): left as it is. The only one is sealed inside the observatory telescope's foot, the marker its lift is fastened to (`OB_PLT08`); nobody can see it | 1 |
 | ~~208~~ | **Done.** Effects of light: `lasra001`, `beama001`, `efcta001` | 3 |
 
-Not remodeled, and why: the serpents (`x_serpnt`, `serpa001`) and the boatman (`bmana001`) are creatures and people; the dead guards
+Not remodeled, and why: the serpents (`x_serpnt`, `serpa001`) and the boatman (`bmana001`) are [rigged models](#creatures); the dead guards
 (`gardded1`-`4`), Kithral (`kitha001`) and Voa (`voa0000`) are [dead actors](../commentary/tes4_export_redguard.md#dead-creatures); `RGWater_*` falls, streams and pools are already Skyrim water;
 `cv_sky` and `ob_ext13` are flat sky colors; `ob_plt00` and `ob_ory13` are small colored cubes the makers left; the
 door and `spot_*` models are triggers with nothing to draw.

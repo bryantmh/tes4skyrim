@@ -16,7 +16,8 @@ PARROT_BOW = (0.0, 5.0, 9.5, 11.5, 9.0, 4.5, 0.0)
 WHITE, PEARL, INK = (.98, .98, .97), (.62, .67, .72), (.10, .10, .12)
 BILL, LEG = (.93, .68, .16), (.86, .47, .30)
 RUST, WEB, DARK_WEB = (.42, .21, .13), (.50, .24, .15), (.24, .11, .08)
-LEAF, MOSS, LIME, GOLD = (.24, .60, .11), (.10, .36, .09), (.52, .78, .16), (.90, .78, .20)
+LEAF, MOSS, LIME = (.16, .52, .09), (.08, .34, .07), (.30, .66, .12)
+YELLOW, NIGHT, EMBER, SHELL = (.96, .82, .10), (.05, .16, .16), (.75, .26, .06), (.84, .62, .50)
 
 
 def wing_share(shoulder, elbow, soft, points):
@@ -145,15 +146,18 @@ def bat(_shell):
 
 
 def parrot_coat(rows):
-    """Leaf green, lighter on the breast, with a golden cheek and dark wings."""
-    front = ramp(0, -3, rows[:, 1]) * ramp(-6, 2, rows[:, 2]) * ramp(9, 6, rows[:, 2])
-    face = ramp(8.2, 9.4, rows[:, 2]) * ramp(-.6, -2.2, rows[:, 1])
-    return mix(mix(LEAF, LIME, .75 * front + .12 * mottle(rows[:, :3], 3)), GOLD, .8 * face)
+    """Leaf green, lighter on the breast, the head and nape yellow down to a ragged edge at the shoulders."""
+    front = ramp(0, -3, rows[:, 1]) * ramp(-6, 2, rows[:, 2])
+    hood = ramp(4.6, 5.8, rows[:, 2] + .7 * mottle(rows[:, :3], 1.6))
+    return mix(mix(LEAF, LIME, .55 * front + .12 * mottle(rows[:, :3], 3)), YELLOW, hood)
 
 
 def flight_coat(rows):
-    """Wing and tail feathers: green with darker, bluish tips."""
-    return mix(LEAF, MOSS, ramp(2, -7, rows[:, 2]) + .2 * mottle(rows[:, :3], 4))
+    """Wing and tail feathers: green with dark, bluish wing tips and a yellow streak down the wing's front edge."""
+    points = rows[:, :3]
+    tips = ramp(-.5, -3.6, points[:, 2]) * ramp(-6.4, -4.4, points[:, 2]) * ramp(1.2, 1.8, np.abs(points[:, 0]))
+    streak = ramp(-.7, -1.3, points[:, 1]) * ramp(-2.5, 0, points[:, 2]) * ramp(1.2, 2, np.abs(points[:, 0]))
+    return mix(mix(mix(LEAF, MOSS, .35 + .3 * mottle(points, 4)), NIGHT, .85 * tips), YELLOW, .8 * streak)
 
 
 def parrot(_shell):
@@ -165,8 +169,8 @@ def parrot(_shell):
     upper = ((0, -2.2, 10.9, .95, .7, .6), (0, -3.4, 10.8, .85, .7, .6), (0, -4.5, 9.9, .5, .5, .5), (0, -4.8, 8.7, .1, .1, .1))
     lower = ((0, -2.2, 9.5, .7, .4, .5), (0, -3.2, 9.1, .5, .3, .4), (0, -3.7, 9.0, .1, .1, .1))
     for line in (upper, lower):
-        model.add("horn", body(line, 14, 10), (.27, .29, .34))
-    both(model, "eye", ball((1.95, -1.6, 10.5), (.3, .42, .42), 10), GOLD)
+        model.add("horn", rows := body(line, 14, 10), mix(SHELL, INK, .85 * ramp(9.7, 9.0, rows[:, 2]) * ramp(-3.6, -4.3, rows[:, 1])))
+    both(model, "eye", ball((1.95, -1.6, 10.5), (.3, .42, .42), 10), EMBER)
     both(model, "eye", ball((2.12, -1.68, 10.5), (.2, .25, .25), 8), INK)
     for row, (count, high, reach) in enumerate(((7, 4.6, 5.2), (6, 2.6, 6.4), (6, .8, 8.6))):
         for i in range(count):

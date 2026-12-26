@@ -119,6 +119,11 @@ UVs, from TamrielMerge's measurements:
 - `unwrap` is for faces whose second or third corner is stored whole textures
   away (drawn as a smear of stripes). The mesh writer calls it once it knows
   the texture's size.
+- <a id="animated-uvs"></a>**A model with frames takes its coordinates from its 3dfx copy** (`map_like`, 2026-12-24). In
+  `3dart/` only the first corner of such a face holds one; the second and third hold engine data (the third is a pointer, 24
+  bytes on per face), and people, flags and animals were drawn as scraps. `fxart/<name>.3dc` has the same faces in the same
+  order with true values: checked on all 24 bodies the scenes draw as props, on the wagon and on 71 bodies of people and
+  creatures. `tirba001`, which no scene uses, is the one that differs, and keeps what it has.
 
 ## <a id="scenes"></a>Scenes
 
@@ -448,7 +453,8 @@ The indoor scenes with painted water (CAVERNS, DRINT, VILE, PALACE) keep it.
 
 ### <a id="grass"></a>Grass
 
-**Code:** `tes4_export/redguard_grass.py`, `redguard_cover.py`; the plants are made in `assets/redguard/grass/`
+**Code:** `tes4_export/redguard_grass.py`, `redguard_cover.py`; the plants are made in
+`assets/redguard/visual_overhaul/grass/`
 
 Redguard has no grass models: its grassland is a painted ground picture. The export plants Skyrim grass on the
 pictures that show growth, so this is an addition, not converted data.
@@ -460,7 +466,7 @@ full models (elephant ear: 6,736 triangles), which `bake.py` paints onto three s
 morning glory) does not survive that: seen from the side it is only stalks. A flat, wide grass (blanket grass) fails too:
 from above its cards read as a three-armed star.
 
-**Which plants, where** (`plants.json`). Low, broad, leafy plants; no bright flowers (the user's choice, 2026-12-22).
+**Which plants, where** (`tes4_export/redguard_grass.json`). Low, broad, leafy plants; no bright flowers (the user's choice, 2026-12-22).
 The 1998 island is greener than ESO's: of its 844 palms and big-leaf plants about 700 stand on the green tiles, so
 those grow tropical undergrowth, and only the brown grounds take ESO's straw-colored grass.
 
@@ -499,10 +505,12 @@ the moat hold six grounds already, so a bare twin found no room and tufts stood 
 added up to 254 bytes left a grassy base 1/255 visible: 7,526 of the 295,936 quadrant vertices, 1,041 of them under
 stream water. `whole_shares` gives each vertex's grounds whole 255ths adding up to 255.
 
-**The pack** (`redguard_grass.zip`) is downloaded by the export into `redguard_grass/`, or put there by hand. An
-export accepts only the pack whose SHA-256 is in `tes4_export/redguard_grass.json`, so one converter version always
-plants the same grass. With no pack the export says so and leaves the island bare. The grass belongs to
-`Redguard.esm`; the visual overhaul is a loose mesh override over it and shows the same grass.
+<a id="grass-in-the-overhaul"></a>**The plants belong to the [visual overhaul](assets_redguard_visual_overhaul.md)**
+(the user, 2026-12-25), since Redguard's own models have none. The overhaul's plugin holds only its clothes, so the records stay in
+`Redguard.esm`, from the ground table `tes4_export/redguard_grass.json`: the plugin is the same with and without it. At each
+grass's path the base mod holds a model of one triangle in a wholly transparent picture (`write_clear_grass`), and the
+overhaul's grown plant replaces it. In game without the overhaul the painted ground shows, with no error marker. Until then
+the grass was a pack of its own, planted for both choices.
 
 ## <a id="scripts"></a>Scripts
 
@@ -583,13 +591,25 @@ The engine ships with edits to TamrielMerge's. The first two: camera shots do no
 2026-12-15; TamrielMerge placed Skyrim's free camera through its own SKSE plugin; a pan keeps only its time), and the
 end of the game no longer calls TamrielMerge's `TMStoryOrder`.
 
-<a id="no-acting"></a>**Nothing moves the player's view or plays an animation** (the user's decision, 2026-12-16).
-Skyrim has no counterpart to Redguard's animation groups, so the engine has no `PushAnimation`, `PlayAnimation`,
+<a id="no-acting"></a>**Nothing moves the player's view, and no person plays an animation** (the user's decision, 2026-12-16).
+Skyrim has no counterpart to Redguard's animation groups, so for people the engine has no `PushAnimation`, `PlayAnimation`,
 `HandItem` or idle lists: those calls translate to `S_None()`, and a frame wait (`WaitAnimFrame`) keeps only its time
 (frame / 12.14 s). The player is never turned or placed for an action: `PlayerFaceObj`, `PlayerLineUp`,
 `PlayerPickupLineUp` and `PlayerParallelLineUp` do nothing, a teleport (`MovePlayerAboveMe`) keeps
 the player's heading, and Redguard's `SetPos` of Cyrus moves him at once, as Redguard did (TamrielMerge flew him
-there in third person: the wind shrines' "flight"). NPCs still turn (`FacePlayer`).
+there in third person: the wind shrines' "flight"). NPCs still turn (`FacePlayer`). One person is excepted since 2026-12-24:
+[N'Gasta](assets_redguard_visual_overhaul.md#ngasta-motion) has bones of his own, casts and gestures.
+
+<a id="animation-groups"></a>**Two props do act** (the user's request, 2026-12-24): the skeleton boatman and the sea
+serpent are no people of Skyrim's, so their remodels carry Redguard's own frames. An actor's groups lie in RAGR at the
+offset its RAHD record holds at 49: records of u16 size, group, two flags and a step count, then 3-byte steps, whose low
+four bits say what one does (0 shows a frame, 1 ends, 2 goes back to a step, 3 sets how often) and the rest its value.
+Frame 1 is the first after the rest pose. `PushAnimation(group, times)` plays one: 0 to 2 as `times` are SOUP386.DEF's
+stop kinds, more is how often it goes round (rowing, group 157, goes round 13 times for the crossing its script waits
+31 s for and 6 times for the one it waits 12.7 s for, 28 s and 14 s of frames). Attribute 44 names the group between.
+`redguard_groups.clips` lists each clip a script can ask for; the remodel holds them as sequences of those names
+(`Push157x13`, `Idle12`), and `TMRgSoup.S_PushAnimation` plays them through the model's own behavior graph, as
+Oblivion's `PlayGroup` does. Without the visual overhaul the model has no graph and the calls do nothing.
 
 <a id="talker-hold"></a>A third edit holds a talker's script while it is in
 dialogue with the player (`TMRgSoup.OnUpdate`). Redguard ran a conversation
@@ -709,11 +729,43 @@ them a vendor and the line ends in the barter menu. The buying menus behind it a
   point of value, so the menu shows about Redguard's price.
 - **Gold and what they buy** are Skyrim's for the same kind of shop: `VendorGoldMisc` (750, Belethor),
   `VendorGoldApothecary` (500, Arcadia), `VendorGoldSpells` (500, Urag).
+- **Beside Oblivion.** With Oblivion as a master the topic is Oblivion's own, whose last line is the importer's "Take a look."
+  for any vendor. Lines loaded later come after it, so all three shopkeepers were asked "What have you got for sale?" and
+  answered with it (seen 2026-12-25). `lead_barter` gives each of ours the one before it as PNAM, the first none, which puts them
+  first. Redguard's people also have TES4's No Rumors flag, or Oblivion's Rumors topic is offered on all of them.
 - **What a purchase told Redguard.** J'ffer's Elven Artifacts sets the flag `Flaskstart`, which eight people's
   Flask topics wait on, and writes the log. `TMRgBought` on the book does it when Cyrus gets it.
 
 Urik's League insignia (100 gold), Nidal's temple tax and the boatman's fare are single deals inside a talk, not
 shops, and stay as they are.
+
+### <a id="silversmith"></a>The silversmith's trade
+
+**Code:** `tes4_export/redguard_silversmith.py`, `redguard_shop_lines.json`
+
+Krisandra keeps a silversmith's counter in RGSILVER1 and sells nothing in Redguard: she only talks of the smith she took
+over from. The user made her a merchant (2026-12-25). She has no buying menu to follow, so "What do you have for sale?" and
+its three answers are ours, in the quest `RGTrade` on the [Barter topic](#merchants): her first answer once
+(`RGSilversmithAsked`), her usual one after it, and a cold one while Cyrus has refused to help her (her variable 21 set and
+22 not). The lines are generated in her own voice, as [the guards'](#guard-voices).
+
+Her stock is all from `redguard_actors.json`: metal, silver jewelry, the [scimitar](#armor), and Oblivion's iron and
+chainmail when Oblivion is converted.
+
+### <a id="armor"></a>Armor Redguard never had
+
+**Code:** `tes4_export/redguard_armor.py`, `redguard_armor.json`, `tes5_import/record_types/recipe.py`
+
+- **An item of another game is that game's own record**, its FormID and values untouched (the user, 2026-12-25). Until then
+  the iron, chainmail and scimitar were records of ours with the other game's looks and Skyrim-like numbers.
+- **Oblivion's iron and chainmail** (Krisandra) are Oblivion.esm's, looked up by EditorID in its export (`run.oblivion`).
+  Without Oblivion there are none, and nothing of Skyrim's takes their place (the user).
+- **Skyrim's scimitar** (Krisandra, the smugglers' crates) is `Scimitar` 07A91A: damage 11, weight 10, value 5. Skyrim's
+  Redguard clothes, hood and boots are at Gerrick's.
+- **Skyrim's Dwarven armor** lies in the Dwarven ruins, one piece in each of five places beside a thing already there to find.
+- **Recipes** are COBJ records: the forge makes Oblivion's pieces, the workbench improves them, the Watch's armor and Dram's.
+  The importer writes an armor's vendor keyword only, so each of our own pieces names Skyrim's keywords for its weight,
+  material and place, which the smithing and armor perks ask for. Oblivion's pieces have none, so those perks add nothing.
 
 ### <a id="additions"></a>Items Redguard never had
 
@@ -756,16 +808,25 @@ scripts too, and the two placed ones are drawn with its mesh.
   `TMRgState.Give` puts it in the quest's alias `Kept`, a quest object (`KeptItemAlias` in the export).
 - **Skyrim's ingredients** beside them: wheat, honeycomb, mudcrab chitin (Gerrick, town crates) and hawk beaks (Falicia).
 
-### <a id="stations"></a>Anvils and a cooking spit
+### <a id="stations"></a>Crafting stations
 
 **Code:** `tes4_export/redguard_stations.py`, `redguard_stations.json`
 
 Skyrim's crafting furniture, placed by an offset from a model already in the place (the user, 2026-12-22): an anvil instead
 of the palace armory's, one in the street by the Silversmith's workshop door, and a spit with a fire in the lighthouse's dead
-ring of stones. An anvil opens the forge's list, so the palace forge stays scenery.
+ring of stones. An anvil opens the forge's list, so the palace forge stays scenery. Since 2026-12-25 there are also:
+
+| Place | Stations |
+|---|---|
+| The silversmith's street | armor workbench, grindstone, tanning rack |
+| The palace armory | armor workbench, grindstone |
+| The Imperials' dig camp, outside the Dwarven ruins | smelter |
+| The Mage's Guild | enchanting table |
+| Saban and Coyle's Yokudan camp | a second campfire with a spit |
 
 - **The place and the player's pose must both fit** (the user), or the station goes. An anvil by the smith's bed was refused.
 - A station's reference is where the player stands, so its height is the floor's; an anvil is 68 units ahead, a pot 42.
+- **Dropped, a smelter in the Dwarven ruins:** Skyrim's is a clay kiln with a coal heap, too large and out of place by the furnace.
 - **Dropped, tavern hearth:** a pot within reach hangs where the flame starts (z 92 to 96), so the flame burns through it.
 - **Dropped, palace grill:** Skyrim's cooking pose stirs a pot 42 ahead at waist height. The grill's large pan is too tall and
   its near edge about 35 units past the ladle, so he stirred the bare grate; a stool would mend only the height.
@@ -1143,7 +1204,7 @@ A distance between spectra (LSD) does not hear the buzz; `redguard-voice/scripts
 **Code:** `tes4_export/redguard_guard_voices.py`, `redguard_talk.py` (`Talk`); the pack is made in
 `assets/redguard/guard_voices/`
 
-The pack has two speakers, the guards and [Dreekius](#inn); `voices.json` gives each one's lines, prompts and the
+The pack's speakers are the guards, [Dreekius](#inn), [Krisandra](#silversmith) and the hideout's [four pirates](#greetings); `voices.json` gives each one's lines, prompts and the
 recordings its likeness is measured against.
 
 A line of `redguard_crime_lines.json` is either one Redguard recorded (`recorded`, its RTX tag) or generated. Nine are
@@ -1173,6 +1234,7 @@ What went wrong before:
 | Chatterbox, then Seed-VC | sounds after the last word; "Stros M'Kai" 0.45 to 0.48 from the 18 recordings of it (they are 0.25 from each other; Qwen with `rb17` 0.22 to 0.24) |
 | Cutting where the forced aligner ends the last word | lost the S of "defense" (0.24 s) and the K of "back": the aligner ends a word early. `finish.py` cuts at true silence |
 | "stay with us." as the last words spoken | rose like a question; with "Now, get moving." after it, it falls |
+| "Of course. Take your time." (Krisandra) | too short: likeness 0.68 to 0.83 with a silent end; with "and look as long as you like" 0.91 |
 | "Stop! Thief!" | no good take; the line is now "Hey, you! Put that back!" |
 
 ## <a id="doors"></a>Doors
@@ -1551,6 +1613,10 @@ The kind's `Template` is the FormID of Oblivion's own list, so its loot, spells,
 untouched. The variants show their own names ("Goblin Shaman"): a shell with no FULL inherits it. A `named` kind keeps
 Redguard's ("Guardian").
 
+- <a id="own-greetings"></a>**Its people are not Oblivion's.** A dependent's actors join their masters'
+  [origin faction](tes5_import_actors.md#origin-faction), and so get their generic lines. Redguard's must not: Gerrick
+  opened a talk with "What?", J'ffer with "Make it quick.", and Krisandra ended one with "Just go away!" (2026-12-25).
+  Redguard has [greetings of its own](#greetings).
 - **No id moves with the master.** Redguard's records go from index 0 to 1 with the same six digits, because a key's hash
   never sees the index. Keys that contain another record's FormID (`acti:<stat>`, `pgrd:<scene>:<cell>`) are read
   without its master byte (`RedguardExport.form_id`); otherwise 317 activators and 91 pathgrids would move.
@@ -1686,6 +1752,17 @@ jump target before the first menu (the prisoner: the `EndTo` his idle loop
 takes once he is activated). It ends where its code jumps back before that
 start (his `EndTo(13)`). Exporting only the `PlayerLineUp` talks left those
 seven people's conversations as message boxes (2026-12-18).
+
+<a id="greetings"></a>**Greetings are Hello lines.** (`tes4_export/redguard_greetings.py`, `redguard_greetings.json`) In Redguard a
+person's own script says a greeting as Cyrus comes within 256 units (Krisandra: "Yes?", "Looking for something?", "Oh...
+Hello.", in turn; its RTX tags are `kzz1` to `kzz3`), and the talk he opens starts with his own words. In Skyrim a greeting is
+the Hello line of the talk, so 27 people's are responses of the GREETING topic, one picked at random (TES4's Random and Random
+End flags), and no script says them (the user, 2026-12-25). What the script asked first (the gremlin, "have we met") is a
+condition of the line. Scripts still say what is no greeting: remarks on a drawn blade, shouts at a fight, Crendal's song.
+A greeting that asks for something (Krisandra's soldiers) comes before them, one that asks nothing after: Kotaro said "Go bother
+someone else.", his words to the gremlin, to everyone.
+Of those with a talk only the hideout's four pirates have none recorded; theirs are [generated](#guard-voices) in their own
+voices (`redguard_hideout.py`, `redguard_greeting_lines.json`, quest `RGGreetings`).
 
 <a id="speaker-starts"></a>**A conversation the speaker starts.** A person's
 own code can line Cyrus up (N'Gasta at his gate, block 31), with Cyrus locked

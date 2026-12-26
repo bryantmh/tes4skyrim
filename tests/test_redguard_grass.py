@@ -1,4 +1,4 @@
-"""Redguard's grass: which grounds it is planted on, and what the export does without its pack."""
+"""Redguard's grass: which grounds it is planted on, and what stands for it without the overhaul."""
 
 import importlib.util
 import json
@@ -7,6 +7,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import numpy as np
+from PIL import Image
 
 from asset_convert.nif.grass_profile import grass_model_dest, load_grass_model_paths
 from tes4_export import redguard_grass
@@ -15,7 +16,7 @@ from tes4_export.morrowind_grass import MAX_GRASSES_PER_TEXTURE
 from tes4_export.redguard_cover import covered_vertices
 from tes4_export.redguard_ground import WATER_TILES
 
-PLANTS = Path(__file__).resolve().parents[1] / 'assets' / 'redguard' / 'grass' / 'plants.json'
+PLANTS = Path(__file__).resolve().parents[1] / 'assets' / 'redguard' / 'visual_overhaul' / 'grass' / 'plants.json'
 
 
 class _Run:
@@ -41,15 +42,15 @@ def _pack_module(name):
     return module
 
 
-def _plan():
-    """The shipped plants and grounds."""
-    return json.loads(PLANTS.read_text('utf-8'))
+def _plants():
+    """The plants the overhaul grows."""
+    return json.loads(PLANTS.read_text('utf-8'))['plants']
 
 
 def test_meadow_grows_grass_and_rock_does_not():
     """A green ground lists its grasses; rock and another world's palette keep their record as it was."""
     run = _Run(('ISLAND', 2), ('ISLAND', 4), ('HIDEOUT', 2), ('ISLAND', '2Bare'))
-    assert redguard_grass.plant_grass(run, _plan()['grounds']) == 1
+    assert redguard_grass.plant_grass(run, redguard_grass.load_grounds()) == 1
     meadow, rock, other, bare = (lines for _, lines in run.out['LTEX'])
     assert meadow[2:] == ['GrassCount=3', 'Grass[0]=gras:Meadow:paspalum', 'Grass[1]=gras:Meadow:basketgrass',
                           'Grass[2]=gras:Meadow:swordfern']
@@ -59,32 +60,32 @@ def test_meadow_grows_grass_and_rock_does_not():
 def test_grass_model_path_survives_the_export_text(tmp_path):
     """Every GRAS reads back naming a pack model, `n` and `t` after the backslash included."""
     run = _Run()
-    redguard_grass.plant_grass(run, _plan()['grounds'])
+    redguard_grass.plant_grass(run, redguard_grass.load_grounds())
     write_export({'GRAS': run.out['GRAS']}, str(tmp_path))
     dests = {grass_model_dest(path).rsplit('_', 1)[1] for path in load_grass_model_paths(tmp_path)}
-    assert dests == {f'{plant}.nif' for plant in _plan()['plants']}
+    assert dests == {f'{plant}.nif' for plant in _plants()}
 
 
 def test_grounds_fit_the_engine():
     """No ground lists more grasses than the engine plants, a tile grown twice, water, or an unknown plant."""
-    plan, seen = _plan(), set()
-    for ground in plan['grounds']:
+    seen = set()
+    for ground in redguard_grass.load_grounds():
         assert len(ground['plants']) <= MAX_GRASSES_PER_TEXTURE
-        assert set(ground['plants']) <= set(plan['plants'])
+        assert set(ground['plants']) <= set(_plants())
         assert not WATER_TILES & set(ground['tiles'])
         spots = {(palette, tile) for palette in ground['palettes'] for tile in ground['tiles']}
         assert not spots & seen
         seen |= spots
 
 
-def test_no_pack_leaves_the_island_bare(tmp_path, monkeypatch, capsys):
-    """With downloads off and no pack the export goes on, says so, and writes no grass."""
-    monkeypatch.setattr(redguard_grass, 'pack_path', lambda: tmp_path / 'redguard_grass.zip')
-    run = _Run(('ISLAND', 2))
-    grounds = redguard_grass.unpack_grass(tmp_path, {'navmeshCacheDownload': False})
-    redguard_grass.plant_grass(run, grounds)
-    assert not run.out['GRAS'] and not redguard_grass.grassy_tiles(grounds)
-    assert 'bare' in capsys.readouterr().out
+def test_the_base_mod_holds_a_model_that_shows_nothing_for_every_grass(tmp_path):
+    """Each planted grass has a model in the export, drawn with a wholly transparent picture."""
+    grounds = redguard_grass.write_clear_grass(tmp_path)
+    models = {path.stem: path.read_bytes() for path in (tmp_path / 'meshes' / 'grass').iterdir()}
+    assert set(models) == set(_plants()) and all(b'none.dds' in raw for raw in models.values())
+    with Image.open(tmp_path / 'textures' / 'grass' / 'none.dds') as picture:
+        assert picture.convert('RGBA').getextrema()[3] == (0, 0)
+    assert ('ISLAND', 2) in redguard_grass.grassy_tiles(grounds)
 
 
 def test_a_low_floor_covers_the_land_and_a_roof_does_not():
@@ -113,6 +114,7 @@ def test_a_full_model_is_painted_onto_three_cards():
 def test_leaned_cards_fan_out_evenly(monkeypatch):
     """A plant's three cards keep their height and foot, and tip outward a third of a turn apart."""
     monkeypatch.syspath_prepend(str(PLANTS.parent))
+    monkeypatch.syspath_prepend(str(PLANTS.parents[1]))
     cards, _ = _pack_module('bake').bake(
         {'points': [-1, 0, 0, 1, 0, 0, 1, 1, 0, -1, 1, 0], 'uvs': [0, 0, 1, 0, 1, 1, 0, 1],
          'triangles': [0, 1, 2, 0, 2, 3], 'colors': [0, .5, 0] * 4}, np.full((4, 4, 4), 255, np.uint8))

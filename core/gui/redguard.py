@@ -4,12 +4,11 @@ Its names match `core.gui.morrowind`'s, so the Choose screen asks either questio
 See: docs/commentary/core_gui.md#redguard-models
 """
 from tes4_export.export_redguard import REDGUARD_NAME
-from tes4_export.redguard_overhaul import (MOD_NAME, MODELS_KEY, MODELS_OVERHAUL, MODELS_VANILLA, PACK_PIN, is_current,
-                                           may_download, pack_path, pack_ready)
+from tes4_export.redguard_overhaul import (MOD_NAME, MODELS_KEY, MODELS_OVERHAUL, MODELS_VANILLA, PACK_PINS, is_current,
+                                           may_download, owed_bytes, pack_path)
 from tes4_export.redguard_oblivion import CREATURES_KEY, OBLIVION, oblivion_ready, redguard_masters
 from core.gui.config import EXPORT_DIR
 from core.plugin_masters import masters_from_export_header
-from core.release_assets import read_pin
 from output_layout import record_dir
 from version import forget_step
 
@@ -62,10 +61,11 @@ def mode_name(key) -> str:
 
 def mode_options() -> list:
     """Each choice as a ModeOpt row; the overhaul says what it downloads, and needs downloads or the file."""
-    ready = pack_ready()
-    size = f"{read_pin(PACK_PIN)['bytes'] / 1e6:.0f} MB"
-    overhaul = ("Already downloaded" if ready else f"Downloads {size} when Redguard converts" if may_download() else
-                f"Downloads are off; put {pack_path().name} in {pack_path().parent}")
+    owed, paths = owed_bytes(), [pack_path(pin) for pin in PACK_PINS]
+    ready = not owed
+    overhaul = ("Already downloaded" if ready else f"Downloads {owed / 1e6:.0f} MB when Redguard converts"
+                if may_download() else
+                f"Downloads are off; put {', '.join(path.name for path in paths)} in {paths[0].parent}")
     return [{"key": k, "name": n, "lines": lines, "need": overhaul if k == MODELS_OVERHAUL else "Needs nothing else",
              "ok": k != MODELS_OVERHAUL or ready or may_download(), "tag": "", "action": ""} for k, n, lines in MODES]
 

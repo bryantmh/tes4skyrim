@@ -68,10 +68,16 @@ def read_pin(pin_file) -> dict:
         return json.load(handle)
 
 
+def file_sha256(path) -> str:
+    """The SHA-256 of the file `path`, read in pieces."""
+    with open(path, 'rb') as handle:
+        return hashlib.file_digest(handle, 'sha256').hexdigest()
+
+
 def has_pack(pin_file, path) -> bool:
     """Whether `path` is the pack `pin_file` names, by SHA-256."""
     path = Path(path)
-    return path.is_file() and hashlib.sha256(path.read_bytes()).hexdigest() == read_pin(pin_file)['sha256']
+    return path.is_file() and file_sha256(path) == read_pin(pin_file)['sha256']
 
 
 def pinned_pack(pin_file, path, label: str, allowed: bool = True):

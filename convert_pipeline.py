@@ -45,7 +45,8 @@ from tes4_export.morrowind_patch import (
 from tes4_export.morrowind_patch_build import run_patch_export
 from tes4_export.export_redguard import REDGUARD_NAME, run_redguard_export
 from tes4_export.redguard_oblivion import redguard_masters
-from tes4_export.redguard_overhaul import apply_models
+from tes4_export.redguard_overhaul import MOD_NAME as REDGUARD_OVERHAUL, add_files, apply_models, read_record
+from tes4_export.redguard_overhaul_plugin import PLUGIN as OVERHAUL_PLUGIN
 from core.plugin_masters import (binary_master_chain, get_masters_from_binary,
                                  is_master_export, masters_first,
                                  masters_from_export_header, topological_order)
@@ -565,7 +566,8 @@ def phase_assets(file_name: str, config: dict, output_dir: str = None,
     )
     total = sum(v for v in stats.values() if isinstance(v, int))
     print(f"[{file_name}] Meshes complete ({total} items processed)")
-    done = file_name != REDGUARD_NAME or apply_models(config, extract_dir, out_dir)
+    done = file_name != REDGUARD_NAME or (
+        apply_models(config, extract_dir, out_dir) and _import_overhaul(extract_dir, out_dir))
 
     # Book inventory-art: bake each distinct BOOK model's textures onto the
     # vanilla Skyrim reading rigs (see asset_convert/ui/book_inam.py); the import
@@ -710,6 +712,7 @@ def phase_import(file_name: str, tes4_data: str, tes5_data: str,
         return False
 
     ok = errors == 0 and _import_companion(file_name, export_dir, out_root)
+    ok = ok and (file_name != REDGUARD_NAME or _import_overhaul(export_dir, out_root))
     for plugin in (output_path, str(paths(companion_name(file_name), export_dir, out_root).esm)):
         if reflag_if_chosen(plugin, config):
             print(f"  {os.path.basename(plugin)} flagged ESM again (chosen in Masters)")
@@ -725,6 +728,25 @@ def phase_faces(file_name: str, export_dir: str, output_dir: str = None) -> bool
     _use_plugin_namespace(file_name)
     out_root = output_dir or str(DATA_ROOT / "output")
     faces.run(str(record_dir(export_dir, file_name)), paths(file_name, export_dir, out_root).esm, export_dir, out_root)
+    return True
+
+
+def _import_overhaul(export_dir: str, out_root: str) -> bool:
+    """Import the visual overhaul's plugin into its mod, where that and the converted Redguard.esm are in the output.
+
+    See: docs/commentary/assets_redguard_visual_overhaul.md#overhaul-plugin
+    """
+    from tes5_import.redguard_overhaul_import import import_overhaul
+    folder, redguard = Path(out_root) / REDGUARD_OVERHAUL, paths(REDGUARD_NAME, export_dir, out_root).esm
+    records = record_dir(export_dir, REDGUARD_NAME) / OVERHAUL_PLUGIN
+    if not read_record(folder)['files'] or not redguard.is_file():
+        return True
+    if not (records / '_HEADER.txt').is_file():
+        print(f"[{OVERHAUL_PLUGIN}] ERROR: {REDGUARD_NAME} was exported by an older version; export it again")
+        return False
+    print(f"[{OVERHAUL_PLUGIN}] Importing...")
+    import_overhaul(records, redguard, folder / OVERHAUL_PLUGIN, out_root)
+    add_files(folder, [OVERHAUL_PLUGIN])
     return True
 
 

@@ -1,13 +1,23 @@
 """Mesh a signed distance function tile by tile with naive surface nets, on every core."""
 from concurrent.futures import ProcessPoolExecutor
-import os
 
 import numpy as np
 from scipy.sparse import coo_matrix
 from scipy.sparse.csgraph import connected_components
 
+from core.worker_budget import free_memory_mb, worker_count
+
 TILE, BLOCK = 64, 8
 SIDE = TILE + 2
+#: The memory one worker holds, and what is left free for all else that runs, in MB.
+EACH, SPARE = 300, 6000
+#: The fewest workers: with less the work takes so long that the memory it holds is no gain.
+FEWEST = min(4, worker_count())
+
+
+def sculptors():
+    """How many workers a pool gets: one per core, fewer while the machine is short of memory."""
+    return max(FEWEST, min(worker_count(), int((free_memory_mb() - SPARE) / EACH)))
 
 
 def tile_points(low, step):
@@ -39,7 +49,7 @@ def cell_ids(cells):
 
 
 def tile_quads(inside, corner):
-    """Quads (as global cell ids) for the sign-changing edges this tile owns."""
+    """For the sign-changing edges this tile owns, their quads (as global cell ids) and the id of the grid corner inside."""
     quads, unit = [], np.eye(3, dtype=int)
     core = inside[:-1, :-1, :-1]
     for axis in range(3):
@@ -49,12 +59,13 @@ def tile_quads(inside, corner):
         at = at[(at >= 1).all(1)]
         ring = np.stack([cell_ids(at + corner - o) for o in (0 * u, u, u + v, v)], 1)
         out = core[tuple(at.T)]
-        quads.append(np.where(out[:, None], ring, ring[:, ::-1]))
+        within = cell_ids(at + corner + np.where(out[:, None], 0, unit[axis]))
+        quads.append(np.column_stack([np.where(out[:, None], ring, ring[:, ::-1]), within]))
     return np.concatenate(quads)
 
 
 def tile_surface(field, low, step, corner):
-    """(global cell ids, vertices, quads of global ids) of the zero surface in one tile."""
+    """(global cell ids, vertices, quads with their inside corners) of the zero surface in one tile."""
     d = field.reshape(SIDE, SIDE, SIDE)
     cells = np.zeros((SIDE - 1,) * 3, np.int32)
     total = np.zeros((SIDE - 1, SIDE - 1, SIDE - 1, 3), np.float32)
@@ -67,10 +78,30 @@ def tile_surface(field, low, step, corner):
 
 
 def weld(pieces):
-    """Join tile pieces into (vertices, quads)."""
+    """Join tile pieces into (vertices, quads, each quad's inside corner)."""
     ids, verts, quads = (np.concatenate([p[i] for p in pieces]) for i in range(3))
     unique, first = np.unique(ids, return_index=True)
-    return verts[first], np.searchsorted(unique, quads)
+    return verts[first], np.searchsorted(unique, quads[:, :4]), quads[:, 4]
+
+
+def parted(verts, quads, within):
+    """(vertices, quads) with sheets that meet in one cell taken apart, so that no edge has more than two quads.
+
+    Where four quads share an edge, the two around the same corner inside belong together.
+    See: docs/commentary/assets_redguard_visual_overhaul.md#sheets-that-touch
+    """
+    node = np.arange(quads.size).reshape(quads.shape)
+    ends, at = np.stack([quads, np.roll(quads, -1, 1)], -1).reshape(-1, 2), np.stack([node, np.roll(node, -1, 1)], -1).reshape(-1, 2)
+    turn = ends[:, 0] > ends[:, 1]
+    ends[turn], at[turn] = ends[turn][:, ::-1], at[turn][:, ::-1]
+    order = np.lexsort((np.repeat(within, 4), ends[:, 1], ends[:, 0]))
+    ends, at = ends[order], at[order]
+    new = np.flatnonzero(np.r_[True, (ends[1:] != ends[:-1]).any(1)])
+    second = (np.arange(len(ends)) - np.repeat(new, np.diff(np.r_[new, len(ends)]))) % 2 == 1
+    a, b = at[np.flatnonzero(second) - 1].ravel(), at[second].ravel()
+    _, own = connected_components(coo_matrix((np.ones(len(a)), (a, b)), (quads.size,) * 2), directed=False)
+    _, first, quads_of = np.unique(own, return_index=True, return_inverse=True)
+    return verts[quads.ravel()[first]], quads_of.reshape(quads.shape)
 
 
 def tile_distance(form, low, step):
@@ -126,7 +157,7 @@ def mesh_form(form, bounds, step):
     index = np.indices(count).reshape(3, -1).T + origin
     keep = np.abs(form.guide((index + .5) * size)) < size * .87 + form.reach
     jobs = [(form, (corner - 1) * step, corner - 1, step) for corner in index[keep] * TILE]
-    with ProcessPoolExecutor(max(1, os.cpu_count() - 1)) as pool:
+    with ProcessPoolExecutor(sculptors()) as pool:
         pieces = [p for p in pool.map(run_tile, jobs, chunksize=2) if p is not None]
-    verts, quads = drop_scraps(*weld(pieces))
+    verts, quads = drop_scraps(*parted(*weld(pieces)))
     return relax(verts, quads), quads

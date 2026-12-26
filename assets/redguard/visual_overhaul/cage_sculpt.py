@@ -184,11 +184,14 @@ def smoothstep(low, high, value):
 
 
 class Clay:
-    """Points with a distance and a material value that strokes edit in place."""
+    """Points with a distance and a material value that strokes edit in place; each stroke reaches `spread` beyond itself.
 
-    def __init__(self, points, dist, material=None):
+    One stroke's material passes into the next over `melt` on either side of where they meet.
+    """
+
+    def __init__(self, points, dist, material=None, spread=0.0):
         """Wrap world `points` and their current distance."""
-        self.points, self.dist = points, dist
+        self.points, self.dist, self.spread, self.melt = points, dist, spread, 1.5
         self.low, self.high = (points.min(0), points.max(0)) if len(points) else (np.zeros(3), np.zeros(3))
         self.material = np.zeros(len(points), np.float32) if material is None else material
 
@@ -196,14 +199,15 @@ class Clay:
         """The same clay mirrored about x=`center`: a stroke at +x lands on both sides."""
         moved = self.points.copy()
         moved[:, 0] = np.abs(moved[:, 0] - center)
-        return Clay(moved, self.dist, self.material)
+        return Clay(moved, self.dist, self.material, self.spread)
 
     def local(self, origin, rows):
         """The same clay in the frame `rows` around `origin`."""
-        return Clay((self.points - np.asarray(origin, float)) @ np.asarray(rows).T, self.dist, self.material)
+        return Clay((self.points - np.asarray(origin, float)) @ np.asarray(rows).T, self.dist, self.material, self.spread)
 
     def near(self, low, high, margin):
-        """Indices of the points inside a box grown by `margin`."""
+        """Indices of the points inside a box grown by `margin` and the clay's `spread`."""
+        margin = margin + self.spread
         if (self.low > high + margin).any() or (self.high < low - margin).any():
             return np.empty(0, int)
         return np.flatnonzero(((self.points > low - margin) & (self.points < high + margin)).all(1))
@@ -215,7 +219,7 @@ class Clay:
         h = np.maximum(k - np.abs(a - shape), 0) / k
         self.dist[idx] = side * (np.minimum(a, shape) - h * h * k * .25)
         if material is not None:
-            self.material[idx] += (material - self.material[idx]) * smoothstep(1.5, -1.5, shape - a)
+            self.material[idx] += (material - self.material[idx]) * smoothstep(self.melt, -self.melt, shape - a)
 
     def ball(self, center, radii, k=6.0, rows=None, **how):
         """Blend an ellipsoid, optionally turned by the rotation `rows`; `how` goes to `blend`."""

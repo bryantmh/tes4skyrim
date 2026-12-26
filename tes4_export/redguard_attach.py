@@ -22,6 +22,7 @@ from .redguard_actors import CYRUS
 from .redguard_chests import CHESTS, REPLACED
 from .redguard_creatures import manners, speaks
 from .redguard_dialogue import GET_IS_ID, pick_global, place_name, sanitize
+from .redguard_groups import PERFORMERS
 from .redguard_menus import Menus
 from .redguard_movement import MOVEMENT_QUEST
 from .redguard_papyrus import TABLE
@@ -34,6 +35,8 @@ from .redguard_world import PERSISTENT, place_point, ref_lines
 SCRIPTS_QUEST, STATE_SCRIPT = 'RGScripts', 'TMRgState'
 #: The quest a new game starts and the marker it starts at (TESGameSelect names both by FormID).
 START_QUEST, START_MARKER = 'RGStart', 'RGStartMarker'
+#: The list of what Cyrus starts in, and what of Skyrim's that is without the visual overhaul.
+START_CLOTHES, CYRUS_WEARS = 'RGStartClothes', ('ClothesBarKeeper', 'ClothesBarKeeperShoes')
 #: ITEM.INI indexes the player can't drop or sell: Orc's Blood, plain and mixed, which has no second source.
 KEPT_ITEMS = (19, 20)
 #: TES4 QUST DATA.Flags: start game enabled.
@@ -334,6 +337,7 @@ def entry_props(att: Attach, scene: str, actor: str, output, program) -> list:
     """[(name, type, value)] every carrier of a script has (shells too)."""
     props = [('RG', 'object', att.quest), ('EntryPoint', 'int', str(output.entry_block))]
     props += [('Interrupt', 'bool', '1')] if output.interrupt else []
+    props += [('Performs', 'bool', '1')] if actor in PERFORMERS else []
     props += [('ActsOnPlayer', 'bool', '1')] if actor in PLAYER_SCRIPTS or actor in att.s.use_scripts else []
     for v in sorted(output.global_locals):
         edid = att.s.dialogue.global_for(f'L:{actor}:{v}', program.locals)
@@ -599,7 +603,9 @@ def write_start(att: Attach) -> None:
     att.refs[marker].append(f'EditorID={START_MARKER}')
     start = [(i, max(1, int(att.s.items.get(i, {}).get('player_total') or 0))) for i in att.s.start_items]
     props = [('RG', 'object', att.quest), ('StartItems', 'ints', ','.join(str(i) for i, _ in start)),
-             ('StartCounts', 'ints', ','.join(str(n) for _, n in start)), ('DefaultWeapon', 'int', str(att.s.default_weapon))]
+             ('StartCounts', 'ints', ','.join(str(n) for _, n in start)), ('DefaultWeapon', 'int', str(att.s.default_weapon)),
+             ('Clothes', 'object', att.form_list(START_CLOTHES, [skyrim(name) for name in CYRUS_WEARS]))]
+    att.run.overhaul.lists[att.run.form_id(f'flst:{START_CLOTHES}')] = att.run.clothes[CYRUS]
     att.run.out['QUST'].append((att.run.form_id(f'qust:{START_QUEST}'), [f'EditorID={START_QUEST}', 'FULL=Redguard Start',
                                                                         'DATA.Flags=0', 'DATA.Priority=10']
                                 + papyrus_lines('TMRgStart', props)))

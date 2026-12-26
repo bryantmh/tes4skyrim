@@ -10,6 +10,8 @@ Int[] Property StartCounts Auto
 {How many of each.}
 Int Property DefaultWeapon Auto
 {The item Cyrus holds (ITEM.INI index; 0 none).}
+FormList Property Clothes Auto
+{What Cyrus wears.}
 
 Bool given = False
 
@@ -25,6 +27,12 @@ Event OnInit()
     If item && i < StartCounts.Length && StartCounts[i] > 0
       p.AddItem(item, StartCounts[i], True)
     EndIf
+    i += 1
+  EndWhile
+  i = 0
+  While i < Clothes.GetSize()
+    p.AddItem(Clothes.GetAt(i), 1, True)
+    p.EquipItem(Clothes.GetAt(i), False, True)
     i += 1
   EndWhile
   Form weapon = RG.Item(DefaultWeapon)

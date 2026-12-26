@@ -66,6 +66,7 @@ from .common import (
     VENDOR_KYWD,
     common_header_subs,
     _convert_biped_flags,
+    form_list,
     mesh_path,
     prefix_path,
     get_float,
@@ -147,10 +148,13 @@ def _resolve_book_inventory_art(writer, model: str) -> int:
 # ---------------------------------------------------------------------------
 
 def _own_slots(rec: dict) -> int:
-    """A wearable's own BOD2 slots: a one-sided Morrowind piece's own, else the converted flags.
+    """A wearable's own BOD2 slots: those its export names, a one-sided Morrowind piece's own, else the converted flags.
 
     See: docs/commentary/asset_convert_armor.md#body-slot-layout
     """
+    named = get_str(rec, 'Skyrim.BipedSlots')
+    if named:
+        return sum(1 << (int(slot) - _FIRST_SLOT) for slot in named.split(','))
     sided = sided_slot(rec)
     if sided:
         return 1 << (sided - _FIRST_SLOT)
@@ -209,7 +213,7 @@ def _arma_bod2(rec: dict, tes5_biped: int, armor_type: int, beast_race=None) -> 
 
     A Morrowind wearable states its body coverage in its part list; every
     other record takes `ARMA_BODY_COVERAGE_EXTRA`, less forearms for clothing
-    and calves for shoes. Head extras apply to both.
+    and calves for shoes. Head extras apply to both. `Skyrim.CoverSlots` names more slots its mesh has skin or cloth for.
     See: docs/commentary/asset_convert_armor.md#morrowind-skin-fill
     """
     slots = part_slots(rec)
@@ -230,7 +234,7 @@ def _arma_bod2(rec: dict, tes5_biped: int, armor_type: int, beast_race=None) -> 
             if extra_bit == 8 and bit == 7 and not is_boot and is_clothing:
                 continue
             arma_biped |= (1 << extra_bit)
-    return arma_biped
+    return arma_biped | sum(1 << (int(slot) - _FIRST_SLOT) for slot in get_str(rec, 'Skyrim.CoverSlots').split(',') if slot)
 
 
 def _resolve_mgef(code: str, actor_value: int = -1, script_fid: str = '',
@@ -695,7 +699,7 @@ def convert_ARMO(rec: dict, is_clothing: bool = False, writer=None) -> bytes:
         vendor_kwd = 'Jewelry'
     else:
         vendor_kwd = 'Clothing' if is_clothing else 'Armor'
-    subs += pack_keywords([VENDOR_KYWD[vendor_kwd]] + item_keywords(rec))
+    subs += pack_keywords([VENDOR_KYWD[vendor_kwd]] + form_list(rec, 'Skyrim.Keywords') + item_keywords(rec))
 
     if writer is not None and (male_model or female_model):
         subs += _armo_armatures(rec, writer, tes5_biped, armor_type, is_shield)

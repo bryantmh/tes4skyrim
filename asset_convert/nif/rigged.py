@@ -1,8 +1,8 @@
-"""Models that move by themselves: a skin over a few bones, and one looping motion Skyrim's shared graph plays from load.
+"""Models with bones of their own: one looping motion Skyrim's shared graph plays from load, or clips a script plays.
 
 See: docs/commentary/assets_redguard_visual_overhaul.md#creatures
 """
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from types import SimpleNamespace
 
 import numpy as np
@@ -26,18 +26,31 @@ SHAPE_BLOCK = b"bhkCompressedMeshShapeData"
 
 
 @dataclass
+class Motion:
+    """One clip: `turns` and `times` as a Rig's, `moves` {bone: (frames, 3) shifts of its pivot in its parent's space}."""
+
+    turns: dict
+    times: np.ndarray
+    loops: bool = False
+    moves: dict = field(default_factory=dict)
+
+
+@dataclass
 class Rig:
-    """Bones with their `pivots` in the model's space and `parents` ('' for the model), and one motion.
+    """Bones with their `pivots` in the model's space and `parents` ('' for the model), and one motion, or `clips`.
 
     `weigh(points)` gives (points, bones) shares; `turns` holds each moving bone's (frames, 4) w, x, y, z quaternions,
-    relative to its parent, at `times` in seconds.
+    relative to its parent, at `times` in seconds. `clips` holds the {name: Motion} a script plays instead. `rests` holds
+    the {bone: its axes as rows} of bones that do not rest square, for a skin worn on someone else's skeleton.
     """
 
     pivots: dict
     parents: dict
     weigh: object
-    turns: dict
-    times: np.ndarray
+    turns: dict = None
+    times: np.ndarray = None
+    clips: dict = field(default_factory=dict)
+    rests: dict = field(default_factory=dict)
 
 
 def quaternion(axis, degrees):
@@ -112,6 +125,16 @@ def bone_nodes(rig):
 
 def bind(shape, root, bones, rig):
     """Skin `shape` to `bones` by the rig's shares, with the partition Skyrim renders from."""
+    skinned_to(shape, root, bones, rig)
+    skin = shape.skin_instance
+    shape.update_skin_partition(maxbonesperpartition=60, maxbonespervertex=4)
+    if skin.skin_partition is None:
+        skin.skin_partition, skin.data.skin_partition = skin.data.skin_partition, None
+    shape.bs_properties[0].shader_flags_1.slsf_1_skinned = 1
+
+
+def skinned_to(shape, root, bones, rig):
+    """Give `shape` the skin that hangs it on `bones` by the rig's shares."""
     points = points_of(shape)
     shares = np.asarray(rig.weigh(points), float)
     shares[shares < LEAST_WEIGHT] = 0
@@ -124,21 +147,24 @@ def bind(shape, root, bones, rig):
     bound.bone_list.update_size()
     for i, (name, node) in enumerate(bones.items()):
         skin.bones[i], part = node, bound.bone_list[i]
-        moved = part.skin_transform
-        moved.rotation.set_identity()
+        moved, rest = part.skin_transform, np.asarray(rig.rests.get(name, np.eye(3)), float)
+        set_matrix(moved.rotation, rest.T)
         moved.scale = 1.0
-        moved.translation.x, moved.translation.y, moved.translation.z = (-float(v) for v in rig.pivots[name])
+        moved.translation.x, moved.translation.y, moved.translation.z = map(float, -rest @ rig.pivots[name])
         held = np.flatnonzero(shares[:, i])
         part.num_vertices = len(held)
-        enclose(part, points[held] - np.asarray(rig.pivots[name], float))
+        enclose(part, (points[held] - np.asarray(rig.pivots[name], float)) @ rest.T)
         part.vertex_weights.update_size()
         for entry, index in zip(part.vertex_weights, held.tolist()):
             entry.index, entry.weight = index, float(shares[index, i])
     shape.skin_instance = skin
-    shape.update_skin_partition(maxbonesperpartition=60, maxbonespervertex=4)
-    if skin.skin_partition is None:
-        skin.skin_partition, bound.skin_partition = bound.skin_partition, None
-    shape.bs_properties[0].shader_flags_1.slsf_1_skinned = 1
+
+
+def set_matrix(matrix, rows) -> None:
+    """Fill a NIF 3x3 `matrix` with `rows`."""
+    for i, row in enumerate(np.asarray(rows).tolist(), 1):
+        for k, value in enumerate(row, 1):
+            setattr(matrix, f"m_{i}{k}", value)
 
 
 def enclose(part, points):
@@ -151,25 +177,35 @@ def enclose(part, points):
 
 
 def animate(root, bones, rig):
-    """Give `root` the motion as the AutoPlay and AutoLoop sequences of Skyrim's own self-playing graph."""
-    moving = [bones[name] for name in rig.turns]
+    """Give `root` its clips, or the one motion as the AutoPlay and AutoLoop sequences of Skyrim's self-playing graph."""
+    clips = rig.clips or {name: Motion(rig.turns, rig.times, name == AUTOLOOP_SEQUENCE)
+                          for name in (AUTOPLAY_SEQUENCE, AUTOLOOP_SEQUENCE)}
+    moving = [bones[name] for name in next(iter(clips.values())).turns]
     manager, controller = transform_manager(root, object_palette([root, *bones.values()]), moving)
-    clip = SimpleNamespace(duration=float(rig.times[-1]), times=np.asarray(rig.times, float))
-    tracks = [BoneTrack(bone=name, rotations=signed(turns),
-                        translations=np.tile(bones[name].translation.as_list(), (len(turns), 1)))
-              for name, turns in rig.turns.items()]
-    kinds = ((AUTOPLAY_SEQUENCE, CYCLE_CLAMP), (AUTOLOOP_SEQUENCE, CYCLE_LOOP))
-    manager.num_controller_sequences = len(kinds)
+    manager.num_controller_sequences = len(clips)
     manager.controller_sequences.update_size()
-    for i, (name, cycle) in enumerate(kinds):
-        manager.controller_sequences[i] = part_sequence(name, clip, tracks, root, manager, controller, cycle)
-    graph = NifFormat.BSBehaviorGraphExtraData()
-    graph.name, graph.behaviour_graph_file = b"BGED", VANILLA_AUTOPLAY_BGED.encode()
-    graph.controls_base_skeleton = 0
-    root.add_extra_data(graph)
+    for i, (name, motion) in enumerate(clips.items()):
+        clip = SimpleNamespace(duration=float(motion.times[-1]), times=np.asarray(motion.times, float))
+        manager.controller_sequences[i] = part_sequence(name, clip, tracks_of(motion, bones), root, manager, controller,
+                                                        CYCLE_LOOP if motion.loops else CYCLE_CLAMP)
+    run_by(root, VANILLA_AUTOPLAY_BGED)
     for extra in root.get_extra_datas():
         if isinstance(extra, NifFormat.BSXFlags):
             extra.integer_data = BSX_FLAGS_ANIMATED
+
+
+def run_by(root, project):
+    """Have the behavior `project` move the bones of the model `root`."""
+    graph = NifFormat.BSBehaviorGraphExtraData()
+    graph.name, graph.behaviour_graph_file, graph.controls_base_skeleton = b"BGED", project.encode(), 0
+    root.add_extra_data(graph)
+
+
+def tracks_of(motion, bones):
+    """The bone tracks of one clip; a bone that is not shifted keeps its place."""
+    return [BoneTrack(bone=name, rotations=signed(turns),
+                      translations=bones[name].translation.as_list() + motion.moves.get(name, np.zeros((len(turns), 3))))
+            for name, turns in motion.turns.items()]
 
 
 def signed(turns):

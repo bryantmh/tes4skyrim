@@ -15,7 +15,22 @@
   "dtba": "This tavern, of course, both site and subsidy of my studies. As well as a fine storehouse of spirits.",
   "dt2a": "Practice as often as you like, save for the deathblow. And mind the furniture, please.",
   "da3a": "Don't forget to bring some gold to pay the boatman, Cyrus. And be careful.",
-  "dhda": "Tobias said that might make your search easier. How goes it, then?"
+  "dhda": "Tobias said that might make your search easier. How goes it, then?",
+  "kh10": "A Sentinel accent, isn't it? I am Krisandra, silversmith of Stros M'Kai. Pleased to meet you.",
+  "kh20": "Cyrus. What do you need?",
+  "knwb": "The former owner must not have cleaned this place for twenty years, there was so much junk piled up. I tossed most of it in my warehouse next door just to get it out of the way.",
+  "kfoa": "He died, actually. I bought the shop from his estate. I guess there was some kind of incident in the Old Quarter, where the most fanatical Crowns lived.",
+  "kfla": "Sounds fascinating. I love stories of buried treasure.",
+  "khnh": "You've got a lot of nerve coming back here.",
+  "kn1a": "You disappoint me, Cyrus.",
+  "9nna": "He's over on west dock. Just don't poke your nose into what doesn't concern you.",
+  "9ssb": "All right, fool. If it's trouble you want, I'll oblige you.",
+  "9nnd": "You're our nosy visitor, right? Look over on west dock. He's waiting for you. And don't get into anything. I'm keeping an eye on you.",
+  "9ood": "You're the guy looking for Basil, right? You get back to Stros M'Kai when it suits Basil.",
+  "9qqd": "Just came in with Yaeli? To talk with Basil? Check over on west dock. Go straight there, and don't get into any trouble.",
+  "9ssf": "Look. Basil said not to cross swords with you. But I don't like a blade waved in my face -- so put it away, or use it.",
+  "9qqf": "Basil's over on the west dock. Go speak with him. And don't get lost where you don't belong.",
+  "9ssh": "Oh, come on. No swords here, mate. It ain't cordial."
  },
  "prompts": {
   "decree": ["rb17", "zaia"],
@@ -27,11 +42,24 @@
   "official": ["r103", "zbsa", "zaia"],
   "host": ["dtab", "dt2a"],
   "keeper": ["dt2a", "da3a", "dhda"],
-  "scholar": ["dtba", "dt2a"]
+  "scholar": ["dtba", "dt2a"],
+  "silversmith": ["kh10", "knwb"],
+  "welcome": ["kh20", "kh10", "kfla"],
+  "heir": ["kfoa", "knwb"],
+  "cold": ["khnh", "kn1a", "kfoa"],
+  "pirate1": ["9nna", "9ssb"],
+  "pirate2": ["9nnd", "9ood"],
+  "pirate3": ["9qqd", "9ssf"],
+  "pirate4": ["9qqf", "9ssh"]
  },
  "speakers": {
   "guard": ["decree", "shout", "threat", "edict", "stern", "gruff", "official"],
-  "dreekius": ["host", "keeper", "scholar"]
+  "dreekius": ["host", "keeper", "scholar"],
+  "krisandra": ["silversmith", "welcome", "heir", "cold"],
+  "pirate1": ["pirate1"],
+  "pirate2": ["pirate2"],
+  "pirate3": ["pirate3"],
+  "pirate4": ["pirate4"]
  },
  "lines": {
   "arrest_fine": {"prompt": "decree", "take": 2},
@@ -48,6 +76,13 @@
   "trespass_2": {"prompt": "threat", "take": 6},
   "rent_yes": {"prompt": "host", "take": 9},
   "rent_poor": {"prompt": "scholar", "take": 2},
-  "rent_already": {"prompt": "keeper", "take": 12}
+  "rent_already": {"prompt": "keeper", "take": 12},
+  "trade_first": {"prompt": "silversmith", "take": 10},
+  "trade_again": {"prompt": "welcome", "take": 8, "after": "I love stories of buried treasure."},
+  "trade_cold": {"prompt": "cold", "take": 6},
+  "greet_pirate1": {"prompt": "pirate1", "take": 9},
+  "greet_pirate2": {"prompt": "pirate2", "take": 9},
+  "greet_pirate3": {"prompt": "pirate3", "take": 10},
+  "greet_pirate4": {"prompt": "pirate4", "take": 9}
  }
 }

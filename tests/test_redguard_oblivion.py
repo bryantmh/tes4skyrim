@@ -26,6 +26,7 @@ def converted(tmp_path):
             text = ''.join(f'---RECORD_BEGIN---\nFormID={fid}\nEditorID={edid}\n' for edid, fid in LISTS.items())
             (records / 'LVLC.txt').write_text(text)
             (records / 'CREA.txt').write_text('---RECORD_BEGIN---\nFormID=0000C20D\nEditorID=CreatureOgre\n')
+            (records / 'ARMO.txt').write_text('---RECORD_BEGIN---\nFormID=0001C6D1\nEditorID=IronCuirass\n')
             write_header(str(records), [], 1, '', 1, '')
         if built:
             (out / oblivion.OBLIVION).write_bytes(b'TES4')
@@ -47,13 +48,18 @@ def test_oblivion_is_a_master_once_converted_unless_turned_off(converted, state,
 
 def test_a_kind_stands_on_oblivions_own_list(converted, tmp_path):
     """The goblin takes the list's names, the guardian keeps its own; the plugin's ids move to index 1, same objects."""
-    run = RedguardExport(None, tmp_path, *oblivion.open_creatures(*converted()))
+    run = RedguardExport(None, tmp_path, *oblivion.open_oblivion(*converted()))
     alone = RedguardExport(None, tmp_path)
     goblin, guardian = (_creature(run, kind(p)) for p in ('GOBLIN', 'VR_GARD'))
     made = dict(run.out['NPC_'])
     assert goblin == '01' + _creature(alone, kind('GOBLIN'))[2:]
     assert 'Template=000340B6' in made[goblin] and not [ln for ln in made[goblin] if ln.startswith('FULL=')]
     assert {'Template=0003265D', 'FULL=Guardian'} <= set(made[guardian])
+
+
+def test_oblivions_armor_is_named_by_its_own_form(converted):
+    """A shop's Oblivion armor is Oblivion.esm's record, by its own FormID."""
+    assert oblivion.open_oblivion(*converted())[1]['IronCuirass'] == '0001C6D1'
 
 
 def test_a_master_moves_no_id_made_from_another(tmp_path):

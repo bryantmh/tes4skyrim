@@ -27,6 +27,7 @@ from asset_convert.havok.behavior_clips import (
     bow_phase_defs,
     build_attack_events,
     cast_phase_defs,
+    gesture_states,
 )
 from asset_convert.havok.behavior_getup import GETUP_EVENTS
 from asset_convert.havok.gun_vocabulary_falloutnv import DRAW_HOLD_VAR, GUN_CLASS_VAR, GUN_FIRE_EVENTS, STANCE_VAR
@@ -142,6 +143,7 @@ def graph_events(clips, vocal_states=None, sound_events=None, getup=False):
                if e not in events]
     events += build_attack_events(clips)
     events += equip_events(clips)
+    events += [f'{name}Start' for name, _kf in gesture_states(clips)]
     if getup:
         events += GETUP_EVENTS
     return events

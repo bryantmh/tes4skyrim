@@ -1,26 +1,28 @@
-"""Groundcover for Stros M'Kai: a downloaded pack of grasses, planted on the ground pictures that show growth.
+"""Groundcover for Stros M'Kai, planted on the ground pictures that show growth.
 
-Redguard drew its grass into the ground. The pack (`assets/redguard/grass/`) holds the plants and which ground
-tiles each grows on; an export copies its models in and names the grasses on each ground's LTEX.
+Redguard drew its grass into the ground, so its own models show none: the plugin names the grasses of
+redguard_grass.json on each ground's LTEX, each a model that shows nothing until the visual overhaul replaces it.
 See: docs/commentary/tes4_export_redguard.md#grass
 """
 
 import json
 import re
-import zipfile
 from pathlib import Path
 
-from core.release_assets import download_allowed, pinned_pack
-from output_layout import DATA_ROOT
+import numpy as np
+
+from asset_convert.texture.image_transcode import encode_mips
 
 from .morrowind_grass import POSITION_RANGE, VANILLA_COLOR_RANGE, VANILLA_WAVE_PERIOD
 from .record_types.common import escape_value
+from .redguard_nif import nif_bytes, textured_shape
 
-#: The pack an export accepts: its release and SHA-256 (written by the pack's build.py).
-PACK_PIN = Path(__file__).with_name('redguard_grass.json')
-PACK_NAME = 'redguard_grass.zip'
-#: The pack's member naming each ground's plants.
-PLAN_NAME = 'grass.json'
+#: Which plants grow on which ground tiles, and how densely.
+PLAN = Path(__file__).with_name('redguard_grass.json')
+#: The transparent picture a grass is drawn with where the overhaul is not installed, and the sides of its mip levels.
+CLEAR, CLEAR_SIDES = 'none', (4, 2, 1)
+#: The one triangle such a grass has.
+CLEAR_FACE = [(0, 0, 0), (1, 0, 0), (0, 0, 1)]
 #: Uniform Scaling and Fit to Slope, as every vanilla GRAS.
 GRASS_FLAGS = 6
 MAX_SLOPE = 45
@@ -28,17 +30,23 @@ HEIGHT_RANGE = 0.35
 _LAND_EDID = re.compile(r'EditorID=RGLand([A-Z]+)(\d+)$')
 
 
-def pack_path() -> Path:
-    """Where the pack is kept once downloaded; a pack put there by hand serves offline."""
-    return DATA_ROOT / 'redguard_grass' / PACK_NAME
+def load_grounds() -> list:
+    """The grounds of redguard_grass.json."""
+    return json.loads(PLAN.read_text('utf-8'))['grounds']
 
 
-def grass_pack(config: dict):
-    """The pinned pack's path, downloaded when absent; None (with the reason printed) when it cannot be had."""
-    path = pinned_pack(PACK_PIN, pack_path(), 'Grass', download_allowed(config))
-    if path is None:
-        print('  Grass: the island stays bare in this export.')
-    return path
+def write_clear_grass(assets: Path) -> list:
+    """Put a model that shows nothing into `assets` for every plant, where the overhaul has the grown one; the grounds."""
+    grounds = load_grounds()
+    textures, models = assets / 'textures' / 'grass', assets / 'meshes' / 'grass'
+    textures.mkdir(parents=True, exist_ok=True)
+    models.mkdir(parents=True, exist_ok=True)
+    (textures / f'{CLEAR}.dds').write_bytes(encode_mips([np.zeros((side, side, 4), np.uint8) for side in CLEAR_SIDES]))
+    for plant in {plant for ground in grounds for plant in ground['plants']}:
+        shape = textured_shape(plant, f'grass{chr(92)}{CLEAR}.dds', True, CLEAR_FACE, [(0, 0, 1)] * 3, [(0, 0)] * 3,
+                               [(0, 1, 2)])
+        (models / f'{plant}.nif').write_bytes(nif_bytes([shape], collide=False))
+    return grounds
 
 
 def _grass_lines(name: str, plant: str, density: int, ground: dict) -> list:
@@ -72,16 +80,6 @@ def plant_grass(run, grounds: list) -> int:
             count += 1
     print(f'  Grass: {len(run.out["GRAS"])} kinds on {count} grounds')
     return count
-
-
-def unpack_grass(assets: Path, config: dict) -> list:
-    """The pack's grounds, its models and textures put into `assets`; [] without the pack."""
-    path = grass_pack(config)
-    if path is None:
-        return []
-    with zipfile.ZipFile(path) as pack:
-        pack.extractall(assets, [n for n in pack.namelist() if n.startswith(('meshes/', 'textures/'))])
-        return json.loads(pack.read(PLAN_NAME))['grounds']
 
 
 def grassy_tiles(grounds: list) -> frozenset:

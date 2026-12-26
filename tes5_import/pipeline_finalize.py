@@ -36,14 +36,15 @@ import zlib
 from collections import defaultdict
 from pathlib import Path
 
-from .base.tes5_reader import subrecords
+from .base.tes5_reader import subrecords, zstr
 from .base.object_scripts import write_udf_host_quests
+from .base.writer import RECORD_HEADER_SIZE
 from .overrides.manifest import write_manifest
 from output_layout import LIPTEXT_SUFFIX, VOICEMAP_SUFFIX, plugin_ledger_file
 from .overrides.nested import (build_nested_overrides)
 from .dialogue.arrest import morrowind_arrest_topic
 from .dialogue.persuasion_topic import persuasion_topic
-from .dialogue.groups import build_dialog_groups, register_unemitted_topics
+from .dialogue.groups import build_dialog_groups, record_voice_entry, register_unemitted_topics, run_vtyp_edids
 from .dialogue.converter import GREET_TOPIC_BY_QUEST
 from .dialogue.scripted_greetings import patch_scripted_greetings
 from .dialogue.voice_gate import load_recordings
@@ -60,6 +61,7 @@ from .base.owned_records import (
 )
 from .base.text_reader import (
     get_formid,
+    get_formid_index_offset,
     get_str,
     set_formid_index_offset,
 )
@@ -90,6 +92,7 @@ def _build_dialogue(st, voice_map: dict) -> set:
             unlock_globals=st.unlock_globals, script_vars=st._script_vars,
             plugin_stem=os.path.splitext(os.path.basename(st.output_path))[0])
 
+    st.ctx.bind_replies(st.xref, WELL_KNOWN_PROPERTIES)
     unattached_dial = build_nested_overrides(st.by_type, ('DIAL', 'INFO'),
                                              st.ctx, st.writer, 'DIAL/INFO')
     if not unattached_dial:
@@ -111,6 +114,24 @@ def _build_dialogue(st, voice_map: dict) -> set:
         voice_map=voice_map, unlock_plan=st.unlock_plan,
         unlock_globals=st.unlock_globals, script_vars=st._script_vars,
         master_index=st.ctx.master_index)
+
+
+def _record_reply_voices(st, voice_map: dict) -> None:
+    """The voice names and transcripts of the plugin's replies in its masters' topics, named by those topics.
+
+    See: docs/commentary/tes5_import_override.md#new-records-in-master-groups
+    """
+    def tags(formid: int) -> dict:
+        """A master record's subrecords by tag."""
+        return dict(subrecords(st.ctx.master_index.record(formid)[RECORD_HEADER_SIZE:]))
+
+    shared = {'npc_to_vtyp': st.npc_to_vtyp, 'vtyp_edid_by_fid': run_vtyp_edids(), 'voice_map': voice_map,
+              'offset': get_formid_index_offset()}
+    for reply, topic in st.ctx.replies:
+        dial = tags(topic)
+        quest = int.from_bytes(dial[b'QNAM'], 'little')
+        record_voice_entry(reply, quest, {**shared, 'edid': zstr(dial[b'EDID']),
+                                          'quest_edid_by_fid': {quest: zstr(tags(quest)[b'EDID'])}})
 
 
 def _patch_sounds(st, export_dir: str = '') -> None:
@@ -275,6 +296,8 @@ def run_finalize_phases(st, export_dir: str, phase_done, is_esm: bool) -> tuple:
 
     _patch_late_bindings(st, export_dir)
 
+    if st.ctx:
+        _record_reply_voices(st, voice_map)
     _write_voice_map(st.output_path, voice_map)
     from .dialogue.converter import get_lip_texts
     _write_lip_text(st.output_path, get_lip_texts())
