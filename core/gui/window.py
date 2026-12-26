@@ -88,6 +88,8 @@ class Ctx:
         self.screens = {}
         self.ticks = 0
         self.busy = 0
+        #: Uncounted jobs waiting for the first counted ones to end; None once those have.
+        self.held = []
         self.pending_update = None
 
     def post(self, fn) -> None:
@@ -97,8 +99,12 @@ class Ctx:
     def work(self, fn, done=None, failed=None, counted: bool = True) -> None:
         """Run `fn()` on a worker thread, then `done(result)` (or `failed(error)`) on the UI thread.
 
-        `counted` jobs hold the window back at startup; a network check passes False.
+        `counted` jobs hold the window back at startup; one the window can open without passes
+        False, and starts once the startup's counted jobs are done.
         """
+        if not counted and self.busy and self.held is not None:
+            self.held.append(lambda: self.work(fn, done, failed, counted=False))
+            return
         step = int(counted)
 
         def _run():
@@ -118,6 +124,10 @@ class Ctx:
         self.busy -= step
         if then is not None:
             then(value)
+        if not self.busy and self.held is not None:
+            held, self.held = self.held, None
+            for start in held:
+                start()
 
     def fail(self, exc) -> None:
         """Show an unexpected error."""
@@ -217,6 +227,33 @@ def pick_row(name: str, checked: bool, detail: str = "", tag: str = "", enabled:
     return {"name": name, "detail": detail, "tag": tag, "checked": checked, "enabled": enabled}
 
 
+def _bind_pick(ctx) -> None:
+    """The picker dialog's callbacks, forwarded to the open `Pick`."""
+    ui = ctx.ui
+
+    def _pick_toggle(i, on):
+        """Forward a tick and repaint."""
+        ctx.pick.toggle(i, on)
+        ctx.refresh_pick()
+
+    def _pick_all(on):
+        """Forward All/None and repaint."""
+        ctx.pick.set_all(on)
+        ctx.refresh_pick()
+
+    def _pick_option(on):
+        """Forward the choice under the list and repaint."""
+        ctx.pick.set_option(on)
+        ctx.refresh_pick()
+
+    ui.pick_toggle = _pick_toggle
+    ui.pick_all = _pick_all
+    ui.pick_option_toggled = _pick_option
+    ui.pick_accept = lambda: ctx.pick.accept(ctx)
+    ui.pick_cancel = lambda: ctx.pick.cancel(ctx)
+    ui.pick_extra_clicked = lambda: ctx.pick.extra_clicked(ctx)
+
+
 def _bind_common(ctx) -> None:
     """Callbacks every dialog shares: closing, confirm answers, the picker."""
     ui = ctx.ui
@@ -233,25 +270,10 @@ def _bind_common(ctx) -> None:
         if ctx.on_alt is not None:
             ctx.on_alt()
 
-    def _pick_toggle(i, on):
-        """Forward a tick and repaint."""
-        ctx.pick.toggle(i, on)
-        ctx.refresh_pick()
-
-    def _pick_all(on):
-        """Forward All/None and repaint."""
-        ctx.pick.set_all(on)
-        ctx.refresh_pick()
-
     ui.close_dialog = lambda: setattr(ui, "dialog", "")
     ui.confirm_answer = _confirm
     ui.confirm_alt_clicked = _confirm_alt
-    ui.pick_toggle = _pick_toggle
-    ui.pick_all = _pick_all
-    ui.pick_option_toggled = lambda on: ctx.pick.set_option(on) or ctx.refresh_pick()
-    ui.pick_accept = lambda: ctx.pick.accept(ctx)
-    ui.pick_cancel = lambda: ctx.pick.cancel(ctx)
-    ui.pick_extra_clicked = lambda: ctx.pick.extra_clicked(ctx)
+    _bind_pick(ctx)
     ui.go = ctx.go
     ui.open_link = lambda key: native.open_url(LINKS[key])
     ui.theme_changed = lambda mode: ctx.session.save(THEME_CONFIG_KEY, mode)

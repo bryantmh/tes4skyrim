@@ -272,6 +272,25 @@ def files_under(directory, suffix: str = '') -> dict:
     return dict(found.values())
 
 
+def names_under(asset_dir, folders: tuple) -> dict:
+    """{folder: {lowercase path below it}} of every file under each of `folders` (forward-slash) of `asset_dir`.
+
+    What `files_under` lists for each, read without building the plugins' views.
+    See: docs/plans/source_view.md#listing-a-few-folders
+    """
+    leads = {folder: folder.replace('/', '\\') + '\\' for folder in folders}
+    root = _split_dir(os.path.abspath(os.path.join(str(asset_dir), folders[0])))[0]
+    keys = set()
+    for rec in record_dirs_for_assets(root) if root else ():
+        keys |= source_view.owned_under(os.path.dirname(root), plugin_of(rec), tuple(leads.values()))
+    found = {folder: {k[len(lead):] for k in keys if k.startswith(lead)} for folder, lead in leads.items()}
+    for folder, names in found.items():
+        base = os.path.join(str(asset_dir), folder)
+        for path, _dirs, files in os.walk(base):
+            names.update(asset_refs.normalize(os.path.relpath(os.path.join(path, name), base)) for name in files)
+    return found
+
+
 def relative_paths(directory, suffix: str = '') -> list:
     """`files_under` as sorted relative `Path`s, in the case their sources spell them."""
     return sorted(Path(*rel.split('\\')) for rel in files_under(directory, suffix))

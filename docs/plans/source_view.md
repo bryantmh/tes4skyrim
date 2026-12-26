@@ -254,6 +254,11 @@ Consequences:
   have children", every Nehrim mesh failed): `convert._run_phase` builds the
   plugin's view before each step in `SOURCE_STEPS`, and `_corrupt_keys` checks
   serially inside a pool worker.
+- <a id="listing-a-few-folders"></a>**Listing a few folders needs no view.** `source_files.names_under`
+  names what every layer holds under the folders asked for: each archive table filtered, only those loose
+  folders walked. The GUI's Shared mods read asks for four LOD folders of all 43 plugins. Through full views
+  that took 64 s cold: every asset of every plugin was indexed, and each new view rewrote the snapshot of all
+  the views before it (50 s of an 87 s profile was that pickling).
 - **Names keep their authored case.** Keys are lowercase, but every view keeps
   the name its source spells (the archive's stored name, the loose file's real
   name), and `files_under`/`listdir` return those, merged case-insensitively

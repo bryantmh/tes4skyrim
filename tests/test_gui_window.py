@@ -30,6 +30,23 @@ def test_the_interface_compiles():
     assert app.Ui.view == "choose" and app.Theme.mode in ("system", "dark", "light")
 
 
+def test_uncounted_work_waits_for_the_first_counted_jobs_only():
+    """At startup an uncounted job starts once the counted ones end; after that it starts at once."""
+    from core.gui.window import Ctx
+
+    ctx = Ctx(SimpleNamespace(Ui=None), None)
+    ran = []
+    ctx.work(lambda: ran.append("counted"))
+    ctx.work(lambda: ran.append("held"), counted=False)
+    ctx.posted.get(timeout=5)()
+    ctx.posted.get(timeout=5)()
+    assert ran == ["counted", "held"] and ctx.busy == 0
+    ctx.busy = 1
+    ctx.work(lambda: ran.append("later"), counted=False)
+    ctx.posted.get(timeout=5)()
+    assert ran[-1] == "later"
+
+
 def _returns_value(fn) -> bool:
     """Whether a def has a `return <expr>` other than None."""
     return any(isinstance(n, ast.Return) and n.value is not None

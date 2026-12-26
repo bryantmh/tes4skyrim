@@ -60,29 +60,34 @@ ARCHIVES_ONLY_ENV = 'TES_SOURCE_ARCHIVES_ONLY'
 # Archive entries
 # ---------------------------------------------------------------------------
 
-def archive_members(bsa, names=None) -> dict:
-    """{key: Member} for every entry of one archive of any generation; each stored name goes into `names`."""
+def archive_members(bsa, names=None, under: tuple = ()) -> dict:
+    """{key: Member} for every entry of one archive of any generation; each stored name goes into `names`.
+
+    `under` keeps only the keys starting with one of its folders.
+    """
     codec, embedded, entries = list_entries(Path(bsa))
     version = 0 if is_morrowind_bsa(bsa) else (105 if codec == 'lz4' else 104)
     members = {}
     for path, size, offset, compressed in entries:
         key = asset_refs.normalize(path)
+        if under and not key.startswith(under):
+            continue
         members[key] = Member(str(bsa), offset, size, compressed, embedded, version)
         if names is not None:
             names[key] = asset_refs.spell(path)
     return members
 
 
-def claimed_members(data_dir, plugin: str, record_folder, names=None) -> dict:
+def claimed_members(data_dir, plugin: str, record_folder, names=None, under: tuple = ()) -> dict:
     """{key: Member} over every archive `plugin` claims in `data_dir`, later archives winning.
 
     An entry whose payload does not decompress is left out, as extraction
-    always left it out (`archive_defects`).
+    always left it out (`archive_defects`). `under` is `archive_members`'s.
     """
     bsas = get_bsa_files(data_dir, plugin)
     members = {}
     for bsa in bsas:
-        members.update(archive_members(bsa, names))
+        members.update(archive_members(bsa, names, under))
     for key in archive_defects(bsas, record_folder):
         members.pop(key, None)
         if names is not None:
@@ -324,23 +329,26 @@ def read_owned(record_folder):
     return {line for line in path.read_text(encoding='utf-8').splitlines() if line}
 
 
-def own_sources(plugin: str, data_dir, export_dir, names=None, replaced=None) -> dict:
+def own_sources(plugin: str, data_dir, export_dir, names=None, replaced=None, under: tuple = ()) -> dict:
     """{key: source} the plugin owns in `data_dir`: claimed archives, then its owned loose files over them.
 
     The loose set is what `prepare` kept; computed and kept here when it has not run.
     Each source's spelling of its key goes into `names`, each archived file a loose one hides into `replaced`, when given.
+    `under` lists only those folders once `prepare` has run (before it, everything).
     """
     names = {} if names is None else names
     replaced = {} if replaced is None else replaced
     rec_dir = record_dir(export_dir, plugin)
-    own = claimed_members(data_dir, plugin, rec_dir, names)
+    loose = read_owned(rec_dir)
+    if loose is None:
+        under = ()
+    own = claimed_members(data_dir, plugin, rec_dir, names, under)
     if archives_only():
         return own
-    loose = read_owned(rec_dir)
     if loose is None:
         loose = _loose_owned(plugin, data_dir, export_dir, own)
         write_owned(rec_dir, loose)
-    index = loose_assets.loose_index(data_dir)
+    index = loose_assets.index_under(data_dir, under) if under else loose_assets.loose_index(data_dir)
     for key in loose & index.keys():
         if key in own:
             replaced[key] = own[key]
@@ -438,12 +446,14 @@ def add_aliases(record_folder, rows: dict) -> None:
     path.write_text(''.join('\t'.join(row) + '\n' for _k, row in sorted(kept.items())), encoding='utf-8')
 
 
-def alias_sources(record_folder, names) -> dict:
-    """{key: source} of `record_folder`'s aliases whose target exists; each archive is indexed once."""
+def alias_sources(record_folder, names, under: tuple = ()) -> dict:
+    """{key: source} of `record_folder`'s aliases (`under` those folders) whose target exists; each archive is indexed once."""
     path = Path(record_folder, ALIASES_NAME)
     own, archives = {}, {}
     for line in path.read_text(encoding='utf-8').splitlines() if path.is_file() else ():
         spelled, target, entry = line.split('\t')
+        if under and not asset_refs.normalize(spelled).startswith(under):
+            continue
         if entry and target not in archives:
             archives[target] = archive_members(target) if os.path.isfile(target) else {}
         src = archives[target].get(entry) if entry else (target if os.path.isfile(target) else None)
@@ -453,12 +463,14 @@ def alias_sources(record_folder, names) -> dict:
     return own
 
 
-def generated_sources(asset_dir, names) -> dict:
-    """{key: real file} of everything steps wrote under `asset_dir`/`GENERATED`."""
+def generated_sources(asset_dir, names, under: tuple = ()) -> dict:
+    """{key: real file} of everything steps wrote under `asset_dir`/`GENERATED` (its folders `under` alone, when given)."""
     base, own = Path(asset_dir, GENERATED), {}
-    for root, _dirs, files in os.walk(base):
+    starts = [Path(base, top, lead.strip('\\')) for top in ('', 'misc') for lead in under] or [base]
+    for root, _dirs, files in (row for start in starts for row in os.walk(start)):
+        lead = Path(root).relative_to(base).parts
         for name in files:
-            parts = Path(root, name).relative_to(base).parts
+            parts = lead + (name,)
             parts = parts[1:] if parts[0].lower() == 'misc' else parts
             key = asset_refs.normalize('\\'.join(parts))
             own[key], names[key] = os.path.join(root, name), '\\'.join(parts)
@@ -560,20 +572,35 @@ def _load_snapshot(key) -> bool:
     return key in _VIEWS
 
 
+def _own_layers(export_dir, plugin: str, names: dict, replaced: dict, under: tuple = ()) -> dict:
+    """{key: source} of everything `plugin` owns, highest layer applied; the other arguments as `own_sources`."""
+    data_dir = source_registry.directory_for(export_dir, plugin)
+    entry = None if data_dir else _imported_entry(export_dir, plugin)
+    if data_dir:
+        own = own_sources(plugin, data_dir, export_dir, names, replaced, under)
+    elif plugin == VANILLA_ROOT:
+        own = vanilla_sources(export_dir, names)
+    else:
+        own = payload_sources(entry, source_registry.source_dir(export_dir, plugin), names) if entry else {}
+    own.update(alias_sources(record_dir(export_dir, plugin), names, under))
+    own.update(generated_sources(asset_root(export_dir, plugin), names, under))
+    return own
+
+
+def owned_under(export_dir, plugin: str, under: tuple) -> set:
+    """The keys `plugin` owns under the folders `under` (each ending in a backslash), without building its view.
+
+    See: docs/plans/source_view.md#listing-a-few-folders
+    """
+    return {key for key in _own_layers(export_dir, plugin, {}, {}, under) if key.startswith(under)}
+
+
 def view_for(export_dir, plugin: str) -> SourceView:
     """The view of `plugin`, built once per run (a worker takes its parent's); masters nest in header order."""
     key = _view_key(export_dir, plugin)
     if key not in _VIEWS and not _load_snapshot(key):
-        data_dir = source_registry.directory_for(export_dir, plugin)
-        names, replaced, entry = {}, {}, None if data_dir else _imported_entry(export_dir, plugin)
-        if data_dir:
-            own = own_sources(plugin, data_dir, export_dir, names, replaced)
-        elif plugin == VANILLA_ROOT:
-            own = vanilla_sources(export_dir, names)
-        else:
-            own = payload_sources(entry, source_registry.source_dir(export_dir, plugin), names) if entry else {}
-        own.update(alias_sources(record_dir(export_dir, plugin), names))
-        own.update(generated_sources(asset_root(export_dir, plugin), names))
+        names, replaced = {}, {}
+        own = _own_layers(export_dir, plugin, names, replaced)
         masters = [view_for(export_dir, m)
                    for m in masters_from_export_header(str(record_dir(export_dir, plugin)))]
         _VIEWS[key] = SourceView(plugin, own, masters, names, replaced)

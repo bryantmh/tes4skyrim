@@ -144,7 +144,9 @@ in scaled coordinates, then Slint made the process DPI aware and the splash jump
 every job `Ctx.work` started has finished and nothing is left to run (`Ctx.busy`), so Setup, Choose,
 Shared mods and Install are painted before the window is shown. Setup and Shared mods read side by side;
 Choose and Install follow Setup. The update check is not counted (`Ctx.work(..., counted=False)`): its
-footer notice may arrive after the window, but a slow network never holds it back. The release table is
+footer notice may arrive after the window, but a slow network never holds it back. Uncounted jobs start
+once the first counted ones are done (`Ctx.held`): Choose's time estimate beside them stretched the 2 s
+Shared mods read to 14 s. The release table is
 read from its saved copy ([saved table](version_upgrade_planning.md#saved-table)). `STARTUP_WAIT` caps
 the wait for anything else that stalls. The splash closes once Windows has created the window (`_hook`).
 
@@ -154,6 +156,10 @@ parse per file stamp, `version._read_state`), Shared mods read twice at startup 
 now rereads only when statuses really changed), `worldspace_owners` running the whole LOD dialog scan
 (it now asks only for worldspaces by plugin), the CELL dump scan (one byte regex, not a line loop) and
 FO3/FNV LOD tile counting (`os.scandir` instead of a stat per file: 0.29 s to 0.02 s).
+Measured again 2026-12-26 with 40 converted plugins, Shared mods was still blank 100 s after launch and the
+window waited out `STARTUP_WAIT`; it is now filled in when the window shows, about 6 s after launch. The LOD
+scan built every plugin's whole source view (now [four folders](../plans/source_view.md#listing-a-few-folders):
+64 s to 2 s).
 `script_convert/__init__.py` re-exports nothing, so importing one light submodule no longer loads the
 converter.
 

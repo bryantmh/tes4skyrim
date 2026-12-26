@@ -69,17 +69,28 @@ def _index_of(data_dir: str) -> dict:
     no extensionless file such as a mod manager's folder marker. Callers never
     change the dict.
     """
-    index = {}
     try:
-        tops = [e for e in os.scandir(data_dir) if e.is_dir() and e.name.lower() in ASSET_TOPS]
+        return _walk_index(data_dir, [e.path for e in os.scandir(data_dir)
+                                      if e.is_dir() and e.name.lower() in ASSET_TOPS])
     except OSError:
-        return index
-    for top in tops:
-        for root, _dirs, files in os.walk(top.path):
+        return {}
+
+
+def index_under(data_dir, under: tuple) -> dict:
+    """`loose_index` of the folders `under` alone (keys ending in a backslash), read afresh."""
+    data_dir = os.path.abspath(str(data_dir))
+    return _walk_index(data_dir, [os.path.join(data_dir, *lead.strip('\\').split('\\')) for lead in under])
+
+
+def _walk_index(data_dir: str, folders: list) -> dict:
+    """{key: real path} of every asset file under `folders`, keyed from `data_dir`."""
+    index = {}
+    for folder in folders:
+        for root, _dirs, files in os.walk(folder):
+            lead = os.path.relpath(root, data_dir)
             for name in files:
                 if os.path.splitext(name)[1] and should_extract_file(name):
-                    path = os.path.join(root, name)
-                    index[asset_refs.normalize(os.path.relpath(path, data_dir))] = Path(path)
+                    index[asset_refs.normalize(f'{lead}\\{name}')] = Path(root, name)
     return index
 
 

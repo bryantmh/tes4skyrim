@@ -27,7 +27,7 @@ from core.plugin_masters import master_dirs, masters_from_export_header
 from core.worldspace_names import converted_worldspace_edid, renames_for
 from core.worker_budget import worker_count
 
-from asset_convert.lod.terrain_lod_falloutnv import edid_keyed_lod_tiles, resolve_edid_keyed
+from asset_convert.lod.terrain_lod_falloutnv import LOD_ROOTS, edid_keyed_lod_tiles, resolve_edid_keyed
 from asset_convert.sources import source_files
 from asset_convert.lod.terrain_nif import (CELL_SIZE,
                                            build_terrain_nif, tile_solid_mask)
@@ -330,9 +330,8 @@ def lod_capable_worldspaces(export_dir: Path, out_root: Path = None,
     # assets that would have told us were deleted", because the two look
     # identical from here and only one of them is the user's problem.
     _assets = assets_for(export_dir)
-    lod_dirs = [_assets / 'meshes' / 'landscape' / 'lod',
-                _assets / 'textures' / 'landscapelod' / 'generated']
-    if not any(source_files.is_dir(d) for d in lod_dirs):
+    if not (any((_assets / d).is_dir() for d in FORMID_LOD_DIRS)
+            or any(source_files.names_under(_assets, FORMID_LOD_DIRS).values())):
         return [], (f"{name}: the export has no landscape-LOD folders. If you "
                     f"deleted them, re-run the Export step "
                     f"(convert.py -f {name} --export-only); otherwise this "
@@ -382,6 +381,10 @@ def world_renames(export_dir) -> dict:
     return renames_for([Path(export_dir).name, *masters_from_export_header(str(export_dir))])
 
 
+#: Oblivion's LOD folders, their files keyed by the worldspace's decimal FormID.
+FORMID_LOD_DIRS = ('meshes/landscape/lod', 'textures/landscapelod/generated')
+
+
 def shipped_lod_worldspaces(export_dir: Path):
     """Return the worldspace EditorIDs the SOURCE game shipped distant-LOD for.
 
@@ -407,12 +410,13 @@ def shipped_lod_worldspaces(export_dir: Path):
     # 1. Collect decimal FormID prefixes from shipped LOD assets.
     from collections import Counter
     counts = Counter()
-    for sub in ('meshes/landscape/lod', 'textures/landscapelod/generated'):
-        for name in source_files.listdir(export_dir / sub):
+    tiles = source_files.names_under(export_dir, tuple(dict.fromkeys(FORMID_LOD_DIRS + LOD_ROOTS)))
+    for sub in FORMID_LOD_DIRS:
+        for name in sorted({path.split('\\', 1)[0] for path in tiles[sub]}):
             head = name.split('.', 1)[0]
             if head.isdigit():
                 counts[int(head)] += 1
-    by_edid = edid_keyed_lod_tiles(export_dir)
+    by_edid = edid_keyed_lod_tiles(tiles)
     if not counts and not by_edid:
         return []
 

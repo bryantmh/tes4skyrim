@@ -177,6 +177,24 @@ def test_pointers_and_generated_files_read_through_the_view(tmp_path):
     source_files.forget()
 
 
+def test_names_under_lists_every_layer_without_building_a_view(tmp_path):
+    """Archived, owned loose, aliased, generated and real files under the folder; nobody's loose file and others not."""
+    data, export = _registered(tmp_path)
+    rec = export / 'Mod.esm'
+    source_view.write_owned(rec, ['meshes' + BS + 'a.nif', 'meshes' + BS + 'c.nif'])
+    source_view.add_aliases(rec, {'meshes' + BS + 'x.nif': (str(data / 'Mod.bsa'), 'meshes' + BS + 'b.nif'),
+                                  'sound' + BS + 'v.wav': (str(data / 'Meshes' / 'd.nif'), '')})
+    for path in (rec / source_view.GENERATED / 'meshes' / 'Sub' / 'g.nif', rec / 'meshes' / 'R.nif'):
+        path.parent.mkdir(parents=True)
+        path.write_bytes(b'made')
+    source_files.forget()
+    got = source_files.names_under(rec, ('meshes', 'textures'))
+    assert source_view.SNAPSHOT_ENV not in os.environ
+    assert got == {'meshes': {'a.nif', 'b.nif', 'c.nif', 'x.nif', 'r.nif', 'sub' + BS + 'g.nif'}, 'textures': set()}
+    assert got['meshes'] == {name.lower() for name in source_files.files_under(rec / 'meshes')}
+    source_files.forget()
+
+
 def test_listings_keep_the_case_the_source_spells(tmp_path):
     """An archived name keeps its stored case and a loose override its real one, as extraction wrote them."""
     _data, export = _registered(tmp_path)
