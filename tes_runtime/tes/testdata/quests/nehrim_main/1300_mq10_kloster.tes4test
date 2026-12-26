@@ -3,9 +3,11 @@
 # greeting; 60 to 80 Akarus and Callisto; 90 "Merzul ist tot."; 100 the soldiers; 105 the fight; 110 all six dead;
 # 120 Callisto's "Das waren alle"; 130 back inside, the quest's end.
 
-# The guard calls down, the bridge falls and his greeting asks who comes.
+# The guard calls down, the bridge falls and his greeting asks who comes. The player steps up to him: he can load from the
+# checkpoint standing still at 364, outside the 350 he greets from.
 case mq10_drawbridge
 until 1800 GetStageDone MQ10 30
+approach AkarusRef
 hear 1800 AkarusRef Aus welchem Grund wollt Ihr das Kloster betreten
 shot main look AkarusRef back 260 -- Akarus has crossed the lowered bridge and greets the player
 ask "Ich muss zu Callisto. Merzul schickt mich."

@@ -1230,8 +1230,45 @@ yet none of its 189 walkable triangles were ever gathered there. The result
 was a pier-shaped hole in both the navmesh and the transplant render, with a
 completely healthy collision cache.
 
-Persistent (dummy) cells are excluded: their refs are scattered worldwide and
-their `XCLC` says nothing about placement, so they are not overhangs.
+Persistent (dummy) cells are left out here: their refs are scattered worldwide and
+their `XCLC` says nothing about placement. They join by [their own rule](#persistent-refs-cut-nothing).
+
+#### <a id="persistent-refs-cut-nothing"></a>A worldspace's persistent refs cut the navmesh too
+
+**Code:** `base/persistent_walls.py` (`StandingRefs`), `navmesh/pool._add_persistent`; tools: `NavIndex.persistent_refs`.
+
+A script can only name a persistent ref, and TES4 parents every persistent outdoor ref to the worldspace's persistent
+cell. Until 2026-12-25 the exterior jobs read that cell for its doors alone, so a building or rock a script switches cut
+nothing and the mesh ran through its walls. Found in Nehrim MQ23: Callisto wedged behind the doorpost of
+`OstianPerformanceObjekt03Ref` (001DFBD1), one of eight buildings of Ostian a performance script disables out of sight;
+the rune stone at the border (001E7035) was the same.
+
+Each such ref now joins the overhang index under every grid square its bounds cover, its own included. The mesh is baked
+once, so a ref cuts only if it stands where it is placed from the start of the game to its end:
+
+* it is not initially disabled, and no script only ever disables it by name (disabled and enabled again counts as standing);
+* its enable parent, followed up the chain, stands by the same rule (the opposite flag inverts it);
+* no script moves or animates it (`MoveTo`, `SetPos`, `SetAngle`, `PlayGroup`), by name or from its own base's script, and
+  its base does not toggle its own path points;
+* its base is not one the plugin writes as an invisible marker (`TES4_MARKER_FORMID_TO_SKYRIM`): the temple, divine,
+  travel and arrow marker meshes have collision.
+
+A ref reached only through a script variable (`set x to Ref`, `x.Disable`) is not seen.
+
+Measured (2026-12-25), pathgrid cells rebuilt with and without the rule: Nehrim 95 cells change, Oblivion 70; no
+protected cell gets a different input. Triangles crossing a wall of such an object: Nehrim 3,778 -> 1,564, Oblivion
+395 -> 106 (the count matches plan positions across worldspaces, so part of the rest is another world's copy). In the
+shipped Nehrim plugin 282 of 4,000 NAVMs change, none added or removed; over the changed cells' 24,119 authored path
+links, none is lost and 26 are gained (ends within 48 units of one world-wide piece). TES3 exports have no persistent
+cell, so nothing changes there. The cache tag does not move; a changed cell's key does, through its refs.
+
+Two cells had a tangle the new outline blew up (`NehrimWorldspace -9 -23` near -35400 -93850: 108 -> 1,332 overlaps, 1,000
+units from the house; `Ostian` near -43550 -99350: 4 -> 39). The generator's T-junction splits cascade in a knot of
+near-degenerate triangles. Both are pinned; the generator defect is open.
+
+Pins the rule replaced (2026-12-25): the border's rune stone (`SRGrenze`, `12 -11`) and the guild of Ostian (the west patch
+of `Ostian`, `-12 -25`); mq21_south 3/3 and mq21_hideout 1/1 without them. Kept: the houses 02 and 03 of Ostian (one path
+link is lost without the pin) and Erothin's plank stair (`-7 22`, `-8 22`: Narel stopped at its foot in 1 of 2 runs).
 
 #### <a id="child-worldspaces-walk-the-parents-land"></a>A child worldspace walks on its PARENT's land
 

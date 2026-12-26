@@ -41,6 +41,7 @@ from ..record_types.world_morrowind import is_tes3_source
 from ..base.master_export import records_of, values_of
 from ..base.mesh_bounds import get_mesh_obnd
 from ..base.obstacles import OBSTACLE_SIGS, is_obstacle
+from ..base.persistent_walls import StandingRefs
 from ..base.text_reader import (get_float, get_formid, get_formid_index_offset,
                            get_injected_formids, get_int, get_str)
 
@@ -354,7 +355,7 @@ def _refr_reach(rec, radius_by_base) -> float:
 
 
 def _foreign_squares(rec, gx, gy, radius_by_base):
-    """Grid squares this ref's geometry covers, EXCLUDING its own (gx, gy)."""
+    """Grid squares this ref's geometry covers, EXCLUDING its own (gx, gy); None, None excludes none."""
     reach = _refr_reach(rec, radius_by_base)
     if reach <= 0.0:
         return ()
@@ -389,6 +390,25 @@ def _overhang_index(cells, refr_by_cell, radius_by_base) -> dict:
             for square in _foreign_squares(rec, gx, gy, radius_by_base):
                 out[(wrld,) + square].append(rec)
     return out
+
+
+def _add_persistent(overhang, by_type, master_export, refr_by_cell, radius_by_base) -> None:
+    """Add each worldspace's standing persistent refs to `overhang`, under every square their geometry covers.
+
+    They are filed under the persistent cell, so no grid cell's own list holds them.
+    See: docs/commentary/tes5_import_navmesh.md#persistent-refs-cut-nothing
+    """
+    placed = [(get_formid(cell, 'ParentWRLD'), ref)
+              for cell in _merged(by_type, master_export, 'CELL')
+              if get_formid(cell, 'ParentWRLD') and get_int(cell, 'RecordFlags') & _PERSISTENT_FLAG
+              for ref in refr_by_cell.get(get_formid(cell, 'FormID'), []) if base_fid(ref) in radius_by_base]
+    if not placed:
+        return
+    stands = StandingRefs(by_type, master_export)
+    for wrld, ref in placed:
+        if stands(ref):
+            for square in _foreign_squares(ref, None, None, radius_by_base):
+                overhang[(wrld, *square)].append(ref)
 
 
 def _spawns_by_cell(by_type: dict, master_export: dict, seed_bare: bool = False) -> dict:
@@ -657,8 +677,9 @@ def gather_navm_jobs(by_type: dict, door_fids: set = None, master_export: dict =
                _obstacles_by_cell(by_type, master_export, refr_by_cell))
     pers_doors = _persistent_doors_by_grid(cells, refr_by_cell,
                                            door_fids or set())
-    overhang = _overhang_index(
-        cells, refr_by_cell, build_base_radius_index(by_type, master_export))
+    radius = build_base_radius_index(by_type, master_export)
+    overhang = _overhang_index(cells, refr_by_cell, radius)
+    _add_persistent(overhang, by_type, master_export, refr_by_cell, radius)
 
     jobs = []
     blocks = _interior_blocks(cells)
