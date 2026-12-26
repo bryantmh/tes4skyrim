@@ -17,5 +17,5 @@ def is_solid(spt_path: Path, clear_trunk: float) -> bool:
 
 
 def drop_collision(geo) -> None:
-    """Leave `geo` with nothing to collide with, its fallback capsule included."""
-    geo.collision_verts, geo.collision_tris, geo.trunk_capsule = [], [], None
+    """Leave `geo` with nothing to collide with."""
+    geo.collision_verts, geo.collision_tris = [], []

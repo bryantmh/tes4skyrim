@@ -1,54 +1,24 @@
-"""Tests for the SpeedTree (.spt) -> Skyrim NIF conversion pipeline.
+"""SpeedTree (.spt) to Skyrim NIF: the parser, the native generator, the NIF builder and the TREE importer.
 
-Covers the parser (asset_convert.speedtree.spt_parser), the procedural geometry
-generator (asset_convert.speedtree.spt_generator), and the NIF builder / TREE record
-importer.  Real .spt inputs are used when the Oblivion export is available;
-structural assertions run unconditionally against synthetic parses.
+Tests on real trees run when the Oblivion export is there.
 """
-
-import json
+import hashlib
 import struct
 from pathlib import Path
 
 import numpy as np
 import pytest
 
-import source_paths
-from asset_convert.speedtree.spt_parser import parse_spt, SptParseError, BezierSpline
-from asset_convert.sources import source_files
-from asset_convert.speedtree import spt_engine_geom, spt_generator, spt_solid
 from asset_convert.nif.nifcore import NifFormat
+from asset_convert.sources import source_files
+from asset_convert.speedtree import spt_geometry, spt_solid
+from asset_convert.speedtree.spt_converter import convert_one, load_tree_manifest, tex_index
+from asset_convert.speedtree.spt_native import SPLINES, EngineTree, generate
+from asset_convert.speedtree.spt_parser import BezierSpline, LeafMap, LevelParams, SptParseError, SptTree, parse_spt
+from tes5_import.record_types.items import convert_TREE
 
 _EXPORT = Path('export/Oblivion.esm/trees')
 _HAVE_EXPORT = bool(source_files.relative_paths(_EXPORT, '.spt'))
-
-
-# ---------------------------------------------------------------------------
-# BezierSpline
-# ---------------------------------------------------------------------------
-
-class TestBezierSpline:
-    def test_constant_curve(self):
-        s = BezierSpline.parse('BezierSpline 0.5 0.5 0\n{\n2\n'
-                               '0 1 1 0 0.1\n1 0 1 0 0.1\n}\n')
-        assert s.eval(0.0) == 0.5
-        assert s.eval(1.0) == 0.5
-        assert s.lo == s.hi == 0.5
-
-    def test_range_maps_curve(self):
-        # y goes 1 -> 0 over x; value = lo + y*(hi-lo)
-        s = BezierSpline.parse('BezierSpline 10 20 0\n{\n2\n'
-                               '0 1 1 0 0.1\n1 0 1 0 0.1\n}\n')
-        assert abs(s.eval(0.0) - 20.0) < 1e-3   # y=1 -> hi
-        assert abs(s.eval(1.0) - 10.0) < 1e-3   # y=0 -> lo
-
-    def test_variance_bounds(self):
-        s = BezierSpline.parse('BezierSpline 0 10 2\n{\n2\n'
-                               '0 1 1 0 0.1\n1 0 1 0 0.1\n}\n')
-        rng = np.random.default_rng(0)
-        vals = [float(s.eval_var(0.0, rng)) for _ in range(200)]
-        base = s.eval(0.0)
-        assert all(abs(v - base) <= 2.0 + 1e-6 for v in vals)
 
 
 # ---------------------------------------------------------------------------
@@ -58,10 +28,11 @@ class TestBezierSpline:
 @pytest.mark.skipif(not _HAVE_EXPORT, reason='Oblivion tree export unavailable')
 class TestParser:
     def test_all_spts_parse_completely(self):
+        """Every exported tree parses to its last byte, with the levels it declares."""
         files = [_EXPORT / rel for rel in source_files.relative_paths(_EXPORT, '.spt')]
         assert len(files) > 50
         for p in files:
-            t = parse_spt(p)                       # raises on trailing bytes
+            t = parse_spt(p)
             assert t.version == '__IdvSpt_02_'
             assert t.num_levels >= 2
             assert len(t.levels) == t.num_levels
@@ -69,98 +40,144 @@ class TestParser:
             assert t.bark_texture
 
     def test_known_tree_values(self):
+        """The oak's and the willow's authored values; willow leaves store gravity 90, straight down."""
         oak = _EXPORT / 'treeenglishoakforestsu.spt'
         if not source_files.exists(oak):
             pytest.skip('oak sample missing')
         t = parse_spt(oak)
         assert t.size == 200.0
         assert t.num_levels == 4
-        # trunk stores gravity 1 (stay vertical)
         assert t.levels[0].gravity.lo == 1.0
-        assert t.leaf_maps                          # composite leaf textures
-        assert t.leaf_quads                         # section 10002 UV crops
+        assert t.leaf_maps
+        assert t.leaf_quads
 
         willow = _EXPORT / 'treeweepingwillowsu.spt'
         if source_files.exists(willow):
             w = parse_spt(willow)
-            # willow leaves store gravity 90 (hang straight down)
             assert w.levels[-1].gravity.lo == 90.0
-            # branch levels store the strong upward gravity 2..4
             assert w.levels[1].gravity.hi == 4.0
 
     def test_bad_data_raises(self):
-        with pytest.raises((SptParseError, Exception)):
-            parse_spt(__file__)                     # this .py file is not an spt
+        """A file that is no .spt is refused."""
+        with pytest.raises(SptParseError):
+            parse_spt(Path(__file__))
+
+
+def test_a_spline_string_gives_its_range_and_points():
+    """The header is lo, hi and variance; each point has five values."""
+    curve = BezierSpline.parse('BezierSpline 10 20 0.5 { 2  0 1 1 0 0.1  1 0 1 0 0.2 }')
+    assert (curve.lo, curve.hi, curve.variance) == (10.0, 20.0, 0.5)
+    assert curve.points == [(0.0, 1.0, 1.0, 0.0, 0.1), (1.0, 0.0, 1.0, 0.0, 0.2)]
 
 
 # ---------------------------------------------------------------------------
-# Geometry generator
+# Native generator
 # ---------------------------------------------------------------------------
+
+#: (stem, digest of the .spt, seed) -> digest of the geometry Oblivion.exe itself built from it.
+_ENGINE_TREES = {
+    ('dbush03', '53b3da1cf4fc', 301409): '4eb489fbde0a76b71263daf5501755df9b23221e',
+    ('dtree01', 'c7e4994afd5e', 581987): '3ac44d28ef8ea44dd2dd661dd8bac9bf4b4b56ce',
+    ('treecottonwoodsu', 'b2e941e28056', 1): '9ba6c6f01af5d4aa2971be29174e787aa8bc24dd',
+    ('treecpsnowgum', 'ab7b69cc64be', 552389): 'e584198af5c67803768f15c8d4d7c8b904c03545',
+    ('treedogwoodsu', '0744b6d32756', 108967): 'd8f96d8e8ce9422eca06a5ab089043a4e397d85f',
+    ('treeenglishoakforestsu', '4ab5c841d855', 231828): '16784d745ae71f9d8ccafe42cd9f11aeb93ad221',
+    ('treeginkgo', 'fbb88ca35304', 552389): '0d9b62be9aa95a22665fc4709d91e6800ac75a75',
+}
+
+
+def _digest(raw: EngineTree) -> str:
+    """A digest of every generated array, bit for bit."""
+    arrays = (raw.coords, raw.normals, raw.uvs, *(s.astype(np.uint32) for s in raw.strips), raw.leaf_centers)
+    return hashlib.sha1(b''.join(a.tobytes() for a in arrays)).hexdigest()
+
+
+@pytest.mark.parametrize('stem, source, seed', _ENGINE_TREES)
+def test_the_generator_matches_oblivion_bit_for_bit(stem, source, seed):
+    """Positions, normals, texture coordinates, strips and leaves equal the ones Oblivion.exe built."""
+    spt = _EXPORT / f'{stem}.spt'
+    if not source_files.exists(spt) or not hashlib.sha1(source_files.read_bytes(spt)).hexdigest().startswith(source):
+        pytest.skip(f'the export has no vanilla {stem}.spt')
+    assert _digest(generate(parse_spt(spt), seed)) == _ENGINE_TREES[stem, source, seed]
+
+
+def _flat(value: float) -> BezierSpline:
+    """A curve that is `value` everywhere."""
+    return BezierSpline(value, value, 0.0, [(0.0, 1.0, 1.0, 0.0, 0.1), (1.0, 1.0, 1.0, 0.0, 0.1)])
+
+
+def _level(**given) -> LevelParams:
+    """A level whose curves are all 0 but those `given`."""
+    return LevelParams(**{**{name: _flat(0.0) for name in SPLINES}, **given})
+
+
+def _pole() -> SptTree:
+    """A straight trunk 5 tall and 1 thick, bare up to half its height, with 5 leaves above."""
+    trunk = _level(length=_flat(0.5), radius=_flat(0.1), radius_profile=_flat(1.0), start_angle=_flat(-90.0),
+                   cross_segments=8, length_segments=4, child_first=0.5, child_last=1.0, child_freq=10.0)
+    return SptTree(seed=7, size=10.0, levels=[trunk, _level()], leaf_maps=[LeafMap(texture='leaf.tga')])
+
+
+def test_a_synthetic_trunk_has_the_authored_size():
+    """Rings, strips, leaf count and bare trunk follow from the parameters alone."""
+    raw = generate(_pole(), 7)
+    assert raw.coords.shape == (5 * 9, 3) and [len(s) for s in raw.strips] == [4 * 20]
+    assert np.allclose(np.hypot(raw.coords[:, 0], raw.coords[:, 1]), 1.0, atol=1e-5)
+    assert raw.coords[:, 2].max() == pytest.approx(5.0, abs=1e-5)
+    assert len(raw.leaf_centers) == 5 and raw.leaf_centers[:, 2].min() > 2.0
+    assert raw.clear_trunk == pytest.approx(2.5)
+
+
+def test_seed_1_is_the_seed_of_the_spt():
+    """Seed 1 means "keep the .spt's own", as in the engine; another seed moves the leaves."""
+    own, one, other = (generate(_pole(), seed).leaf_centers for seed in (7, 1, 8))
+    assert np.array_equal(own, one) and not np.array_equal(own, other)
+
+
+# ---------------------------------------------------------------------------
+# World geometry
+# ---------------------------------------------------------------------------
+
+def test_strips_drop_degenerates_and_alternate_winding():
+    """A repeated index joins strips without making a triangle; every other triangle is flipped."""
+    assert spt_geometry.strips_to_triangles([np.array([0, 1, 2, 3])]).tolist() == [[0, 1, 2], [1, 3, 2]]
+    assert len(spt_geometry.strips_to_triangles([np.array([0, 1, 2, 2, 2, 3, 4, 5])])) == 3
+
+
+def test_uv_offsets_go_per_island():
+    """Each connected part loses its own whole tiles and keeps its fractions."""
+    uvs = np.array([(5.25, -3.5), (6.0, -3.0), (5.5, -2.0), (0.5, 90.25), (1.5, 91.0), (0.75, 92.0)], np.float32)
+    out = spt_geometry.rebase_uvs(uvs, np.array([(0, 1, 2), (3, 4, 5)]))
+    assert out.tolist() == [[0.25, 0.5], [1.0, 1.0], [0.5, 2.0], [0.5, 0.25], [1.5, 1.0], [0.75, 2.0]]
+
 
 @pytest.mark.skipif(not _HAVE_EXPORT, reason='Oblivion tree export unavailable')
-class TestGenerator:
-    def _build(self, stem):
-        return spt_generator.build_tree(parse_spt(_EXPORT / f'{stem}.spt'))
+class TestTreeGeometry:
+    """Real trees in world units."""
 
-    def test_bark_and_leaves_present(self):
-        geo = self._build('treeenglishoakforestsu')
-        assert len(geo.bark_verts) > 100
-        assert len(geo.bark_tris) > 100
-        assert geo.leaf_groups
-        assert sum(len(g['verts']) for g in geo.leaf_groups) > 100
+    def test_bark_faces_outward(self):
+        """Triangles wind the way the vertex normals point, or the trunk shows only from inside."""
+        geo = spt_geometry.build_tree(parse_spt(_EXPORT / 'treeenglishoakforestsu.spt'))
+        a, b, c = (geo.bark_verts[geo.bark_tris[:, k]] for k in range(3))
+        votes = np.einsum('ij,ij->i', np.cross(b - a, c - a), geo.bark_normals[geo.bark_tris].sum(1))
+        assert (votes > 0).mean() > 0.8
+        assert geo.collision_verts and geo.leaf_groups
 
-    def test_bark_winding_faces_outward(self):
-        # geometric triangle normals must align with the radial vertex normals
-        # (inverted winding renders the trunk visible only from inside)
-        geo = self._build('treeenglishoakforestsu')
-        vs, ns = geo.bark_verts, geo.bark_normals
-        tris = geo.bark_tris
-        gn = np.cross(vs[tris[:, 1]] - vs[tris[:, 0]],
-                      vs[tris[:, 2]] - vs[tris[:, 0]])
-        gl = np.linalg.norm(gn, axis=1)
-        ok = gl > 1e-6
-        gn = gn[ok] / gl[ok, None]
-        vn = (ns[tris[:, 0]] + ns[tris[:, 1]] + ns[tris[:, 2]])[ok] / 3.0
-        dots = (gn * vn).sum(axis=1)
-        assert (dots > 0).mean() > 0.8
+    def test_the_flared_trunk_base_is_repaired(self):
+        """The cottonwood's strips skip its flare: the repair winds like the bark and joins nothing distant."""
+        raw = generate(parse_spt(_EXPORT / 'treecottonwoodsu.spt'), 301409)
+        orphan = spt_geometry.orphan_ring_triangles(raw.coords, raw.strips, raw.normals)
+        assert orphan.min() < 168
+        corners = raw.coords[orphan]
+        face = np.cross(corners[:, 1] - corners[:, 0], corners[:, 2] - corners[:, 0])
+        assert (np.einsum('ij,ij->i', face, raw.normals[orphan].sum(1)) > 0).mean() > 0.95
+        span = np.linalg.norm(raw.coords.max(0) - raw.coords.min(0))
+        assert np.linalg.norm(corners - np.roll(corners, 1, axis=1), axis=2).max() <= 0.1001 * span
 
-    def test_height_matches_billboard(self):
-        # generated height should track the TREE record billboard height
-        manifest = _read_manifest()
-        checked = 0
-        for stem, entries in manifest.items():
-            p = _EXPORT / f'{stem}.spt'
-            if not source_files.exists(p):
-                continue
-            bh = entries[0][2]
-            if bh <= 0:
-                continue
-            geo = spt_generator.build_tree(parse_spt(p), seed=entries[0][1])
-            ratio = geo.height / bh
-            assert 0.4 < ratio < 2.5, f'{stem}: h={geo.height:.0f} bb={bh}'
-            checked += 1
-        assert checked > 30
-
-    def test_deterministic(self):
-        a = self._build('shrubdeadbush')
-        b = self._build('shrubdeadbush')
-        assert np.array_equal(a.bark_verts, b.bark_verts)
-
-    def test_willow_drapes_below_branches(self):
-        # weeping willow leaf gravity = 90 -> hanging strands reach well below
-        # the lowest branch attachment
-        geo = self._build('treeweepingwillowsu')
-        assert geo.leaf_groups
-        leaf_z = min(g['verts'][:, 2].min() for g in geo.leaf_groups)
-        # foliage descends into the lower third of the tree
-        assert leaf_z < geo.height * 0.55
-
-    def test_collision_soup_present(self):
-        geo = self._build('treeenglishoakforestsu')
-        assert geo.collision_verts and geo.collision_tris
-        # trunk tube must be in the soup
-        total = sum(len(t) for t in geo.collision_tris)
-        assert total > 20
+    def test_a_bare_tree_has_no_leaves(self):
+        """dtree01's leaf level grows nothing, so it keeps its bark and ships no leaf cards."""
+        geo = spt_geometry.build_tree(parse_spt(_EXPORT / 'dtree01.spt'), 581987)
+        assert geo.leaf_groups == [] and len(geo.bark_tris) > 0
 
 
 # ---------------------------------------------------------------------------
@@ -186,7 +203,7 @@ def test_solid_needs_a_clear_trunk_over_64(tmp_path):
                     reason='export or pyffi unavailable')
 class TestNifBuilder:
     def _nif(self, stem, tmp_path):
-        from asset_convert.speedtree.spt_converter import convert_one, tex_index
+        """The converted tree, read back."""
         tex = tex_index(Path('export/Oblivion.esm/textures/trees'))
         out = tmp_path / f'{stem}.nif'
         assert convert_one(_EXPORT / f'{stem}.spt', out, tex_idx=tex, name=stem)
@@ -196,6 +213,7 @@ class TestNifBuilder:
         return data
 
     def test_flora_root_structure(self, tmp_path):
+        """A solid tree is a leaf-anim root with static BSXFlags and collision."""
         data = self._nif('treeenglishoakforestsu', tmp_path)
         root = data.roots[0]
         assert isinstance(root, NifFormat.BSLeafAnimNode)
@@ -205,6 +223,7 @@ class TestNifBuilder:
         assert root.collision_object is not None
 
     def test_collision_is_cms_on_root(self, tmp_path):
+        """Collision is a static compressed mesh targeting the root."""
         data = self._nif('treeenglishoakforestsu', tmp_path)
         root = data.roots[0]
         body = root.collision_object.body
@@ -212,9 +231,9 @@ class TestNifBuilder:
         assert isinstance(shape, NifFormat.bhkMoppBvTreeShape)
         cms = shape.shape
         assert isinstance(cms, NifFormat.bhkCompressedMeshShape)
-        assert cms.target is root                 # target the BSLeafAnimNode
-        assert body.__class__ is NifFormat.bhkRigidBody   # identity, not T
-        assert body.motion_system == 5            # static
+        assert cms.target is root
+        assert body.__class__ is NifFormat.bhkRigidBody
+        assert body.motion_system == 5
 
     @pytest.mark.parametrize('stem', ['shrubvinemaplesu', 'shrubeuonymussu', 'treeenglishoaksaplingsu'])
     def test_short_clear_trunk_is_not_solid(self, stem, tmp_path):
@@ -228,6 +247,7 @@ class TestNifBuilder:
         assert self._nif('treecottonwoodsu', tmp_path).roots[0].collision_object is not None
 
     def test_leaf_shader_flags(self, tmp_path):
+        """Leaves sway, show both sides and are alpha tested; a zero uv scale would hide them."""
         data = self._nif('treeenglishoakforestsu', tmp_path)
         for b in data.roots[0].tree():
             if isinstance(b, NifFormat.NiTriShape) and b'Leaves' in b.name:
@@ -237,13 +257,13 @@ class TestNifBuilder:
                 assert f2.slsf_2_double_sided
                 assert f2.slsf_2_vertex_colors
                 assert f1.slsf_1_vertex_alpha
-                # uv_scale must be non-zero (PyFFI defaults it to 0 = invisible)
                 assert sh.uv_scale.u == 1.0 and sh.uv_scale.v == 1.0
-                assert b.bs_properties[1] is not None   # NiAlphaProperty
+                assert b.bs_properties[1] is not None
                 return
         pytest.fail('no leaf shape found')
 
     def test_bark_has_tangents(self, tmp_path):
+        """Bark carries a real tangent space."""
         data = self._nif('shrubdeadbush', tmp_path)
         for b in data.roots[0].tree():
             if isinstance(b, NifFormat.NiTriShapeData):
@@ -259,6 +279,7 @@ class TestNifBuilder:
 
 class TestTreeRecordImport:
     def _rec(self, **kw):
+        """A TREE export record."""
         base = {'Signature': 'TREE', 'FormID': '0001F392', 'RecordFlags': '0',
                 'EditorID': 'Mbush16', 'Model.MODL': '\\Dbush16.spt',
                 'BNAM.BillboardWidth': '270.0', 'BNAM.BillboardHeight': '270.0'}
@@ -266,7 +287,8 @@ class TestTreeRecordImport:
         return base
 
     def _subs(self, data):
-        p, out = 24, {}                            # skip 24-byte record header
+        """{signature: payload} of a converted record."""
+        p, out = 24, {}
         while p < len(data) - 6:
             sig = data[p:p + 4]
             sz = struct.unpack_from('<H', data, p + 4)[0]
@@ -276,355 +298,27 @@ class TestTreeRecordImport:
         return out
 
     def test_modl_uses_editorid(self):
-        from tes5_import.record_types.items import convert_TREE
+        """The model is named by the record, not the .spt."""
         subs = self._subs(convert_TREE(self._rec()))
         assert subs[b'MODL'].rstrip(b'\x00') == b'tes4\\speedtrees\\mbush16.nif'
 
     def test_obnd_from_billboard(self):
-        from tes5_import.record_types.items import convert_TREE
+        """Object bounds come from the billboard's size."""
         subs = self._subs(convert_TREE(self._rec()))
         assert b'OBND' in subs and len(subs[b'OBND']) == 12
         x1, y1, z1, x2, y2, z2 = struct.unpack('<6h', subs[b'OBND'])
-        assert x2 == 135 and z2 == 270 and z1 == 0     # from 270x270 billboard
+        assert x2 == 135 and z2 == 270 and z1 == 0
 
     def test_cnam_and_pfpc_present(self):
-        from tes5_import.record_types.items import convert_TREE
+        """The 12 wind floats and the empty harvest chances are written."""
         subs = self._subs(convert_TREE(self._rec()))
-        assert len(subs[b'CNAM']) == 48                # 12 wind floats
+        assert len(subs[b'CNAM']) == 48
         assert subs[b'PFPC'] == b'\x00\x00\x00\x00'
-
-
-# ---------------------------------------------------------------------------
-# helpers
-# ---------------------------------------------------------------------------
-
-def _read_manifest():
-    from asset_convert.speedtree.spt_converter import load_tree_manifest
-    man = load_tree_manifest(Path('export/Oblivion.esm'))
-    # {stem: [(editorid, seed, billboard_h)]}
-    out = {}
-    tf = Path('export/Oblivion.esm/TREE.txt')
-    cur = {}
-    for line in open(tf, encoding='utf-8', errors='replace'):
-        line = line.strip()
-        if line == '---RECORD_BEGIN---':
-            cur = {}
-        elif line == '---RECORD_END---':
-            modl = cur.get('Model.MODL', '').replace('\\\\', '/').replace('\\', '/').strip('/')
-            stem = modl.rsplit('/', 1)[-1].lower().replace('.spt', '')
-            if stem:
-                out.setdefault(stem, []).append(
-                    (cur.get('EditorID', ''), int(cur.get('Seed[0]', '0') or 0),
-                     float(cur.get('BNAM.BillboardHeight', '0') or 0)))
-        elif '=' in line:
-            k, v = line.split('=', 1)
-            cur[k] = v
-    return out
-
-
-# ---------------------------------------------------------------------------
-# Engine-branch alternate path (asset_convert/speedtree/spt_engine_geom.py)
-# ---------------------------------------------------------------------------
-
-class TestEngineBranchPath:
-
-    def _fixture(self):
-        from asset_convert.speedtree.spt_converter import (tex_index, load_tree_manifest)
-        from output_layout import assets_for
-        export_dir = Path('export/Oblivion.esm')
-        tex = tex_index(assets_for(export_dir) / 'textures' / 'trees')
-        man = load_tree_manifest(export_dir)
-        recs = man.get('treeginkgo')
-        if not recs:
-            pytest.skip('treeginkgo TREE record not in the export')
-        eid, icon, seed = recs[0]
-        return Path(_EXPORT / 'treeginkgo.spt'), tex, eid, icon, seed
-
-    @pytest.mark.skipif(not _HAVE_EXPORT,
-                        reason='needs the Oblivion export and pyffi')
-    def test_fallback_is_byte_identical_to_default(self, tmp_path):
-        """An unavailable engine must fall back to the generator EXACTLY.
-
-        Regression: build_tree_engine originally checked availability only on a
-        dump-cache MISS, so a stale cached .bin made an unavailable engine look
-        available and the fallback never fired.
-        """
-        from asset_convert.speedtree import spt_engine_geom as eg
-        from asset_convert.speedtree.spt_converter import convert_one
-        src, tex, eid, icon, seed = self._fixture()
-
-        default = tmp_path / 'default.nif'
-        convert_one(src, default, icon=icon, seed=seed, tex_idx=tex,
-                    name=eid.lower(), use_engine=False)
-
-        real = eg.HARNESS
-        try:
-            eg.HARNESS = tmp_path / 'missing_harness.exe'
-            fb = tmp_path / 'fallback.nif'
-            convert_one(src, fb, icon=icon, seed=seed, tex_idx=tex,
-                        name=eid.lower(), use_engine=True)
-        finally:
-            eg.HARNESS = real
-        assert fb.read_bytes() == default.read_bytes()
-
-    @pytest.mark.skipif(not _HAVE_EXPORT,
-                        reason='needs the Oblivion export and pyffi')
-    def test_missing_exe_falls_back(self, tmp_path):
-        """No configured Oblivion.exe must fall back, not raise."""
-        from asset_convert.speedtree import spt_engine_geom as eg
-        from asset_convert.speedtree.spt_converter import convert_one
-        src, tex, eid, icon, seed = self._fixture()
-
-        orig = eg.find_oblivion_exe
-        try:
-            eg.find_oblivion_exe = lambda *a, **k: ''
-            out = tmp_path / 'noexe.nif'
-            convert_one(src, out, icon=icon, seed=seed, tex_idx=tex,
-                        name=eid.lower(), use_engine=True)
-        finally:
-            eg.find_oblivion_exe = orig
-        assert out.is_file() and out.stat().st_size > 0
-
-    def test_engine_path_is_on_by_default(self):
-        """Engine branches are the DEFAULT; Python is the FALLBACK.
-
-        The engine path is what ships -- it is only skipped per tree when no
-        Oblivion.exe is configured, the native harness is missing, or a dump
-        fails.  Defaulting it off made the good path opt-in and left everyone
-        on the reimplementation.
-        """
-        import inspect
-        from asset_convert.speedtree.spt_converter import convert_one, convert_spt_directory
-        from asset_convert.asset_pipeline import convert_speedtrees
-        assert (inspect.signature(convert_one)
-                .parameters['use_engine'].default is True)
-        assert (inspect.signature(convert_spt_directory)
-                .parameters['use_engine'].default is True)
-        assert (inspect.signature(convert_speedtrees)
-                .parameters['use_engine'].default is True)
-
-    @pytest.mark.skipif(not _HAVE_EXPORT, reason='needs the Oblivion export')
-    def test_strip_expansion_drops_degenerates(self):
-        """Strip stitching repeats an index; those joins are not triangles."""
-        from asset_convert.speedtree.spt_engine_geom import strips_to_triangles
-        strip = np.array([0, 1, 2, 2, 2, 3, 4, 5], np.int64)
-        tris = strips_to_triangles([strip])
-        assert len(tris) == 3                     # 6 windows, 3 degenerate
-        for a, b, c in tris:
-            assert a != b and b != c and a != c
-
-    @pytest.mark.skipif(not _HAVE_EXPORT, reason='needs the Oblivion export')
-    def test_strip_expansion_alternates_winding(self):
-        """A triangle strip flips winding on every other triangle."""
-        from asset_convert.speedtree.spt_engine_geom import strips_to_triangles
-        tris = strips_to_triangles([np.array([0, 1, 2, 3], np.int64)])
-        assert tris.tolist() == [[0, 1, 2], [1, 3, 2]]
-
-    @pytest.mark.skipif(not _HAVE_EXPORT, reason='needs the Oblivion export')
-    def test_orphan_repair_winding_faces_outward(self):
-        """Repair triangles must wind the same way the engine's own do.
-
-        The engine's LOD-0 strip list leaves whole vertex blocks unreferenced
-        (on treecottonwoodsu, 560 of 2,044 -- including the flared trunk base),
-        so those blocks are stitched back into tubes here.  The engine's strips
-        carry their winding; ours is derived, and the first version derived it
-        BACKWARDS, giving inward-facing normals and an inside-out trunk.
-
-        Ground truth is the engine's own per-vertex normals: a correctly wound
-        face normal points the same way they do.
-        """
-        from asset_convert.speedtree.spt_engine_geom import (read_dump, run_dump,
-                                                   orphan_ring_triangles,
-                                                   engine_available)
-        if not engine_available():
-            pytest.skip('engine path unavailable')
-        src = _EXPORT / 'treecottonwoodsu.spt'
-        if not source_files.exists(src):
-            pytest.skip('treecottonwoodsu.spt not in the export')
-        import tempfile
-        with tempfile.TemporaryDirectory() as td:
-            dump = run_dump(src, Path(td) / 'cw.bin', seed=301409)
-            co, no, uv, strips = read_dump(dump)
-        orphan = orphan_ring_triangles(co, strips)
-        if not len(orphan):
-            pytest.skip('no orphan blocks for this tree')
-
-        a, b, c = co[orphan[:, 0]], co[orphan[:, 1]], co[orphan[:, 2]]
-        face = np.cross(b - a, c - a)
-        vn = (no[orphan[:, 0]] + no[orphan[:, 1]] + no[orphan[:, 2]]) / 3.0
-        dot = np.einsum('ij,ij->i', face, vn)
-        ok = np.isfinite(dot)
-        agree = (dot[ok] > 0).mean()
-        assert agree > 0.95, (
-            f'repair triangles wound inward: only {agree:.1%} agree with the '
-            f'engine vertex normals (reversed would be {1 - agree:.1%})')
-
-    @pytest.mark.skipif(not _HAVE_EXPORT, reason='needs the Oblivion export')
-    def test_orphan_repair_emits_no_oversized_triangles(self):
-        """Ring-size inference is heuristic; the size guard must bound it.
-
-        Mis-inferring a block's ring size stitches vertices from opposite
-        sides of a tube, producing triangles that span a large fraction of the
-        tree (measured up to 46% on treedogwoodsu across three successive
-        inference attempts).  Whatever the inference does, nothing long may
-        survive.
-        """
-        from asset_convert.speedtree.spt_engine_geom import (read_dump, run_dump,
-                                                   orphan_ring_triangles,
-                                                   engine_available)
-        if not engine_available():
-            pytest.skip('engine path unavailable')
-        # Pick a tree the repair actually touches.  Only 14 of 202 dumps get
-        # any repair triangles now that it is gated on coverage, and dogwood
-        # (the original subject) is no longer one of them -- a test aimed at a
-        # tree with zero repair triangles asserts nothing.
-        src = _EXPORT / 'treecottonwoodsu.spt'
-        if not source_files.exists(src):
-            pytest.skip('treecottonwoodsu.spt not in the export')
-        import tempfile
-        with tempfile.TemporaryDirectory() as td:
-            dump = run_dump(src, Path(td) / 'cw.bin', seed=301409)
-            co, no, uv, strips = read_dump(dump)
-        orphan = orphan_ring_triangles(co, strips)
-        if not len(orphan):
-            pytest.skip('no orphan blocks for this tree')
-        a, b, c = co[orphan[:, 0]], co[orphan[:, 1]], co[orphan[:, 2]]
-        edge = np.maximum(np.maximum(np.linalg.norm(b - a, axis=1),
-                                     np.linalg.norm(c - b, axis=1)),
-                          np.linalg.norm(a - c, axis=1))
-        fin = np.isfinite(co).all(1)
-        span = float(np.linalg.norm(co[fin].max(0) - co[fin].min(0)))
-        assert edge.max() <= 0.10 * span + 1e-6, (
-            f'repair emitted a {edge.max():.1f}-unit edge on a {span:.1f}-unit '
-            f'tree ({edge.max() / span:.1%} of the diagonal)')
-
-    @pytest.mark.skipif(not _HAVE_EXPORT, reason='needs the Oblivion export')
-    def test_bare_tree_gets_no_leaves(self):
-        """A tree the engine gives no leaves must ship none.
-
-        dtree01 stores child_freq = 0 on its leaf level, so the engine grows
-        zero leaves and the dump records an EXPLICIT zero -- an empty ARRAY,
-        never None, distinct from "no leaf chunk at all".  Reading that as
-        None fell back to the Python foliage: 264 leaf cards placed against
-        PYTHON branches, up to 36% of the tree diagonal off the engine bark.
-        """
-        from asset_convert.speedtree.spt_engine_geom import (read_leaf_centers, run_dump,
-                                                   build_tree_engine,
-                                                   engine_available)
-        if not engine_available():
-            pytest.skip('engine path unavailable')
-        src = _EXPORT / 'dtree01.spt'
-        if not source_files.exists(src):
-            pytest.skip('dtree01.spt not in the export')
-        tree = parse_spt(src)
-        assert float(tree.levels[-2].child_freq or 0.0) <= 0.0, \
-            'dtree01 is supposed to gate its leaves off'
-
-        import tempfile
-        with tempfile.TemporaryDirectory() as td:
-            dump = run_dump(src, Path(td) / 'dtree01.bin', seed=581987)
-            centers = read_leaf_centers(dump)
-            assert centers is not None, \
-                'a zero leaf count must be recorded, not omitted'
-            assert len(centers) == 0
-
-            geo = build_tree_engine(tree, src, seed=581987,
-                                    cache_dir=Path(td))
-        assert geo.leaf_groups == [], \
-            f'bare tree grew {geo.n_leaves} leaves from the Python fallback'
-        assert geo.n_leaves == 0
-        assert geo.bark_tris is not None and len(geo.bark_tris) > 0, \
-            'the bark must still be there'
 
 
 def test_an_unseeded_record_converts_with_the_spt_seed(tmp_path):
     """A TREE record without a seed (Oblivion rolls one per session) gets None, the .spt's own seed."""
-    from asset_convert.speedtree.spt_converter import load_tree_manifest
     rec = '---RECORD_BEGIN---\nEditorID=%s\nModel.MODL=\\\\Tree.spt\n%s---RECORD_END---\n'
     (tmp_path / 'TREE.txt').write_text(rec % ('Bare', '') + rec % ('Zero', 'Seed[0]=0\n')
                                        + rec % ('Set', 'Seed[0]=77\n'), encoding='utf-8')
     assert load_tree_manifest(tmp_path)['tree'] == [('Bare', '', None), ('Zero', '', None), ('Set', '', 77)]
-
-
-def test_a_dump_name_changes_with_the_spt_bytes(tmp_path):
-    """Two .spt files with one stem and seed but different bytes never share an engine dump."""
-    from asset_convert.speedtree.spt_engine_geom import dump_name
-    a, b = tmp_path / 'a' / 'Tree.spt', tmp_path / 'b' / 'Tree.spt'
-    for path, data in ((a, b'one'), (b, b'two')):
-        path.parent.mkdir()
-        path.write_bytes(data)
-    assert dump_name(a, 5) != dump_name(b, 5)
-    assert dump_name(a, 5).startswith('Tree_5_')
-
-
-def _install(root, name, exe=True):
-    """A game folder under `root` with a Data dir and, unless told not, an Oblivion.exe."""
-    (root / name / 'Data').mkdir(parents=True)
-    if exe:
-        (root / name / 'Oblivion.exe').write_bytes(b'')
-    return str(root / name / 'Data')
-
-
-class TestFindOblivionExe:
-    """Which install's Oblivion.exe the engine harness is pointed at."""
-
-    def _find(self, tmp_path, monkeypatch, registry, configured, **given):
-        """`find_oblivion_exe()` with the registry stubbed and a real config file."""
-        monkeypatch.setattr(source_paths, '_registry_path',
-                            lambda game: registry if game == 'oblivion' else '')
-        monkeypatch.setattr(source_paths, 'SCRIPT_DIR', tmp_path)
-        monkeypatch.setattr(source_paths, 'DATA_ROOT', tmp_path)
-        (tmp_path / 'conversion_config.json').write_text(
-            json.dumps({'tes4DataPath': configured}), encoding='utf-8')
-        return spt_engine_geom.find_oblivion_exe(**given)
-
-    def test_the_configured_install_is_found_without_a_registry_entry(
-            self, tmp_path, monkeypatch):
-        """A machine with no registry key finds the install `tes4DataPath` names."""
-        configured = _install(tmp_path, 'Oblivion')
-        assert self._find(tmp_path, monkeypatch, '', configured) == str(
-            tmp_path / 'Oblivion' / 'Oblivion.exe')
-        assert self._find(tmp_path, monkeypatch, '', '') == ''
-        monkeypatch.chdir(tmp_path / 'Oblivion')
-        assert self._find(tmp_path, monkeypatch, '', '') == ''
-
-    def test_the_config_comes_before_the_registry(self, tmp_path, monkeypatch):
-        """With an Oblivion.exe in both, the harness follows `tes4DataPath`."""
-        registry = _install(tmp_path, 'Registered')
-        configured = _install(tmp_path, 'Configured')
-        assert self._find(tmp_path, monkeypatch, registry, configured) == str(
-            tmp_path / 'Configured' / 'Oblivion.exe')
-
-    def test_the_registry_answers_when_the_config_has_no_oblivion_exe(
-            self, tmp_path, monkeypatch):
-        """An empty, stale or exe-less `tes4DataPath` leaves the registry's install."""
-        registry = _install(tmp_path, 'Registered')
-        expected = str(tmp_path / 'Registered' / 'Oblivion.exe')
-        for configured in ('', str(tmp_path / 'gone' / 'Data'),
-                           _install(tmp_path, 'DataOnly', exe=False)):
-            assert self._find(tmp_path, monkeypatch, registry, configured) == expected
-        (tmp_path / 'conversion_config.json').unlink()
-        assert spt_engine_geom.find_oblivion_exe() == expected
-
-    def test_a_data_folder_passed_in_is_the_only_one_looked_at(
-            self, tmp_path, monkeypatch):
-        """An explicit `tes4_data` outranks both the config and the registry."""
-        registry = _install(tmp_path, 'Registered')
-        configured = _install(tmp_path, 'Configured')
-        given = _install(tmp_path, 'Given')
-        assert self._find(tmp_path, monkeypatch, registry, configured,
-                          tes4_data=given) == str(tmp_path / 'Given' / 'Oblivion.exe')
-        bare = _install(tmp_path, 'Bare', exe=False)
-        assert self._find(tmp_path, monkeypatch, registry, configured,
-                          tes4_data=bare) == ''
-
-    def test_a_config_that_cannot_be_parsed_is_an_error_only_when_it_is_read(
-            self, tmp_path, monkeypatch):
-        """Without an explicit folder the config is read, and a broken one raises."""
-        given = _install(tmp_path, 'Given')
-        self._find(tmp_path, monkeypatch, '', '')
-        (tmp_path / 'conversion_config.json').write_text('{not json', encoding='utf-8')
-        assert spt_engine_geom.find_oblivion_exe(given) == str(
-            tmp_path / 'Given' / 'Oblivion.exe')
-        with pytest.raises(ValueError):
-            spt_engine_geom.find_oblivion_exe()

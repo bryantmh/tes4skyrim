@@ -6,13 +6,12 @@ it have no C++ compiler:
 | Artifact | Kind | Source | Used by |
 |---|---|---|---|
 | `_navgrow_native.<abi>.pyd` | Python extension (64-bit) | `../src/navgrow/grow.cpp` | `navmesh.corridor_grow` (Phase-2 width march) and `navmesh.corridor_union` (per-vertex surface levels) |
+| `_speedtree_native.<abi>.pyd` | Python extension (64-bit) | `../src/speedtree/` | `asset_convert.speedtree.spt_native` ([the tree generator](../../docs/commentary/asset_convert_speedtree.md#native-generator)) |
 | `_headfit_native.<abi>.pyd` | Python extension (64-bit) | `../src/headfit/clearance.cpp` | `asset_convert.character.head_fit` (hair head fit: signed clearance and the triangle pass) |
-| `spt_engine_dump.exe` | standalone program (**32-bit**) | `../src/spt_engine/` | `asset_convert.speedtree.spt_engine_geom` — the SpeedTree engine-branch path (`--engine-branches`) |
 
 Build everything with:
 
-    python native/build.py --programs      # .pyd + the standalone programs
-    python native/build.py --only-programs # just the .exe
+    python native/build.py
 
 (`_navmesh_native` / `decimate.cpp` served the old `spanmesh` generator and was
 deleted with it — see
@@ -27,43 +26,6 @@ rather than once per probe, which took that cell to ~2.6s.
 Only runtime artifacts belong here. The `.lib` / `.exp` MSVC emits are
 link-time artifacts for callers that link against the DLL — nothing does — so
 they are written to `../build/` and gitignored, along with every `.obj`.
-
-## `spt_engine_dump.exe` is 32-bit, and must be
-
-It maps the user's own `Oblivion.exe` and calls the SpeedTreeRT 4.x code
-statically linked into it. That image is i386 with its relocations **stripped**,
-so it can only load at its fixed base `0x400000` — which only a 32-bit host can
-address. By the time any host code runs, Windows has already put its own
-startup data in that range, so the harness claims it through its own image:
-it is linked `/BASE:0x200000 /FIXED /DYNAMICBASE:NO /SAFESEH:NO` with an empty
-`.oblimg` section (no file bytes) spanning `0x400000–0xD00000`, and copies
-Oblivion.exe into it.
-
-### Antivirus
-
-Defender quarantined the earlier build as `Trojan:Win32/Wacatac.B!ml` (a
-machine-learning verdict, not a signature). That build relaunched itself
-suspended and reserved `0x400000` in the child with `VirtualAllocEx` — the
-process-hollowing pattern — and mapped the image read-write-execute. Both are
-gone: the range comes from `.oblimg`, and each mapped section gets its own
-header's protection. The exe also carries a version resource and an
-`asInvoker` manifest.
-
-The verdict was attached to that exact file: a fresh rebuild of the same old
-source scanned clean with `MpCmdRun -Scan -ScanType 3 -File`, so a clean local
-scan of a new build proves nothing on its own. If a build is flagged again,
-submit it as a false positive at microsoft.com/wdsi/filesubmission.
-
-**No Bethesda code is redistributed.** The harness contains none of
-Oblivion.exe; it maps the copy the user already owns, at runtime, as data (the
-game is never launched). Verified by scanning 4,000 random 32-byte windows of
-Oblivion.exe against the built binary: the only 3 hits are generic MSVC CRT
-character tables (ASCII, case-conversion, a codepage ramp), and the only
-"Oblivion"/"SpeedTree" strings present are the harness's own usage text.
-
-Unlike the `.pyd`, this one is **optional at runtime**: if it or a configured
-Oblivion install is missing, `spt_engine_geom` raises `EngineUnavailable` and
-the caller falls back to the pure-Python generator, which needs no executable.
 
 ## The ABI tag matters
 

@@ -31,8 +31,5 @@ XWMAENCODE = DATA_ROOT / 'external' / 'xwmaencode' / 'xWMAEncode.exe'
 #: Where the user may put LipGenerator.exe and its FonixData.cdf, kept with their data like xWMAEncode.
 LIPGEN = DATA_ROOT / 'external' / 'lipgen'
 
-#: Native helper programs built by `python native/build.py --programs`.
-SPT_ENGINE_DUMP = REPO / 'native' / 'dist' / 'spt_engine_dump.exe'
-
 #: Compiled native extension modules built by `python native/build.py`.
 NATIVE_DIST = REPO / 'native' / 'dist'

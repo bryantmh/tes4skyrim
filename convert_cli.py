@@ -108,8 +108,6 @@ def confirm_mode_change(args, config: dict) -> None:
 def apply_config_overrides(args, config: dict) -> None:
     """Let this run's flags override conversion_config.json, without saving it,
     and hand the source text encoding setting to every stage."""
-    if args.no_engine_branches:
-        config["speedtreeEngineBranches"] = False
     if args.keep_loose:
         config["deleteLooseAfterPack"] = False
     if args.morrowind_source:
@@ -174,12 +172,6 @@ def _add_run_args(parser) -> None:
                         help="After packing, keep the loose copies of the packed "
                              "files (default: deleted, unless "
                              "\"deleteLooseAfterPack\": false in the config)")
-    parser.add_argument("--no-engine-branches", action="store_true",
-                        help="Force the pure-Python SpeedTree generator. "
-                             "Engine branches (from the game's own code) are "
-                             "the DEFAULT and already fall back to Python per "
-                             "tree when no Oblivion.exe is configured or the "
-                             "native harness is missing.")
     parser.add_argument("--morrowind-source",
                         choices=(SOURCE_VANILLA, SOURCE_MORROBLIVION, SOURCE_HYBRID),
                         help="Export Morrowind-engine plugins in this mode for "

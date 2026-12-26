@@ -39,9 +39,7 @@ starts importing is covered too. A frozen build's sources do not change without 
 
 Mesh options: `textures_only`, `parallax`, the two-sided collision setting, and digests of the active
 Morroblivion texture map and the hybrid borrowed list. Those last two are per plugin (each member arms its
-own lists), so two members that would convert the tree differently never share a stamp. SpeedTree options:
-whether the engine path can run (`engine_available()`), because it falls back to the Python generator
-quietly, per tree, when Oblivion.exe is not configured.
+own lists), so two members that would convert the tree differently never share a stamp. The SpeedTree stage has no options.
 
 A stamp is written only when the stage finishes with no errors (no failed NIF, no failed tree). A stale
 stamp is dropped before the stage starts, so a run that stops partway never reads as finished. A

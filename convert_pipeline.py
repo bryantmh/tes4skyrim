@@ -603,22 +603,11 @@ def phase_speedtrees(file_name: str, config: dict, output_dir: str = None):
     extract_dir = str(DATA_ROOT / "export")
     out_dir     = output_dir or str(DATA_ROOT / "output")
 
-    # Branches come from Oblivion's own SpeedTree code by DEFAULT.  It needs a
-    # configured Oblivion.exe plus the committed native/dist harness; when
-    # either is missing, or a dump fails, conversion falls back PER TREE to the
-    # pure-Python generator, which needs no executable.  Set
-    # "speedtreeEngineBranches": false (or pass --no-engine-branches) to force
-    # the Python generator everywhere.
-    use_engine = bool(config.get("speedtreeEngineBranches", True))
-    if not use_engine:
-        print(f"[{file_name}]   engine branches DISABLED -- using the Python "
-              f"generator for every tree")
     print(f"[{file_name}] Converting SpeedTrees (SPTs)...")
     stats = convert_speedtrees(
         source_file=file_name,
         extract_dir=extract_dir,
         output_dir=out_dir,
-        use_engine=use_engine,
     )
     s = stats.get('spt_conversion', {})
     print(f"[{file_name}] SpeedTrees complete: ok={s.get('ok',0)} fail={s.get('fail',0)} skip={s.get('skip',0)}")
@@ -1141,7 +1130,7 @@ def _work(steps, order, run) -> dict:
             'scope': {'only': a.only, 'mesh_subdirs': a.mesh_subdirs},
             'same': [run.output_dir, run.tes4_data, a.config, a.textures_only,
                      a.parallax, a.skip_hair, a.two_sided_collision,
-                     a.no_engine_branches, a.patch_plugins, a.item_models, a.remaster_dir, a.remaster_groups]}
+                     a.patch_plugins, a.item_models, a.remaster_dir, a.remaster_groups]}
 
 
 def _forget_summaries(order, run) -> None:

@@ -311,6 +311,7 @@ _REQUIREMENTS = {
 
     'speedtrees': [
         lambda: _native_missing('_nifcore_native', 'Writing the generated flora NIFs'),
+        lambda: _native_missing('_speedtree_native', 'Generating the trees'),
         lambda: _pip('numpy', 'numpy', 'Branch and leaf geometry generation'),
         lambda: _pip('scipy', 'scipy', 'Tree collision hull generation'),
     ],

@@ -282,7 +282,7 @@ picks the Morrowind export mode, so an agent can build Arktwend in authored mode
 and Tamriel Rebuilt in Morroblivion mode back to back without touching the
 saved setting; `--item-models original|remaster` picks Oblivion's and Nehrim's item
 models ([remaster](../commentary/asset_convert_remaster.md#step)), `--remaster-groups weapons plants ...` which groups of them; `--redguard-models vanilla|overhaul` picks Redguard's models
-([what it does](../commentary/assets_redguard_visual_overhaul.md#choosing)); `--no-engine-branches` forces the Python SpeedTree generator;
+([what it does](../commentary/assets_redguard_visual_overhaul.md#choosing));
 `--keep-loose` keeps the loose copies of packed files after the Pack step
 (saved: `"deleteLooseAfterPack": false`; see
 [archive-only output](../commentary/asset_convert_bsa.md#archive-only-output)).
@@ -659,7 +659,7 @@ TESConversion/
     skyrim_assets.py      # vanilla asset fetch (cache / BSA auto-extract)
     sse_nif.py            # SSE NIF read -> LE graph bridge
     bsa_extract.py bsa_pack.py asset_pipeline.py
-    spt_parser.py spt_generator.py spt_converter.py   # SpeedTree
+    speedtree/            # SpeedTree (.spt) -> NIF, on native/src/speedtree/
 
   native/                 # C++ extensions (grow.cpp -> _navgrow_native)
   tes_runtime/            # the shipped SKSE plugins, one folder each (tes, creature, fallout,

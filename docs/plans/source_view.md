@@ -200,17 +200,15 @@ to a subprocess or native exe.
 |---|---|---|
 | A, enumerate | 23 | `nif_batch`, `_copy_tree`, `spt_converter`, `audio_converter`, `music_convert`, `creature_pipeline`, `furniture_markers`, `say_durations`, GUI `eta.py`/`config.py` |
 | B, named lookup | 32 | `shaders.resolve_source_texture`, `morroblivion_hybrid`, `hair_plan`, `book_inam`, `npc_face_morrowind`, `weather_effect`, `collision_extract.scan_door_axes`, `note_falloutnv` |
-| C, real file needed | 5 | `spt_engine_dump.exe` (`.spt`), ffmpeg/xWMAEncode/lip generator on sound, voice and music |
+| C, real file needed | 4 | ffmpeg/xWMAEncode/lip generator on sound, voice and music |
 
-The only native code that opens a source asset is `spt_engine_dump.cpp`.
-`nifgeom`, `navgrow` and the launcher open no mesh or texture path.
+No native code opens a source asset.
 
 **Writes into the extracted trees outside the extract stage** (each needs a new
 home before the trees can go):
 
 - `creature_split_morrowind.split_creatures`: writes split skeletons, bodies
   and `.kf` into the source mesh tree, and runs `rmtree` there.
-- `spt_engine_geom`: dump cache in `trees/spt_engine_dumps/`.
 - `morrowind_patch._extract_one`, `_stage_bark_voices`, `_copy_gap_sounds`:
   stage the compatibility patch's assets.
 - `hand_pairs.split_models`: writes split halves into the patch's meshes.
@@ -398,8 +396,6 @@ Docs: `docs/reference/pipeline.md` (export layout, extract stage),
   had gone stale: 201 of its 375 files no longer matched the installed archives. The humanoid-graph
   work folders that lived inside it are now `export/humanoid_graph*/`.
 - **Referenced sounds** another archive of the Data folder holds (`referenced_sounds`) are pointers too.
-- **Caches keyed by a source path** sit beside the source folders, never inside one (the next export
-  wipes those): the SpeedTree engine dumps are `<asset root>/spt_engine_dumps/<tree folder>/`.
 
 ### <a id="ledger"></a>Output holds only the mod; its bookkeeping is in export
 

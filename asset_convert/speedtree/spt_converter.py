@@ -1,13 +1,12 @@
 r"""SpeedTree (.spt) -> Skyrim NIF converter.
 
-Real procedural conversion: parses the SpeedTree CAD 4.x parameter file
-(asset_convert.speedtree.spt_parser), generates baked tree geometry from those
-parameters (asset_convert.speedtree.spt_generator), and writes a Skyrim NIF using the
-vanilla flora structure:
+Parses the SpeedTree CAD 4.x parameter file (spt_parser), generates the tree
+the source game shows (spt_geometry, on the native SpeedTree generator) and
+writes a Skyrim NIF using the vanilla flora structure:
 
     BSLeafAnimNode "<name>"  flags=14
       BSXFlags = 130 (0x82)
-      bhkCollisionObject -> bhkRigidBody -> bhkCapsuleShape (trunk, wood)
+      bhkCollisionObject -> bhkRigidBody -> bhkCompressedMeshShape (wood)
       NiTriShape "<name>:Bark"     bark diffuse+normal, vertex colors
       NiTriShape "<name>:Leaves*"  composite leaf texture, alpha test,
                                    double-sided, SLSF2 Tree Anim,
@@ -31,7 +30,6 @@ Usage (CLI):
 from asset_convert.game_paths import current_namespace, set_namespace
 import io
 import re
-import sys
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
@@ -40,12 +38,13 @@ import numpy as np
 from core.worker_budget import worker_count
 
 from asset_convert.speedtree.spt_parser import parse_spt, SptTree
-from asset_convert.speedtree.spt_generator import build_tree, TreeGeometry
+from asset_convert.speedtree.spt_geometry import build_tree, TreeGeometry
+from asset_convert.speedtree.spt_leaves import COMPOSITE
 from asset_convert.speedtree.spt_solid import drop_collision, is_solid
+from asset_convert.collision.cms_builder import build_cms_collision
 from asset_convert.collision.collision_extract import read_nif_data
 from asset_convert.collision.mesh_scan_fragments import close_fragments, set_fragment_dir
 from asset_convert.nif.mesh_scan_emit import record_scan_entry
-from asset_convert.collision.collision_material import set_havok_material
 from asset_convert.nif.nif_flags import BSX_FLAGS_STATIC
 from asset_convert.sources import source_files
 from output_layout import assets_for
@@ -239,58 +238,18 @@ def make_shape(name: bytes, verts, norms, uvs, colors, tris,
     return ts
 
 
-def _capsule_shape(capsule):
-    """Fallback trunk capsule.  capsule = (p0, p1, radius) world units."""
-    p0, p1, r = capsule
-    r_h = max(float(r) * _GAME_TO_HAVOK, 0.02)
-    a = np.asarray(p0, float) * _GAME_TO_HAVOK
-    b = np.asarray(p1, float) * _GAME_TO_HAVOK
-    # inset endpoints by the radius so hemisphere caps stay inside the trunk
-    axis = b - a
-    ln = float(np.linalg.norm(axis))
-    if ln > 2.0 * r_h:
-        axis /= ln
-        a = a + axis * r_h
-        b = b - axis * r_h
-    cap = NifFormat.bhkCapsuleShape()
-    cap.radius = r_h
-    cap.radius_1 = r_h
-    cap.radius_2 = r_h
-    cap.first_point.x, cap.first_point.y, cap.first_point.z = map(float, a)
-    cap.second_point.x, cap.second_point.y, cap.second_point.z = map(float, b)
-    set_havok_material(cap.material, _SKY_MAT_WOOD)
-    return cap
-
-
 def _make_collision(root, geo: TreeGeometry):
-    """Exact trunk/thick-limb mesh collision.
-
-    Builds bhkMoppBvTreeShape -> bhkCompressedMeshShape from the generated
-    tube triangles through the real Havok bridge (cms_builder), so collision
-    matches the rendered trunk exactly — the vanilla Gildergreen pattern
-    (wrtempletree01.nif: BSLeafAnimNode root + plain identity static body +
-    CMS).  Falls back to a trunk capsule if the bridge fails.
-    """
-    from asset_convert.collision.cms_builder import build_cms_collision
-
-    shape = None
-    tris_hu = []
-    for verts, tris in zip(geo.collision_verts, geo.collision_tris):
+    """The trunk's and thick branches' own triangles as a static wood body, or None for a tree that is not solid."""
+    tris = []
+    for verts, faces in zip(geo.collision_verts, geo.collision_tris):
         v = np.asarray(verts, float) * _GAME_TO_HAVOK
-        for a, b, c in tris:
-            tris_hu.append((tuple(v[a]), tuple(v[b]), tuple(v[c])))
-    if tris_hu:
-        try:
-            mopp = build_cms_collision(tris_hu, [_SKY_MAT_WOOD] * len(tris_hu), NifFormat)
-        except Exception:
-            mopp = None
-        if mopp is not None:
-            mopp.shape.target = root
-            shape = mopp
+        tris += [(tuple(v[a]), tuple(v[b]), tuple(v[c])) for a, b, c in faces]
+    if not tris:
+        return None
+    shape = build_cms_collision(tris, [_SKY_MAT_WOOD] * len(tris), NifFormat)
     if shape is None:
-        if geo.trunk_capsule is None:
-            return None
-        shape = _capsule_shape(geo.trunk_capsule)
+        return None
+    shape.shape.target = root
 
     rb = NifFormat.bhkRigidBody()
     rb.shape = shape
@@ -354,7 +313,7 @@ def build_tree_nif(geo: TreeGeometry, name: str,
                           geo.bark_colors, geo.bark_tris,
                           bark_tex, bark_norm)]
     for gi, g in enumerate(geo.leaf_groups):
-        if g['texture'] == '__composite__':
+        if g['texture'] == COMPOSITE:
             tex = leaf_tex
         else:
             # Per-map group: the SPT names the artist's .tga, which is not
@@ -443,28 +402,10 @@ def _resolve_leaf_tex(tree: SptTree, icon: str, tex_idx: dict) -> str:
 
 def convert_one(spt_path: Path, out_path: Path, icon: str = '',
                 seed: int | None = None, tex_idx: dict | None = None,
-                name: str | None = None, use_engine: bool = True) -> bool:
-    """Convert one .spt (one TREE-record variant) to a NIF file.
-
-    `use_engine` (ON by default) takes branch geometry from Oblivion's own
-    SpeedTree code via `asset_convert/speedtree/spt_engine_geom.py`.  It needs a
-    configured Oblivion.exe and the committed native harness; when either is
-    missing -- or the dump fails for this tree -- `spt_generator.build_tree`
-    runs instead, unchanged, which needs no executable.  Pass False to force
-    that fallback everywhere.
-    """
+                name: str | None = None) -> bool:
+    """Convert one .spt (one TREE-record variant) to a NIF file; without a `seed`, with the .spt's own."""
     tree = parse_spt(spt_path)
-    geo = None
-    if use_engine:
-        try:
-            from asset_convert.speedtree.spt_engine_geom import build_tree_engine
-            geo = build_tree_engine(tree, spt_path, seed=seed)
-        except Exception as e:
-            print(f'  [spt] engine path unavailable for {spt_path.name}: {e}'
-                  f' -- using the generator', flush=True)
-            geo = None
-    if geo is None:
-        geo = build_tree(tree, seed=seed)
+    geo = build_tree(tree, seed)
     if not is_solid(spt_path, geo.clear_trunk):
         drop_collision(geo)
 
@@ -486,14 +427,13 @@ def convert_one(spt_path: Path, out_path: Path, icon: str = '',
 def _convert_job(args):
     """Module-level worker for ProcessPoolExecutor (must be picklable).
 
-    args = (spt_path_str, out_path_str, icon, seed, tex_idx, out_name,
-            use_engine).
+    args = (spt_path_str, out_path_str, icon, seed, tex_idx, out_name).
     Returns (out_name, ok, error_message_or_None).
     """
-    spt_path, out_path, icon, seed, tex_idx, out_name, use_engine = args
+    spt_path, out_path, icon, seed, tex_idx, out_name = args
     try:
         convert_one(Path(spt_path), Path(out_path), icon=icon, seed=seed,
-                    tex_idx=tex_idx, name=out_name, use_engine=use_engine)
+                    tex_idx=tex_idx, name=out_name)
         record_scan_entry(read_nif_data(Path(out_path).read_bytes()), '/'.join(Path(out_path).parts[-3:]))
         return (out_name, True, None)
     except Exception as e:
@@ -539,7 +479,7 @@ def _tree_tex_index(export_dir: Path, master_tree_dirs) -> dict:
     return tex_idx
 
 
-def _tree_jobs(spt_files, manifest: dict, dst_dir: Path, tex_idx: dict, use_engine: bool) -> list:
+def _tree_jobs(spt_files, manifest: dict, dst_dir: Path, tex_idx: dict) -> list:
     """One picklable `_convert_job` tuple per TREE record (or per unreferenced .spt)."""
     jobs = []
     for p in spt_files:
@@ -547,7 +487,7 @@ def _tree_jobs(spt_files, manifest: dict, dst_dir: Path, tex_idx: dict, use_engi
         named = [(edid.lower(), icon, seed) for edid, icon, seed in entries if edid]
         if not entries:
             named = [(p.stem.lower(), '', None)]
-        jobs += [(str(p), str(dst_dir / (name + '.nif')), icon, seed, tex_idx, name, use_engine)
+        jobs += [(str(p), str(dst_dir / (name + '.nif')), icon, seed, tex_idx, name)
                  for name, icon, seed in named]
     return jobs
 
@@ -582,15 +522,14 @@ def convert_spt_directory(src_dir: Path, dst_dir: Path,
                           export_dir: Path | None = None,
                           workers: int | None = None,
                           master_tree_dirs=None,
-                          use_engine: bool = True,
                           manifest: dict | None = None,
                           scan_dir=None) -> dict:
     """Convert all .spt files under `src_dir` into NIFs in `dst_dir`, across processes.
 
     One <editorid>.nif per TREE record, plus one <sptstem>.nif per unreferenced SPT. `export_dir` (default:
     `src_dir`'s parent) holds TREE.txt and the textures; `manifest` replaces its TREE table. `master_tree_dirs`
-    are searched for .spt files it names but lacks. `use_engine`: see convert_one. `scan_dir` takes the new bounds
-    and collision for the import (`mesh_scan_fragments`).
+    are searched for .spt files it names but lacks. `scan_dir` takes the new bounds and collision for the import
+    (`mesh_scan_fragments`).
     """
     src_dir, dst_dir = Path(src_dir), Path(dst_dir)
     export_dir = Path(export_dir) if export_dir else src_dir.parent
@@ -603,7 +542,7 @@ def convert_spt_directory(src_dir: Path, dst_dir: Path,
         return {'ok': 0, 'fail': 0, 'skip': 0}
 
     tex_idx = _tree_tex_index(export_dir, master_tree_dirs)
-    jobs = _tree_jobs(spt_files, manifest, dst_dir, tex_idx, use_engine)
+    jobs = _tree_jobs(spt_files, manifest, dst_dir, tex_idx)
     workers = max(1, min(workers if workers and workers > 0 else _WORKER_COUNT, len(jobs)))
     n_records = sum(1 for j in jobs if j[3] is not None)
     print(f'  [SPT] {len(spt_files)} SPT files, {len(jobs)} tree variants '
@@ -629,16 +568,10 @@ if __name__ == '__main__':
                         help='Export dir with TREE.txt/textures (default: parent of src_dir)')
     parser.add_argument('--workers', type=int, default=None,
                         help=f'Parallel worker processes (default: {_WORKER_COUNT})')
-    parser.add_argument('--no-engine-branches', action='store_true',
-                        help='Force the pure-Python generator. Engine branches '
-                             '(from the game\'s own SpeedTree code) are the '
-                             'DEFAULT and already fall back to Python per tree '
-                             'when no Oblivion.exe is configured or the '
-                             'native/dist harness is missing.')
     args = parser.parse_args()
 
     counts = convert_spt_directory(
         Path(args.src_dir), Path(args.dst_dir),
         export_dir=Path(args.export_dir) if args.export_dir else None,
-        workers=args.workers, use_engine=not args.no_engine_branches)
+        workers=args.workers)
     raise SystemExit(0 if counts['fail'] == 0 else 1)

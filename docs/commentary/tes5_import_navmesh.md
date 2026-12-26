@@ -2591,7 +2591,7 @@ A user with loose overrides rebuilds only the cells that place them.
 
 Speedtrees read loose files too (a Vortex mod deploys two `Trees\*.SPT` and 47 tree textures), so when
 any `trees\` or `textures\trees\` file is loose, `prepare` also converts every speedtree from the
-archives into the overlay ([dump cache](asset_convert_speedtree.md#dump-cache-keyed-by-bytes)).
+archives into the overlay.
 
 <a id="published-cache-not-reproducible"></a>**What the 0.696 cache could not be matched in**
 (measured 2026-12-14, vanilla build vs the published zip): Oblivion 28,081 same / 638 differ, Nehrim

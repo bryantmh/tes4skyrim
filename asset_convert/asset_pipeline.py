@@ -16,6 +16,7 @@ Three separate callable steps:
       Convert sound files from extracted BSA into XWM and move into output_dir/<source_name>/sound/tes4/.
       Assumes prepare_sources has already been run."""
 import os
+import shutil
 import tempfile
 from pathlib import Path
 
@@ -33,7 +34,6 @@ from asset_convert.collision import mesh_scan_fragments
 from asset_convert.nif import magic_art, nif_batch
 from asset_convert.nif.shaders import master_texture_roots
 from asset_convert.speedtree import spt_converter
-from asset_convert.speedtree.spt_engine_geom import engine_available
 from asset_convert.texture import texture_prune
 from asset_convert.character.morrowind_armor import assemble_armor
 from asset_convert.character import wearable_plan
@@ -444,13 +444,15 @@ def _master_tree_dirs(extract_dir, rec_dirs: list, own_trees: Path) -> list:
     return [d for d in dict.fromkeys(dirs) if source_files.is_dir(d) and d != own_trees]
 
 
-def convert_speedtrees(source_file, extract_dir='export', output_dir='output',
-                       use_engine=True):
+#: Folder of an older version's cached tree geometry, beside a mod's `trees/`; deleted when its trees convert.
+OLD_TREE_DUMPS = 'spt_engine_dumps'
+
+
+def convert_speedtrees(source_file, extract_dir='export', output_dir='output'):
     """Convert the mod's SpeedTree `.spt` files into NIFs under `<output>/meshes/<ns>/speedtrees`.
 
     The TREE records of every exported member of the mod together pick the NIFs, so any member writes the
-    same set, and the stage is skipped while its stamp is current. `use_engine` (ON by default) takes
-    branches from Oblivion's own SpeedTree code, falling back per tree to the Python generator.
+    same set, and the stage is skipped while its stamp is current.
     See: docs/commentary/asset_convert_stage_stamps.md#speedtrees-one-set-per-mod
     """
     extract_dir, output_dir = Path(extract_dir), Path(output_dir)
@@ -463,16 +465,15 @@ def convert_speedtrees(source_file, extract_dir='export', output_dir='output',
         return spt_stats
     rec_dir = record_dir(extract_dir, source_name)
     ns = activate_namespace(rec_dir)
-    engine = engine_available() if use_engine else False
-    stamp = _chain_stamp('speedtrees:' + ns, spt_src.parent, {'engine': engine}, ('trees', 'textures'))
+    stamp = _chain_stamp('speedtrees:' + ns, spt_src.parent, {}, ('trees', 'textures'))
     if not _claim_shared(plugin_dir, stamp):
         print("  The mod's converted SpeedTrees are current: skipped")
         return spt_stats
+    shutil.rmtree(spt_src.parent / OLD_TREE_DUMPS, ignore_errors=True)
     rec_dirs = [record_dir(extract_dir, m) for m in _exported_members(extract_dir, source_name)]
     spt_stats['spt_conversion'] = counts = spt_converter.convert_spt_directory(
         spt_src, plugin_dir / 'meshes' / ns / 'speedtrees', export_dir=rec_dir,
         master_tree_dirs=_master_tree_dirs(extract_dir, rec_dirs, spt_src),
-        use_engine=use_engine,
         manifest=spt_converter.merge_tree_manifests(map(spt_converter.load_tree_manifest, rec_dirs)),
         scan_dir=spt_src.parent)
     if counts['fail'] == 0:

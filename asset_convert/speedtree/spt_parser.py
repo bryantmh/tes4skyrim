@@ -1,354 +1,284 @@
-"""SpeedTree .spt binary parser (Oblivion / SpeedTreeCAD 4.x, "__IdvSpt_02_").
+"""SpeedTree .spt parser (Oblivion to New Vegas, SpeedTreeCAD 4.x, "__IdvSpt_02_").
 
-Complete structured parse of the .spt section stream, following the
-reverse-engineered format documentation in references/spttools-master/FORMAT
-(GPL, Juhana Sadeharju 2006-2008).  Every section is consumed; parsing is
-strict — an unknown section id raises, so format drift is caught immediately.
+The file is a flat stream of <int32 section id> <payload>. Every section is consumed and an unknown id raises.
+The section ids are documented in references/spttools-master/FORMAT.
 
-The file is a flat stream of  <int32 section_id> <payload>  chunks.  Shape
-curves are stored as ASCII "BezierSpline" strings:
+Usage:
+    python -m asset_convert.speedtree.spt_parser <spt_or_dir>... [--survey]
 
-    BezierSpline <lo> <hi> <variance>
-    {
-        <num_points>
-        <x y tan_u tan_v tan_weight>      # per control point
-    }
-
-The curve maps x in [0,1] (position along the parent stem) to y in [0,1],
-then the output value = lo + y*(hi-lo).  Constant parameters have lo == hi.
-
-Level layout (section 1014 gives the count, typically 4):
-    level 0            = trunk
-    levels 1..n-2      = branch levels
-    level n-1          = leaves
-Generation params for level N+1 children (first/last/frequency) are stored in
-level N's 6010..6012 slots.
+See: docs/commentary/asset_convert_speedtree.md#spt-sections
 """
-
 from __future__ import annotations
 
+import argparse
 import struct
+from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
 
-import numpy as np
-
 from asset_convert.sources import source_files
-
-
-# ---------------------------------------------------------------------------
-# Bezier spline
-# ---------------------------------------------------------------------------
-
-@dataclass
-class BezierSpline:
-    lo: float = 0.0
-    hi: float = 0.0
-    variance: float = 0.0
-    points: list = field(default_factory=list)   # (x, y, u, v, w)
-    _samples: np.ndarray | None = None
-
-    @classmethod
-    def parse(cls, text: str) -> 'BezierSpline':
-        toks = text.replace('{', ' ').replace('}', ' ').split()
-        assert toks[0] == 'BezierSpline', f'bad spline header: {text[:40]!r}'
-        lo, hi, var = (float(t) for t in toks[1:4])
-        n = int(toks[4])
-        vals = [float(t) for t in toks[5:5 + n * 5]]
-        pts = [tuple(vals[i * 5:i * 5 + 5]) for i in range(n)]
-        return cls(lo, hi, var, pts)
-
-    def _sample_curve(self) -> np.ndarray:
-        """Sample the y(x) curve as a (2, N) array for interpolation."""
-        if self._samples is not None:
-            return self._samples
-        pts = self.points
-        if len(pts) < 2:
-            xs = np.array([0.0, 1.0])
-            ys = np.array([pts[0][1] if pts else 1.0] * 2)
-            self._samples = np.vstack([xs, ys])
-            return self._samples
-        seg_x, seg_y = [], []
-        for i in range(len(pts) - 1):
-            x0, y0, u0, v0, w0 = pts[i]
-            x1, y1, u1, v1, w1 = pts[i + 1]
-            p0 = np.array([x0, y0])
-            p3 = np.array([x1, y1])
-            c0 = p0 + np.array([u0, v0]) * w0
-            c1 = p3 - np.array([u1, v1]) * w1
-            t = np.linspace(0.0, 1.0, 24)[:, None]
-            b = ((1 - t) ** 3 * p0 + 3 * (1 - t) ** 2 * t * c0
-                 + 3 * (1 - t) * t ** 2 * c1 + t ** 3 * p3)
-            seg_x.append(b[:, 0])
-            seg_y.append(b[:, 1])
-        xs = np.concatenate(seg_x)
-        ys = np.concatenate(seg_y)
-        # x must be ascending for np.interp; enforce monotonicity
-        order = np.argsort(xs, kind='stable')
-        self._samples = np.vstack([xs[order], ys[order]])
-        return self._samples
-
-    def eval(self, x) -> np.ndarray | float:
-        """Value at position x in [0,1]: lo + curve_y(x) * (hi - lo)."""
-        if self.lo == self.hi:
-            if np.isscalar(x):
-                return self.lo
-            return np.full(np.shape(x), self.lo)
-        s = self._sample_curve()
-        y = np.interp(x, s[0], s[1])
-        return self.lo + y * (self.hi - self.lo)
-
-    def eval_var(self, x, rng: np.random.Generator):
-        """eval() plus the stored per-instance random variance.
-
-        Variance is a spread MAGNITUDE, so its sign carries no meaning -- the
-        same convention the flare code uses (abs() on *_var).  A handful of
-        authored trees store it negative (reddeliciousappletree level 3 stores
-        -0.007), which would otherwise make the range low > high.
-        """
-        v = self.eval(x)
-        var = abs(self.variance)
-        if var:
-            v = v + rng.uniform(-var, var, np.shape(v) or None)
-        return v
-
 
 # ---------------------------------------------------------------------------
 # Structures
 # ---------------------------------------------------------------------------
 
 @dataclass
+class BezierSpline:
+    """A curve y(x) over [0, 1] through `points` (x, y, tangent x, tangent y, tangent length), scaled to [lo, hi]."""
+
+    lo: float = 0.0
+    hi: float = 0.0
+    variance: float = 0.0
+    points: list = field(default_factory=list)
+
+    @classmethod
+    def parse(cls, text: str) -> BezierSpline:
+        """The curve in "BezierSpline lo hi variance { count points }"."""
+        words = text.replace('{', ' ').replace('}', ' ').split()
+        if words[0] != 'BezierSpline':
+            raise SptParseError(f'bad spline header: {text[:40]!r}')
+        values = [float(w) for w in words[5:5 + int(words[4]) * 5]]
+        return cls(*map(float, words[1:4]), [tuple(values[i:i + 5]) for i in range(0, len(values), 5)])
+
+
+@dataclass
 class LevelParams:
-    """Shape parameters for one tree level (trunk / branch level / leaves)."""
-    disturbance: BezierSpline = None    # 6000  profile over own length
-    gravity: BezierSpline = None        # 6001  over parent position
-    flexibility: BezierSpline = None    # 6002
-    flex_profile: BezierSpline = None   # 6003
-    length: BezierSpline = None         # 6004  (leaves: placement distance)
-    radius: BezierSpline = None         # 6005
-    radius_profile: BezierSpline = None  # 6006  profile over own length
-    start_angle: BezierSpline = None    # 6007
-    gravity_profile: BezierSpline = None  # 6017 profile over own length
-    cross_segments: int = 3             # 6008
-    length_segments: int = 3            # 6009
-    child_first: float = 0.0            # 6010  next level generation window
-    child_last: float = 1.0             # 6011
-    child_freq: float = 0.0             # 6012
-    u_tile: float = 1.0                 # 6013
-    v_tile: float = 1.0                 # 6014
-    u_abs: int = 0                      # 6015
-    v_abs: int = 0                      # 6016
-    # 15002/15003
+    """Shape parameters of one level: trunk, branches or leaves."""
+
+    disturbance: BezierSpline = None
+    gravity: BezierSpline = None
+    flexibility: BezierSpline = None
+    flex_profile: BezierSpline = None
+    length: BezierSpline = None
+    radius: BezierSpline = None
+    radius_profile: BezierSpline = None
+    start_angle: BezierSpline = None
+    gravity_profile: BezierSpline = None
+    cross_segments: int = 3
+    length_segments: int = 3
+    child_first: float = 0.0
+    child_last: float = 1.0
+    child_freq: float = 0.0
+    u_tile: float = 1.0
+    v_tile: float = 1.0
+    u_abs: int = 0
+    v_abs: int = 0
     random_v_offset: int = 0
     twist: float = 0.0
-    # 16002..16012 flares
     seg_pack: float = 1.0
     flare_count: int = 0
     flare_balance: float = 1.0
-    flare_radial_infl: float = 0.0      # azimuthal influence, degrees
+    flare_radial_infl: float = 0.0
     flare_radial_infl_var: float = 0.0
     flare_radial_exp: float = 1.0
-    flare_radial_dist: float = 0.0      # extra radius, multiple of base radius
+    flare_radial_dist: float = 0.0
     flare_radial_dist_var: float = 0.0
-    flare_length_dist: float = 0.0      # fraction of stem length affected
+    flare_length_dist: float = 0.0
     flare_length_dist_var: float = 0.0
     flare_length_exp: float = 1.0
-    # 26000 roughness/fork/generation-profile group
-    rough_amount: float = 0.0           # 26004
-    seg_keep_length: float = 1.0        # 26005
-    seg_keep_cross: float = 1.0         # 26006
-    gen_dist: float = 0.0               # 26007
-    gen_depth: int = 0                  # 26008
-    fork_enabled: int = 0               # 26009
-    fork_bias: float = 0.0              # 26010
-    fork_angle: float = 0.0             # 26011
-    fork_limit: int = 0                 # 26012
-    cross_profile: BezierSpline = None  # 26013
-    normal_profile: BezierSpline = None  # 26014
-    rough_vert_freq: float = 0.0        # 26015
-    rough_horiz_freq: float = 0.0       # 26016
-    rough_amount_var: float = 0.0       # 26017
-    rough_profile: BezierSpline = None  # 26018
-    gen_profile: BezierSpline = None    # 26019 child frequency profile
-    seam_bias: BezierSpline = None      # 26020
-    gnarl: float = 0.0                  # 26021
-    gnarl_profile: BezierSpline = None  # 26022
-    rough_unison: int = 0               # 26023
+    rough_amount: float = 0.0
+    seg_keep_length: float = 1.0
+    seg_keep_cross: float = 1.0
+    gen_dist: float = 0.0
+    gen_depth: int = 0
+    fork_enabled: int = 0
+    fork_bias: float = 0.0
+    fork_angle: float = 0.0
+    fork_limit: int = 0
+    cross_profile: BezierSpline = None
+    normal_profile: BezierSpline = None
+    rough_vert_freq: float = 0.0
+    rough_horiz_freq: float = 0.0
+    rough_amount_var: float = 0.0
+    rough_profile: BezierSpline = None
+    gen_profile: BezierSpline = None
+    seam_bias: BezierSpline = None
+    gnarl: float = 0.0
+    gnarl_profile: BezierSpline = None
+    rough_unison: int = 0
 
 
 @dataclass
 class LeafMap:
-    blossom: int = 0                    # 4000
-    color: tuple = (1.0, 1.0, 1.0)      # 4001
-    orientation_var: float = 0.0        # 4002
-    texture: str = ''                   # 4003
-    origin: tuple = (0.5, 0.5, 0.0)     # 4004 pivot on the texture (u,v)
-    size: tuple = (0.1, 0.1, 0.0)       # 4005 fraction of tree Size
-    world_size: tuple = (0.0, 0.0, 0.0)  # 4006 pre-multiplied game units
-    unknown7: float = 1.0               # 4007
-    # from the 72000 section (parallel per-map groups)
-    use_mesh: int = 0                   # 72001
-    mesh_index: int = 0                 # 72003
-    hang: float = 0.0                   # 72005
-    rotate: float = 0.0                 # 72006
+    """One leaf texture; `size` is a share of the tree's, `world_size` the product the CAD tool stored."""
+
+    blossom: int = 0
+    color: tuple = (1.0, 1.0, 1.0)
+    orientation_var: float = 0.0
+    texture: str = ''
+    origin: tuple = (0.5, 0.5, 0.0)
+    size: tuple = (0.1, 0.1, 0.0)
+    world_size: tuple = (0.0, 0.0, 0.0)
+    unknown7: float = 1.0
+    use_mesh: int = 0
+    mesh_index: int = 0
+    hang: float = 0.0
+    rotate: float = 0.0
 
 
 @dataclass
 class FrondMap:
-    texture: str = ''                   # 14002
-    unknown3: float = 1.0               # 14003
-    size_factor: float = 1.0            # 14004
-    min_angle: float = 0.0              # 14005
-    max_angle: float = 0.0              # 14006
+    """One frond texture."""
+
+    texture: str = ''
+    unknown3: float = 1.0
+    size_factor: float = 1.0
+    min_angle: float = 0.0
+    max_angle: float = 0.0
 
 
 @dataclass
 class Collision:
-    kind: str = 'sphere'                # sphere | capsule | box
-    values: tuple = ()                  # sphere: x,y,z,r ; capsule: x,y,z,r,len ; box: 6 floats
-    angles: tuple = (0.0, 0.0, 0.0)     # 73004-73006 (capsules; order matches)
+    """A sphere (x, y, z, radius), capsule (x, y, z, radius, length) or box (6 floats)."""
+
+    kind: str = 'sphere'
+    values: tuple = ()
+    angles: tuple = (0.0, 0.0, 0.0)
 
 
 @dataclass
 class TexLayer:
-    """One texture layer's coordinate mapping (SPT 50002..50003).
+    """One texture layer's coordinate mapping; a tree stores seven per level and seven for the roots, or none."""
 
-    Newer SpeedTree CAD versions write a 50000 block holding, for every
-    level, seven of these -- one per texture layer (diffuse, normal, detail,
-    specular, ...).  The block covers trunk + branch levels + leaves + roots,
-    so the group count is always (num_levels + 1) * 7.  Layer 0 is diffuse and
-    carries the same authored values as the older per-level 6013-6016 /
-    15002 / 15003 sections; the remaining layers exist so a normal or detail
-    map can be tiled independently of the diffuse map.
-    """
-    u_tile: float = 1.0                 # 50004
-    v_tile: float = 1.0                 # 50005
-    u_abs: int = 0                      # 50006
-    v_abs: int = 0                      # 50007
-    twist: float = 0.0                  # 50008
-    random_v_offset: int = 0            # 50009
-    v_offset: float = 0.0               # 50010
-    clamp_u: int = 0                    # 50011
-    clamp_v: int = 0                    # 50012
-    left: float = 0.0                   # 50013
-    right: float = 1.0                  # 50014
-    bottom: float = 0.0                 # 50015
-    top: float = 1.0                    # 50016
-    u_offset: float = 0.0               # 50017
-    sync_to_diffuse: int = 1            # 50018
+    u_tile: float = 1.0
+    v_tile: float = 1.0
+    u_abs: int = 0
+    v_abs: int = 0
+    twist: float = 0.0
+    random_v_offset: int = 0
+    v_offset: float = 0.0
+    clamp_u: int = 0
+    clamp_v: int = 0
+    left: float = 0.0
+    right: float = 1.0
+    bottom: float = 0.0
+    top: float = 1.0
+    u_offset: float = 0.0
+    sync_to_diffuse: int = 1
+
+
+@dataclass
+class LeafMesh:
+    """One mesh leaf: `tris` is a flat list of vertex indices."""
+
+    name: str = ''
+    verts: list = field(default_factory=list)
+    uvs: list = field(default_factory=list)
+    tris: list = field(default_factory=list)
 
 
 @dataclass
 class SptTree:
+    """Everything a .spt stores; `levels` runs from the trunk to the leaves."""
+
     path: str = ''
     version: str = ''
-    bark_texture: str = ''              # 2000
-    seed: int = 0                       # 2005
-    size: float = 100.0                 # 2006 (game units)
-    size_variance: float = 0.0          # 2007
-    orientation_angle: float = 0.0      # 74002
-    num_levels: int = 0                 # 1014
-    levels: list = field(default_factory=list)          # LevelParams
-    roots_level: LevelParams | None = None               # 40000 section
-    roots_depth: int = 0                # 40002
-    roots_first: float = 0.0            # 40003
-    roots_last: float = 1.0             # 40004
-    roots_freq: float = 0.0             # 40005
-    leaf_maps: list = field(default_factory=list)        # LeafMap
-    frond_maps: list = field(default_factory=list)       # FrondMap
-    fronds_enabled: int = 0             # 13007
-    fronds_level: int = 0               # 13002
-    fronds_num_blades: int = 1          # 13004
-    fronds_extruded: int = 0            # 13003
-    collisions: list = field(default_factory=list)       # Collision
-    floor_enabled: int = 0              # 27002
-    floor_value: float = 0.0            # 27003
-    floor_level: int = 0                # 27004
-    floor_exponent: float = 1.0         # 27005
-    floor_bias: float = 0.0             # 27006 (stored as 1.0 - bias)
-    composite_map: str = ''             # 20002
-    leaf_quads: list = field(default_factory=list)       # 10002: per-leaf-map UV quad (8 floats)
-    billboard_quads: list = field(default_factory=list)  # 10003
-    frond_quads: list = field(default_factory=list)      # 10004
-    leaf_blossom_distance: float = 0.0  # 3000 min position along branch (0..1)
-    leaf_blossom_depth: int = 0         # 3001
-    leaf_blossom_weight: float = 0.0    # 3002 fraction of leaves that blossom
-    leaf_placement_tolerance: float = 0.0  # 3007
-    leaf_collision: int = 0             # 3008: 0 none, 1 branch, 2 tree
-    leaf_rock: float = 0.0              # 21000
-    leaf_rustle: float = 0.0            # 21001
-    wind_level: int = 0                 # 11002
-    first_visible_level: int = 0        # 29002
-    flare_seed: int = 1                 # 16013
-    branch_material: tuple = ()         # 8003 (13 floats)
-    leaf_material: tuple = ()           # 8005
-    leaf_meshes: list = field(default_factory=list)      # (name, verts, tris)
-    # 50000 block: flat list of TexLayer, 7 per level, ordered
-    # trunk..branches..leaves then roots.  Empty on trees authored by
-    # older CAD versions, which omit the block entirely.
-    tex_layers: list = field(default_factory=list)       # TexLayer
+    bark_texture: str = ''
+    seed: int = 0
+    size: float = 100.0
+    size_variance: float = 0.0
+    orientation_angle: float = 0.0
+    num_levels: int = 0
+    levels: list = field(default_factory=list)
+    roots_level: LevelParams | None = None
+    roots_depth: int = 0
+    roots_first: float = 0.0
+    roots_last: float = 1.0
+    roots_freq: float = 0.0
+    leaf_maps: list = field(default_factory=list)
+    frond_maps: list = field(default_factory=list)
+    fronds_enabled: int = 0
+    fronds_level: int = 0
+    fronds_num_blades: int = 1
+    fronds_extruded: int = 0
+    collisions: list = field(default_factory=list)
+    floor_enabled: int = 0
+    floor_value: float = 0.0
+    floor_level: int = 0
+    floor_exponent: float = 1.0
+    floor_bias: float = 0.0
+    composite_map: str = ''
+    leaf_quads: list = field(default_factory=list)
+    billboard_quads: list = field(default_factory=list)
+    frond_quads: list = field(default_factory=list)
+    leaf_blossom_distance: float = 0.0
+    leaf_blossom_depth: int = 0
+    leaf_blossom_weight: float = 0.0
+    leaf_placement_tolerance: float = 0.0
+    leaf_collision: int = 0
+    leaf_rock: float = 0.0
+    leaf_rustle: float = 0.0
+    wind_level: int = 0
+    first_visible_level: int = 0
+    flare_seed: int = 444
+    lod_levels: int = 6
+    lod_max_volume: float = 1.0
+    lod_fuzziness: float = 0.0
+    lod_large_branch: float = 0.05
+    branch_material: tuple = ()
+    leaf_material: tuple = ()
+    leaf_meshes: list = field(default_factory=list)
+
+
+    tex_layers: list = field(default_factory=list)
 
 
 # ---------------------------------------------------------------------------
-# Parser
+# Sections: ids, attributes and value patterns
 # ---------------------------------------------------------------------------
 
+#: Section ids without a payload that change nothing.
 _MARKERS = {
-    1001, 1002, 1003, 1004, 1005, 1008, 1009, 1010, 1011, 1012, 1015,
-    7001, 8000, 8001, 9000, 9001, 9005, 9006, 10000, 10001, 11000, 11001,
+    1001, 1002, 1003, 1004, 1005, 1008, 1009, 1010, 1011, 1012, 1015, 1016,
+    7000, 7001, 8000, 8001, 9000, 9001, 9005, 9006, 10000, 10001, 11000, 11001,
     12000, 12001, 13000, 13001, 14001, 15000, 15001, 16000, 16001,
     18000, 18001, 19000, 19001, 20000, 20001, 25000, 25001,
     26000, 26001, 27000, 27001, 28000, 28001, 29000, 29001, 30000, 30001,
-    40000, 40001, 40006, 40007, 40008, 50000, 50001,
+    26002, 26003, 40006, 40007, 40008, 50000, 50001, 50003,
     60000, 60001, 60002, 60003, 60004, 60005, 60009,
     70000, 70001,
-    71000, 71005, 71011, 71014, 71015, 72000, 72004, 73000, 73001, 73003,
+    71000, 71005, 71011, 71014, 71015, 72000, 72004, 73000, 73001, 73002,
     74000, 74001, 75000, 75001,
 }
 
-# sections consumed generically: value pattern per section id
+#: Payloads read and dropped, one letter per value: float, int, byte, string.
 _PATTERNS = {
+    1006: 'i', 71001: 'i', 71004: 'i', 71007: 'fff', 71008: 'fff', 71009: 'fff', 71012: 'i',
     2001: 'f', 2002: 'b', 2003: 'f', 2004: 'i',
-    3000: 'f', 3001: 'i', 3002: 'f', 3003: 'b', 3004: 'f', 3005: 'f',
-    3006: 'b', 3007: 'f', 3008: 'i', 3009: 'b', 3010: 'f',
+    3003: 'b', 3004: 'f', 3005: 'f',
+    3006: 'b', 3009: 'b', 3010: 'f',
     5000: 'fff', 5001: 'fff', 5002: 'fff', 5003: 'fff', 5004: 'fff',
     5005: 'f', 5006: 'b',
-    8002: 'i', 8003: 'f' * 13, 8004: 'i', 8005: 'f' * 13, 8006: 'f',
+    8002: 'i', 8004: 'i', 8006: 'f',
     8007: 'i', 8008: 'i', 8009: 'f' * 13,
-    9002: 'i', 9003: 'f', 9004: 'f', 9007: 'i', 9008: 'f', 9009: 'f',
-    9010: 'f', 9011: 'i', 9012: 'f', 9013: 'f', 9014: 'f',
-    11002: 'i',
+    9002: 'i', 9003: 'f', 9004: 'f', 9008: 'f', 9009: 'f',
+    9010: 'f', 9011: 'i',
     13005: 's', 13006: 'i', 13008: 'i', 13009: 'i', 13010: 'f',
     13011: 'f', 13012: 'f', 13013: 'f',
     14007: 'i', 14008: 'i',
     16014: 'f',
     18002: 'fff', 18003: 'fff', 18004: 'fff', 18005: 's',
     19002: 'i',
-    20002: 's', 20003: 'b', 20004: 'b', 20005: 'f' * 8,
+    20003: 'b', 20004: 'b', 20005: 'f' * 8,
     22000: 'b', 23002: 'f', 23003: 'f',
     25002: 'f', 25003: 'i', 25004: 'i', 25005: 'i', 25006: 'i', 25007: 'b',
     28002: 'b', 28003: 'f', 28004: 'i',
     30002: 'f', 30003: 'f', 30004: 'f', 30005: 'f', 30006: 'f',
     30007: 'f', 30008: 'f', 30009: 'f',
-    50004: 'f', 50005: 'f', 50006: 'b', 50007: 'b', 50008: 'f', 50009: 'b',
-    50010: 'f', 50011: 'b', 50012: 'b', 50013: 'f', 50014: 'f',
-    50015: 'f', 50016: 'f', 50017: 'f', 50018: 'b',
     60006: 's', 60007: 'i', 60008: 'i',
     70002: 's', 70003: 's', 70004: 's', 70005: 's', 70006: 's',
     70007: 's', 70008: 's',
     75002: 'f', 75003: 'f', 75004: 'b', 75005: 'f',
 }
 
-# per-level sections (routed to the current LevelParams)
-_LEVEL_SPLINES = {6000: 'disturbance', 6001: 'gravity', 6002: 'flexibility',
-                  6003: 'flex_profile', 6004: 'length', 6005: 'radius',
-                  6006: 'radius_profile', 6007: 'start_angle',
-                  6017: 'gravity_profile'}
 _LEVEL_FIELDS = {6008: ('cross_segments', 'i'), 6009: ('length_segments', 'i'),
                  6010: ('child_first', 'f'), 6011: ('child_last', 'f'),
                  6012: ('child_freq', 'f'), 6013: ('u_tile', 'f'),
                  6014: ('v_tile', 'f'), 6015: ('u_abs', 'b'),
-                 6016: ('v_abs', 'b')}
+                 6016: ('v_abs', 'b'),
+                 6000: ('disturbance', 'S'), 6001: ('gravity', 'S'), 6002: ('flexibility', 'S'),
+                 6003: ('flex_profile', 'S'), 6004: ('length', 'S'), 6005: ('radius', 'S'),
+                 6006: ('radius_profile', 'S'), 6007: ('start_angle', 'S'), 6017: ('gravity_profile', 'S')}
 _FLARE_FIELDS = {16002: ('seg_pack', 'f'), 16003: ('flare_count', 'i'),
                  16004: ('flare_balance', 'f'),
                  16005: ('flare_radial_infl', 'f'),
@@ -377,7 +307,6 @@ _LEAF_FIELDS = {4000: ('blossom', 'b'), 4001: ('color', 'fff'),
 _FROND_FIELDS = {14002: ('texture', 's'), 14003: ('unknown3', 'f'),
                  14004: ('size_factor', 'f'), 14005: ('min_angle', 'f'),
                  14006: ('max_angle', 'f')}
-# 50004..50018, one texture layer (SPT FORMAT / spttools sptparser.c).
 _TEXLAYER_FIELDS = {50004: ('u_tile', 'f'), 50005: ('v_tile', 'f'),
                     50006: ('u_abs', 'b'), 50007: ('v_abs', 'b'),
                     50008: ('twist', 'f'), 50009: ('random_v_offset', 'b'),
@@ -388,421 +317,238 @@ _TEXLAYER_FIELDS = {50004: ('u_tile', 'f'), 50005: ('v_tile', 'f'),
                     50018: ('sync_to_diffuse', 'b')}
 _LEAFMESH_FIELDS = {72001: ('use_mesh', 'b'), 72003: ('mesh_index', 'i'),
                     72005: ('hang', 'f'), 72006: ('rotate', 'f')}
+_TREE_FIELDS = {1000: ('version', 's'), 1014: ('num_levels', 'i'), 2000: ('bark_texture', 's'), 2005: ('seed', 'i'),
+                2006: ('size', 'f'), 2007: ('size_variance', 'f'), 3000: ('leaf_blossom_distance', 'f'),
+                3001: ('leaf_blossom_depth', 'i'), 3002: ('leaf_blossom_weight', 'f'),
+                3007: ('leaf_placement_tolerance', 'f'), 3008: ('leaf_collision', 'i'),
+                8003: ('branch_material', 'f' * 13), 8005: ('leaf_material', 'f' * 13),
+                9007: ('lod_levels', 'i'), 9012: ('lod_max_volume', 'f'), 9013: ('lod_fuzziness', 'f'),
+                9014: ('lod_large_branch', 'f'), 11002: ('wind_level', 'i'), 13002: ('fronds_level', 'i'),
+                13003: ('fronds_extruded', 'i'), 13004: ('fronds_num_blades', 'i'), 13007: ('fronds_enabled', 'b'),
+                16013: ('flare_seed', 'i'), 20002: ('composite_map', 's'), 21000: ('leaf_rock', 'f'),
+                21001: ('leaf_rustle', 'f'), 27002: ('floor_enabled', 'b'), 27003: ('floor_value', 'f'),
+                27004: ('floor_level', 'i'), 27005: ('floor_exponent', 'f'), 29002: ('first_visible_level', 'i'),
+                40002: ('roots_depth', 'i'), 40003: ('roots_first', 'f'), 40004: ('roots_last', 'f'),
+                40005: ('roots_freq', 'f'), 74002: ('orientation_angle', 'f')}
+_TWIST_FIELDS = {15002: ('random_v_offset', 'b'), 15003: ('twist', 'f')}
 
+#: Section id -> (owner, attribute, pattern) of every section that sets one attribute; see `_Sections.owner`.
+_FIELDS = {sid: (owner, *spec) for owner, table in (
+    ('tree', _TREE_FIELDS), ('level', _LEVEL_FIELDS), ('twist', _TWIST_FIELDS), ('flare', _FLARE_FIELDS),
+    ('rough', _ROUGH_FIELDS), ('leaf_maps', _LEAF_FIELDS), ('leaf_extra', _LEAFMESH_FIELDS),
+    ('frond_maps', _FROND_FIELDS), ('tex_layers', _TEXLAYER_FIELDS), ('leaf_meshes', {71003: ('name', 's')}),
+) for sid, spec in table.items()}
+
+#: Section id -> the group it moves to its next member: the fields of these groups come in level (or map) order.
+_NEXT_IN_GROUP = {7000: 'leaf_extra', 15002: 'twist', 16002: 'flare', 26002: 'rough'}
+#: Section id -> (tree list, class) of the sections that open a list entry.
+_NEW_ENTRY = {1007: ('leaf_maps', LeafMap), 14000: ('frond_maps', FrondMap), 50002: ('tex_layers', TexLayer),
+              71002: ('leaf_meshes', LeafMesh)}
+_COLLISIONS = {12002: ('sphere', 'ffff'), 12003: ('capsule', 'fffff'), 12004: ('box', 'ffffff')}
+_QUADS = {10002: 'leaf_quads', 10003: 'billboard_quads', 10004: 'frond_quads'}
+_MESH_ITEMS = {71006: ('verts', 'fff'), 71010: ('uvs', 'ff'), 71013: ('tris', 'i')}
+#: Struct codes of the patterns' letters; the rest are strings ('s') and splines ('S').
+_CODES = {'f': '<f', 'i': '<i', 'b': 'B'}
+
+
+# ---------------------------------------------------------------------------
+# Parser
+# ---------------------------------------------------------------------------
 
 class SptParseError(Exception):
-    pass
+    """A .spt that does not follow the format."""
+
+
+class _Sections:
+    """Reads one file's sections into `tree`."""
+
+    def __init__(self, path, data: bytes):
+        """Start at the head of `data`."""
+        self.tree = SptTree(path=str(path))
+        self.data, self.pos = data, 0
+        self.in_roots = False
+        self.level = None
+        self.at = Counter()
+
+    def one(self, letter: str):
+        """The next value of a pattern letter."""
+        if letter in _CODES:
+            value, = struct.unpack_from(_CODES[letter], self.data, self.pos)
+            self.pos += struct.calcsize(_CODES[letter])
+            return value
+        size = self.one('i')
+        if not 0 <= size <= 1 << 20:
+            raise SptParseError(f'bad string length {size} at {self.pos - 4}')
+        text = self.data[self.pos:self.pos + size].decode('latin-1').rstrip('\x00')
+        self.pos += size
+        return BezierSpline.parse(text) if letter == 'S' else text
+
+    def read(self, pattern: str):
+        """The next value, or the tuple of them when `pattern` has several letters."""
+        values = tuple(map(self.one, pattern))
+        return values if len(values) > 1 else values[0]
+
+    def level_owner(self, name: str) -> LevelParams | None:
+        """The level that takes a field of group `name`: the roots, the open level, or the group's next in turn."""
+        tree = self.tree
+        if self.in_roots:
+            tree.roots_level = tree.roots_level or LevelParams()
+            return tree.roots_level
+        if name == 'level':
+            if self.level is None:
+                self.level = LevelParams()
+                tree.levels.append(self.level)
+            return self.level
+        return tree.levels[self.at[name] - 1] if 0 < self.at[name] <= len(tree.levels) else None
+
+    def owner(self, name: str):
+        """The object that takes a field of group `name`, or None to drop it."""
+        if name == 'tree':
+            return self.tree
+        if name == 'leaf_extra':
+            index = self.at[name]
+            return self.tree.leaf_maps[index - 1] if 0 < index <= len(self.tree.leaf_maps) else None
+        entries = getattr(self.tree, name, None)
+        return self.level_owner(name) if entries is None else entries[-1]
+
+    def capsule_angle(self, sid: int) -> None:
+        """One angle of the current capsule; the 73000 groups follow the capsules' order."""
+        angle = self.read('f')
+        capsules = [c for c in self.tree.collisions if c.kind == 'capsule'][self.at['capsule']:]
+        if capsules:
+            angles = list(capsules[0].angles)
+            angles[sid - 73004] = angle
+            capsules[0].angles = tuple(angles)
+
+    def add_items(self, sid: int) -> bool:
+        """Take a section holding list items; False when `sid` is none."""
+        if sid in _COLLISIONS:
+            kind, pattern = _COLLISIONS[sid]
+            self.tree.collisions.append(Collision(kind, self.read(pattern)))
+            return True
+        if sid in _QUADS:
+            getattr(self.tree, _QUADS[sid]).extend(self.read('f' * 8) for _ in range(self.read('i')))
+            return True
+        if sid in _MESH_ITEMS:
+            name, pattern = _MESH_ITEMS[sid]
+            getattr(self.tree.leaf_meshes[-1], name).append(self.read(pattern))
+            return True
+        return False
+
+    def change_state(self, sid: int) -> bool:
+        """Take a section that says what the next ones belong to, or needs converting; False when `sid` is none."""
+        if sid in (40000, 40001):
+            self.in_roots = sid == 40000
+            return True
+        if sid == 1017:
+            self.level = None
+            return True
+        if sid == 27006:
+            self.tree.floor_bias = 1.0 - self.read('f')
+            return True
+        if sid == 73003:
+            self.at['capsule'] += 1
+            return True
+        if sid in (73004, 73005, 73006):
+            self.capsule_angle(sid)
+            return True
+        return False
+
+    def take(self, sid: int) -> None:
+        """Consume section `sid`."""
+        if sid in _NEXT_IN_GROUP and not self.in_roots:
+            self.at[_NEXT_IN_GROUP[sid]] += 1
+        if sid in _NEW_ENTRY:
+            name, kind = _NEW_ENTRY[sid]
+            getattr(self.tree, name).append(kind())
+        elif sid in _FIELDS:
+            group, name, pattern = _FIELDS[sid]
+            value, target = self.read(pattern), self.owner(group)
+            if target is not None:
+                setattr(target, name, value)
+        elif sid in _PATTERNS:
+            self.read(_PATTERNS[sid])
+        elif not (sid in _MARKERS or self.add_items(sid) or self.change_state(sid)):
+            raise SptParseError(f'unknown section {sid} at offset {self.pos - 4}')
 
 
 def parse_spt(path) -> SptTree:
-    """Parse a .spt file into an SptTree.  Raises SptParseError on failure."""
+    """The tree in a .spt file; raises `SptParseError` when any of it cannot be read."""
     data = source_files.read_bytes(path)
-    pos = 0
-
-    def ri():
-        nonlocal pos
-        v = struct.unpack_from('<i', data, pos)[0]
-        pos += 4
-        return v
-
-    def rf():
-        nonlocal pos
-        v = struct.unpack_from('<f', data, pos)[0]
-        pos += 4
-        return v
-
-    def rb():
-        nonlocal pos
-        v = data[pos]
-        pos += 1
-        return v
-
-    def rs():
-        nonlocal pos
-        n = ri()
-        if n < 0 or n > 1 << 20:
-            raise SptParseError(f'{path.name}: bad string length {n} at {pos - 4}')
-        s = data[pos:pos + n].decode('latin-1').rstrip('\x00')
-        pos += n
-        return s
-
-    def read_pattern(p):
-        vals = []
-        for c in p:
-            if c == 'f':
-                vals.append(rf())
-            elif c == 'i':
-                vals.append(ri())
-            elif c == 'b':
-                vals.append(rb())
-            elif c in ('s', 'S'):
-                vals.append(rs())
-        return vals[0] if len(vals) == 1 else tuple(vals)
-
-    tree = SptTree(path=str(path))
-    cur_level: LevelParams | None = None      # target for 6xxx sections
-    level_idx = -1                            # index for 15002/16002/26000 routing
-    flare_idx = -1
-    twist_idx = -1
-    rough_idx = -1
-    in_roots = False
-    cur_leaf: LeafMap | None = None
-    cur_frond: FrondMap | None = None
-    cur_texlayer: TexLayer | None = None      # open 50002..50003 group
-    leafmesh_idx = -1                         # 72000 per-map group counter
-    pending_capsule_angles = 0                # 73000 capsule angle group counter
-    # leaf mesh (71000) scratch
-    cur_mesh = None
-
+    sections = _Sections(path, data)
     try:
-        while pos < len(data) - 3:
-            sid = ri()
-
-            if sid in _MARKERS:
-                if sid == 1016:
-                    pass
-                elif sid == 40000:
-                    in_roots = True
-                elif sid == 40001:
-                    in_roots = False
-                elif sid == 14001:
-                    cur_frond = None
-                elif sid == 73003:
-                    pending_capsule_angles += 1
-                continue
-
-            # --- header / globals ---
-            if sid == 1000:
-                tree.version = rs()
-            elif sid == 1016:
-                continue
-            elif sid == 1017:
-                cur_level = None
-            elif sid == 1006:
-                ri()   # leaf map count (implied by 1007 groups)
-            elif sid == 1014:
-                tree.num_levels = ri()
-            elif sid == 1007:
-                cur_leaf = LeafMap()
-                tree.leaf_maps.append(cur_leaf)
-            elif sid == 2000:
-                tree.bark_texture = rs()
-            elif sid == 2005:
-                tree.seed = ri()
-            elif sid == 2006:
-                tree.size = rf()
-            elif sid == 2007:
-                tree.size_variance = rf()
-            elif sid == 74002:
-                tree.orientation_angle = rf()
-            elif sid == 16013:
-                tree.flare_seed = ri()
-            elif sid == 21000:
-                tree.leaf_rock = rf()
-            elif sid == 21001:
-                tree.leaf_rustle = rf()
-            elif sid == 29002:
-                tree.first_visible_level = ri()
-
-            # --- level splines / fields ---
-            elif sid in _LEVEL_SPLINES:
-                if sid == 6000 and not in_roots and cur_level is None:
-                    # 1016 opens a new level; 6000 is always its first section
-                    cur_level = LevelParams()
-                    tree.levels.append(cur_level)
-                    level_idx += 1
-                if in_roots:
-                    if tree.roots_level is None:
-                        tree.roots_level = LevelParams()
-                    tgt = tree.roots_level
-                else:
-                    tgt = cur_level
-                setattr(tgt, _LEVEL_SPLINES[sid], BezierSpline.parse(rs()))
-            elif sid in _LEVEL_FIELDS:
-                name, p = _LEVEL_FIELDS[sid]
-                tgt = tree.roots_level if in_roots else cur_level
-                setattr(tgt, name, read_pattern(p))
-
-            # --- 15002/15003 texture twist per level (sequential) ---
-            # Inside the roots block (40000..40001) the pair appears once, bare
-            # (no 15000 opener) and in the reversed order 15003,15002 -- it
-            # belongs to the roots level, so it must not advance the per-level
-            # sequence counter (same rule as the 16002 flare and 26002
-            # roughness groups).  Without this guard twist_idx runs one past
-            # the last level and _level_by_seq returns None.
-            elif sid == 15002:
-                if in_roots:
-                    tgt = tree.roots_level
-                else:
-                    twist_idx += 1
-                    tgt = _level_by_seq(tree, twist_idx)
-                val = rb()
-                if tgt is not None:
-                    tgt.random_v_offset = val
-            elif sid == 15003:
-                tgt = tree.roots_level if in_roots else _level_by_seq(tree, twist_idx)
-                val = rf()
-                if tgt is not None:
-                    tgt.twist = val
-
-            # --- 16002..16012 flares per level (sequential groups) ---
-            elif sid in _FLARE_FIELDS:
-                if sid == 16002 and not in_roots:
-                    flare_idx += 1
-                name, p = _FLARE_FIELDS[sid]
-                tgt = tree.roots_level if in_roots else _level_by_seq(tree, flare_idx)
-                setattr(tgt, name, read_pattern(p))
-
-            # --- 26000 roughness/fork groups (sequential; 26002 opens) ---
-            elif sid == 26002:
-                if not in_roots:
-                    rough_idx += 1
-                continue
-            elif sid == 26003:
-                continue
-            elif sid in _ROUGH_FIELDS:
-                name, p = _ROUGH_FIELDS[sid]
-                tgt = tree.roots_level if in_roots else _level_by_seq(tree, rough_idx)
-                if tgt is not None:
-                    if p == 'S':
-                        setattr(tgt, name, BezierSpline.parse(rs()))
-                    else:
-                        setattr(tgt, name, read_pattern(p))
-                else:
-                    read_pattern('s' if p == 'S' else p)
-
-            # --- leaf maps ---
-            elif sid in _LEAF_FIELDS:
-                name, p = _LEAF_FIELDS[sid]
-                setattr(cur_leaf, name, read_pattern(p))
-
-            # --- 72000 leaf-map extras: 7000 opens a parallel group ---
-            elif sid == 7000:
-                leafmesh_idx += 1
-                continue
-            elif sid in _LEAFMESH_FIELDS:
-                name, p = _LEAFMESH_FIELDS[sid]
-                if 0 <= leafmesh_idx < len(tree.leaf_maps):
-                    setattr(tree.leaf_maps[leafmesh_idx], name, read_pattern(p))
-                else:
-                    read_pattern(p)
-
-            # --- fronds ---
-            elif sid == 13002:
-                tree.fronds_level = ri()
-            elif sid == 13003:
-                tree.fronds_extruded = ri()
-            elif sid == 13004:
-                tree.fronds_num_blades = ri()
-            elif sid == 13007:
-                tree.fronds_enabled = rb()
-            elif sid == 14000:
-                cur_frond = FrondMap()
-                tree.frond_maps.append(cur_frond)
-                continue
-            elif sid in _FROND_FIELDS:
-                name, p = _FROND_FIELDS[sid]
-                setattr(cur_frond, name, read_pattern(p))
-
-            # --- collision ---
-            elif sid == 12002:
-                tree.collisions.append(Collision('sphere', tuple(rf() for _ in range(4))))
-            elif sid == 12003:
-                tree.collisions.append(Collision('capsule', tuple(rf() for _ in range(5))))
-            elif sid == 12004:
-                tree.collisions.append(Collision('box', tuple(rf() for _ in range(6))))
-            elif sid == 73002:
-                continue
-            elif sid in (73004, 73005, 73006):
-                # angle groups follow capsule order in 12000
-                caps = [c for c in tree.collisions if c.kind == 'capsule']
-                v = rf()
-                if pending_capsule_angles < len(caps):
-                    c = caps[pending_capsule_angles]
-                    a = list(c.angles)
-                    a[sid - 73004] = v
-                    c.angles = tuple(a)
-
-            # --- floor ---
-            elif sid == 27002:
-                tree.floor_enabled = rb()
-            elif sid == 27003:
-                tree.floor_value = rf()
-            elif sid == 27004:
-                tree.floor_level = ri()
-            elif sid == 27005:
-                tree.floor_exponent = rf()
-            elif sid == 27006:
-                tree.floor_bias = 1.0 - rf()
-
-            # --- roots generation window ---
-            elif sid == 40002:
-                tree.roots_depth = ri()
-            elif sid == 40003:
-                tree.roots_first = rf()
-            elif sid == 40004:
-                tree.roots_last = rf()
-            elif sid == 40005:
-                tree.roots_freq = rf()
-
-            # --- leaves globals kept ---
-            elif sid == 3000:
-                tree.leaf_blossom_distance = rf()
-            elif sid == 3001:
-                tree.leaf_blossom_depth = ri()
-            elif sid == 3002:
-                tree.leaf_blossom_weight = rf()
-            elif sid == 3007:
-                tree.leaf_placement_tolerance = rf()
-            elif sid == 3008:
-                tree.leaf_collision = ri()
-            elif sid == 11002:
-                tree.wind_level = ri()
-            elif sid == 8003:
-                tree.branch_material = tuple(rf() for _ in range(13))
-            elif sid == 8005:
-                tree.leaf_material = tuple(rf() for _ in range(13))
-
-            # --- leaf meshes (71000) ---
-            elif sid == 71001:
-                ri()
-            elif sid == 71002:
-                cur_mesh = {'name': '', 'verts': [], 'uvs': [], 'tris': []}
-                tree.leaf_meshes.append(cur_mesh)
-            elif sid == 71003:
-                cur_mesh['name'] = rs()
-            elif sid == 71004:
-                ri()
-            elif sid == 71006:
-                cur_mesh['verts'].append((rf(), rf(), rf()))
-            elif sid in (71007, 71008, 71009):
-                rf(); rf(); rf()
-            elif sid == 71010:
-                cur_mesh['uvs'].append((rf(), rf()))
-            elif sid == 71012:
-                ri()
-            elif sid == 71013:
-                cur_mesh['tris'].append(ri())
-
-            # --- composite map quads ---
-            elif sid in (10002, 10003, 10004):
-                n = ri()
-                dst = {10002: tree.leaf_quads, 10003: tree.billboard_quads,
-                       10004: tree.frond_quads}[sid]
-                for _ in range(n):
-                    dst.append(tuple(rf() for _ in range(8)))
-            elif sid == 20002:
-                tree.composite_map = rs()
-
-            # --- 50002..50003 per-layer texture coordinates ---
-            # 50000 opens the block; each 50002 group is one texture layer.
-            # Fields are optional and order is not fixed, so each is applied to
-            # whichever group is currently open.
-            elif sid == 50002:
-                cur_texlayer = TexLayer()
-                tree.tex_layers.append(cur_texlayer)
-            elif sid == 50003:
-                cur_texlayer = None
-            elif sid in _TEXLAYER_FIELDS:
-                name, p = _TEXLAYER_FIELDS[sid]
-                val = read_pattern(p)
-                if cur_texlayer is not None:
-                    setattr(cur_texlayer, name, val)
-
-            # --- generic consumed sections ---
-            elif sid in _PATTERNS:
-                read_pattern(_PATTERNS[sid])
-
-            else:
-                raise SptParseError(
-                    f'{path.name}: unknown section {sid} at offset {pos - 4}')
+        while sections.pos < len(data) - 3:
+            sections.take(sections.one('i'))
     except (struct.error, IndexError) as e:
-        raise SptParseError(f'{path.name}: truncated read at {pos}: {e}') from e
-
-    if pos != len(data):
-        raise SptParseError(f'{path.name}: trailing bytes ({pos}/{len(data)})')
+        raise SptParseError(f'{path}: truncated read at {sections.pos}: {e}') from e
+    except SptParseError as e:
+        raise SptParseError(f'{path}: {e}') from e
+    tree = sections.tree
+    if sections.pos != len(data):
+        raise SptParseError(f'{path}: trailing bytes ({sections.pos}/{len(data)})')
     if tree.num_levels and len(tree.levels) != tree.num_levels:
-        raise SptParseError(
-            f'{path.name}: level count mismatch ({len(tree.levels)} parsed, '
-            f'{tree.num_levels} declared)')
+        raise SptParseError(f'{path}: {len(tree.levels)} levels parsed, {tree.num_levels} declared')
     return tree
-
-
-def _level_by_seq(tree: SptTree, idx: int) -> LevelParams | None:
-    if 0 <= idx < len(tree.levels):
-        return tree.levels[idx]
-    return None
 
 
 # ---------------------------------------------------------------------------
 # CLI: dump / survey
 # ---------------------------------------------------------------------------
 
-def _dump(tree: SptTree):
+def _dump_level(index: int, level: LevelParams) -> None:
+    """Print one level's curves and counts."""
+    curves = ' '.join(f'{name}=({curve.lo:.4g},{curve.hi:.4g}+-{curve.variance:.4g})'
+                      for name, curve in vars(level).items() if isinstance(curve, BezierSpline))
+    print(f'  [{index}] {curves}')
+    print(f'       segs={level.cross_segments}x{level.length_segments} children: first={level.child_first} '
+          f'last={level.child_last} freq={level.child_freq} fork={level.fork_enabled} flares={level.flare_count} '
+          f'gnarl={level.gnarl}')
+
+
+def _dump(tree: SptTree) -> None:
+    """Print what a tree stores."""
     print(f'== {tree.path}')
-    print(f'  version={tree.version} seed={tree.seed} size={tree.size} '
-          f'+-{tree.size_variance} levels={tree.num_levels}')
-    print(f'  bark={tree.bark_texture!r}')
-    for i, lv in enumerate(tree.levels):
-        kind = 'trunk' if i == 0 else ('leaves' if i == len(tree.levels) - 1 else f'branch{i}')
-        print(f'  [{i}] {kind}: len=({lv.length.lo:.4g},{lv.length.hi:.4g}) '
-              f'rad=({lv.radius.lo:.4g},{lv.radius.hi:.4g}) '
-              f'angle=({lv.start_angle.lo:.4g},{lv.start_angle.hi:.4g}) '
-              f'grav=({lv.gravity.lo:.4g},{lv.gravity.hi:.4g}) '
-              f'dist=({lv.disturbance.lo:.4g},{lv.disturbance.hi:.4g})')
-        print(f'       segs={lv.cross_segments}x{lv.length_segments} '
-              f'children: first={lv.child_first} last={lv.child_last} '
-              f'freq={lv.child_freq} fork={lv.fork_enabled} '
-              f'flares={lv.flare_count} gnarl={lv.gnarl}')
-    for m in tree.leaf_maps:
-        print(f'  leaf: {m.texture!r} world={m.world_size[0]:.3g}x{m.world_size[1]:.3g} '
-              f'color=({m.color[0]:.2f},{m.color[1]:.2f},{m.color[2]:.2f}) '
-              f'origin=({m.origin[0]:.2f},{m.origin[1]:.2f}) hang={m.hang} rot={m.rotate}')
-    for m in tree.frond_maps:
-        print(f'  frond: {m.texture!r} size_factor={m.size_factor} '
-              f'(enabled={tree.fronds_enabled} level={tree.fronds_level} '
-              f'blades={tree.fronds_num_blades})')
-    for c in tree.collisions:
-        print(f'  coll: {c.kind} {tuple(round(v, 2) for v in c.values)} ang={c.angles}')
-    print(f'  floor: on={tree.floor_enabled} val={tree.floor_value} '
-          f'level={tree.floor_level}')
-    print(f'  roots: freq={tree.roots_freq} fronds_en={tree.fronds_enabled}')
+    print(f'  version={tree.version} seed={tree.seed} size={tree.size} +-{tree.size_variance} '
+          f'bark={tree.bark_texture!r}')
+    for i, level in enumerate(tree.levels):
+        _dump_level(i, level)
+    for entry in (*tree.leaf_maps, *tree.frond_maps, *tree.collisions):
+        print(f'  {entry}')
+    print(f'  fronds: on={tree.fronds_enabled} level={tree.fronds_level} blades={tree.fronds_num_blades}')
+    print(f'  floor: on={tree.floor_enabled} val={tree.floor_value} level={tree.floor_level}')
+    print(f'  roots: freq={tree.roots_freq}')
+
+
+def _survey(trees: list) -> None:
+    """Print how many trees use each feature the converter leaves out."""
+    for title, uses in (('fronds enabled', lambda t: t.fronds_enabled),
+                        ('leaf meshes used', lambda t: any(m.use_mesh for m in t.leaf_maps)),
+                        ('box collisions', lambda t: any(c.kind == 'box' for c in t.collisions))):
+        found = [Path(t.path).name for t in trees if uses(t)]
+        print(f'{title}: {len(found)} {found[:10]}')
+
+
+def main() -> None:
+    """Dump or survey the .spt files named on the command line."""
+    ap = argparse.ArgumentParser(description='Parse/dump .spt files')
+    ap.add_argument('paths', nargs='+', help='.spt files or directories')
+    ap.add_argument('--survey', action='store_true', help='aggregate stats over all files instead of full dumps')
+    args = ap.parse_args()
+    files = [f for p in map(Path, args.paths) for f in (
+        [p / rel for rel in source_files.relative_paths(p, '.spt')] if source_files.is_dir(p) else [p])]
+    trees = []
+    for f in files:
+        try:
+            trees.append(parse_spt(f))
+        except SptParseError as e:
+            print(' FAIL', e)
+    print(f'parsed {len(trees)}/{len(files)}')
+    if args.survey:
+        _survey(trees)
+        return
+    for tree in trees:
+        _dump(tree)
 
 
 if __name__ == '__main__':
-    import argparse
-    ap = argparse.ArgumentParser(description='Parse/dump Oblivion .spt files')
-    ap.add_argument('paths', nargs='+', help='.spt files or directories')
-    ap.add_argument('--survey', action='store_true',
-                    help='aggregate stats over all files instead of full dumps')
-    args = ap.parse_args()
-
-    files = []
-    for p in args.paths:
-        p = Path(p)
-        files.extend(sorted(p.rglob('*.spt')) if p.is_dir() else [p])
-
-    ok, failed = 0, []
-    fronds_used, meshes_used, boxes = [], [], []
-    for f in files:
-        try:
-            t = parse_spt(f)
-            ok += 1
-            if not args.survey:
-                _dump(t)
-            else:
-                if t.fronds_enabled:
-                    fronds_used.append(f.name)
-                if any(m.use_mesh for m in t.leaf_maps):
-                    meshes_used.append(f.name)
-                if any(c.kind == 'box' for c in t.collisions):
-                    boxes.append(f.name)
-        except SptParseError as e:
-            failed.append(str(e))
-    print(f'\nparsed {ok}/{len(files)}')
-    for e in failed:
-        print(' FAIL', e)
-    if args.survey:
-        print(f'fronds enabled: {len(fronds_used)} {fronds_used[:10]}')
-        print(f'leaf meshes used: {len(meshes_used)} {meshes_used[:10]}')
-        print(f'box collisions: {len(boxes)} {boxes[:10]}')
+    main()
