@@ -178,6 +178,69 @@ Near · `0x400` Once per day · `0x2000` Preferred Speed · `0x20000` Always Sne
 `0x40000` Allow Swimming · `0x100000` Ignore Combat · `0x200000` Weapons
 Unequipped · `0x800000` Weapon Drawn · `0x8000000` No Combat Alert.
 
+<a id="interrupt-flags"></a>
+### Interrupt flags
+
+**Code:** `DEFAULT_INTERRUPT` in `tes5_import/packages/converter.py`.
+
+PKDT Interrupt Flags (TES5 only) authorize an actor to INTERRUPT the running
+package to speak: `0x01` Hellos to player, `0x02` Random conversations, `0x80`
+Allow Idle Chatter, plus combat/corpse/aggro observation bits.
+
+Oblivion has one lever, <a id="skip-fallout-behavior"></a>**Skip Fallout Behavior** (`0x1000`), on 1,702 of
+Oblivion.esm's 7,209 packages. "Fallout" is falling out of the package:
+FalloutNV's `Actor::ShouldSkipFallOutBehavior` lists hellos, random conversations,
+watching combat and reactions. In Oblivion.exe `0x5ed730` (may this actor
+converse; asked for each nearby partner by the social routine `0x62da10`) returns
+false when bit 12 of the current package's flags is set, and the starter's side
+tests the same bit at `0x638983`. So `packages/interrupt_oblivion.py` clears
+Random conversations on such a package, whatever kind it is. An earlier version of
+this section said no flag concerned dialogue; the Emperor's escort then traded
+gossip in the prison cell ("The Emperor and his three sons, dead"), while 0x1000
+is on nearly every package of the escort.
+
+The other flags do not concern speech ("No Idle Anims" is idle ANIMATIONS), and
+Oblivion paces ambient chatter GLOBALLY through GMSTs
+(`AMBIENT_GMST_OVERRIDES` in `tes5_import/base/constants.py`).
+
+The value was once `0xFFFF`, which is not a translation of anything: per UESP,
+`0xFFFF` is precisely what the CK's "Set all interrupt flags" button writes.
+Every one of the 7,209 converted packages therefore force-authorized all nine
+interrupts, so every NPC was permanently allowed to break off whatever they
+were doing to greet or chatter -- the "NPCs quip every few seconds, anywhere,
+even mid-scripted-sequence" defect.
+
+The over-correction to `0x0000` caused the OPPOSITE defect: actors locked in a
+package stopped responding to COMBAT.  The CharacterGen ambushes stood in a
+swords-out staring match until the player threw the first punch, because these
+flags gate more than chatter -- `0x04` "Observe combat behavior", `0x10`
+"Reaction to player actions" and `0x40` "Aggro Radius Behavior" authorize the
+actor to break off the package and fight.  A census of Skyrim.esm's 5,961
+packages shows `0x0000` is NOT a neutral default: the 1,411 vanilla packages
+carrying it are scene lockdowns by name (dunCGAlduinBaitStayAtLinkedRefNoCombat,
+pelagiusHoldPosSleepIgnoreCombat, CWFinaleEnemyLeaderWaitForExecution,
+MQ206PaarthurnaxCombatHoldPosition, DefaultMasterPackageNoInterrupt,
+MQ106GuardsFleePatrol...), while ordinary live-your-life packages authorize the
+behavior bits (observe-combat is set on 64.2%, aggro-radius on 56.3%,
+reaction-to-player on 56.4%).
+
+TES4 packages never gate combat response at all (its only lever is the
+Defensive Combat flag, which we deliberately drop -- see
+`project_defensive_combat_flag`), so the default is `0x0046`: COMBAT bits ON (an
+actor in a package still fights, exactly as in Oblivion), and the vocal bits OFF
+except `0x02` Random conversations.  `0x10` "Reaction to player actions" stays
+off: it authorizes spoken reaction comments, and a converted scene actor barking
+one over a scripted Say line disturbs conversation timing.  Hellos and idle
+chatter stay governed by Oblivion's global GMST pacing.
+
+Random conversations is ON because Oblivion let an actor on any package without
+Skip Fallout Behavior be drawn into an NPC-to-NPC conversation, and without the bit Skyrim never offers a
+Travel/Acquire/Escort actor to the ambient conversation quests -- see
+[tes5_import_ambient_conversations.md](tes5_import_ambient_conversations.md#random-conversations-package-flag).
+
+The combat bit itself is dropped again for every TES3 / TES4 package when it is packed
+([no spectators](#no-spectators)).
+
 ### 1.6 How a package reaches an actor
 
 Two routes, and vanilla uses both:

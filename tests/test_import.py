@@ -4164,14 +4164,20 @@ class TestAmbientChatterPacing:
     """
 
     def test_interrupt_flags_not_force_enabled(self):
+        """Hellos, corpse greets and idle chatter stay off: TES4 paces them by GMST."""
         from tes5_import.packages.converter import DEFAULT_INTERRUPT
         assert DEFAULT_INTERRUPT != 0xFFFF, \
             "0xFFFF is the CK's 'set all interrupt flags'; it forces every " \
             "NPC to be allowed to break off any activity to chatter"
-        # CHATTER bits stay off — hellos (0x01), random conversations (0x02),
-        # corpse greets (0x08), idle chatter (0x80): TES4 paces these through
-        # global GMSTs, never per package.
-        assert not (DEFAULT_INTERRUPT & (0x01 | 0x02 | 0x08 | 0x80))
+        assert not (DEFAULT_INTERRUPT & (0x01 | 0x08 | 0x80))
+
+    def test_interrupt_flags_allow_random_conversations(self):
+        """An actor on any package can join an ambient NPC-to-NPC conversation.
+
+        See: docs/commentary/tes5_import_package.md#interrupt-flags
+        """
+        from tes5_import.packages.converter import DEFAULT_INTERRUPT
+        assert DEFAULT_INTERRUPT & 0x02
 
     def test_interrupt_flags_keep_aggro_but_never_spectate(self):
         """A TES4 package keeps aggro-radius combat but never observe-combat or greet-corpse.

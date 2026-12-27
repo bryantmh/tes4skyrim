@@ -68,6 +68,7 @@ from ..base.conditions import GET_SCRIPT_VARIABLE, GET_VM_SCRIPT_VARIABLE, conve
 from ..base.owned_records import DIALOGUE_OPEN_GLOBAL, WELL_KNOWN_PROPERTIES
 from .interrupt_falloutnv import fallout_interrupt
 from .interrupt_morrowind import morrowind_interrupt
+from .interrupt_oblivion import oblivion_interrupt
 from ..record_types.world_falloutnv import is_fallout_source
 from .object_types import object_type_kind, skyrim_object_type
 from .use_magic import cast_inputs, spell_item_inputs
@@ -183,54 +184,8 @@ _FLAG_MAP = (
 # PKDT preferred speed
 SPEED_WALK, SPEED_JOG, SPEED_RUN, SPEED_FASTWALK = 0, 1, 2, 3
 
-# PKDT Interrupt Flags (TES5 only).  These authorise an actor to INTERRUPT the
-# running package to speak: 0x01 Hellos to player, 0x02 Random conversations,
-# 0x80 Allow Idle Chatter, plus combat/corpse/aggro observation bits.
-#
-# Oblivion has NO equivalent.  Its complete package flag set (xEdit
-# wbDefinitionsCommon.pas:7635 wbPackageFlags, and UESP "Oblivion Mod:Mod File
-# Format/PACK") is Offers Services / Must Reach Location / Must Complete /
-# Lock+Unlock Doors / Continue If PC Near / Once Per Day / Skip Fallout
-# Behavior / Always Run / Always Sneak / Allow Swimming / Allow Falls / Armor
-# Unequipped / Weapons Unequipped / Defensive Combat / Use Horse / No Idle
-# Anims.  Not one concerns dialogue -- "No Idle Anims" is idle ANIMATIONS
-# ("Turns off Idle animations during package", CS wiki).  Oblivion gates
-# ambient chatter GLOBALLY through GMSTs instead (see AMBIENT_GMST_OVERRIDES
-# in tes5_import/constants.py), never per package.
-#
-# So there is nothing to convert from and no per-package rule to derive.  This
-# value was 0xFFFF, which is not a translation of anything: per UESP, 0xFFFF is
-# precisely what the CK's "Set all interrupt flags" button writes.  Every one of
-# the 7,209 converted packages therefore force-authorised all nine interrupts,
-# so every NPC was permanently allowed to break off whatever they were doing to
-# greet or chatter -- the "NPCs quip every few seconds, anywhere, even mid-
-# scripted-sequence" defect.
-#
-# The over-correction to 0x0000 caused the OPPOSITE defect: actors locked in a
-# package stopped responding to COMBAT.  The CharacterGen ambushes stood in a
-# swords-out staring match until the player threw the first punch, because
-# these flags gate more than chatter -- 0x04 "Observe combat behavior", 0x10
-# "Reaction to player actions" and 0x40 "Aggro Radius Behavior" authorise the
-# actor to break off the package and fight.  A census of Skyrim.esm's 5,961
-# packages shows 0x0000 is NOT a neutral default: the 1,411 vanilla packages
-# carrying it are scene lockdowns by name (dunCGAlduinBaitStayAtLinkedRef-
-# NoCombat, pelagiusHoldPosSleepIgnoreCombat, CWFinaleEnemyLeaderWaitFor-
-# Execution, MQ206PaarthurnaxCombatHoldPosition, DefaultMasterPackageNo-
-# Interrupt, MQ106GuardsFleePatrol...), while ordinary live-your-life packages
-# authorise the behaviour bits (observe-combat is set on 64.2%, aggro-radius
-# on 56.3%, reaction-to-player on 56.4%).
-#
-# TES4 packages never gate combat response at all (its only lever is the
-# Defensive Combat flag, which we deliberately drop — see
-# project_defensive_combat_flag), so the faithful default is: COMBAT bits ON
-# (an actor in a package still fights, exactly as in Oblivion), everything
-# VOCAL OFF.  That includes 0x10 "Reaction to player actions": it authorises
-# spoken reaction comments, and a converted scene actor barking one over a
-# scripted Say line disturbs conversation timing — the same reason the
-# chatter bits (hellos/random conversations/idle chatter/corpse greets) stay
-# governed by Oblivion's global GMST pacing rather than per-package
-# authorisation.
-DEFAULT_INTERRUPT = 0x0044  # observe combat 0x04 | aggro radius 0x40
+#: Random conversations, observe combat, aggro radius. See: docs/commentary/tes5_import_package.md#interrupt-flags
+DEFAULT_INTERRUPT = 0x0046
 
 #: A force greet's interrupt flags, measured from vanilla MS05InductionForcegreet.
 FORCEGREET_INTERRUPT = 0xFEFF
@@ -1558,7 +1513,7 @@ def convert_PACK(rec: dict, ctx: PackContext = None) -> bytes:
         speed, interrupt = SPEED_RUN, 0xFFFF
     else:
         interrupt = morrowind_interrupt(rec, DEFAULT_INTERRUPT)
-    subs += pack_subrecord('PKDT', build_pkdt(flags, speed, fallout_interrupt(rec, interrupt)))
+    subs += pack_subrecord('PKDT', build_pkdt(flags, speed, fallout_interrupt(rec, oblivion_interrupt(rec, interrupt))))
     subs += pack_subrecord('PSDT', build_psdt(rec))
 
     inputs = _choose(rec, ctx, pack_fid)

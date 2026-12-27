@@ -741,6 +741,11 @@ def crime_faction(npc_fid: int) -> int:
     return _NPC_POOL.get(npc_fid, 0)
 
 
+def border_realm_faction() -> int:
+    """The crime faction of the realm GetPlayerInSEWorld 1 means, 0 when there is none."""
+    return _OWN_REALMS[1][0] if len(_OWN_REALMS) > 1 else 0
+
+
 def default_crime_rows() -> list:
     """`crime=plugin|FormID` naming the realm's crime faction, for MorrowindRuntime."""
     if not _DEFAULT_REF:

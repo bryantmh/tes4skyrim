@@ -272,6 +272,8 @@ LIPTEXT_SUFFIX = ".liptext.txt"
 RADIOSONGS_SUFFIX = ".radiosongs.txt"
 #: The voice type of every radio line, whichever folder Fallout kept its recording in.
 RADIO_VOICE = "TES4RadioVoice"
+#: Ledger file: source INFO -> name of the ambient conversation copy of its recordings.
+VOICECOPIES_SUFFIX = ".voicecopies.txt"
 #: The music stage's track list for the importer and the script stage, kept in the ledger.
 MUSIC_MANIFEST = "music_tracks.json"
 

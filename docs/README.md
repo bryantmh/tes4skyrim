@@ -105,6 +105,7 @@ Why the SHIPPED code is the way it is. Named after the code it explains; opens w
 | [tes4_export_morrowind.md](commentary/tes4_export_morrowind.md) | tes4_export/tes3_reader.py, export_morrowind.py - TES3 export and Morroblivion compatibility |
 | [tes4_export_redguard.md](commentary/tes4_export_redguard.md) | tes4_export/redguard_*.py - Redguard's readers: CD image and cabinet, models, archives, land, scenes |
 | [tes4_export_text_encoding.md](commentary/tes4_export_text_encoding.md) | tes4_export/text_encoding.py, core/skyrim_language.py - source code page per plugin, Skyrim output code page |
+| [tes5_import_ambient_conversations.md](commentary/tes5_import_ambient_conversations.md) | tes5_import/dialogue/ambient/ - Oblivion's NPC-to-NPC conversations as Story Manager quests and scenes |
 | [tes5_import_conditions.md](commentary/tes5_import_conditions.md) | tes5_import/base/conditions.py - CTDA translation |
 | [tes5_import_dialogue.md](commentary/tes5_import_dialogue.md) | tes5_import/dialogue/converter.py - dialogue and voice |
 | [tes5_import_actors.md](commentary/tes5_import_actors.md) | tes5_import/record_types/actor_common.py, npc.py, creature.py - actor conversion |

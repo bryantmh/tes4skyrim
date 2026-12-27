@@ -40,8 +40,9 @@ from .base.tes5_reader import subrecords, zstr
 from .base.object_scripts import write_udf_host_quests
 from .base.writer import RECORD_HEADER_SIZE
 from .overrides.manifest import write_manifest
-from output_layout import LIPTEXT_SUFFIX, RADIOSONGS_SUFFIX, VOICEMAP_SUFFIX, plugin_ledger_file
+from output_layout import LIPTEXT_SUFFIX, RADIOSONGS_SUFFIX, VOICECOPIES_SUFFIX, VOICEMAP_SUFFIX, plugin_ledger_file
 from .overrides.nested import (build_nested_overrides)
+from .dialogue.ambient import build_ambient_conversations, snapshot, write_voice_copies
 from .dialogue.arrest import morrowind_arrest_topic
 from .dialogue.persuasion_topic import persuasion_topic
 from .dialogue.groups import build_dialog_groups, record_voice_entry, register_unemitted_topics, run_vtyp_edids
@@ -56,6 +57,7 @@ from .actors.creature_body_parts import (build_creature_body_parts, creature_bod
                                          patch_creature_bptd)
 from .record_types.bodypart_falloutnv import write_body_part_aliases
 from .record_types.terminal_falloutnv import build_terminals
+from .record_types.world_falloutnv import is_fallout_source
 from .runtime_sidecars import sweep_stale_sidecars
 from .base.owned_records import (
     WELL_KNOWN_PROPERTIES,
@@ -91,7 +93,7 @@ def _build_dialogue(st, voice_map: dict) -> set:
             xref=st.xref, well_known_props=WELL_KNOWN_PROPERTIES,
             voice_map=voice_map, unlock_plan=st.unlock_plan,
             unlock_globals=st.unlock_globals, script_vars=st._script_vars,
-            plugin_stem=os.path.splitext(os.path.basename(st.output_path))[0])
+            plugin_stem=_plugin_stem(st))
 
     st.ctx.bind_replies(st.xref, WELL_KNOWN_PROPERTIES)
     unattached_dial = build_nested_overrides(st.by_type, ('DIAL', 'INFO'),
@@ -115,6 +117,37 @@ def _build_dialogue(st, voice_map: dict) -> set:
         voice_map=voice_map, unlock_plan=st.unlock_plan,
         unlock_globals=st.unlock_globals, script_vars=st._script_vars,
         master_index=st.ctx.master_index)
+
+
+def _build_all_dialogue(st, voice_map: dict):
+    """Phase 5: every topic of the plugin; returns the ambient snapshot, None for a Fallout plugin or one with masters.
+
+    The ambient graph is read before the topic pass changes the INFOs.
+    See: docs/commentary/tes5_import_ambient_conversations.md#known-limits
+    """
+    ambient = None if st.ctx or is_fallout_source() else snapshot(st.by_type, st._script_vars, _plugin_stem(st))
+    master_index = st.ctx.master_index if st.ctx else None
+    st.sge_quest_fids |= (_build_dialogue(st, voice_map)
+                          | morrowind_arrest_topic(st.by_type, st.writer, master_index)
+                          | persuasion_topic(st.writer, master_index))
+    return ambient
+
+
+def _build_ambient(st, ambient, voice_map: dict) -> None:
+    """Phase 5c: the ambient conversations and the list of voice copies the sound stage makes.
+
+    Runs after every other FormID is derived, so its many new ids can only ever move each other.
+    See: docs/commentary/tes5_import_ambient_conversations.md#records
+    """
+    quests, copies = (build_ambient_conversations(ambient, st.by_type, st.writer, st.npc_to_vtyp, voice_map,
+                                                  _plugin_stem(st)) if ambient else (set(), {}))
+    st.sge_quest_fids |= quests
+    write_voice_copies(_ledger_path(st.output_path, VOICECOPIES_SUFFIX), copies)
+
+
+def _plugin_stem(st) -> str:
+    """The output plugin's name without its extension."""
+    return os.path.splitext(os.path.basename(st.output_path))[0]
 
 
 def _record_reply_voices(st, voice_map: dict) -> None:
@@ -269,7 +302,7 @@ def _finalize_adoption(writer) -> None:
 
 
 def _finalize_records(st) -> None:
-    """Report the overrides, ship adopted records, then allocate the keep copies and rest travel, last of all.
+    """Report the overrides, ship adopted records, then allocate the keep copies and rest travel, last but for the ambient ids.
 
     See: docs/commentary/tes5_import_package.md#an-actor-keeps-its-package
     """
@@ -290,21 +323,18 @@ def run_finalize_phases(st, export_dir: str, phase_done, is_esm: bool) -> tuple:
     """
     voice_map = {}
     load_recordings(export_dir, os.path.basename(st.output_path))
-    master_index = st.ctx.master_index if st.ctx else None
-    st.sge_quest_fids |= (_build_dialogue(st, voice_map)
-                          | morrowind_arrest_topic(st.by_type, st.writer, master_index)
-                          | persuasion_topic(st.writer, master_index))
+    ambient = _build_all_dialogue(st, voice_map)
 
     _patch_late_bindings(st, export_dir)
-
     if st.ctx:
         _record_reply_voices(st, voice_map)
+    _finalize_records(st)
+    _build_ambient(st, ambient, voice_map)
+
     _write_voice_map(st.output_path, voice_map)
     from .dialogue.converter import get_lip_texts
     _write_lip_text(st.output_path, get_lip_texts())
     phase_done('DIAL/INFO groups')
-
-    _finalize_records(st)
 
     t3 = time.time()
     print(f"\nConverted {st.converted} records ({st.errors} errors) in {t3-st.t2:.2f}s")

@@ -243,7 +243,7 @@ It inherited NQ00Karick's NPCs (Karick, Tate, Merre, Porim), so Branick's Say pl
   - **Do NOT "complete every lower-numbered objective"** (the obvious-looking fix). Quests legitimately hold several objectives open at once and have side branches that a higher-numbered stage does not supersede — a blanket sweep force-ticks them. Corpus check over the 262 quests with fragments: **1030 fragments display an objective while closing nothing** (it stays open in parallel) and **149 fragments close >1 objective at once** (parallel threads converging), across **98 quests**. FGC01Rats stages 40 and 50 are both open together (Pinarus's marker spans 40–50) and close together at 55.
   - **TES4 has no fail bit.** QSDT flag values across all of Oblivion are only 0 and 1 (histogram: 2605×0, 378×1), and 0x01 means "complete the **QUEST**", not "complete this objective" — 89 of 390 quests have several such stages (FGC01Rats: 100 success, 110 success-variant, 200 failure, all flag 1). So a complete-flagged stage emits `CompleteAllObjectives()` + `CompleteQuest()`: the engine closes whatever is still displayed on whichever branch the player actually took, and leaves the never-shown entries of the skipped branch alone. A static per-index sweep can't know the branch; `CompleteAllObjectives`/`IsObjectiveDisplayed` are both real natives (verified in vanilla `Quest.psc`, and the generated calls compile clean against the Skyrim SE headers).
 - **Say-driven scenes: the timer estimate is GONE (2026-08-16)**: every previous design (2026-07-25 park/release, per-owner thresholds, race-safe decrement, quest-scoped release, OnBegin re-charge) tried to reconstruct the length TES4's synchronous `Say` returned, and each had an edge where a line was cut, repeated, dropped or held. The rewrite gets the number from the engine: `set T to Say topic` → `T = TES4Polyfill.SayLine(speaker, topic, fallback)`, which blocks until the INFO's OnBegin fragment reports the selected line's measured length and returns it (+1s tail); every INFO carries a Begin/End fragment pair whose only fixed job is `LineBegan`/`LineEnded` on the speaker (state in script Actor Values, no owner analysis, no property binding); fragments never write a timer; the countdown is a plain `T = T - dt` again. Full contract, evidence and traps: [papyrus_conversion_notes.md — Say() timers](script_convert.md#polled-conversations).
-- **Oblivion has an NPC-to-NPC conversation SCHEDULER; Skyrim has none (SOLVED 2026-08-07)**: symptom — CharacterGen reaches stage 26 with the assassins dead and everyone in position, then stalls forever; the guards never start talking, and `setstage charactergen 27` from the console resumes it normally. The stage-26 result script only calls `evp` — **nothing in the plugin starts the conversation**. Oblivion's engine picks two nearby idle NPCs, has the initiator speak a `HELLO` line whose conditions name BOTH actors (`GetIsID(speaker)` subject-side + `GetIsID(listener)` **Run-on-Target**), then walks the `TCLT` chain alternating speakers per `DATA.NextSpeaker` until a `GOODBYE`, running each INFO's result script — and the quest payload rides that last result (`setstage charactergen 27`). No record conversion substitutes for the scheduler: on `HELO` Skyrim only ever evaluates against the PLAYER, so the target-side identity can never pass. **`ACAC` (subtype 92) is NOT the destination — it is "ActorCollidewithActor", the bump bark** (xEdit `f4se_plugin_xEdit` subtype table); routing heads there was tried 2026-08-07 and is still silent in-game, do not retry. Fix: `tes5_import/dialogue/conversations.py` replays the **quest-advancing** chains through the proven `Actor.Say()` path — head INFOs reparented onto synthesized hidden `TES4NPCConv<plugin>Topic<N>` topics, driven by a generated start-game-enabled `TES4NPCConv<plugin>` quest that polls each chain's compiled gate plus the scheduler's own preconditions (both loaded/alive/not-fighting/within 500u). Line selection stays with the engine (per-INFO CTDAs), so End fragments fire normally. 15 chains restored in Oblivion.esm (CharacterGen, MQ04, MQ15, **MQ16 endgame ×3**, MQConversations/MQ13, MS91 ×3, TG01, TG03, SEConversations ×3), 2 skipped, 99 VMAD properties. Flavor chatter stays dropped (TODO.txt #16). Full design, selection rules and traps: [ambient_dialogue_channel_plan.md](tes5_import_dialogue.md#the-npc-to-npc-conversation-scheduler). Regression: `tests/test_dialog.py::TestNpcConversationChains`.
+- **Oblivion has an NPC-to-NPC conversation SCHEDULER; Skyrim has none (SOLVED 2026-08-07)**: symptom — CharacterGen reaches stage 26 with the assassins dead and everyone in position, then stalls forever; the guards never start talking, and `setstage charactergen 27` from the console resumes it normally. The stage-26 result script only calls `evp` — **nothing in the plugin starts the conversation**. Oblivion's engine picks two nearby idle NPCs, has the initiator speak a `HELLO` line whose conditions name BOTH actors (`GetIsID(speaker)` subject-side + `GetIsID(listener)` **Run-on-Target**), then walks the `TCLT` chain alternating speakers per `DATA.NextSpeaker` until a `GOODBYE`, running each INFO's result script — and the quest payload rides that last result (`setstage charactergen 27`). No record conversion substitutes for the scheduler: on `HELO` Skyrim only ever evaluates against the PLAYER, so the target-side identity can never pass. **`ACAC` (subtype 92) is NOT the destination — it is "ActorCollidewithActor", the bump bark** (xEdit `f4se_plugin_xEdit` subtype table); routing heads there was tried 2026-08-07 and is still silent in-game, do not retry. Fix: `tes5_import/dialogue/conversations.py` replays the **quest-advancing** chains through the proven `Actor.Say()` path — head INFOs reparented onto synthesized hidden `TES4NPCConv<plugin>Topic<N>` topics, driven by a generated start-game-enabled `TES4NPCConv<plugin>` quest that polls each chain's compiled gate plus the scheduler's own preconditions (both loaded/alive/not-fighting/within 500u). Line selection stays with the engine (per-INFO CTDAs), so End fragments fire normally. 15 chains restored in Oblivion.esm (CharacterGen, MQ04, MQ15, **MQ16 endgame ×3**, MQConversations/MQ13, MS91 ×3, TG01, TG03, SEConversations ×3), 2 skipped, 99 VMAD properties. Flavor chatter is a separate system: [tes5_import_ambient_conversations.md](tes5_import_ambient_conversations.md). Full design, selection rules and traps: [ambient_dialogue_channel_plan.md](tes5_import_dialogue.md#the-npc-to-npc-conversation-scheduler). Regression: `tests/test_dialog.py::TestNpcConversationChains`.
 
 
 ## Ambient dialogue channels: diagnosis and plan of attack
@@ -433,13 +433,13 @@ expensive, and it is a genuine design decision, not a mechanical translation.
 **Resolution: drop these lines rather than convert them wrong** (Step 1). There
 is no cheap correct destination — a topic in the player menu is wrong, and a
 solo ambient bark is the very "NPCs talking to themselves" defect being fixed.
-Absence is the only honest intermediate state. The content is recorded in
-TODO.txt #16.
+Absence is the only honest intermediate state.
 
 **Update 2026-08-07:** the *quest-advancing* subset of these conversations is
 no longer absent — 15 chains are replayed by a generated driver quest. See
 [The NPC-to-NPC conversation scheduler](#the-npc-to-npc-conversation-scheduler).
-The flavor families below remain dropped.
+The flavor families are Story Manager scenes since 2026-12-27:
+[tes5_import_ambient_conversations.md](tes5_import_ambient_conversations.md).
 
 ---
 
@@ -476,8 +476,7 @@ That leaves the ~423 pure NPC-to-NPC response families to drop.
 output — so routing the drop through that same path gets the cleanup for free.
 This is the reason to skip properly rather than to suppress `BNAM`.
 
-**Do not lose the content.** Recorded as TODO.txt "Later Issues" #16 so the
-dropped families can be restored via Step 4.
+**The content is not lost.** Step 4 brings the dropped families back as scenes.
 
 #### ⚠ The trap that nearly broke CharacterGen
 <a id="script-driven-type-1-topics"></a>
@@ -623,25 +622,20 @@ unnecessary.
 
 ---
 
-### Step 4 — Restore NPC-to-NPC conversations (partially done 2026-08-07)
+### Step 4 — Restore NPC-to-NPC conversations (done 2026-12-27)
 
-Step 1 drops these lines; this step is how they come back. Still tracked as
-**TODO.txt "Later Issues" #16** for the *flavor* families. The
-**quest-advancing** subset is now restored — not via SCEN, but by a generated
+Step 1 drops these lines; this step is how they come back. The
+**quest-advancing** subset is restored not via SCEN but by a generated
 driver quest. See
 [**The NPC-to-NPC conversation scheduler**](#the-npc-to-npc-conversation-scheduler)
 below, which is the implemented design and supersedes the SCEN sketch that
 used to sit here.
 
-**Still deferred (the flavor families):** synthesize `SCEN` records for the
-~240 dropped `*NQDResponses` / `*RumorResponses` chatter families, using the
-surviving `TCLT` chains (1,753 of 2,881 core INFOs) as phase structure. Cost is
-high — vanilla scenes bind 2–7 quest **alias** actors each (1,706 SCEN records)
-whereas Oblivion picks the pair at runtime from proximity + AI packages, so
-this needs invented actor pairing plus aliases, phases/actions and per-scene
-conditions. Every partial version is worse than absence — which is exactly how
-these lines came to be labelled `SE` and `FGD02Insults` in the player's menu.
-Do not ship a half-version of it.
+**The flavor families** (`*NQDResponses`, `*RumorResponses`, rumors, goodbyes) are
+synthesized `SCEN` records: the Story Manager's Actor Dialogue event picks the pair,
+which is what Oblivion's scheduler did from proximity. Design and limits:
+[tes5_import_ambient_conversations.md](tes5_import_ambient_conversations.md). Plugins with masters and the
+Fallout games do not get them.
 
 The driver below does **not** generalize to these: it works precisely because
 quest-advancing chains name both actors with `GetIsID`, which the flavor
@@ -887,7 +881,7 @@ Restored only when ALL hold:
 |---|---|
 | Head is a `HELLO` INFO whose **every** target-side `GetIsID` names a non-player actor | That is the scheduler's signature. |
 | The identity is **positive** (`== 1`, operator `==`) | `GetIsID(x)[Target] == 0` is an *exclusion* on a player greeting, not an address. |
-| The chain's TCLT closure carries a quest-advancing result (`setstage`/`startquest`/`stopquest`/`set X.y to`) | Pure flavor stays dropped per "better absent than wrong". |
+| The chain's TCLT closure carries a quest-advancing result (`setstage`/`startquest`/`stopquest`/`set X.y to`) | Pure flavor belongs to the ambient scenes: [tes5_import_ambient_conversations.md](tes5_import_ambient_conversations.md). |
 | Exactly one subject identity, and both actors have a **unique** placed ref | The driver needs concrete `Actor` properties. |
 | Every non-identity head condition compiles to a poll gate | See below. |
 
@@ -984,7 +978,7 @@ Target end state after Steps 1–2:
 | Pure NPC-to-NPC topics emitted | 242 | 0 (dropped) ✅ |
 | Script-driven Type-1 topics kept | 293 | 293, unlisted ✅ |
 | Dangling TCLT after the drop | — | 0 ✅ |
-| SCEN records | 0 | 0 (flavor families still deferred) |
+| SCEN records | 0 | 407, the flavor families |
 | Quest-advancing chains restored | 0 | 15, via the driver quest ✅ |
 
 Ground truth is in-game: the fix is confirmed when NPCs stop quipping

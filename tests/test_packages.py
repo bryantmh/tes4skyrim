@@ -180,6 +180,15 @@ def test_flags_are_remapped_not_copied():
     assert flags & T5_MUST_COMPLETE
 
 
+def test_skip_fallout_behavior_keeps_an_actor_out_of_random_conversations():
+    """Interrupt bit 0x02 is clear exactly when the TES4 package has flag 0x1000."""
+    def interrupts(flags):
+        """The interrupt flags of a Travel package with these TES4 flags."""
+        return struct.unpack_from('<H', _first(_subrecords(convert_PACK(_pack(6, **{'PKDT.Flags': str(flags)}))), 'PKDT'), 8)[0]
+    assert interrupts(0x0004) & 0x0002
+    assert interrupts(0x1004) == interrupts(0x0004) & ~0x0002
+
+
 def test_unlock_doors_at_location_opens_the_shop():
     """TES4 unlock-at-location (0x100) becomes TES5 unlock-at-start."""
     flags, _ = convert_flags(0x311, 6)
@@ -690,12 +699,12 @@ def _pkdt_interrupt(rec: dict) -> int:
 
 
 def test_a_fallout_package_writes_its_authored_behavior_flags(monkeypatch):
-    """CG02AmataGreetPlayerBeginning (behavior 0000) allows no speech; combat bits and TES4 stay as before.
+    """CG02AmataGreetPlayerBeginning (behavior 0000) allows no speech; TES4 skips random conversations.
 
     See: docs/commentary/tes5_import_package.md#fallout-behavior-flags
     """
     fields = {'PKDT.Flags': 4096, 'PTDT.Type': 0, 'PTDT.Target': '00000014', 'PTDT.Count': 150}
-    assert _pkdt_interrupt(_pack(0, **fields)) == 0xFEF3
+    assert _pkdt_interrupt(_pack(0, **fields)) == 0xFEF1
     monkeypatch.setattr(world_falloutnv, '_IS_FALLOUT_SOURCE', [True])
     assert _pkdt_interrupt(_pack(0, **fields, **{'PKDT.Behavior': 0})) == 0xFE4C
     assert _pkdt_interrupt(_pack(6, **{'PKDT.Behavior': 0xCD03})) == 0x47

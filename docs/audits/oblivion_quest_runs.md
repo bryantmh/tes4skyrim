@@ -463,7 +463,25 @@ Run ids below are the ledger rows (case = harness/case fix, conv = converter fix
   actor +0x100, NPC-to-NPC exchange, timer during the wait, stage re-check evp. "Current, procedure -1" class cause for Renault
   proven (see OPEN) only for her.
 
+## NPC conversations (`oblivion_conversations`, `oblivion_chatter`) -- PASSING (12-27)
+- `tg04_hlidara_alessia` failed on every plugin tried, the one before the ambient conversations included. Two causes:
+  - HARNESS: `approach HlidaraMothrilDiningChairRef` never ended, because the engine seats a player moved to a chair
+    and "0 away" read as standing inside the target. Only an actor can be stood inside now (`CanTalkFrom`).
+  - NAVMESH: LeyawiinCastleCountyHall's balcony (door 0001C656 to the private quarters) was its own island of 86
+    triangles; the two halves of the stair met in one point at (-2249, -1248, 65). The Countess left through the main
+    door instead, came into her quarters by the secret-room door 00048E85 and stood in its tunnel, which has no
+    navmesh, for good (-571, 2050, -832). Pinned: one mesh, all six doors, `mesh_clean` 0/0/0/0; 3/3, then again after
+    the import. Proof: `temp/leyawiin_stair/proof`.
+- `chargen_emperor_in_cell` failed once with the ambient conversations: the escort gossiped in the cell. Cause: TES4's
+  Skip Fallout Behavior was not converted
+  ([rule](../commentary/tes5_import_package.md#skip-fallout-behavior)). 3/3 after.
+- 1/1 with the ambient conversations: chargen_prisoners_talk, baurus_speech, mq03_savlian, mq06_return_martin,
+  mq09_first_blade, mq16_to_temple_district, mq15_orthe_eldamil; `inn_patrons_talk` 3/3.
+
 ## OPEN items
+- (12-27) A load door whose other side has no navmesh (48E85 -> 48E8B, the Leyawiin tunnel) is still a way through for
+  Skyrim's path search, and whoever takes it is stuck. Oblivion's path grid has no nodes there, so nobody took it. Not
+  counted for other doors; nobody needs this one since the stair is whole.
 - (12-23) Dratis's camp line "Wartet..." is said as he arrives; a runner who covers the 1,250 units in under 3.5 s cuts his first line and the second is dropped (flavor, no stage). Not measured at normal speed.
 - (12-23) Kalrador (MQ11KalradorFindPlayer, force greet within 200) halts 217 from a player at exactly (3293, 5491, 3075), TreomarTempel, after a bend round the desk, and greets only when the player moves closer or 310+ away: every load of that save; 9 other player spots stop him at 189-200 and he greets. Why the walk ends 17 short is not known.
 - (12-21) `GetIsCurrentPackage <package>` is false while the package's keep copy runs: 390 of Oblivion's 407 reads (scripts and INFO

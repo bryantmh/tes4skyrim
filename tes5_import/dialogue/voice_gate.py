@@ -47,6 +47,11 @@ def bind_recordings(vtyp_edid_by_fid: dict) -> None:
           + (f"; no VTYP for {sorted(missing)}" if missing else ''))
 
 
+def recorded_index() -> dict:
+    """{INFO FormID low 24 bits: VTYP FormIDs holding a recording of it}, once bound."""
+    return _RECORDED_FIDS
+
+
 def recorded_vtyps(info_rec: dict) -> set:
     """VTYP FormIDs holding a recording of this INFO (empty when unvoiced)."""
     raw = info_rec.get('FormID') or '0'

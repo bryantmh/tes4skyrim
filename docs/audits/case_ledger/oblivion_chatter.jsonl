@@ -1,0 +1,11 @@
+{"run": true, "from": "inn_patrons_talk", "to": null, "finished": true, "cases": [["inn_patrons_talk", true, "f846f29a05c4"]], "build": "60e1f1c903e049ab659a846d95c20233c115963e", "at": "2026-12-27T03:44:55"}
+{"run": true, "from": "inn_patrons_talk", "to": null, "finished": false, "cases": [], "build": "8254f2c7429e06a1bd8e053f5736ab95354cd921", "at": "2026-12-27T04:04:21"}
+{"run": true, "from": "inn_patrons_talk", "to": null, "finished": false, "cases": [], "build": "8254f2c7429e06a1bd8e053f5736ab95354cd921", "at": "2026-12-27T04:09:09"}
+{"run": true, "from": "inn_patrons_talk", "to": null, "finished": true, "cases": [["inn_patrons_talk", false, "f846f29a05c4"]], "build": "bc1e23e5d9687150c067ce34ab619aec5c142294", "at": "2026-12-27T04:27:12"}
+{"run": true, "from": "inn_patrons_talk", "to": null, "finished": true, "cases": [["inn_patrons_talk", true, "f846f29a05c4"]], "build": "b8a590c447641b01e6df7ea53e9629eb0e5b10a1", "at": "2026-12-27T04:28:45"}
+{"run": true, "from": "inn_patrons_talk", "to": null, "finished": true, "cases": [["inn_patrons_talk", true, "f846f29a05c4"]], "build": "14c78b432a35121542c3815998d17f69a838a22a", "at": "2026-12-27T04:44:54"}
+{"run": true, "from": "inn_patrons_talk", "to": null, "finished": true, "cases": [["inn_patrons_talk", true, "f846f29a05c4"]], "build": "37182dff826e68cb6c28a50a1be0d726db257583", "at": "2026-12-27T04:46:50"}
+{"run": true, "from": "inn_patrons_talk", "to": null, "finished": true, "cases": [["inn_patrons_talk", true, "f846f29a05c4"]], "build": "56739ee320acec41a09cfc9ffd02b9feaa8f8218", "at": "2026-12-27T05:04:39"}
+{"run": true, "from": "inn_patrons_talk", "to": "inn_patrons_talk", "finished": true, "cases": [["inn_patrons_talk", true, "f846f29a05c4"]], "build": "8bc6a3f35b9d9731cc742d1b6acb5a93dbc97aa5", "at": "2026-12-27T06:08:44"}
+{"run": true, "from": "inn_patrons_talk", "to": "inn_patrons_talk", "finished": true, "cases": [["inn_patrons_talk", true, "f846f29a05c4"]], "build": "8bc6a3f35b9d9731cc742d1b6acb5a93dbc97aa5", "at": "2026-12-27T06:09:39"}
+{"run": true, "from": "inn_patrons_talk", "to": "inn_patrons_talk", "finished": true, "cases": [["inn_patrons_talk", true, "f846f29a05c4"]], "build": "8bc6a3f35b9d9731cc742d1b6acb5a93dbc97aa5", "at": "2026-12-27T06:10:33"}

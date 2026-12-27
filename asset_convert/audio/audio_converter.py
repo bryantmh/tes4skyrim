@@ -42,7 +42,7 @@ from core.tool_paths import tool_temp
 from core.worker_budget import worker_count
 
 
-from output_layout import (LIPTEXT_SUFFIX, RADIO_VOICE, VOICEMAP_SUFFIX,
+from output_layout import (LIPTEXT_SUFFIX, RADIO_VOICE, VOICECOPIES_SUFFIX, VOICEMAP_SUFFIX,
                            asset_root as _asset_root, ledger_file, plugin_ledger_file, plugin_out_root, record_dir)
 from asset_convert.game_paths import find_nocase, namespace_for
 from asset_convert import paths
@@ -372,6 +372,7 @@ def convert_sounds(
         voice_map=find_voice_map(output_dir, source_name),
         lip_text=find_lip_text(output_dir, source_name),
         voice_source=voice_source,
+        voice_copies=find_voice_copies(output_dir, source_name),
     )
 
     # ── Non-voice sounds: keep .wav, transcode only .mp3 ────────────────────
@@ -529,6 +530,16 @@ def find_voice_map(output_dir, source_name) -> 'dict | None':
     if map_path.exists():
         return load_voice_map(map_path)
     return None
+
+
+def find_voice_copies(output_dir, source_name) -> dict:
+    """{source INFO low 24 bits: (prefix, low 24 bits) of its ambient conversation copy}; {} when there is none.
+
+    See: docs/commentary/tes5_import_ambient_conversations.md#voice-files
+    """
+    path = plugin_ledger_file(_out_root(output_dir, source_name) / source_name, VOICECOPIES_SUFFIX)
+    rows = (line.partition('=') for line in _read_text(path).splitlines() if not line.startswith('#'))
+    return {int(fid, 16): (name.partition('\t')[0], int(name.partition('\t')[2], 16)) for fid, _eq, name in rows if name}
 
 
 def load_lip_text(map_path) -> dict:
@@ -1000,6 +1011,26 @@ def _plan_voice_folder(folder: Path, out_dir: Path, voice_type: str,
                    else [out_dir]):
             rank = take_rank(od == out_dir, m.group(1), fid24, authored, audio_file)
             _queue_voice_file(audio_file, od / dst_name, (text, lip_src), plan, rank)
+            if fid24 in plan['shared']:
+                prefix, copy = plan['shared'][fid24]
+                plan['copies'][od / dst_name] = od / f'{prefix}_{copy:08x}_{m.group(3)}{Path(dst_name).suffix}'.lower()
+
+
+def _copy_shared_lines(plan: dict, made: set) -> int:
+    """Copy each converted line an ambient conversation also speaks to that copy's name; returns the count.
+
+    A copy already present stays unless its line was converted anew (`made`).  A line whose lip track failed is an .xwm.
+    See: docs/commentary/tes5_import_ambient_conversations.md#voice-files
+    """
+    copied = 0
+    for line, copy in plan['copies'].items():
+        if not output_files.exists(line):
+            line, copy = line.with_suffix('.xwm'), copy.with_suffix('.xwm')
+        plan['intended'].add(plan['dirs'][copy.parent] / copy.name)
+        if output_files.exists(line) and (line in made or not output_files.exists(copy)):
+            output_files.write_output(copy, output_files.read_bytes(line))
+            copied += 1
+    return copied
 
 
 def _finish_voice_run(plan: dict, unmapped_races: set, prune: bool) -> dict:
@@ -1013,6 +1044,7 @@ def _finish_voice_run(plan: dict, unmapped_races: set, prune: bool) -> dict:
                                       plan['roots']) if prune else []
     print(f'  Voice files: {stats["organized"]} organised, '
           f'{stats["skipped"]} already present, '
+          f'{stats["shared"]} shared copies, '
           f'{len(pruned)} stale pruned, '
           f'{stats["errors"]} errors, '
           f'{stats["no_match"]} unrecognised names')
@@ -1033,6 +1065,7 @@ def organize_voice_files(
     lipgenerator_path: 'str | None' = None,
     prune: bool = True,
     voice_source: str = '',
+    voice_copies: 'dict | None' = None,
 ) -> dict:
     """Reorganise extracted TES4 voice files into the TES5 directory layout.
 
@@ -1058,7 +1091,7 @@ def organize_voice_files(
     version_file = ledger_file(dest_dir, (plugin_name or 'voice') + VOICE_VERSION_SUFFIX)
     version = _voice_version(voice_source)
     plan = {'stats': {'organized': 0, 'skipped': 0, 'no_match': 0, 'errors': 0},
-            'takes': {}, 'intended': set(), 'touched': set(), 'roots': set(), 'dirs': {},
+            'shared': voice_copies or {}, 'copies': {}, 'takes': {}, 'intended': set(), 'touched': set(), 'roots': set(), 'dirs': {},
             'keep': _read_text(version_file) == version}
     unmapped_races: set = set()
     race_voices = load_race_voices(source_dir)
@@ -1077,6 +1110,7 @@ def organize_voice_files(
     jobs = _pick_takes(plan)
     if jobs:
         _run_conversion_jobs(jobs, plan['stats'], tools, copy)
+    plan['stats']['shared'] = _copy_shared_lines(plan, {job[1] for job in jobs})
     version_file.parent.mkdir(parents=True, exist_ok=True)
     version_file.write_text(version, encoding='utf-8')
     return _finish_voice_run(plan, unmapped_races, prune)
