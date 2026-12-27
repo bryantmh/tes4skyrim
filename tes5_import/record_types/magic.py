@@ -31,6 +31,7 @@ from tes4_export.record_types.morrowind import MW_ENCHANT_SKILL
 from . import magic_art, magic_art_morrowind, magic_command, magic_shield
 from .common import pack_keywords
 from .magic_values import base_cost, lowers_value
+from .sunless_worlds import sunless_conditions
 from ..actors.radiation_falloutnv import PLAYER_NPC, effect_vmad
 from ..generated.vanilla_mgef_data import VANILLA_MGEF_DATA
 from ..base.constants import ENGINE_GLOBAL_FORMIDS, mgef_family_keyword_name
@@ -1036,7 +1037,7 @@ def mgef_tail(rec: dict) -> bytes:
     if get_archetype(code, rec) == A_PARALYSIS:
         tail += PARALYSIS_CONDITIONS
     if code == 'SUDG' or morrowind_index(rec) == MW_SUN_DAMAGE:
-        tail += SUN_CONDITIONS
+        tail += sunless_conditions() + SUN_CONDITIONS
     if code in WEAR_CODES:
         tail += WEAR_CONDITIONS
     return tail + magic_command.command_conditions(source_effect(rec))

@@ -104,6 +104,8 @@ FUNC_GET_QUEST_RUNNING = 56    # GetQuestRunning(quest)
 FUNC_GET_GLOBAL_VALUE = 74     # GetGlobalValue(glob)
 #: IsInInterior(), run on the subject.
 FUNC_IS_IN_INTERIOR = 300
+#: GetInWorldspace(worldspace, or a FormList of them).
+FUNC_GET_IN_WORLDSPACE = 310
 FUNC_GET_PLAYER_TEAMMATE = 453
 #: IsInDialogueWithPlayer(), run on the subject: 267 vanilla HELO lines test == 1 to play only when talked to.
 FUNC_IS_IN_DIALOGUE_WITH_PLAYER = 249

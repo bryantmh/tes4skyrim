@@ -50,6 +50,7 @@ from .record_types import magic_art
 from .record_types.crime import plan_crime
 from .record_types.npc_markers_morrowind import place_npc_markers, write_idle_table
 from .record_types.spell_tomes import create_spell_tomes
+from .record_types.sunless_worlds import settle_sunless_worlds
 from .record_types.spell_tomes_morrowind import chain_tables
 from .record_types.npc_morrowind import load_tes3_tables
 from .record_types.weather_morrowind import set_weather_masters, with_weather_masters
@@ -783,9 +784,10 @@ def _prescan_script_plans(by_type: dict, ctx, xref, fid_to_edid: dict,
 
 
 def _prescan_effect_families(by_type: dict, ctx, writer) -> None:
-    """Index every MGEF and settle its family keyword, before any script plan binds one.
+    """Index every MGEF and settle its family keyword and sunless worlds, before any script plan binds one.
 
     See: docs/commentary/tes5_import_magic.md#effect-families
+    See: docs/commentary/tes5_import_magic.md#sunless-worlds
     """
     from .record_types.magic import register_mgef_formids, settle_family_keywords
 
@@ -794,6 +796,8 @@ def _prescan_effect_families(by_type: dict, ctx, writer) -> None:
     n_fam = settle_family_keywords(by_type.get('MGEF', []), writer,
                                    getattr(ctx, 'master_index', None))
     print(f"  Magic effect families: {n_fam} keywords written")
+    n_sunless = settle_sunless_worlds(by_type, writer, getattr(ctx, 'master_index', None))
+    print(f"  Sun Damage: {n_sunless} worldspaces where it does nothing")
 
 
 def _prescan_item_ui(st, export_dir: str) -> None:

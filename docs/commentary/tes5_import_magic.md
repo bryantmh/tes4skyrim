@@ -1467,14 +1467,31 @@ spell by console stopped the drain at once.
 
 Every Sun Damage effect now carries the window Skyrim.esm puts on its own
 vampire sun-damage spells: `IsInInterior == 0`, `GameHour >= 5`,
-`GameHour <= 19`. Vanilla's fourth condition excludes one Skyrim worldspace
-(0x2EE41) and has no TES4 or TES3 counterpart.
+`GameHour <= 19`. Vanilla's fourth condition, a worldspace test, is the next
+section's.
 
 Sources carrying it: Oblivion.esm's player vampirism abilities
 (`Vampirism50/75/100`), one test spell and one constant enchantment
 (`DBenAppHands`); three Nehrim item enchantments; Morrowind_ob's vampire spell
 and Mantle of Woe enchantment; Morrowind.esm's `vampire sun damage`. Before
 this, each drained its owner or wearer nonstop.
+
+### <a id="sunless-worlds"></a>Nor in a world whose weathers carry no Sun Damage
+
+**Code:** `tes5_import/record_types/sunless_worlds.py`, called by `_prescan_effect_families` and `mgef_tail`
+
+Every Oblivion weather has a Sun Damage value (WTHR `DATA`), and it is 0 on the weathers of the Oblivion realms,
+Camoran's Paradise and the dream worlds: a vampire does not burn there. 18 of Oblivion.esm's 84 worldspaces have a
+climate that lists only such weathers; Nehrim, Morrowind_ob and Knights have none. Measured in game before this
+(2026-12-27, `OblivionMQKvatch`, noon, `Vampirism100`): 8 health lost a second.
+
+Skyrim exempts its own such worlds with a list: Update.esm's `VampireSunDamage01` tests
+`GetInWorldspace(FLST 01000969) == 0` (Skyrim.esm's version named Sovngarde alone), and Dawnguard's soul horse effect
+tests a FormList of worldspaces on an MGEF. So a plugin with sunless worldspaces gets one FLST,
+`TES4SunDamageExceptionWorldSpaces`, and its Sun Damage effects test it and every master's list. A worldspace whose
+climate or weathers belong to a master cannot be judged from the plugin's export and is left out.
+
+Mechanism and measurement by indyfive11 (PR #106).
 
 ## <a id="morrowind-effects"></a>Morrowind effects key on an index, not a code
 
