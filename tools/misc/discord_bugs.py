@@ -1,12 +1,15 @@
 #!/usr/bin/env python3
-"""Read bug reports and help threads from the project's Discord server.
+"""Read, answer and close bug reports and help threads on the project's Discord server.
 
     python tools/misc/discord_bugs.py list [--forum bug-reports] [--all]
     python tools/misc/discord_bugs.py show <thread id | title substring> [--no-download]
     python tools/misc/discord_bugs.py channel question-and-answer [--author NAME] [--grep RE] [--limit N]
+    python tools/misc/discord_bugs.py reply <thread id> <text file>
+    python tools/misc/discord_bugs.py close <thread id> [--tag Fixed] [--message <text file>]
 
 The bot token comes from $DISCORD_BOT_TOKEN or the repo's gitignored `.env`.
 `show` saves attachments to temp/discord/<thread id>/ and prints their paths.
+A closed post is not locked: any reply opens it again. `close` needs Manage Threads.
 """
 import argparse
 import json
@@ -24,6 +27,10 @@ API = "https://discord.com/api/v10"
 DEFAULT_GUILD = "1534596230204756180"
 #: Where `show` saves a thread's attachments, one folder per thread.
 DOWNLOAD_ROOT = REPO / "temp" / "discord"
+#: The most tags Discord lets one post carry.
+MAX_TAGS = 5
+#: The reaction that marks a closed post: a green checkmark, URL-encoded.
+CHECKMARK = "%E2%9C%85"
 
 
 def bot_token():
@@ -57,6 +64,18 @@ def api_get(path, token, params=None):
                 sys.exit(f"Discord API {err.code} on {path}: {err.read().decode(errors='replace')}")
             time.sleep(float(json.load(err).get("retry_after", 1)) + 0.1)
     sys.exit(f"Discord API kept rate-limiting {path}")
+
+
+def api_send(method, path, token, body):
+    """Send `body` as JSON to one API path; return the JSON answer, None when it is empty."""
+    req = _request(f"{API}{path}", token)
+    req.method, req.data = method, json.dumps(body).encode()
+    req.add_header("Content-Type", "application/json")
+    try:
+        with urllib.request.urlopen(req, timeout=30) as resp:
+            return json.loads(resp.read() or "null")
+    except urllib.error.HTTPError as err:
+        sys.exit(f"Discord API {err.code} on {method} {path}: {err.read().decode(errors='replace')}")
 
 
 def channels_by_name(guild, token):
@@ -187,6 +206,34 @@ def cmd_channel(args, token):
         print_message(msg, save_dir, token)
 
 
+def post_file(thread_id, path, token):
+    """Post a text file's contents to a thread, pinging nobody."""
+    text = Path(path).read_text(encoding="utf-8").strip()
+    api_send("POST", f"/channels/{thread_id}/messages", token, {"content": text, "allowed_mentions": {"parse": []}})
+
+
+def cmd_reply(args, token):
+    """Answer one thread."""
+    post_file(args.thread, args.message, token)
+    print(f"replied to {args.thread}")
+
+
+def cmd_close(args, token):
+    """Answer (optionally), tag, checkmark and close one forum post, leaving it unlocked."""
+    thread = api_get(f"/channels/{args.thread}", token)
+    tags = {t["name"]: t["id"] for t in api_get(f"/channels/{thread['parent_id']}", token)["available_tags"]}
+    if args.tag not in tags:
+        sys.exit(f"no tag {args.tag!r}; the forum has {', '.join(tags)}")
+    kept = [t for t in thread.get("applied_tags", []) if t not in (tags[args.tag], tags.get("New"))]
+    if args.message:
+        post_file(args.thread, args.message, token)
+    api_send("PATCH", f"/channels/{args.thread}", token,
+             {"archived": False, "applied_tags": [tags[args.tag], *kept][:MAX_TAGS]})
+    api_send("PUT", f"/channels/{args.thread}/messages/{args.thread}/reactions/{CHECKMARK}/@me", token, {})
+    done = api_send("PATCH", f"/channels/{args.thread}", token, {"archived": True})
+    print(f"closed={done['thread_metadata']['archived']}  {args.tag}  {done['name']}")
+
+
 def main():
     """Parse arguments and run one subcommand."""
     for stream in (sys.stdout, sys.stderr):
@@ -208,8 +255,15 @@ def main():
     p_chan.add_argument("--grep")
     p_chan.add_argument("--limit", type=int, default=100)
     p_chan.add_argument("--no-download", action="store_true")
+    p_reply = sub.add_parser("reply", help="answer one thread")
+    p_reply.add_argument("thread")
+    p_reply.add_argument("message", help="text file to post")
+    p_close = sub.add_parser("close", help="tag and close one forum post")
+    p_close.add_argument("thread")
+    p_close.add_argument("--tag", default="Fixed")
+    p_close.add_argument("--message", help="text file to post first")
     args = parser.parse_args()
-    {"list": cmd_list, "show": cmd_show, "channel": cmd_channel}[args.cmd](args, bot_token())
+    {"list": cmd_list, "show": cmd_show, "channel": cmd_channel, "reply": cmd_reply, "close": cmd_close}[args.cmd](args, bot_token())
 
 
 if __name__ == "__main__":
