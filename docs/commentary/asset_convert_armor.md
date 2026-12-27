@@ -1231,6 +1231,12 @@ The gap patch splits that item's meshes back into halves
 Each half converts like any worn piece: the record's `MorrowindWearableType`
 gives it slot 33 or 59 in `_classify_wearable`.
 
+### <a id="split-names"></a>Names of the halves
+
+Each half is one glove, so its name loses the pair's plural: "Leather Gauntlets" gives "Leather Gauntlet (R)" and "(L)"
+(`_PAIR_WORDS` in `tes4_export/gauntlet_pairs.py`; the user, 2026-12-26). A name without one of those words, such as
+"Manacles", keeps its own and gets the letter.
+
 ### <a id="split-pair-ground-models"></a>Ground models: split by piece, else built from the worn hand
 
 **Code:** `asset_convert/character/ground_halves.py`.

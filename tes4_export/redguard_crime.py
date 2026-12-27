@@ -13,6 +13,7 @@ from dataclasses import replace
 from .record_types.common import escape_value
 from .record_types.morrowind_bark_conditions import RUN_ON_PLAYER, ctda
 from .redguard_additions import line_value
+from .redguard_chests import KEY_LOCK
 from .redguard_dialogue import voice_folder
 from .redguard_doors import xtel_lines
 from .redguard_guard_voices import crime_lines
@@ -40,8 +41,8 @@ JAIL, DOOR_MODEL = 'JAILINT', 'jaildor1'
 PRISONER_AT, BED_AT, CHEST_AT = (-205.0, -768.0, -446.0), (-305.0, -768.0, -448.0), (-64.0, -868.0, -446.0)
 #: The door's own copy of its model (the jail's other doors stay scenery and never swing).
 DOOR_MESH = 'redguard\\jailcelldoor.nif'
-#: The door's EditorID, and the scripted "It's locked." trigger within REACH of it that goes.
-CELL_DOOR, LOCKED_SCRIPT, REACH = 'RGJailCellDoorRef', 'TMRgJAILINT_JAILDOOR', 120.0
+#: The door's EditorID, and how near it stands the sealed door Redguard has in its place, which goes.
+CELL_DOOR, REACH = 'RGJailCellDoorRef', 120.0
 #: TES4 condition functions, the greater-than operator and the run-on-target flag.
 GET_CRIME_GOLD, GET_IS_CLASS, CAN_PAY, GREATER, ON_TARGET = 116, 68, 127, 0x40, 0x02
 GOODBYE, RANDOM = 1, 2
@@ -95,7 +96,7 @@ def export_crime(run, dialogue, voices: dict) -> None:
     cell = run.form_id(f'cell:{JAIL}')
     placed = {fid: lines for fid, lines in run.out['REFR'] if line_value(lines, 'ParentCELL') == cell}
     door = _cell_door(run, placed)
-    gone = _locked_triggers(placed, door)
+    gone = _sealed_doors(placed, door)
     run.out['REFR'] = [(fid, lines) for fid, lines in run.out['REFR'] if fid not in gone]
     place(run, 'jail:bed', BEDROLL, cell, BED_AT, 0.0)
     place(run, 'jail:evidence', _evidence_chest(run), cell, CHEST_AT, 0.0, f'RecordFlags={PERSISTENT}')
@@ -139,9 +140,9 @@ def _mesh_file(run, model: str):
     return run.meshes.joinpath(*model.split('\\\\'))
 
 
-def _locked_triggers(placed: dict, door: list) -> set:
-    """The scripted "It's locked." markers standing at the door."""
-    return {fid for fid, lines in placed.items() if line_value(lines, 'Papyrus.Script') == LOCKED_SCRIPT
+def _sealed_doors(placed: dict, door: list) -> set:
+    """The doors that never open standing at the door."""
+    return {fid for fid, lines in placed.items() if line_value(lines, 'XLOC.Level') == str(KEY_LOCK)
             and math.dist(_at(lines), _at(door)) < REACH}
 
 

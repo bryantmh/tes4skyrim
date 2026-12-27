@@ -18,11 +18,14 @@ from tes4_export.redguard_scene import Placed
 from tes4_export.redguard_script import papyrus_lines
 from tes4_export.redguard_papyrus import Translator, load_library, steady
 from tes4_export.redguard_scripts import SceneContext
+from tes4_export.redguard_sealed import ASKS, never_opens
 from tes4_export.redguard_soup import TASK, AssignStmt, CallStmt, Flag, FnValue, IfStmt, JumpStmt, Num, Other, Program
 from tes5_import.base.object_scripts import authored_vmad
+from tes5_import.base.obstacles import LEADS_NOWHERE
 from tes5_import.base.owned_records import WELL_KNOWN_PROPERTIES
 from tes5_import.dialogue.say_topics import build_force_greet_slots
 from tes5_import.base.text_reader import get_formid
+from tes5_import.pipeline_records import without_marker_doors
 
 NAMES = ['NullFunction', 'Wait', 'Light']
 WAIT, LIGHT = 1, 2
@@ -46,6 +49,32 @@ def _translate(body: list) -> str:
     """The Papyrus source of a program of `body`."""
     tr = Translator(NAMES, {'wait'}, [], load_library(LIBRARY))
     return tr.translate('TMRgTest_A', 'test', Program('A', body, [], [5], 0), _Context(), False, ()).source
+
+
+def _speaks(*more) -> bool:
+    """`never_opens` of a script that waits, says "It's locked." and does `more`."""
+    names = ['NullFunction', 'Wait', 'RTXp', 'LoadWorld']
+    body = [CallStmt(0, 2, (Num(int.from_bytes(b'cloc', 'little')),)), *more]
+    calls = [SimpleNamespace(actor='Door', function=st.function, args=tuple(n.v for n in st.args))
+             for st in body if isinstance(st, CallStmt)]
+    known = names + [name for name in ASKS if name not in names]
+    library = SimpleNamespace(function_id=known.index, calls=lambda _scene: calls,
+                              scripts=lambda _scene: ({'DOOR': Program('DOOR', body, [], [], 0)}, calls))
+    return never_opens(library, 'TOWN', 'DOOR')
+
+
+def test_a_door_that_only_says_it_is_locked_never_opens():
+    """One that also loads a map, or sets a flag, is some other door."""
+    assert _speaks() and _speaks(CallStmt(4, 1, (Num(8),)))
+    assert not _speaks(CallStmt(4, 3, (Num(2),))) and not _speaks(AssignStmt(4, Flag(2), [(Num(1), 0)]))
+
+
+def test_a_door_leading_nowhere_is_no_door_for_the_navmesh():
+    """Its base is left out of the navmesh build's doors; a real one stays."""
+    doors = [{'FormID': '01000801', 'EditorID': 'Way'}, {'FormID': '01000802', 'EditorID': 'Wall', LEADS_NOWHERE: '1'}]
+    refs = [{'NAME': '01000801', 'XTEL.Door': 'x'}, {'NAME': '01000802'}]
+    seen = without_marker_doors({'DOOR': doors, 'REFR': refs})
+    assert seen['DOOR'] == doors[:1] and seen['REFR'] == refs
 
 
 def test_a_wait_ends_its_block_and_names_the_next():

@@ -22,6 +22,9 @@ OBSTACLE_FLAG = 1 << 25
 #: Export key on a base whose scripts are not SCPTs (Redguard): 1 when they only remove its own objects.
 REMOVES_ITSELF = 'RemovesItself'
 
+#: Export key on a DOOR drawn on a solid wall, with nobody's way through it (Redguard): 1.
+LEADS_NOWHERE = 'LeadsNowhere'
+
 #: The base types whose Skyrim record carries the Obstacle flag and whose source record carries a script.
 OBSTACLE_SIGS = frozenset({'ACTI', 'CONT', 'FURN'})
 

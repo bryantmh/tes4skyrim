@@ -1075,6 +1075,9 @@ candlestick 25, jars 10 (its silver jug), and 1 for a basket, an empty wine bott
 - **Everything else that Skyrim lets one carry** (the user, 2026-12-26): quills, skulls, rolled maps, frying pans, two pots
   and the crystal balls, with the value and weight of Skyrim's own where it has one. The guild's ball had one comment as its
   script (`silent`), so the script goes. Two skulls in N'Gasta's tower keep theirs: they blow up (`NCEXPLA`, `NCEXPLB`).
+- **The small basket is the charmer's snake's** (the only one placed). The snake's own solid body stands in it, so as a loose
+  item it was pushed 29 units aside as the market loaded, and the snake stood bare (2026-12-26). It is `hung` too: it stays
+  round the snake until hit, grabbed or taken.
 - **What hangs or leans** (`hung`, and the palace's arms) carries Don't Havok Settle, or it falls as the cell loads: nothing solid
   holds a pan on its hook, a skull on a post or a halberd in its rack. The flag alone is not enough: in game (2026-12-26) the pans
   and the halberds dropped once the player stood within about 80 units, untouched. So each also has `TES4_HoldOnLoad`, as
@@ -1837,6 +1840,19 @@ hides it again). Its own hidden model gives the box no shape: the pit's dolphin 
 found in the empty pit (2026-12-24). One 40 each way round the spot could not be used either (12-25): from the rim its middle is
 190 away, and Skyrim's crosshair reaches 180. A spot over a pit (`_hollow`) gets a box out to the pit's walls. The spot's base has nothing
 drawn, and `Unseen` keeps `S_HideMe` from disabling it.
+
+### <a id="sealed-doors"></a>Doors that never open
+
+**Code:** `tes4_export/redguard_sealed.py`, `_undrawn` in `redguard_attach.py`
+
+52 of Redguard's doors have nothing behind them: all their script can do is have Cyrus say "It's locked." (or "It won't
+fit." to a key in his hand). They are the 37 `LOCKDOOR`, the jail's 4 `JAILDOOR` and 11 second doors of places with a real
+way in (`ENTJAIL`, `ENTWARE1`, `ENTPLF`, `ENTHARBL`, `ENTMAGE3`, `TOBYDOOR`, `EXTNCTW`, `EXTPLF`). Until 2026-12-26 each was an
+activator that said "Activate Door" and then the line. Now each is a DOOR with the same pick box and Skyrim's key lock,
+Requires Key, and no script (the user, 2026-12-26). `never_opens` reads it off the program: it says only those two lines,
+asks only about the player, and sets nothing. A door some key, flag or other script opens (`PI_DORL1`, `ENTSTOR1`, `LH_DOOR`,
+`HI_DOOR1`) keeps its script. The jail's own cell door replaces one of the 52. Their bases carry `LeadsNowhere=1`, and the navmesh build leaves them out
+(`without_marker_doors`): as doors they drew the mesh toward the solid wall they are painted on.
 
 ### <a id="cell-names"></a>Cell names
 

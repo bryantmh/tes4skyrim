@@ -61,8 +61,8 @@ def test_every_holder_of_a_split_glove_gets_both_hands(export):
     pairs = json.loads((folder / PAIRS_NAME).read_text())
     left_id = pairs['items'][GLOVE]
     right, whole, left = _read(folder, 'ARMO')
-    assert (right['FormID'], right['EditorID'], right['MorrowindWearableType'], right['FULL']) == (GLOVE, 'Glove', '7', 'Gloves (R)')
-    assert (left['FormID'], left['EditorID'], left['MorrowindWearableType'], left['FULL']) == (left_id, 'GloveLeft', '6', 'Gloves (L)')
+    assert (right['FormID'], right['EditorID'], right['MorrowindWearableType'], right['FULL']) == (GLOVE, 'Glove', '7', 'Glove (R)')
+    assert (left['FormID'], left['EditorID'], left['MorrowindWearableType'], left['FULL']) == (left_id, 'GloveLeft', '6', 'Glove (L)')
     assert int(right['DATA.Value']) + int(left['DATA.Value']) == 25
     assert int(right['DATA.ArmorRating']) + int(left['DATA.ArmorRating']) == 501
     assert 'ENAM' in right and 'ENAM' not in left

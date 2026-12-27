@@ -72,6 +72,7 @@ from .record_types.region import record_default_water
 from asset_convert.sources.skyrim_assets import find_skyrim_data
 from .base.locations import build_marker_locations
 from .base.master_export import values_of
+from .base.obstacles import LEADS_NOWHERE
 from .record_types.world import (
     convert_ACHR,
     convert_CELL,
@@ -364,12 +365,14 @@ def _write_forced_lists(st) -> None:
 
 
 def without_marker_doors(by_type: dict) -> dict:
-    """`by_type` for the navmesh build: engine-form DOOR bases out, their references without a teleport.
+    """`by_type` for the navmesh build: engine-form DOOR bases and those leading nowhere out, their references without
+    a teleport.
 
     A reference counts as a door there by its base or by its XTEL alone.
+    See: docs/commentary/tes4_export_redguard.md#sealed-doors
     See: docs/commentary/tes5_import_world.md#nameless-doors
     """
-    doors = [r for r in by_type.get('DOOR', []) if not is_engine_form(r)]
+    doors = [r for r in by_type.get('DOOR', []) if not is_engine_form(r) and not r.get(LEADS_NOWHERE)]
     markers = {r.get('FormID') for r in by_type.get('DOOR', [])} - {r.get('FormID') for r in doors}
     refs = [{k: v for k, v in r.items() if not k.startswith('XTEL.')} if r.get('NAME') in markers else r
             for r in by_type.get('REFR', [])]

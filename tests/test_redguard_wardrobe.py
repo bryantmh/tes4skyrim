@@ -6,9 +6,12 @@ from types import SimpleNamespace
 
 import numpy as np
 
-from asset_convert.character.ground_halves import body_template
+from asset_convert.character.ground_halves import body_template, write_halves_apart
 from asset_convert.character.wearable_plan_falloutnv import uses_weight_slider
+from asset_convert.collision.cms_builder import GAME_UNITS_PER_HAVOK
+from asset_convert.nif.render_shapes import shapes_of
 from asset_convert.nif.sse_nif import read_nif
+from asset_convert.sources.skyrim_assets import get_asset_bytes
 from tes4_export import redguard_wardrobe as wardrobe
 from tes4_export.redguard_creatures import wear_lines
 from tes5_import.actors.stand_in_wear import outfit_of
@@ -54,10 +57,20 @@ def test_a_pair_of_gloves_is_two_items():
     pair = wardrobe.load_wardrobe()['items']['dram_gauntlets']
     assert {'clothes:dram_gauntlets_left', 'clothes:dram_gauntlets_right'} <= set(worn['DRAM'])
     assert (left['MorrowindWearableType'], right['MorrowindWearableType']) == ('6', '7')
-    assert left['FULL'].endswith('(L)') and right['Male.BipedModel.MODL'].endswith('dram_gauntlets_right_m.nif')
+    assert left['FULL'] == 'Banded Russet Gauntlet (L)' and right['Male.BipedModel.MODL'].endswith('dram_gauntlets_right_m.nif')
     assert int(left['DATA.Value']) + int(right['DATA.Value']) == pair['value']
     assert int(left['DATA.ArmorRating']) + int(right['DATA.ArmorRating']) == pair['armor'] * 100
     assert left['Skyrim.CoverSlots'] == '34' and right['Skyrim.CoverSlots'] == '60'
+
+
+def test_a_ground_pair_is_cut_down_its_middle(tmp_path):
+    """Each half keeps its glove's own triangles, unbent, with a falling body."""
+    raw = get_asset_bytes('meshes/clothes/yarlclothes/m/glovesgnd.nif')
+    left, right = halves = [tmp_path / name for name in ('l.nif', 'r.nif')]
+    assert write_halves_apart(raw, halves, GAME_UNITS_PER_HAVOK)
+    whole, parts = shapes_of(read_nif(raw)), [read_nif(path.read_bytes()) for path in (left, right)]
+    assert sum(shape.data.num_triangles for shape in whole) == sum(shape.data.num_triangles for part in parts for shape in shapes_of(part))
+    assert all(body_template(part) is not None for part in parts)
 
 
 def test_slots_named_outright_are_the_items_own():

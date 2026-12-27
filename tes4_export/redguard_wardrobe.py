@@ -11,7 +11,7 @@ from pathlib import Path
 
 from asset_convert.character.first_person import FIRST_PERSON_PREFIX, first_person_copy, first_person_path
 from asset_convert.character.gauntlet_files import Job, split_file
-from asset_convert.character.ground_halves import body_template, convex_body
+from asset_convert.character.ground_halves import body_template, convex_body, write_halves_apart
 from asset_convert.character.worn_skin import add_skin, borrowed
 from asset_convert.collision.cms_builder import GAME_UNITS_PER_HAVOK
 from asset_convert.nif.render_shapes import nif_bytes, shapes_of
@@ -107,15 +107,17 @@ def _first_person(path: Path) -> Path:
 
 
 def _split_pair(place: Path, key: str, names: list) -> list:
-    """Write the worn and the ground meshes of a pair of gloves' halves `names` (left, right); their paths."""
-    out = []
+    """Write the worn and the ground meshes of a pair of gloves' halves `names` (left, right); their paths.
+
+    See: docs/commentary/assets_redguard_visual_overhaul.md#gloves-apart
+    """
+    out = [place / f'{name}_gnd.nif' for name in names]
+    if not write_halves_apart((place / f'{key}_gnd.nif').read_bytes(), out, GAME_UNITS_PER_HAVOK):
+        raise ValueError(f'{key} does not lie apart on the ground')
     jobs = [Job(f'{key}_{sex}', {f'_{weight}': place / f'{key}_{sex}_{weight}.nif' for weight in WEIGHTS}, None,
                 tuple(f'{name}_{sex}' for name in names), str(place)) for sex in SEXES]
-    jobs.append(Job(f'{key}_gnd', {'': place / f'{key}_gnd.nif'}, None, tuple(f'{name}_gnd' for name in names), str(place),
-                    worn=place / f'{key}_m_1.nif'))
     for job in jobs:
-        done = split_file(job)[1]
-        if not (done[0] if job.worn else done):
+        if not split_file(job)[1]:
             raise ValueError(f'{job.key} does not come apart into two hands')
         out += [place / f'{half}{weight}.nif' for half in job.halves for weight in job.sources]
     return out

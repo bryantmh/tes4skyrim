@@ -6,7 +6,7 @@
   "ss_obj04": {"name": "Silver Candlestick", "value": 25, "weight": 1.0, "stands": [10, 30]},
   "ss_obj05": {"name": "Silver Plate", "value": 5, "weight": 0.5},
   "ss_obj06": {"name": "Lidded Silver Jar", "value": 10, "weight": 1.0},
-  "avk_bskt": {"name": "Small Basket", "value": 1, "weight": 0.5},
+  "avk_bskt": {"name": "Small Basket", "value": 1, "weight": 0.5, "hung": true},
   "tv_bottl": {"name": "Wine Bottle", "value": 1, "weight": 0.5, "scripts": ["TMRgROLLOS_TV_BOTTL"]},
   "tv_bmugg": {"name": "Wooden Mug", "value": 1, "weight": 0.5},
   "furnpan2": {"name": "Cast Iron Pot", "value": 8, "weight": 6.0},

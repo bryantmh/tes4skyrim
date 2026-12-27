@@ -57,8 +57,8 @@ def _jail(tmp_path) -> SimpleNamespace:
     out['CONT'] = [('cont:chest', ['Model.MODL=island\\\\rr_lidded.nif'])]
     out['REFR'] = [
         ('near', at('stat:door', -152, -832)), ('far', at('stat:door', 576, -280)),
-        ('lock', at('marker', -113, -768, f'Papyrus.Script={crime.LOCKED_SCRIPT}')),
-        ('other lock', at('marker', 504, -246, f'Papyrus.Script={crime.LOCKED_SCRIPT}')),
+        ('lock', at('marker', -113, -768, 'XLOC.Level=100')),
+        ('other lock', at('marker', 504, -246, 'XLOC.Level=100')),
         ('exit', at('door', -832, 288, 'XTEL.Door=street', 'XTEL.PosX=10', 'XTEL.PosY=20', 'XTEL.PosZ=30', 'XTEL.RotZ=1')),
         ('street', ['NAME=door', 'ParentCELL=town', 'PosX=0', 'PosY=0', 'PosZ=0'])]
     (tmp_path / 'necro').mkdir()

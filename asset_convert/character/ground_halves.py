@@ -61,6 +61,22 @@ def write_ground_halves(ground: str, worn: str, targets, unit=_OB_GAME_UNITS_PER
     sides = _piece_sides(_ground_shapes(_ground_data(ground)), left) if left else None
     halves = [_split_half(ground, sides, right) if sides else _worn_half(ground, worn, right)
               for right in (False, True)]
+    return _write_halves(ground, halves, targets, unit)
+
+
+def write_halves_apart(ground: str, targets, unit) -> bool:
+    """Write the (left, right) halves of a ground model whose hands lie either side of x 0, the left one below it.
+
+    `unit` and the result are `write_ground_halves`'s.
+    """
+    sides = [arrays['verts'][tris][:, :, 0].mean(axis=1) > 0
+             for _shape, arrays, tris, _pieces in _ground_shapes(_ground_data(ground))]
+    halves = [_split_half(ground, sides, right) for right in (False, True)]
+    return _write_halves(ground, halves, targets, unit)
+
+
+def _write_halves(ground: str, halves: list, targets, unit) -> bool:
+    """Write `halves` to `targets`, each falling as `ground` does; False, writing nothing, when one is empty."""
     if not all(halves):
         return False
     for data, target in zip(halves, targets):

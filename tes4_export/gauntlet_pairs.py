@@ -61,6 +61,8 @@ _MOVED_NAME = re.compile(rb'(?i:additem|additemnomessage|removeitem|equipitem|un
 _USED_ID = re.compile(rb'^(?!.*SCRO\[\d+\]=).*=([0-9A-Fa-f]{8})\r?$', re.M)
 _LINE_BREAK = re.compile(r'((?:\\r)?\\n|\\r)')
 _BACKSLASH = chr(92)
+#: A pair's word in a name, less its plural ending in group 1: English, and Nehrim's German (Handschuhe).
+_PAIR_WORDS = re.compile(r'\b(Gauntlet|Glove|Bracer|Vambrace|Mitten|Hand|Fist)s\b|(?<=andschuh)e\b')
 
 
 # ---------------------------------------------------------------------------
@@ -398,7 +400,7 @@ def half_item(lines: list, rec: dict, models: dict, side: int) -> list:
     if rec.get('DATA.Weight'):
         values['DATA.Weight'] = float(rec['DATA.Weight']) / 2
     if rec.get('FULL'):
-        values['FULL'] = f"{rec['FULL']} ({'LR'[side]})"
+        values['FULL'] = f"{_PAIR_WORDS.sub(lambda m: m[1] or '', rec['FULL'])} ({'LR'[side]})"
     return with_values(lines, values) + [f"MorrowindWearableType={_SIDE_TYPES[rec['Signature']][side]}"]
 
 

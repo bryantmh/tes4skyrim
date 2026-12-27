@@ -14,14 +14,14 @@ import re
 from collections import Counter
 
 from script_convert.constants import FORCE_GREET_QUEST
-from tes5_import.base.obstacles import REMOVES_ITSELF
+from tes5_import.base.obstacles import LEADS_NOWHERE, REMOVES_ITSELF
 from tes5_import.base.text_reader import GENERATED_PREFIX
 
 from .record_types.common import escape_value
 from .record_types.morrowind_bark_conditions import ctda
 from .redguard_actors import CYRUS
 from .redguard_casts import SUMMONS, write_casts
-from .redguard_chests import CHESTS, REPLACED
+from .redguard_chests import CHESTS, KEY_LOCK, REPLACED
 from .redguard_creatures import manners, speaks
 from .redguard_dialogue import GET_IS_ID, pick_global, place_name, sanitize
 from .redguard_door_faces import door_sound, find_spot
@@ -34,6 +34,7 @@ from .redguard_movement import MOVEMENT_QUEST
 from .redguard_papyrus import TABLE
 from .redguard_pictures import write_pictures
 from .redguard_scene import to_skyrim_point
+from .redguard_sealed import never_opens
 from .redguard_slaves import slave_properties, slave_scripts
 from .redguard_script import TELLS_BLOWS, activate_labels, papyrus_lines, tag_string, thing_named
 from .redguard_sounds import SoundWriter
@@ -153,7 +154,8 @@ def attach_scripts(scripts) -> Attach:
             att.carriers[(scene, index)] = _carrier(att, scene, index, obj)
         att.replaced.update((att.carriers[(scene, i)][0], o.script.upper()) for i, o in scripted
                             if o.script.upper() in REPLACED or o.script.upper() in CHESTS)
-        attached = [p for p in scripted if attached_output(scripts, scene, p[1].script.upper())]
+        attached = [(i, o) for i, o in scripted if att.carriers[(scene, i)][1] != 'sealed'
+                    and attached_output(scripts, scene, o.script.upper())]
         att.counts['idle'] += len(scripted) - len(attached)
         groups = sync_groups(att, scene, attached)
         watched = _watched_flags(att, scene, attached, groups)
@@ -197,7 +199,7 @@ def attached_output(scripts, scene: str, actor: str):
 
 def _carrier(att: Attach, scene: str, index: int, obj) -> tuple:
     """(reference FormID, kind) carrying an object's script: its actor, its load door, its prop as an activator, the
-    spot the player uses, or a marker.
+    spot the player uses, a door that never opens, or a marker.
 
     See: docs/commentary/tes4_export_redguard.md#door-scripts
     """
@@ -230,22 +232,35 @@ def _carrier(att: Attach, scene: str, index: int, obj) -> tuple:
             lines.append('ScriptMoved=1')
         att.counts['prop' if talks or base in att.stats else 'door'] += 1
         return prop, 'prop'
+    return _undrawn(att, scene, index, obj)
+
+
+def _undrawn(att: Attach, scene: str, index: int, obj) -> tuple:
+    """(reference FormID, kind) standing for a scripted object without a model: a door that never opens, else a 'marker',
+    which is a spot the player uses where the script names one.
+
+    See: docs/commentary/tes4_export_redguard.md#sealed-doors
+    """
     site = att.s.sites[scene]
     at = place_point(obj.position, site)
     label = label_of(att, scene, obj.script.upper())
-    att.counts['spot' if label else 'marker'] += 1
-    base = _spot(att, scene, index, obj, label) if label else XMARKER
-    return att.new_ref(f'{scene}:mpob-script:{index}', base, site.cell_at(at), at), 'marker'
+    sealed = label and obj.script.upper() not in CHESTS and never_opens(att.run.library, scene, obj.script.upper())
+    kind = 'sealed' if sealed else 'marker'
+    att.counts['spot' if label and not sealed else kind] += 1
+    base = _spot(att, scene, index, obj, label, 'DOOR' if sealed else 'ACTI') if label else XMARKER
+    fid = att.new_ref(f'{scene}:mpob-script:{index}', base, site.cell_at(at), at)
+    att.refs[fid] += [f'XLOC.Level={KEY_LOCK}'] if sealed else []
+    return fid, kind
 
 
-def _spot(att: Attach, scene: str, index: int, obj, label: str) -> str:
-    """The ACTI the player uses at a scripted object without a model: nothing drawn, a pick box named `label`."""
+def _spot(att: Attach, scene: str, index: int, obj, label: str, kind: str = 'ACTI') -> str:
+    """The ACTI or DOOR the player uses at a scripted object without a model: nothing drawn, a pick box named `label`."""
     shape = find_spot(att.run.library, scene, obj.script, obj.position, (obj.model or '').split('.')[0].strip().upper())
     center = tuple(a - b for a, b in zip(shape.center, to_skyrim_point(obj.position)))
     rel = att.run.write_mesh(f'{MODEL_DIR}\\spot_{scene}_{index}.nif'.lower(), slab_nif(shape, center))
-    fid = att.run.form_id(f'acti:spot:{scene}:{index}')
-    att.run.out['ACTI'].append((fid, [f'EditorID=RGSpot{sanitize(scene)}{index}', f'Model.MODL={escape_value(rel)}',
-                                      f'FULL={escape_value(label)}']))
+    fid = att.run.form_id(f'{kind.lower()}:spot:{scene}:{index}')
+    att.run.out[kind].append((fid, [f'EditorID=RGSpot{sanitize(scene)}{index}', f'Model.MODL={escape_value(rel)}',
+                                      f'FULL={escape_value(label)}'] + [f'{LEADS_NOWHERE}=1'] * (kind == 'DOOR')))
     return fid
 
 

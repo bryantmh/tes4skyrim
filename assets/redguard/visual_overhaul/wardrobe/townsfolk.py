@@ -10,7 +10,7 @@ from cage_sculpt import smoothstep
 from grain import soft, srgb
 from wardrobe import cuts
 from wardrobe.cuts import WRIST, armhole, around, neck_gap, shirt_pits, sleeve_gap, trouser_pits
-from wardrobe.figure import whose
+from wardrobe.figure import beside, whose
 from wardrobe.tailor import LINED, ahead, clothed, down_arm, folds, half, hemmed, lay, pits, pulled_from, rounded, sat_on, seamed, stitched
 
 CLOTH, SECOND, WOUND, HIDE, METAL = 0.0, .25, .5, .75, 1.0
@@ -285,7 +285,7 @@ def head_cloth(brush):
 
 
 #: The middle of the head a turban is wound about, and its half axes.
-CROWN, DOME = (0, 1.3, 125.0), (5.6, 8.1, 6.9)
+CROWN, DOME = (0, 1.7, 125.0), (5.6, 7.5, 6.9)
 #: The turns of a turban from the lowest layer up: (height before the brow, rise to the side, half its width).
 TURNS = (126.4, -.06, 1.8), (132.0, .10, 1.9), (130.6, -.32, 1.7), (130.0, .36, 1.7), (128.3, -.42, 1.7), (127.8, .46, 1.7)
 
@@ -315,7 +315,9 @@ def turban(brush):
     points = brush.points
     x, y, z = points.T
     inside = np.maximum(125.0 + .26 * np.clip(y, -9, 0) + .05 * np.abs(x) - z, np.where(z < 114, 9.0, -9))
-    lay(brush, inside, wraps(points)[0] + folds(points, (.1, .1, 1), .9, 10, .16, 922), thick=1.6, material=CLOTH, skin=rounded(points, CROWN, DOME))
+    rim = smoothstep(-3.2, -.4, inside)
+    skin = rounded(points, CROWN, DOME) * (1 - rim) + beside(points, softness=1.6) * rim
+    lay(brush, inside, wraps(points)[0] * (1 - .7 * rim) + folds(points, (.1, .1, 1), .9, 10, .16, 922), thick=1.6, material=CLOTH, skin=skin)
     way = np.linspace(4, 16, 240)
     front = np.column_stack([np.zeros(240), way, np.full(240, 128.6)])
     spot = front[np.argmax(rounded(front, CROWN, DOME) > 2.4)]

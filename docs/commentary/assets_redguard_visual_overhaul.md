@@ -576,8 +576,10 @@ piece is copied. Skin is left out only where the outermost cloth lies under it (
 
 **Code:** `wardrobe/guard.py`, `wardrobe/townsfolk.py`
 
-The male head is 12.6 units wide, 17.5 deep, and its crown is 11.6 above the head bone. The guard's helmet (16.3 wide) and the
-turban (15 wide) clear it by about 2 units. Neither is made larger to clear hair or ears: `biped` hides those, as
+The male head is 12.6 units wide, 17.5 deep, and its crown is 11.6 above the head bone. The guard's helmet (16.3 wide) clears it
+by about 2 units. The turban is wound on an egg a little inside the skull and its rim blends into the skin (`beside`): until
+2026-12-26 the rim followed the egg alone, stood 0.4 to 1.1 units off the sides and back at its closest and up to 3.3 at the nape, and
+looked too large on Avik. Neither is made larger to clear hair or ears: `biped` hides those, as
 Skyrim's own headgear does. The helmet takes 31, 41, 42 and 43 (its skirt covers the ears), the turban 31, 41 and 42 (the ears show below it).
 
 ### <a id="clothes-as-items"></a>Clothes as items
@@ -600,6 +602,10 @@ cut to Skyrim's child and worn like his horns; without the overhaul the same fil
 The [ground model](#folded-clothes) is the garment itself, folded, and falls like Skyrim's `falls_like`. `pack.py` leaves out the
 first-person copies, the gloves' halves, the skin and the falling bodies: each player's
 conversion makes them (`redguard_wardrobe.as_packed`).
+
+<a id="gloves-apart"></a>**A glove's ground model is its half of the pair's.** `folded.paired` lays the two either side of the
+middle, so `write_halves_apart` cuts them there. Until 2026-12-26 the split shared with other games was used, which could not
+tell our pieces' hands by their texture and rebuilt each glove from the worn mesh: in the inventory it was a twisted ribbon.
 
 `wardrobe/build.py` writes clothes without skin. With the overhaul chosen, the Meshes step finishes them (`apply_models`); in a
 developer's `output/Redguard Visual Overhaul` run `write_wardrobe(folder)` after every build, or arms and midriffs are missing in game.
