@@ -793,7 +793,7 @@ Nehrim). Build: `build --mod Nehrim.esm --mod TESGameSelect`.
 - Oblivion, not run since 12-22, now fail on the plugin of 12-25 11:29 and on the current one alike: mq16_to_temple_district (MQ16 stays at 27), se06_battle (SE06Battle never 90), se08_passwall (SE08 never 20). Cause not looked for.
 - (12-22, Knights.esp) `ND01PelinalGhost` (06000F88) fails to bind on NDPilgrim ("is not the right type"), cause not looked at. The six
   Anvil altars that did not bind either are fixed ([persistent overrides](../commentary/tes5_import_override.md#override-reference-flags)).
-- (12-22, Better Cities) Not looked at: Cheydinhal's wooden battlements move and drop the frame rate (Jarl's report). Its missing window
+- (12-22, Better Cities, all fixed) Jarl's report: Cheydinhal's wooden wall roofs flew off ([motion 0](../commentary/asset_convert_collision.md#mosysfixed-statics-simulated-as-clutter), 12-27), the missing window
   glass ([rest visibility](../commentary/asset_convert_nif.md#rest-visibility)) and floors ([two-sided](../commentary/asset_convert_collision.md#better-cities-floors)) are fixed.
 - (12-21) A blow of the golem fight hit Melvin once and he turned hostile: the case should strike only with him out of reach.
 - (12-21, n67) The game died once as the player was sent into AltesSanktum by console after the run; no dump (cdb had attached to the previous game). The case enters it without trouble.
