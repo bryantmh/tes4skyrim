@@ -36,6 +36,7 @@ from .morrowind_ids import (IdIndex, encode_editor_id, exterior_key,
                             interior_key, land_key, load_master_doors,
                             persistent_key, load_index, marker_formid)
 from .morrowind_markers import MarkerBuilder, marker_lines
+from .morrowind_master_refs import MasterPlacements
 from .morrowind_travel import travel_marker_records
 from .morrowind_pathgrid import pathgrid_records
 from .morrowind_region import region_records
@@ -135,6 +136,7 @@ class MorrowindContext:
         self.region_cells = {}
         self._master_weat = None
         self.pending_teleports = []
+        self.master_placements = None
         self.doors_by_cell = {}
         self.own_doors = {}
         self.gap_ids = {}
@@ -512,6 +514,8 @@ def run_export(file_name: str, source: str, export_dir: str,
     forget_reads()
     total = sum(result['counts'].values())
     print(f"  Wrote {total} records to {result['output']}")
+    if result['unplaced']:
+        print(f"  {result['unplaced']} edited or deleted placements of a master have no converted placement")
     if result['dropped']:
         print(f"  Skipped {result['dropped']} references whose base object "
               f'is not converted')
@@ -575,6 +579,7 @@ def export_plugin(source_path: str, export_dir: str, masters=(), hybrid: bool = 
     header, records = read_file(source_path)
     ctx = _plugin_context(export_dir, masters, records, plugin)
     _load_part_tables(ctx, source_path, records, export_dir)
+    ctx.master_placements = MasterPlacements(ctx, source_path)
     own_meshes = assets_for(record_dir(export_dir, plugin)) / 'meshes'
     ctx.morroblivion = MorroblivionModels(
         export_dir, masters, source_path, own_meshes)
@@ -610,6 +615,7 @@ def export_plugin(source_path: str, export_dir: str, masters=(), hybrid: bool = 
     print(f'  Text code page: {header.page.codec}')
     return {'plugin': plugin, 'output': out_dir, 'counts': counts,
             'dropped': sum(ctx.unresolved.values()),
+            'unplaced': ctx.master_placements.missing,
             'unlinked_doors': ctx.unlinked_doors,
             'persisted_partners': ctx.persisted_partners}
 
@@ -923,6 +929,8 @@ def _collect_cell(rec, ctx: MorrowindContext, out: dict) -> None:
         cells, placements = _interior_cell(cell, ctx)
     else:
         cells, placements = _exterior_cells(cell, ctx)
+    if ctx.master_placements:
+        placements.extend(ctx.master_placements.deletions(cell.refs))
     out['CELL'].extend(cells)
     for signature, form_id, lines in placements:
         out[signature].append((form_id, lines))
@@ -1162,6 +1170,11 @@ def _emit_refs(refs, parent_cell: str, ctx: MorrowindContext,
         if not lines:
             continue
         form_id = ctx.next_ref_id(parent_cell)
+        placed = ctx.master_placements and ctx.master_placements.take(ref)
+        if placed:
+            form_id = placed.form_id
+            if placed.flags & _PERSISTENT:
+                _make_persistent(lines, ctx)
         signature = _PLACEMENT_SIGNATURES.get(
             ctx.base_signature(ref.record_id), 'REFR')
         if ctx.base_signature(ref.record_id) == 'DOOR':

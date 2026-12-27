@@ -13,6 +13,7 @@ Deletion is signalled by a DELE subrecord, not by a header flag.
 See: docs/commentary/tes4_export_morrowind.md#the-tes3-container
 """
 
+import itertools
 import mmap
 import os
 import struct
@@ -192,8 +193,17 @@ def _read_record(mm, pos: int, file_size: int, page: CodePage) -> Tes3Record:
 
     rec = Tes3Record(type=sig, flags=flags, offset=pos, page=page)
     rec.subrecords = parse_subrecords(bytes(mm[pos + RECORD_HEADER_SIZE:data_end]), page)
-    rec.deleted = any(s.type == "DELE" for s in rec.subrecords)
+    rec.deleted = _is_deleted(rec.subrecords)
     return rec
+
+
+def _is_deleted(subrecords) -> bool:
+    """Whether a DELE marks the record itself: one after a cell's first FRMR marks that placement alone.
+
+    See: docs/commentary/tes4_export_morrowind.md#a-deleted-placement-is-not-a-deleted-cell
+    """
+    header = itertools.takewhile(lambda sub: sub.type != "FRMR", subrecords)
+    return any(sub.type == "DELE" for sub in header)
 
 
 def _record_id(rec: Tes3Record) -> str:

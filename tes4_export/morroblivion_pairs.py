@@ -227,7 +227,7 @@ def restored_placements(esms, pairs, ctx) -> list:
     lefts = {pair.left.record_id.lower() for pair in pairs}
     latest = {}
     for path in esms:
-        for cell, ref, key in _placements(path):
+        for cell, ref, key in placements(path):
             if key in latest or ref.record_id.lower() in lefts:
                 latest[key] = (cell, ref)
     out = []
@@ -239,7 +239,7 @@ def restored_placements(esms, pairs, ctx) -> list:
     return out
 
 
-def _placements(path):
+def placements(path):
     """(cell, ref, (authoring file, reference number)) for every placement in one ESM."""
     own = os.path.basename(path).lower()
     masters = [m.lower() for m in read_masters(path)]

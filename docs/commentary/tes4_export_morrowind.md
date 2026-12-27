@@ -1481,6 +1481,33 @@ A REFR whose base is an actor is not a valid Skyrim record, and a placed
 leveled creature stays a REFR because the importer's Phase 0h turns those into
 shell ACHRs itself.
 
+### <a id="a-deleted-placement-is-not-a-deleted-cell"></a>A deleted placement is not a deleted cell
+
+**Code:** `tes3_reader._is_deleted`
+
+A `DELE` subrecord marks whatever it follows. In a CELL, one after the first `FRMR` belongs to that placement; only one
+before it deletes the cell. The reader took any `DELE` as the record's, so a cell with one deleted object was skipped
+whole, with all the mod put in it (issue #113). Live placements lost, 2026-12-27: Lake Fjalding Anti-Suck 98 of 98, the
+DDD Ghostfence 66 of 67, DDD Telvanni strongholds 133 of 133, Vurt's Grazelands trees 110 of 191, Patch for Purists 286
+of 1,052. Morrowind.esm, Tribunal, Bloodmoon, Tamriel_Data and TR_Mainland have no such cell.
+
+### <a id="edited-master-placements"></a>A master's placement that a plugin edits or deletes
+
+**Code:** `tes4_export/morrowind_master_refs.py`, called by `_emit_refs` and `_collect_cell`
+
+A TES3 plugin names a master's placement by the master (the top byte of `FRMR`) and that file's reference number. The
+export dropped every deletion and wrote every edit as a new placement, so the master's object stayed, beside its edited
+copy when it was moved. A deletion holds no position, and Morroblivion kept no reference numbers. So the placement is
+looked up by what it IS: the object and position the master's own `.esm` gives that number, among the converted
+masters' placements of that object at that X and Y, the nearest height first, each given out once. Height is not part
+of the key because hybrid mode and Morroblivion shift some models. The plugin's record then takes that FormID, which
+the importer already turns into an override or a deletion.
+
+Measured on five mods (2026-12-27): with Morrowind's own masters all 1,743 edited or deleted placements were found, none
+twice. With Morroblivion as the source, Patch for Purists finds 811 of 981 and Vurt's trees 166 of 170, but none of the
+66 Ghostfence sections, which Morroblivion places elsewhere; the export prints how many have no converted placement.
+Placement FormIDs count the plugin's placements per cell; an override still uses up its number, so no other id moves.
+
 ## <a id="ai-packages"></a>AI packages
 
 **Code:** `tes4_export/record_types/morrowind_packages.py`.
