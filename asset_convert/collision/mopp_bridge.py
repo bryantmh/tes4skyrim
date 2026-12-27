@@ -1,8 +1,8 @@
 """Havok's MOPP compiler, run through dovah_hkp_mesh_mopp_bridge.exe.
 
 The known build is patched so one process per converter process runs every job (stdin frames of
-input and report paths); any other build, a second thread, or a path outside the ANSI code page
-runs one process per job.
+input and report paths); any other build, a patched copy that cannot start, a second thread, or a
+path outside the ANSI code page runs one process of the bundled exe per job.
 
 See: docs/commentary/asset_convert_collision.md#mopp-bridge-job-loop
 """
@@ -39,7 +39,7 @@ LOOP_PATCH = (
 )
 #: Largest stdin frame (input and report paths, each NUL-terminated) the patched exe's buffer holds.
 FRAME_MAX = 0xbc0
-#: This process's looping bridge: [JobLoop, or False for an unknown build; None until first use].
+#: This process's looping bridge: [JobLoop, or False when there is none to run; None until first use].
 _LOOP = [None]
 _LOOP_LOCK = threading.Lock()
 
@@ -59,23 +59,39 @@ def _make_loop():
 
 
 def job_loop() -> 'JobLoop | None':
-    """This process's looping bridge, made on first use; None for an unknown build."""
+    """This process's looping bridge, made on first use; None for an unknown build or a copy that cannot start."""
     if _LOOP[0] is None:
         _LOOP[0] = _make_loop()
     return _LOOP[0] or None
 
 
+def _run_on_loop(frame: bytes) -> 'bool | None':
+    """One job on this process's loop: whether it succeeded, or None when there is no loop that can start.
+
+    See: docs/commentary/asset_convert_collision.md#mopp-bridge-unavailable
+    """
+    try:
+        loop = job_loop()
+        return loop.run(frame) if loop is not None else None
+    except OSError:
+        _LOOP[0] = False
+        return None
+
+
 def _run_job(tmp_in: str, tmp_out: str) -> bool:
-    """Run one bridge job, on this process's live loop when it is free; True when the exe succeeded."""
+    """Run one bridge job, on this process's live loop when it is free; True when the exe succeeded.
+
+    Raises OSError when the bundled exe cannot be started either.
+    """
     try:
         frame = tmp_in.encode('mbcs') + b'\0' + tmp_out.encode('mbcs') + b'\0'
     except (UnicodeEncodeError, LookupError):
         frame = None
     if frame is not None and len(frame) <= FRAME_MAX and _LOOP_LOCK.acquire(blocking=False):
         try:
-            loop = job_loop()
-            if loop is not None:
-                return loop.run(frame)
+            done = _run_on_loop(frame)
+            if done is not None:
+                return done
         finally:
             _LOOP_LOCK.release()
     result = subprocess.run(windows_cmd([str(paths.MOPP_BRIDGE), '--input', tmp_in, '--output', tmp_out,
@@ -93,8 +109,7 @@ def _run_job_retrying(tmp_in: str, tmp_out: str) -> bool:
                 raise BridgeUnavailable(
                     f'The Havok collision tool could not run ({exc}). Without it converted meshes have no '
                     'collision, so the conversion was stopped. Antivirus software may have blocked or '
-                    f'quarantined it: exclude {paths.DATA_ROOT} (and {paths.MOPP_BRIDGE.parent}), then run '
-                    'this step again.') from exc
+                    f'quarantined it: restore and exclude {paths.MOPP_BRIDGE}, then run this step again.') from exc
             time.sleep(wait)
 
 

@@ -68,10 +68,29 @@ def no_wait(monkeypatch):
     return monkeypatch
 
 
-def test_unstartable_loop_exe_stops_instead_of_dropping_collision(no_wait, tmp_path):
-    """A patched copy that is gone (quarantined) raises, past any `except Exception`."""
-    gone = tmp_path / 'gone.exe'
-    no_wait.setattr(mopp_bridge, '_LOOP', [JobLoop(gone, 5)])
+def test_a_quarantined_patched_copy_falls_back_to_the_bundled_exe(no_wait, tmp_path):
+    """A patched copy that is gone gives the bundled exe's report, and is not tried again."""
+    no_wait.setattr(mopp_bridge, '_LOOP', [JobLoop(tmp_path / 'gone.exe', 5)])
+    soup = _box(1.0, 0.0)
+    assert _strip(mopp_bridge.run_mopp_bridge(*soup)) == _fresh(tmp_path, soup)
+    assert mopp_bridge.job_loop() is None
+
+
+def test_an_unwritable_patched_copy_falls_back_to_the_bundled_exe(no_wait, tmp_path):
+    """Antivirus refusing the write of the copy costs the loop, not the collision."""
+    def refuse(*_args):
+        """Fail as a blocked write does."""
+        raise PermissionError(5, 'Access is denied')
+
+    no_wait.setattr(mopp_bridge, 'patched_copy', refuse)
+    soup = _box(1.0, 0.0)
+    assert _strip(mopp_bridge.run_mopp_bridge(*soup)) == _fresh(tmp_path, soup)
+
+
+def test_no_bridge_that_starts_stops_instead_of_dropping_collision(no_wait, tmp_path):
+    """Neither the patched copy nor the bundled exe starting raises, past any `except Exception`."""
+    no_wait.setattr(mopp_bridge, '_LOOP', [JobLoop(tmp_path / 'gone.exe', 5)])
+    no_wait.setattr(paths, 'MOPP_BRIDGE', tmp_path / 'missing.exe')
     with pytest.raises(mopp_bridge.BridgeUnavailable, match='could not run'):
         mopp_bridge.run_mopp_bridge(*_box(1.0, 0.0))
     assert not issubclass(mopp_bridge.BridgeUnavailable, Exception)

@@ -1033,9 +1033,12 @@ with mesh collision were written without it and the run still reported 0 errors.
 
 - **A job that fails** (degenerate hull, bridge crash) still returns None: the scaled
   retry and the drop above are unchanged.
-- **An exe that cannot be started** (missing, blocked, quarantined) raises `OSError`
-  from `JobLoop.run`. It is tried again after 0.5 s and 2 s, because a machine short of
-  handles recovers, then `BridgeUnavailable` ends the run with exit code 1.
+- **A patched copy that cannot be written or started** (blocked, quarantined) raises
+  `OSError`, and that converter process runs the bundled exe once per job from then on:
+  the same MOPP code, only slower. In the build above only the patched copy was
+  quarantined.
+- **A bundled exe that cannot be started** is tried again after 0.5 s and 2 s, because a
+  machine short of handles recovers, then `BridgeUnavailable` ends the run with exit code 1.
 - `BridgeUnavailable` is a `BaseException`, as the per-mesh `except Exception` handlers
   (mesh worker, beast variants, SpeedTree trunks, creature parts, hair) exist to carry
   on past one bad mesh, and this is not one.
