@@ -1,13 +1,14 @@
 """xWMAEncode, its known build patched so one process encodes every file its thread sends.
 
-Any other build, a path outside the ANSI code page, or an oversized frame runs one process per file.
+Any other build, a patched copy that cannot run, a path outside the ANSI code page, or an oversized
+frame runs one process per file.
 See: docs/commentary/asset_convert_audio.md#xwmaencode-job-loop
 """
 import subprocess
 from pathlib import Path
 
 from asset_convert import paths
-from core.job_loop import JobLoop, patched_copy
+from core.job_loop import JobLoop, StockExe, patched_copy
 from core.subprocess_flags import POPEN_FLAGS, to_wine_path, windows_cmd
 
 #: SHA-1 of the xWMAEncode build LOOP_PATCH is written for (the DirectX SDK's 684,376-byte exe).
@@ -40,25 +41,44 @@ class XwmaEncoder:
     """One xWMAEncode, used by one thread at a time: a live patched process when there is one, else a launch per
     file."""
 
-    def __init__(self, exe, looping_exe=None):
-        """Encode with `exe`, or through a live copy of `looping_exe` when given."""
+    def __init__(self, exe, looping_exe=None, stock: 'StockExe | None' = None):
+        """Encode with `exe`, or through a live copy of `looping_exe` while that can run; `stock` does the warning."""
         self.exe = str(exe)
+        self._stock = stock or _stock(exe)
         self._loop = JobLoop(looping_exe, ENCODE_TIMEOUT) if looping_exe else None
 
     def encode(self, wav: Path, xwm: Path, bitrate: int = VOICE_BITRATE) -> bool:
-        """Encode `wav` to `xwm`; True when a non-empty file was written."""
+        """Encode `wav` to `xwm`; True when a non-empty file was written. Raises OSError when no exe can run."""
         args = ['-b', str(bitrate), str(wav), str(xwm)]
         try:
             frame = b''.join(a.encode('mbcs') + b'\0' for a in args)
         except (UnicodeEncodeError, LookupError):
             frame = None
-        if self._loop is not None and frame is not None and len(frame) <= FRAME_MAX:
-            ok = self._loop.run(frame)
-        else:
+        ok = self._run_loop(frame) if frame is not None and len(frame) <= FRAME_MAX else None
+        if ok is None:
+            ok = self._run_once(args)
+        return ok and xwm.is_file() and xwm.stat().st_size > 0
+
+    def _run_loop(self, frame: bytes) -> 'bool | None':
+        """One job on the live copy: whether it succeeded, or None when there is no copy that can run."""
+        if self._loop is None:
+            return None
+        try:
+            return self._loop.run(frame)
+        except OSError as exc:
+            self._stock.take_over(exc)
+            self._loop = None
+            return None
+
+    def _run_once(self, args: list) -> bool:
+        """One launch of the stock exe for one file."""
+        try:
             run = subprocess.run(windows_cmd([self.exe, *args[:2], to_wine_path(args[2]), to_wine_path(args[3])]),
                                  capture_output=True, timeout=ENCODE_TIMEOUT, **POPEN_FLAGS)
-            ok = run.returncode == 0
-        return ok and xwm.is_file() and xwm.stat().st_size > 0
+        except OSError as exc:
+            self._stock.failed(exc)
+            raise
+        return run.returncode == 0
 
     def close(self) -> None:
         """End the live process, if any."""
@@ -66,7 +86,17 @@ class XwmaEncoder:
             self._loop.close()
 
 
+def _stock(exe) -> StockExe:
+    """The unpatched xWMAEncode `exe`."""
+    return StockExe(exe, 'voices take longer to encode', 'voice lines are not converted')
+
+
 def encoder_pool(exe, count: int) -> list:
-    """`count` XwmaEncoders for `exe`, looping when it is the known build."""
-    looping = patched_copy(exe, LOOP_BUILD_SHA1, LOOP_PATCH, paths.DATA_ROOT / 'temp', 'xwmaencode_loop')
-    return [XwmaEncoder(exe, looping) for _ in range(count)]
+    """`count` XwmaEncoders for `exe`, looping when it is the known build and its patched copy can be written."""
+    stock = _stock(exe)
+    try:
+        looping = patched_copy(exe, LOOP_BUILD_SHA1, LOOP_PATCH, paths.DATA_ROOT / 'temp', 'xwmaencode_loop')
+    except OSError as exc:
+        stock.take_over(exc)
+        looping = None
+    return [XwmaEncoder(exe, looping, stock) for _ in range(count)]

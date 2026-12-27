@@ -700,6 +700,22 @@ Measured on 60 Oblivion lines: every looped `.xwm` is byte-identical to stock's,
 serial against 36.6 ms; a missing input answers `@1` and the next job runs in the same process
 and still matches.
 
+### <a id="blocked-voice-tools"></a>A blocked patched copy falls back to the stock exe (2026-12-27)
+
+**Code:** `StockExe` in `core/job_loop.py`, `LipWorker._run`, `XwmaEncoder._run_loop`, `encoder_pool`.
+
+Defender quarantined the MOPP bridge's patched copy on a user's PC
+([bridge](asset_convert_collision.md#mopp-bridge-unavailable)); these two tools are patched the same way.
+With its copies deleted, LipGenerator gave `.xwm` lines without lip sync and no message, and xWMAEncode
+failed every line, reported as an ffmpeg error.
+
+- A copy that cannot be written or started, or is deleted during a job, hands that job and its worker's later
+  ones to the stock exe. One `WARNING` per tool goes to the log, however many workers it happens to.
+- Stock LipGenerator runs take turns on one lock. They would serialize on the Fonix mutex anyway, and waiting
+  there counts against `LIP_TIMEOUT`.
+- A stock exe that cannot run either gets its own warning: LipGenerator's lines go out without lip sync,
+  xWMAEncode's count as errors, as before.
+
 ### <a id="voice-batch-decode"></a>One ffmpeg run decodes a batch of lines (2026-12-14)
 
 **Code:** `_decode_batch`, `_convert_batch`, `DECODE_BATCH` in `asset_convert/audio/audio_converter.py`.

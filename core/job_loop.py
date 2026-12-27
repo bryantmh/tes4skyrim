@@ -5,6 +5,7 @@ line per job: ``@0`` when it succeeded, ``@1`` when it failed. Any other output 
 
 See: docs/commentary/asset_convert_audio.md#lipgenerator-job-loop
 """
+import errno
 import hashlib
 import os
 import queue
@@ -30,7 +31,10 @@ def patched_bytes(exe_bytes: bytes, runs) -> bytes:
 
 
 def patched_copy(src, sha1: str, runs, dest_dir, stem: str) -> 'Path | None':
-    """`src` with `runs` written over it, kept as `dest_dir/<stem>_<hash>.exe`; None when `src` is not build `sha1`."""
+    """`src` with `runs` written over it, kept as `dest_dir/<stem>_<hash>.exe`; None when `src` is not build `sha1`.
+
+    Raises OSError when the copy cannot be written.
+    """
     exe_bytes = Path(src).read_bytes()
     if hashlib.sha1(exe_bytes).hexdigest() != sha1:
         return None
@@ -46,8 +50,42 @@ def patched_copy(src, sha1: str, runs, dest_dir, stem: str) -> 'Path | None':
     except OSError:
         tmp.unlink()
         if not (dest.is_file() and dest.read_bytes() == data):
-            return None
+            raise
     return dest
+
+
+class StockExe:
+    """The unpatched exe that workers share once their patched copy cannot run. Each warning prints once.
+
+    See: docs/commentary/asset_convert_audio.md#blocked-voice-tools
+    """
+
+    def __init__(self, exe, slower: str, lost: str):
+        """`slower` says what using `exe` costs, `lost` what happens to the lines when it cannot run either."""
+        self.exe = str(exe)
+        self.lock = threading.Lock()
+        self._slower = slower
+        self._lost = lost
+        self._warned = set()
+        self._warn_lock = threading.Lock()
+
+    def take_over(self, error: OSError) -> None:
+        """Warn that a patched copy could not run, so this exe does its work."""
+        self._warn('copy', f'the faster copy of {Path(self.exe).name} could not run ({error}). Antivirus software may '
+                           f'have blocked it. Using the original instead: {self._slower}.')
+
+    def failed(self, error: OSError) -> None:
+        """Warn that this exe could not run either."""
+        self._warn('stock', f'{self.exe} could not run ({error}): {self._lost}. If antivirus software blocked it, '
+                            'restore and exclude it, then run this step again.')
+
+    def _warn(self, kind: str, text: str) -> None:
+        """Print `text` unless a warning of its `kind` was printed."""
+        with self._warn_lock:
+            if kind in self._warned:
+                return
+            self._warned.add(kind)
+        print(f'  WARNING: {text}', flush=True)
 
 
 def _read_done(stdout, done: queue.Queue) -> None:
@@ -78,7 +116,8 @@ class JobLoop:
 
         `frame` goes to the live process. Without one (or when `frame` is None) a new process
         starts: with `start_argv`, which then carries the job itself, or bare, and is sent `frame`.
-        Raises OSError when the exe cannot be started, which says nothing about the job.
+        Raises OSError when the exe cannot be started or was deleted during the job: neither says anything
+        about the job.
         """
         sent = frame is not None and self._proc is not None and self._proc.poll() is None and self._send(frame)
         if not sent:
@@ -92,6 +131,8 @@ class JobLoop:
             done = None
         if done is None:
             self.close(kill=True)
+            if not os.path.isfile(self.exe):
+                raise FileNotFoundError(errno.ENOENT, 'deleted while it ran', self.exe)
         return done == DONE[0]
 
     def _send(self, frame: bytes) -> bool:

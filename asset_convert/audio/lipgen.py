@@ -8,7 +8,7 @@ import shutil
 import subprocess
 from pathlib import Path
 
-from core.job_loop import JobLoop, patched_bytes
+from core.job_loop import JobLoop, StockExe, patched_bytes
 from core.subprocess_flags import POPEN_FLAGS, windows_cmd
 
 #: Renamed per worker. See: docs/commentary/asset_convert_audio.md#lipgenerator-fonix-mutex
@@ -43,6 +43,7 @@ def build_lipgen_pool(lipgenerator: str, pool_dir, count: int) -> 'list[LipWorke
 
     Copies of the LOOP_BUILD_SHA1 build also get LOOP_PATCH and keep one process across jobs. An exe
     without exactly one mutex string, or with no .cdf beside it, is returned as one unpatched worker.
+    A copy that cannot be written leaves its worker on the stock exe.
     """
     src_exe = Path(lipgenerator)
     exe_bytes = src_exe.read_bytes()
@@ -52,21 +53,32 @@ def build_lipgen_pool(lipgenerator: str, pool_dir, count: int) -> 'list[LipWorke
         return [LipWorker(lipgenerator, looping=False)]
     looping = hashlib.sha1(exe_bytes).hexdigest() == LOOP_BUILD_SHA1
     base = patched_bytes(exe_bytes, LOOP_PATCH if looping else ())
+    stock = _stock(src_exe)
     workers = []
     for i in range(count):
         d = Path(pool_dir) / f'lg{i:03d}'
         d.mkdir(parents=True, exist_ok=True)
         exe_copy = bytearray(base)
         exe_copy[idx:idx + len(FONIX_MUTEX_NAME)] = b'FonixMemMtx_%04d' % i
-        (d / 'LipGenerator.exe').write_bytes(exe_copy)
+        try:
+            (d / 'LipGenerator.exe').write_bytes(exe_copy)
+        except OSError as exc:
+            stock.take_over(exc)
+            workers.append(LipWorker(src_exe, False, stock))
+            continue
         cdf = d / 'FonixData.cdf'
         if not cdf.exists():
             try:
                 os.link(src_cdf, cdf)
             except OSError:
                 shutil.copyfile(src_cdf, cdf)
-        workers.append(LipWorker(d / 'LipGenerator.exe', looping))
+        workers.append(LipWorker(d / 'LipGenerator.exe', looping, stock))
     return workers
+
+
+def _stock(exe) -> StockExe:
+    """The unpatched LipGenerator `exe`, one line at a time: its instances share one Fonix mutex."""
+    return StockExe(exe, 'lip sync takes much longer, one line at a time', 'voice lines are written without lip sync')
 
 
 def _clean_text(text: str) -> str:
@@ -77,14 +89,16 @@ def _clean_text(text: str) -> str:
 class LipWorker:
     """One LipGenerator copy, used by one thread at a time; a looping copy keeps its process across jobs.
 
+    A copy that cannot run hands its jobs to the stock exe.
     See: docs/commentary/asset_convert_audio.md#lipgenerator-job-loop
     """
 
-    def __init__(self, exe, looping: bool):
-        """Worker for `exe`; `looping` when the exe carries LOOP_PATCH."""
+    def __init__(self, exe, looping: bool, stock: 'StockExe | None' = None):
+        """Worker for `exe`; `looping` when it carries LOOP_PATCH, `stock` (default `exe`) takes over from it."""
         self.exe = str(exe)
         self.looping = looping
         self._loop = JobLoop(exe, LIP_TIMEOUT)
+        self._stock = stock or _stock(exe)
 
     def lip(self, wav_path, text: str) -> 'bytes | None':
         """The .lip bytes for `wav_path` spoken as `text`, or None. The exe writes them beside the wav."""
@@ -92,28 +106,40 @@ class LipWorker:
         clean = _clean_text(text)
         if not clean:
             return None
-        ok = self._run_loop(wav_path, clean) if self.looping else self._run_once(wav_path, clean)
+        ok = self._run(wav_path, clean)
         lip_path = wav_path.with_suffix('.lip')
         if ok and lip_path.is_file() and lip_path.stat().st_size > 0:
             return lip_path.read_bytes()
         return None
+
+    def _run(self, wav_path: Path, text: str) -> bool:
+        """One job on this worker's copy, or on the stock exe once the copy could not run."""
+        if self.exe != self._stock.exe:
+            try:
+                return self._run_loop(wav_path, text) if self.looping else self._run_once(wav_path, text)
+            except OSError as exc:
+                self._stock.take_over(exc)
+                self.exe, self.looping = self._stock.exe, False
+        try:
+            with self._stock.lock:
+                return self._run_once(wav_path, text)
+        except OSError as exc:
+            self._stock.failed(exc)
+            return False
 
     def _run_once(self, wav_path: Path, text: str) -> bool:
         """One process for one job, run in the wav's folder (it writes tmp16khz.wav into its cwd)."""
         try:
             r = subprocess.run(windows_cmd([self.exe, wav_path.name, text]), cwd=str(wav_path.parent),
                                capture_output=True, timeout=LIP_TIMEOUT, **POPEN_FLAGS)
-        except (subprocess.TimeoutExpired, OSError):
+        except subprocess.TimeoutExpired:
             return False
         return r.returncode == 0
 
     def _run_loop(self, wav_path: Path, text: str) -> bool:
         """One job on the live process (started with this job's argv when absent or the frame is too long)."""
         frame = str(wav_path).encode(_ANSI, 'replace') + b'\0' + text.encode(_ANSI, 'replace') + b'\0'
-        try:
-            return self._loop.run(frame if len(frame) <= FRAME_MAX else None, [self.exe, str(wav_path), text])
-        except OSError:
-            return False
+        return self._loop.run(frame if len(frame) <= FRAME_MAX else None, [self.exe, str(wav_path), text])
 
     def close(self) -> None:
         """End the live process, if any."""
