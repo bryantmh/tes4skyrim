@@ -835,7 +835,7 @@ def _prescan_magic_effects(by_type: dict, ctx, writer, xref, fid_to_edid: dict,
     """
     from .record_types.magic import set_assoc_item_index
     from .record_types.magic_morrowind import is_morrowind_effect, register_effect_perks
-    from .record_types.magic_variants import build_av_variants, build_seff_variants
+    from .record_types.magic_variants import build_av_variants, build_seff_variants, index_conjured_weapons
     from .record_types.spellmaking import spellmaking_stats
     from .base.object_scripts import build_magic_effect_script_plan
 
@@ -849,6 +849,7 @@ def _prescan_magic_effects(by_type: dict, ctx, writer, xref, fid_to_edid: dict,
 
     _effect_recs = [r for sig in ('SPEL', 'ENCH', 'ALCH', 'INGR', 'SGST')
                     for r in by_type.get(sig, [])]
+    n_bound = index_conjured_weapons(by_type.get('MGEF', []), _effect_recs)
     n_av = build_av_variants(_mgefs, _effect_recs, writer, spellmaking_stats(by_type.get('MGEF', [])))
     n_mescript = build_magic_effect_script_plan(by_type, xref, fid_to_edid,
                                                 _scpt_master_export)
@@ -860,7 +861,7 @@ def _prescan_magic_effects(by_type: dict, ctx, writer, xref, fid_to_edid: dict,
     set_ench_index(_enchs)
 
     print(f"  Magic effects: {len(_mgefs)} MGEF + {n_av} per-actor-value "
-          f"variants + {n_seff} script variants ({n_mescript} effect scripts); "
+          f"variants + {n_seff} script variants ({n_mescript} effect scripts); {n_bound} conjured weapons; "
           f"{len(_enchs)} ENCH indexed for enchanted-book scrolls")
     _step_done('magic effect plans')
 

@@ -12,7 +12,7 @@ import struct
 import threading
 
 from ..base.owned_records import MGEF_FAMILY_KEYWORDS
-from ..base.text_reader import get_float, get_int, get_str
+from ..base.text_reader import get_float, get_formid, get_int, get_str
 from ..base.writer import (pack_formid_subrecord, pack_record,
                            pack_string_subrecord, pack_subrecord)
 from ..generated.vanilla_mgef_data import VANILLA_MGEF_DATA
@@ -227,10 +227,12 @@ def delivery_variant(fid: int, cast: int, delivery: int, writer,
         return fid
 
     def patch(data):
-        """Set the pair, the projectile and impact set that pair needs, and the burst."""
+        """Set the pair, the art that pair needs and the burst; a stand-in, which has no name, is hidden."""
         bolt = touch_projectile(reach) if reach else projectile(rec) if own_art else 0
         fit_delivery(data, cast, delivery, bolt)
         struct.pack_into('<I', data, O_EXPLOSION, burst)
+        if rec is None:
+            struct.pack_into('<I', data, O_FLAGS, struct.unpack_from('<I', data, O_FLAGS)[0] | F_HIDE_IN_UI)
 
     edid = _delivery_editor_id(src[0], _CAST_NAMES[cast],
                                _REACH_NAME if reach else _DELIVERY_NAMES[delivery], 'Area' if burst else '')
@@ -438,6 +440,36 @@ BOUND_ITEM_SCRIPT = 'TES4_BoundItemEffect'
 #: TES4 spell types the engine applies rather than casts: 3 Lesser Power, 4 Ability.
 UNCASTABLE_SPELL_TYPES = frozenset({3, 4})
 
+#: WEAP DNAM Flags of every vanilla bound weapon: Can't Drop and Non-Playable.
+_BOUND_WEAPON_FLAGS = 0x08 | 0x80
+#: WEAP DNAM Flags2 Bound Weapon, by which the engine takes the weapon back when its effect ends.
+_BOUND_WEAPON_FLAGS2 = 0x2000
+
+#: FormIDs of the weapons this plugin's own effects conjure on a cast.
+_conjured_weapons: set = set()
+
+
+def index_conjured_weapons(mgef_records: list, effect_records: list) -> int:
+    """Record the weapon of each bound effect something casts; returns the count.
+
+    A weapon only an ability holds out is a real one, which its script takes back.
+    See: docs/commentary/tes5_import_magic.md#bound-items
+    """
+    cast = {get_str(rec, f'Effect[{i}].EFID') for rec in effect_records
+            if rec.get('Signature') != 'SPEL' or get_int(rec, 'SPIT.Type') not in UNCASTABLE_SPELL_TYPES
+            for i in range(get_int(rec, 'EffectCount'))}
+    _conjured_weapons.clear()
+    for rec in mgef_records:
+        code, item = get_str(rec, 'EditorID'), get_formid(rec, 'DATA.AssocItem')
+        if code in cast and known_sigs.get(item) == 'WEAP' and get_archetype(code, rec) == A_BOUND_WEAPON:
+            _conjured_weapons.add(item)
+    return len(_conjured_weapons)
+
+
+def bound_weapon_flags(weapon_fid: int) -> tuple:
+    """The DNAM (Flags, Flags2) a conjured weapon carries; zeros for any other."""
+    return (_BOUND_WEAPON_FLAGS, _BOUND_WEAPON_FLAGS2) if weapon_fid in _conjured_weapons else (0, 0)
+
 
 def bound_item_assoc(mgef_fid: int) -> int:
     """Output WEAP/ARMO an emitted bound-item MGEF equips (0 if not one)."""
@@ -475,7 +507,7 @@ def bound_script_variant(mgef_fid: int, assoc_item: int, writer) -> int:
     vmad = pack_subrecord('VMAD', build_vmad_object_script(
         BOUND_ITEM_SCRIPT, {'BoundItem': assoc_item}))
     return clone(mgef_fid, 'MGEF_BOUND', (mgef_fid, assoc_item),
-                 f'TES4{src[0]}Scripted', patch, writer, head=vmad)
+                 f'TES4{src[0]}Scripted', patch, writer, head=vmad + src[1])
 
 
 # ---------------------------------------------------------------------------

@@ -37,7 +37,7 @@ from .self_half import to_caster
 from .magic_variants import (DELIVERY_AIMED, DELIVERY_CONTACT, MGEF_CAST_FOR_OWNER,
                              UNCASTABLE_SPELL_TYPES, ability_variant, authored_effect,
                              bound_assoc_is_armor,
-                             bound_item_assoc, bound_script_variant,
+                             bound_item_assoc, bound_script_variant, bound_weapon_flags,
                              delivery_variant, effect_name, get_mgef_formid,
                              get_seff_variant, menu_object, owner_delivery,
                              slot_delivery, slot_reach, written_once)
@@ -575,12 +575,13 @@ def _enchantment_subs(rec: dict) -> bytes:
 def _weapon_dnam(rec: dict, anim_type: int, speed: float, reach: float) -> bytes:
     """The WEAP's 100-byte DNAM: anim type, speeds, reach, flags, projectile count, skill, stagger."""
     dnam = bytearray(100)
+    bound, bound2 = bound_weapon_flags(get_formid(rec, 'FormID'))
     struct.pack_into('<B', dnam, 0, anim_type)
     struct.pack_into('<f', dnam, 4, gun_speed(rec, WEAPON_ANIM_MULT.get(anim_type, 1.0)))
     struct.pack_into('<f', dnam, 8, reach if reach > 0.0 else 1.0)
-    struct.pack_into('<I', dnam, 12, WEAPON_ANIM_FLAGS.get(anim_type, 0) | weapon_flags(rec))
+    struct.pack_into('<I', dnam, 12, WEAPON_ANIM_FLAGS.get(anim_type, 0) | weapon_flags(rec) | bound)
     struct.pack_into('<B', dnam, 26, max(1, get_int(rec, 'DNAM.ProjectileCount', 1)))
-    struct.pack_into('<I', dnam, 40, get_int(rec, 'Skyrim.WeaponFlags2') | gun_flags2(rec))
+    struct.pack_into('<I', dnam, 40, get_int(rec, 'Skyrim.WeaponFlags2') | gun_flags2(rec) | bound2)
     struct.pack_into('<f', dnam, 44, speed)
     skill, stagger = weapon_skill_stagger(anim_type)
     struct.pack_into('<i', dnam, 76, skill)

@@ -537,6 +537,22 @@ script therefore reclaims from `OnDying` (which fires while the actor is still
 alive, before the body can be searched), `OnDeath`, and `OnEffectFinish`, all
 routed through one idempotent function that clears its holder reference first.
 
+**A native bound weapon needs the weapon's own flags.** Archetype 17 only puts the
+weapon in the hand. What takes it back out of the inventory is the weapon record: all
+of vanilla's bound weapons carry DNAM Flags `0x88` (Can't Drop, Non-Playable) and
+Flags2 `0x2000` (Bound Weapon). Ours carried neither, so a cast Bound Dagger went out
+of the hand after its 15 seconds and stayed in the inventory (measured: count 1,
+equipped 0). `index_conjured_weapons` finds the weapons this plugin's own effects
+conjure for something that is **cast**, and `_weapon_dnam` flags them: 6 in Oblivion.esm
+(axe, bow, dagger, mace, sword, the priest's dagger), 5 in Nehrim.esm. A weapon only an
+Ability holds out stays an ordinary one, since it may be real loot too: the Order
+Knights' swords (`BW01`-`BW06`) lie in leveled lists, and `BW07` is the Staff of
+Sheogorath, a quest reward.
+
+**Names.** The script clone keeps its source's `FULL` and `MDOB`. A clone of a vanilla
+stand-in (the zero-magnitude fillers a record without enough effects gets) has no name
+to show and does nothing, so it is Hide in UI.
+
 Two traps worth keeping written down:
 
 - **`UnequipItem`'s second argument is `abPreventEquip`.** Passing `true` tells
