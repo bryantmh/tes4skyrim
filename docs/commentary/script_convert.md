@@ -2702,10 +2702,17 @@ assignment to a field whose name says it selects the next talker.
 ## Magic / condition helpers
 <a id="magic-condition-helpers"></a>
 
-- `pme`/`sme` (PlayMagicEffectVisuals) take a MGEF code, not a shader: resolve
-  code → TES4 MGEF → its `DATA.EffectShader` (else EnchantEffect, else school
-  enchant glow) → converted EFSH, and emit `<shader>.Play(ref, dur)`. EFSH
-  records are converted, so the property binds.
+- <a id="magic-effect-visuals"></a>`pme`/`sme` (PlayMagicEffectVisuals) take a
+  MGEF code and show that effect's **model**, never its shader (scripts call
+  `pms` beside it for that). Oblivion.exe's handler (0x512ca0) builds a
+  `MagicModelHitEffect` (constructor 0x69e4f0) from the MGEF's model path and
+  the duration, default -1; `sme` (0x512fa0) removes it by model. Skyrim's equal
+  is a Visual Effect: `magic_art.write_script_visuals` writes one RFCT,
+  `TES4Visuals_<code>`, for each MGEF with a model, over the hit art the spells
+  already use, and the script emits `TES4Visuals_<code>.Play(ref, dur)` or
+  `.Stop(ref)`. An effect with no model has nothing to show and becomes a note;
+  one whose model has no hit phase (`FIDG`, `TURN`) gets a Visual Effect without
+  art, which shows nothing, as in Oblivion.
 - `HasMagicEffect X` on an MGEF → `ref.HasMagicEffectWithKeyword(TES4FX_x)`,
   and `IsSpellTarget S` → the same test on S's first effect with an MGEF
   record: the converted spell carries a copy of the effect, and only the

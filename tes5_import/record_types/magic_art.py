@@ -18,6 +18,8 @@ from asset_convert.nif.magic_art import (PHASE_AREA, PHASE_CAST, PHASE_HIT,
                                          PHASE_PROJECTILE, PHASE_SUMMON,
                                          effect_phases, phase_mesh)
 from asset_convert.sources import source_files
+from ..base.constants import mgef_visuals_name
+from ..base.owned_records import WELL_KNOWN_PROPERTIES
 from ..base.text_reader import get_float, get_formid, get_str
 from ..base.writer import (pack_obnd, pack_record, pack_string_subrecord,
                            pack_subrecord)
@@ -140,6 +142,24 @@ def hit_art(rec: dict) -> int:
     model = _model(rec)
     return (_art_object(model, PHASE_HIT, ART_HIT)
             or _art_object(model, PHASE_SUMMON, ART_HIT))
+
+
+def write_script_visuals(own_effects: list, codes) -> int:
+    """The Visual Effect a script plays for each effect of `codes`, bound as its script property; returns the count.
+
+    A master's is adopted by EditorID; an own effect with a model gets a new one.
+    See: docs/commentary/script_convert.md#magic-effect-visuals
+    """
+    index = _state['master_index']
+    names = {mgef_visuals_name(code) for code in codes}
+    bound = {name: fid for name in names if index and (fid := index.find_by_edid(b'RFCT', name))}
+    for rec in own_effects:
+        name = mgef_visuals_name(get_str(rec, 'EditorID'))
+        if _model(rec) and name not in bound:
+            subs = pack_string_subrecord('EDID', name) + pack_subrecord('DATA', struct.pack('<3I', hit_art(rec), 0, 0))
+            bound[name] = _companion('RFCT', name, lambda fid, subs=subs: pack_record('RFCT', fid, 0, subs))
+    WELL_KNOWN_PROPERTIES.update(bound)
+    return len(bound)
 
 
 def projectile(rec: dict) -> int:

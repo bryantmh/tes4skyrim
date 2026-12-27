@@ -9,7 +9,7 @@ Constants, lookup tables, and dispatch maps for TES4→TES5 conversion.
 from .equivalents import DEFAULT_RACE, RACE_MAP
 
 #: Re-exported from `equivalents` so race lookups keep one import site.
-__all__ = ['DEFAULT_RACE', 'RACE_MAP', 'mgef_family_keyword_name']
+__all__ = ['DEFAULT_RACE', 'RACE_MAP', 'mgef_family_keyword_name', 'mgef_visuals_name']
 
 
 def mgef_family_keyword_name(effect_edid: str) -> str:
@@ -18,6 +18,11 @@ def mgef_family_keyword_name(effect_edid: str) -> str:
     See: docs/commentary/tes5_import_magic.md#effect-families
     """
     return 'TES4FX_' + effect_edid.strip().strip('"').lower()
+
+
+def mgef_visuals_name(effect_edid: str) -> str:
+    """EditorID and script property name of the RFCT a script plays for one MGEF's visuals."""
+    return 'TES4Visuals_' + effect_edid.strip().strip('"').lower()
 
 
 # Engine-owned globals, keyed by lowercase EditorID.  Skyrim ships these at the

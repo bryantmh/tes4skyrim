@@ -7,7 +7,7 @@ import re
 import sys
 
 from script_convert.constants import (
-    PLACED_REF_SIGS, PLAYER_ALIAS_EXTENDS, SCHOOL_ENCHANT_SHADER, TYPE_MAP,
+    PLACED_REF_SIGS, PLAYER_ALIAS_EXTENDS, TYPE_MAP,
     papyrus_script_name
 )
 from script_convert.command_rows import (
@@ -70,7 +70,7 @@ def _new_scan_out() -> dict:
         'record_parent': {},
         'quest_edids': set(), 'repeat_stage_quests': set(), 'npc_formids': set(), 'fragment_stages': {},
         'gate_scripts': set(), 'radio_scripts': set(),
-        'mgef_shaders': {}, 'spell_effects': {},
+        'mgef_models': set(), 'spell_effects': {},
         'global_types': {}, 'global_values': {},
         'pack_type': {}, 'once_per_day_packs': set(), 'holding_packs': set(), 'actor_packages': {},
         'actor_speed': {}, 'move_gmsts': {},
@@ -128,10 +128,8 @@ def index_record_details(tables: dict, sig: str, formid: str, edid: str,
         tables['record_parent'][formid] = rekey(rec['XESP.Reference'])
     low = edid.lower() if edid else ''
     if sig == 'MGEF' and low:
-        tables['mgef_shaders'][low] = (
-            rekey(rec.get('DATA.EffectShader') or ''),
-            rekey(rec.get('DATA.EnchantEffect') or ''),
-            _int_or(rec.get('DATA.School'), -1))
+        if rec.get('Model.MODL'):
+            tables['mgef_models'].add(low)
     elif sig == 'SPEL' and low:
         effects = _spell_effect_list(rec)
         if effects:
@@ -473,8 +471,8 @@ class CrossRefGraph:
 
     def _init_tables(self):
         """Tables about magic, globals, packages and movement."""
-        #: MGEF EditorID (lower) -> (EffectShader fid, EnchantEffect fid, school int), for PlayMagicEffectVisuals.
-        self.mgef_shaders: dict[str, tuple[str, str, int]] = {}
+        #: MGEF EditorIDs (lower) with a model, which is what PlayMagicEffectVisuals plays.
+        self.mgef_models: set[str] = set()
         #: SPEL EditorID (lower) -> [(effect code, actor value int), ...], for IsSpellTarget.
         self.spell_effects: dict[str, list[tuple[str, int]]] = {}
         #: GLOB EditorID (lower) -> TES4 FNAM type char; a float global read needs no `as Int`.
@@ -580,7 +578,7 @@ class CrossRefGraph:
         self.gate_scripts.update(out['gate_scripts'])
         self.radio_scripts.update(out['radio_scripts'])
         self.npc_formids.update(out['npc_formids'])
-        self.mgef_shaders.update(out['mgef_shaders'])
+        self.mgef_models.update(out['mgef_models'])
         self.spell_effects.update(out['spell_effects'])
         self.global_types.update(out['global_types'])
         self.global_values.update(out['global_values'])
@@ -649,27 +647,6 @@ class CrossRefGraph:
     # Fallback for MGEFs with neither an EffectShader nor an EnchantEffect
     # (bound armor, summons): the school glow is what Oblivion shows on the
     # enchant anyway, and every one of these EditorIDs exists in Oblivion.esm.
-    def get_mgef_shader_edid(self, code: str) -> str:
-        """EFSH EditorID for a TES4 magic-effect code (pme/sme argument).
-
-        Preference order mirrors what Oblivion's PlayMagicEffectVisuals shows:
-        the effect's own EffectShader, else its EnchantEffect shader, else the
-        school's enchantment glow.  Returns '' if the code is unknown.
-        """
-        entry = self.mgef_shaders.get(code.lower())
-        if not entry:
-            return ''
-        shader_fid, ench_fid, school = entry
-        for fid in (shader_fid, ench_fid):
-            if fid and int(fid, 16) != 0:
-                edid = self.formid_to_edid.get(fid, '')
-                if edid:
-                    return edid
-        fallback = SCHOOL_ENCHANT_SHADER.get(school, '')
-        if fallback and fallback in self.edid_to_formid:
-            return self.formid_to_edid.get(self.edid_to_formid[fallback], '')
-        return ''
-
     def is_quest_ref(self, name: str) -> bool:
         """Check if a name refers to a known quest."""
         return name.lower() in self.quest_edids

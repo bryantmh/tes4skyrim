@@ -791,19 +791,22 @@ def _prescan_script_plans(by_type: dict, ctx, xref, fid_to_edid: dict,
     return _scpt_master_export
 
 
-def _prescan_effect_families(by_type: dict, ctx, writer) -> None:
-    """Index every MGEF and settle its family keyword and sunless worlds, before any script plan binds one.
+def _prescan_effect_families(by_type: dict, ctx, writer, export_dir: str) -> None:
+    """Index every MGEF and settle its family keyword, visuals and sunless worlds, before any script plan binds one.
 
     See: docs/commentary/tes5_import_magic.md#effect-families
     See: docs/commentary/tes5_import_magic.md#sunless-worlds
     """
-    from .record_types.magic import register_mgef_formids, settle_family_keywords
+    from .record_types.magic import code_to_fid, register_mgef_formids, settle_family_keywords
 
     register_mgef_formids(_mgef_records_with_masters(by_type, ctx),
                           getattr(ctx, 'master_index', None), by_type.get('MGEF', []))
     n_fam = settle_family_keywords(by_type.get('MGEF', []), writer,
                                    getattr(ctx, 'master_index', None))
-    print(f"  Magic effect families: {n_fam} keywords written")
+    magic_art.begin(writer, assets_for(export_dir) / 'meshes', by_type.get('SOUN', []),
+                    getattr(ctx, 'master_index', None), by_type.get('MGEF', []))
+    n_shown = magic_art.write_script_visuals(by_type.get('MGEF', []), code_to_fid)
+    print(f"  Magic effect families: {n_fam} keywords written, {n_shown} visuals for scripts")
     n_sunless = settle_sunless_worlds(by_type, writer, getattr(ctx, 'master_index', None))
     print(f"  Sun Damage: {n_sunless} worldspaces where it does nothing")
 
@@ -839,8 +842,6 @@ def _prescan_magic_effects(by_type: dict, ctx, writer, xref, fid_to_edid: dict,
     from .record_types.spellmaking import spellmaking_stats
     from .base.object_scripts import build_magic_effect_script_plan
 
-    magic_art.begin(writer, assets_for(export_dir) / 'meshes', by_type.get('SOUN', []),
-                    getattr(ctx, 'master_index', None), by_type.get('MGEF', []))
     _mgefs = _mgef_records_with_masters(by_type, ctx)
     set_assoc_item_index(*_build_assoc_item_index(by_type, ctx))
     if any(is_morrowind_effect(r) for r in _mgefs):
@@ -1404,7 +1405,7 @@ def _run_prescans(st: ImportState, all_records: list, num_new_masters: int,
     st.xref.greetings = GreetingIndex(by_type)
     WELL_KNOWN_PROPERTIES.update(plan_scripted_greetings(writer, by_type, st.xref,
                                                          getattr(ctx, 'master_index', None)))
-    _prescan_effect_families(by_type, ctx, writer)
+    _prescan_effect_families(by_type, ctx, writer, export_dir)
     _prescan_item_ui(st, export_dir)
     plan_crime(by_type, ctx, writer, export_dir, st.plugin_out_dir,
                st.output_path, st.output_root)

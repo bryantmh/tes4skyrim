@@ -657,15 +657,8 @@ FALL_DAMAGE_SPELL = 'TES4NoFallDamage'
 
 
 # ===========================================================================
-# Magic school and service-menu vocabulary
+# Service-menu vocabulary
 # ===========================================================================
-
-#: TES4 magic school index -> EFSH EditorID for the enchant glow.
-SCHOOL_ENCHANT_SHADER = {
-    0: 'effectenchantalteration', 1: 'effectenchantconjuration',
-    2: 'effectenchantdestruction', 3: 'effectenchantillusion',
-    4: 'effectenchantmysticism',  5: 'effectenchantrestoration',
-}
 
 #: Fragment line opening each Skyrim service menu, by TES4 service topic kind.
 SERVICE_MENU_CALL = {

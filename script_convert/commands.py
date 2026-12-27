@@ -41,7 +41,7 @@ from script_convert.emit import expr as _expr
 from script_convert.constants import ACTOR_SIGS, LAST_ACTIVATOR_VAR, SEQUENCE_OBJECT_SIGS, typed_already
 from script_convert.constants_falloutnv import (FALLOUT_COMMAND_ALIASES, FALLOUT_UNMAPPED_ACTOR_VALUES,
                                                 TIMES_ADDICTED)
-from tes5_import.base.constants import mgef_family_keyword_name
+from tes5_import.base.constants import mgef_family_keyword_name, mgef_visuals_name
 from tes5_import.dialogue.say_topics import PLAYER_TOKENS
 from tes5_import.actors.confidence import (
     FACTION_EDID as CONFIDENCE_FACTION, FLEE_SPELL_EDID as CONFIDENCE_FLEE_SPELL,
@@ -916,23 +916,19 @@ def _as_actor(ctx, target: str) -> str:
 
 @command('pme', 'playmagiceffectvisuals', 'sme', 'stopmagiceffectvisuals')
 def magic_effect_visuals(ctx, call) -> str:
-    """pme / sme -- the argument is a magic EFFECT CODE, not a shader EditorID.
+    """pme / sme: play or stop a magic effect's model, which its Visual Effect record shows; never its shader.
 
-    The visuals Oblivion plays are the effect's EFSH, and EFSH records ARE
-    converted, so resolve code -> TES4 MGEF -> its shader and Play/Stop that,
-    exactly as pms/sms do for a directly-named shader.
+    See: docs/commentary/script_convert.md#magic-effect-visuals
     """
     code = call.source(0)
-    shader = (ctx.xref.get_mgef_shader_edid(code)
-              if (ctx.xref and code) else '')
-    if not shader:
-        return ctx.note(f'{call.written()} (no shader found for effect code)')
+    if not ctx.xref or code.strip('"').lower() not in ctx.xref.mgef_models:
+        return ctx.note(f'{call.written()} (the effect has no model to show)')
     ref = ctx._resolve_objref_ref(call.ref, call.extends)
-    safe = safe_property_name(shader)
-    ctx.sc.property_refs[safe] = 'EffectShader'
+    visuals = mgef_visuals_name(code)
+    ctx.sc.property_refs[visuals] = 'VisualEffect'
     if call.name in ('sme', 'stopmagiceffectvisuals'):
-        return f'{safe}.Stop({ref})'
-    return f'{safe}.Play({ref}, {call.arg(1, "-1.0")})'
+        return f'{visuals}.Stop({ref})'
+    return f'{visuals}.Play({ref}, {call.arg(1, "-1.0")})'
 
 
 def _is_mgef(xref, edid: str) -> bool:

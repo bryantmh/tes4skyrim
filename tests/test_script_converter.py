@@ -2172,22 +2172,11 @@ class TestQuestObjectiveCompletion:
 
 @pytest.fixture
 def xref_magic():
-    """CrossRefGraph stocked with MGEF/EFSH/SPEL/PACK records the new
+    """CrossRefGraph stocked with MGEF/SPEL/PACK records the new
     handlers resolve through.  DRHE is the one MGEF record, so SEFF is an
     effect code with no record and TestScriptSpell has no MGEF effect."""
     x = CrossRefGraph()
-    # EFSH records (converted, so bindable as EffectShader properties)
-    for fid, edid in [('0014A0A2', 'effectSoulTrap'),
-                      ('0018B576', 'effectEnchantConjuration'),
-                      ('0018B57B', 'effectEnchantMysticism')]:
-        x.formid_to_edid[fid] = edid
-        x.edid_to_formid[edid.lower()] = fid
-        x.record_type[fid] = 'EFSH'
-    # MGEF codes: STRP has its own shader; DSPL only the enchant shader;
-    # BABO (bound boots) falls back to its school's (conjuration) glow.
-    x.mgef_shaders['strp'] = ('0014A0A2', '0018B57B', 4)
-    x.mgef_shaders['dspl'] = ('00000000', '0018B57B', 4)
-    x.mgef_shaders['babo'] = ('00000000', '00000000', 1)
+    x.mgef_models.add('strp')
     x.formid_to_edid['00001234'] = 'DRHE'
     x.edid_to_formid['drhe'] = '00001234'
     x.record_type['00001234'] = 'MGEF'
@@ -2201,37 +2190,33 @@ def xref_magic():
 
 
 class TestMagicEffectVisuals:
-    def test_pme_own_shader(self, xref_magic):
+    """pme plays the effect's model through its Visual Effect record; its shader is pms's business."""
+
+    def test_pme_plays_the_effects_visuals(self, xref_magic):
+        """No duration means until sme, as -1 does in Papyrus."""
         conv = ScriptConverter(xref_magic)
         result = conv_line(conv, 'pme STRP', 'ObjectReference')
-        assert 'effectSoulTrap.Play(Self, -1.0)' in result
-        assert conv._property_refs['effectSoulTrap'] == 'EffectShader'
+        assert 'TES4Visuals_strp.Play(Self, -1.0)' in result
+        assert conv._property_refs['TES4Visuals_strp'] == 'VisualEffect'
 
     def test_pme_duration_and_ref(self, xref_magic):
+        """The reference and the seconds are kept."""
         conv = ScriptConverter(xref_magic)
         conv._property_refs['SomeRef'] = 'ObjectReference'
         result = conv_line(conv, 'SomeRef.pme STRP 5', 'ObjectReference')
-        assert 'effectSoulTrap.Play(SomeRef, 5)' in result
-
-    def test_pme_enchant_fallback(self, xref_magic):
-        conv = ScriptConverter(xref_magic)
-        result = conv_line(conv, 'pme DSPL', 'ObjectReference')
-        assert 'effectEnchantMysticism.Play(Self, -1.0)' in result
-
-    def test_pme_school_fallback(self, xref_magic):
-        conv = ScriptConverter(xref_magic)
-        result = conv_line(conv, 'pme BABO', 'ObjectReference')
-        assert 'effectEnchantConjuration.Play(Self, -1.0)' in result
+        assert 'TES4Visuals_strp.Play(SomeRef, 5)' in result
 
     def test_sme_stops(self, xref_magic):
+        """sme takes the same visuals away."""
         conv = ScriptConverter(xref_magic)
         result = conv_line(conv, 'sme STRP', 'ObjectReference')
-        assert 'effectSoulTrap.Stop(Self)' in result
+        assert 'TES4Visuals_strp.Stop(Self)' in result
 
-    def test_pme_unknown_code_is_ne_not_todo(self, xref_magic):
+    def test_pme_of_an_effect_without_a_model_is_a_note(self, xref_magic):
+        """An effect with no model shows nothing in Oblivion either."""
         conv = ScriptConverter(xref_magic)
         result = conv_line(conv, 'pme XXXX', 'ObjectReference')
-        assert ';TODO' not in result
+        assert ';TODO' not in result and '.Play(' not in result
 
 
 class TestIsSpellTarget:
