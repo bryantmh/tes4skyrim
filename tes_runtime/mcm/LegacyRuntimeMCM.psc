@@ -19,6 +19,7 @@ GlobalVariable Property PlayerVoice Auto
 GlobalVariable Property RopeHints Auto
 GlobalVariable Property MenuStyle Auto
 GlobalVariable Property MenuIcons Auto
+GlobalVariable Property BattleMusicByLand Auto
 
 int[] optionIds
 
@@ -27,7 +28,7 @@ Event OnConfigInit()
 EndEvent
 
 Event OnPageReset(string a_page)
-	optionIds = new int[17]
+	optionIds = new int[18]
 	SetCursorFillMode(TOP_TO_BOTTOM)
 	AddHeaderOption("Menus")
 	AddSetting(15)
@@ -38,6 +39,8 @@ Event OnPageReset(string a_page)
 	AddSetting(2)
 	AddHeaderOption("Morrowind and Redguard quests")
 	AddSetting(11)
+	AddHeaderOption("Music")
+	AddSetting(17)
 	AddHeaderOption("Redguard")
 	AddSetting(12)
 	AddSetting(13)
@@ -229,6 +232,8 @@ GlobalVariable Function SettingGlobal(int i)
 		return MenuStyle
 	elseif i == 16
 		return MenuIcons
+	elseif i == 17
+		return BattleMusicByLand
 	endif
 	return DeferredMovement
 EndFunction
@@ -264,6 +269,8 @@ string Function SettingName(int i)
 		return "Menus.Style"
 	elseif i == 16
 		return "Menus.Icons"
+	elseif i == 17
+		return "Music.BattleByLand"
 	endif
 	return "Stability.DeferredMovement"
 EndFunction
@@ -299,6 +306,8 @@ string Function SettingLabel(int i)
 		return "Look"
 	elseif i == 16
 		return "Icons"
+	elseif i == 17
+		return "Battle music by land"
 	endif
 	return "Deferred far-away movement"
 EndFunction
@@ -334,6 +343,8 @@ string Function SettingInfo(int i)
 		return "The look of the menus every converted game shares: dialogue, level-up, class and birthsign, repairs and spellmaking. The next menu you open has it."
 	elseif i == 16
 		return "Whose icons and pictures those menus and the character sheet show. The next menu you open has them."
+	elseif i == 17
+		return "Off: every game's battle music takes turns in every fight, Skyrim's own included. On: a fight plays only the battle music of the game whose land you are in. The next fight has it."
 	endif
 	return "Prevents a freeze: when more far-away NPCs move at once than Skyrim's 1024 slots hold, the extra ones move a moment later instead of inside an engine lock that one walking near the player can hang on. Off: the engine's own behavior."
 EndFunction

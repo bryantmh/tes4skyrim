@@ -1204,9 +1204,11 @@ def _prescan_music_records(by_type: dict, writer, export_dir: str, plugin_out_di
     See: docs/commentary/tes5_import_pipeline.md#phase-0c-dobj-btms
     """
     try:
-        from .record_types.music import (build_music_records,
+        from .record_types.music import (battle_music,
+                                         build_music_records,
                                          load_music_manifest,
-                                         master_music_types)
+                                         master_music_types,
+                                         write_battle_sidecar)
         from .record_types.common import (register_music_types,
                                           register_world_music)
         from .base.text_reader import get_formid as _gf, get_int as _gi
@@ -1219,6 +1221,7 @@ def _prescan_music_records(by_type: dict, writer, export_dir: str, plugin_out_di
             export_dir=os.path.dirname(os.path.normpath(export_dir)),
             plugin=os.path.basename(output_path))
         _by_enum = master_music_types(writer)
+        _own_battle = None
         if _music_manifest.get('tracks'):
             _plugin_name = _music_manifest.get('plugin') or os.path.basename(
                 os.path.normpath(plugin_out_dir))
@@ -1228,12 +1231,16 @@ def _prescan_music_records(by_type: dict, writer, export_dir: str, plugin_out_di
             for _fid, _b in _music['musc']:
                 writer.add_record('MUSC', _b)
             _by_enum.update(_music['by_enum'])
-            if _music.get('battle'):
-                _apply_dobj_battle_override(_music['battle'], writer)
+            _own_battle = _music.get('battle')
+            if _own_battle:
+                _apply_dobj_battle_override(_own_battle, writer)
             print(f"  Music: {len(_music['must'])} MUST + "
                   f"{len(_music['musc'])} MUSC records "
                   f"({len(_music['by_enum'])} enum categories)")
         register_music_types(_by_enum)
+        _battle = battle_music(_own_battle, writer)
+        if _battle:
+            write_battle_sidecar(_battle, writer, output_path)
     except Exception as e:
         print(f"  ERROR building music records: {e}")
 

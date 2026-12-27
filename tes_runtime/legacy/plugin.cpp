@@ -45,7 +45,7 @@ std::string g_saveName;
 const std::vector<const Part*>& Parts() {
     static const std::vector<const Part*> parts = {&TesPart(), &FalloutPart(), &MorrowindPart(),
                                                 &ConditionPart(), &SpellmakingPart(), &LockSpellsPart(),
-                                                &QuestMarkersPart(), &PlayerVoicePart()};
+                                                &QuestMarkersPart(), &PlayerVoicePart(), &BattleMusicPart()};
     return parts;
 }
 

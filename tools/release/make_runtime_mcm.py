@@ -65,6 +65,7 @@ GLOBALS = (
     ("RopeHints", "LegacyRuntime_RopeHints", 0x01000816),
     ("MenuStyle", "LegacyRuntime_MenuStyle", 0x01000818),
     ("MenuIcons", "LegacyRuntime_MenuIcons", 0x01000819),
+    ("BattleMusicByLand", "LegacyRuntime_BattleMusicByLand", 0x0100081A),
 )
 
 #: The archive paths of the plugin, its .seq and the compiled script.

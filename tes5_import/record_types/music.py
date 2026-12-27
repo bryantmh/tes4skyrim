@@ -25,7 +25,10 @@ Vanilla census (Skyrim.esm, 258 MUST / 50 MUSC) drove the shape:
     identically.  We follow the majority form.
 """
 import json
+import os
 import struct
+
+from core.runtime_paths import SIDECAR_DIR
 
 from ..base.text_reader import get_formid, get_str, skyrim_form
 from ..base.writer import pack_record, pack_string_subrecord, pack_subrecord
@@ -143,6 +146,29 @@ def master_music_types(writer) -> dict:
             if fid:
                 out[enum_val] = fid
     return out
+
+
+def battle_music(own: 'int | None', writer) -> 'int | None':
+    """The Battle MUSC of this plugin's lands: its own, else its nearest master's."""
+    adoption = getattr(writer, 'adoption', None)
+    if own or adoption is None:
+        return own
+    found = (adoption.master_index.find_by_edid(b'MUSC', musc_editor_id(name, 'battle'))
+             for name in reversed(writer.masters))
+    return next(filter(None, found), None)
+
+
+def write_battle_sidecar(battle: int, writer, output_path: str) -> None:
+    """Write `<plugin>.battlemusic.json`: the plugin and the music type its lands' fights play.
+
+    See: docs/commentary/tes_runtime_battle_music.md#lists
+    """
+    plugin = os.path.basename(output_path)
+    owner = [*writer.masters, plugin][min(battle >> 24, len(writer.masters))]
+    folder = os.path.join(os.path.dirname(output_path), SIDECAR_DIR)
+    os.makedirs(folder, exist_ok=True)
+    with open(os.path.join(folder, f'{os.path.splitext(plugin)[0]}.battlemusic.json'), 'w', encoding='utf-8') as out:
+        json.dump({'plugin': plugin, 'battle': f'{owner}:{battle & 0xFFFFFF:06X}'}, out, indent=1)
 
 
 def musc_cue_editor_id(plugin: str, source_rel: str) -> str:

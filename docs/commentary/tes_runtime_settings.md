@@ -68,6 +68,7 @@ load and again whenever the MCM writes one, on the Papyrus thread:
 | `QuestMarkers.Enabled` | written into every loaded `TES4QuestMarkers` global, which the markers are gated on ([quest markers](tes_runtime_quest_markers.md)) |
 | `PlayerVoice.Enabled` | read at every pick and remark, and each second for the scripts' `RGCyrusSilent`; with no value in the ini, on for a male character and off for a female one, asked anew each time ([the player's voice](tes_runtime_player_voice.md#setting)) |
 | `Redguard.RopeHints` | read each time the hints are drawn ([key hints](tes4_export_redguard.md#rope-prompt)) |
+| `Music.BattleByLand` | read twice a second; the lists change before the next fight, never under a playing one ([battle music](tes_runtime_battle_music.md#setting)) |
 | `Stability.DeferredMovement` | the hooks install either way; off, a far-away actor the full movement pool turns away runs inline as the engine does ([movement queue](tes_runtime_movement_queue.md#the-fix)) |
 
 A setting whose feature is not installed (no Morrowind game loaded, so no sheet) still reads

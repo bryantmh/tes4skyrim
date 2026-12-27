@@ -521,7 +521,9 @@ subdir.
 The engine reaches combat music **ONLY** through DOBJ's BTMS default object
 (hardcoded to vanilla `MUSCombat`), so a Battle MUSC that nothing points at can
 never play. The master's DOBJ is overridden, copying every other entry unchanged
-— the same full-array override each official DLC ships.
+— the same full-array override each official DLC ships. The last game loaded wins
+that entry, so LegacyRuntime shares the fights out among the games
+([battle music](tes_runtime_battle_music.md)).
 
 ## <a id="morrowind-lockpicks"></a>Morrowind lockpicks become Skyrim's Lockpick or Skeleton Key
 

@@ -157,7 +157,7 @@ if errorlevel 1 (
 echo [build] compiling weapon condition and quest markers...
 cl %MWFLAGS% %MWINCLUDES% /I"%MWP%" /I"%RT%\legacy" ^
    "%RT%\legacy\condition.cpp" "%RT%\legacy\condition_rules.cpp" "%RT%\legacy\condition_math.cpp" ^
-   "%RT%\legacy\gun_mods.cpp" "%RT%\legacy\repair.cpp" "%RT%\legacy\repair_menu.cpp" "%RT%\legacy\quest_markers.cpp" ^
+   "%RT%\legacy\gun_mods.cpp" "%RT%\legacy\repair.cpp" "%RT%\legacy\repair_menu.cpp" "%RT%\legacy\quest_markers.cpp" "%RT%\legacy\battle_music.cpp" ^
    /Fo:obj\morrowind\
 if errorlevel 1 (
     echo [build] ERROR: weapon condition or quest markers failed to compile
