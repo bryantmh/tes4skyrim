@@ -131,6 +131,8 @@ constexpr std::size_t kNodeFlagsSe = 0xf4, kNodeFlagsVr = 0x10c;
 constexpr std::size_t kNodeChildren = 0x118, kNodeChildCount = 0x122;
 constexpr std::size_t kChildrenVr = 0x140, kChildCountVr = 0x14a;
 constexpr std::uint32_t kNodeHiddenBit = 1;
+// The perks menu's read of its cImage shapes: 0x9652cc on 1.6.1170, and in the function of 0x8f1fd3 on VR.
+constexpr std::size_t kGeometryEffectSe = 0x128, kGeometryEffectVr = 0x168;
 
 std::uint32_t& NodeFlags(void* node) {
     return At<std::uint32_t>(node, IsVr() ? kNodeFlagsVr : kNodeFlagsSe);
@@ -164,6 +166,10 @@ bool NodeHidden(void* node) {
 void SetNodeHidden(void* node, bool hidden) {
     std::uint32_t& flags = NodeFlags(node);
     flags = hidden ? (flags | kNodeHiddenBit) : (flags & ~kNodeHiddenBit);
+}
+
+void* GeometryEffect(void* geometry) {
+    return At<void*>(geometry, IsVr() ? kGeometryEffectVr : kGeometryEffectSe);
 }
 
 void ForEachSidecar(const char* suffix,

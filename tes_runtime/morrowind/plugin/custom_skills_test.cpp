@@ -38,9 +38,8 @@ void ActiveCases() {
           "every skill a loaded plugin defines is active, Morrowind's and Fallout's together");
     Check(!CustomSkillActive(CustomSkill::Explosives), "a skill no plugin defines is not");
     Check(UseCustomSkill(CustomSkill::Explosives, 1000.0f) == 0, "an inactive skill gains nothing");
-    Check(CustomSkillName(CustomSkill::Guns) == "Guns" &&
-              CustomSkillDescription(CustomSkill::Guns) == "Shooting things.",
-          "a Fallout skill takes its own text");
+    Check(CustomSkillName(CustomSkill::Guns) == "Guns", "a Fallout skill takes its own name");
+    Check(CustomSkillAttribute(CustomSkill::Unarmored) == 4, "Unarmored is governed as its SKIL row says");
 }
 
 void UnarmoredCases() {
@@ -63,7 +62,8 @@ void CurveCases() {
     StartCustomSkill(CustomSkill::Science);
     g_notices.clear();
     const float twoPoints = Threshold(0.25f, 300.0f, 15.0f) + Threshold(0.25f, 300.0f, 16.0f);
-    const float uses = (twoPoints - 2.0f * 10.0f) / 45.0f;
+    // Science pays three times Lockpicking's AVSK (45 and 10) per hack.
+    const float uses = (twoPoints - 2.0f * 30.0f) / 135.0f;
     Check(UseCustomSkill(CustomSkill::Science, uses - 0.5f) == 1, "Science: just short of two points' worth gives one");
     Check(UseCustomSkill(CustomSkill::Science, 1.0f) == 1 && g_notices.size() == 2,
           "the rest gives the second, and every point its notice");

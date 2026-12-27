@@ -182,11 +182,25 @@ def _emit_weap_deltas(lines: list, rec: Record):
         lines.append(f"DATA.Damage={struct.unpack_from('<h', d, 12)[0]}")
         lines.append(f"DATA.ClipSize={d[14]}")
     _emit_weap_fire(lines, rec, dnam)
+    _emit_weap_critical(lines, rec)
 
 
 #: FO3/FNV WEAP sound and link subrecords, emitted under their own signature.
 _WEAP_FORMIDS = ("SNAM", "XNAM", "NAM7", "TNAM", "UNAM", "NAM9", "NAM8",
                  "NAM0", "WNAM", "INAM", "EFSD")
+
+
+def _emit_weap_critical(lines: list, rec: Record):
+    """CRDT (wbDefinitionsFNV): 0 damage u16, 4 chance multiplier, 8 on death, 12 effect."""
+    crdt = get_subrecord(rec, "CRDT")
+    if not crdt or len(crdt.data) < 16:
+        return
+    damage, mult, on_death, effect = struct.unpack_from('<H2xfB3xI', crdt.data)
+    lines.append(f"CRDT.Damage={damage}")
+    lines.append(f"CRDT.Mult={mult:g}")
+    lines.append(f"CRDT.OnDeath={on_death & 1}")
+    if effect:
+        lines.append(f"CRDT.Effect={get_formid_str(effect)}")
 
 
 def _emit_weap_fire(lines: list, rec: Record, dnam):
@@ -440,6 +454,7 @@ def _emit_crea_deltas(lines: list, rec: Record):
     if not data or len(data.data) < 17:
         return
     d = data.data
+    lines.append(f"DATA.CreatureType={d[0]}")
     lines.append(f"DATA.Health={struct.unpack_from('<h', d, 4)[0]}")
     lines.append(f"DATA.AttackDamage={struct.unpack_from('<h', d, 8)[0]}")
     for i, name in enumerate(_CREA_ATTRIBUTES):

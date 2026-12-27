@@ -26,6 +26,7 @@
 #include "part.h"
 #include "paths.h"
 #include "peers.h"
+#include "perk_calls.h"
 #include "past_follower.h"
 #include "player_strike.h"
 #include "redguard_motion.h"
@@ -129,6 +130,7 @@ void FillPeers() {
     peers.customSkillLevel = [](void* actor, const char* skill, float* out) {
         return actor && skill && out && gamecalls::ActorCustomSkill(actor, skill, out);
     };
+    peers.perkHeld = [](const char* star) { return PerkRanksHeld(star); };
     peers.playerAttribute = [](int index, float* out) {
         if (!SheetEnabled()) return false;
         *out = ActorAttribute("player", index);

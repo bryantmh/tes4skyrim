@@ -3,11 +3,14 @@
 #include <windows.h>
 #include <Xinput.h>
 
+#include <algorithm>
 #include <atomic>
 #include <cmath>
+#include <iterator>
 #include <string>
 
 #include "addresses.h"
+#include "engine.h"
 #include "hero_menu.h"
 #include "ids.h"
 #include "log.h"
@@ -22,17 +25,16 @@ namespace {
 namespace sl = stats_layout;
 
 constexpr const char* kOpenLabel = "CHARACTER";
+constexpr const char* kMoreLabel = "MORE PERKS";
 constexpr const char* kBackLabel = "BACK TO PERKS";
 constexpr const char* kBackToHeroLabel = "BACK";
 constexpr unsigned kHoverColor = 0xffffff;
 constexpr double kTwips = 20;
 
-// The controller's way in: Y, which Skyrim's controlmap.txt binds only in the
-// item menus, read through XInput as the game reads its own gamepad. The key
-// cap shows it while a controller is connected.
+// The controller's ways in: Y and X, which Skyrim's controlmap.txt leaves alone in
+// the perks menu, read through XInput as the game reads its own gamepad. The key
+// caps show them while a controller is connected.
 // See: docs/commentary/morrowind_runtime.md#controller
-constexpr WORD kPadButton = XINPUT_GAMEPAD_Y;
-constexpr const char* kPadLabel = "Y";
 constexpr const char* kXInputDlls[] = {"xinput1_4.dll", "xinput1_3.dll", "xinput9_1_0.dll"};
 
 using XInputGetStateFn = DWORD(WINAPI*)(DWORD, XINPUT_STATE*);
@@ -40,16 +42,33 @@ using CanProcessFn = bool (*)(void* handler, void* event);
 
 CanProcessFn g_perksCanProcess = nullptr;
 
-Rect g_at{0, 0, sl::kButtonW, sl::kButtonH};
+// One hint: its clip, its keys, its label, and what the player does with it. More Perks' own key
+// is M, read here; the sheet's is read by its own tick.
+struct Hint {
+    std::string clip;
+    const char* label;
+    WORD pad;
+    const char* padLabel;
+    Rect at;
+    bool visible = false;
+    bool back = false;
+    bool hover = false;
+    bool padHeld = false;
+    bool clicked = false;
+};
+
+Hint g_sheet{"_root.Button", kOpenLabel, XINPUT_GAMEPAD_Y, "Y", {0, 0, sl::kButtonW, sl::kButtonH}};
+Hint g_more{"_root.More", kMoreLabel, XINPUT_GAMEPAD_X, "X", {0, 0, sl::kMoreButtonW, sl::kButtonH}};
+Hint* const kHints[] = {&g_sheet, &g_more};
+
+constexpr int kMoreKey = 'M';
+bool g_moreKeyHeld = false;
+
 bool g_shown = false;
-bool g_hover = false;
-bool g_back = false;
 bool g_overHero = false;
-bool g_clicked = false;
 bool g_placeLogged = false;
 std::atomic<int> g_hotkey{0};
 bool g_padConnected = false;
-bool g_padHeld = false;
 
 CustomMenu& Menu() {
     static CustomMenu menu("MorrowindPerksButton", "morrowind_perks_button", true);
@@ -62,17 +81,24 @@ std::string KeyLabel(int hotkey) {
     return ch ? std::string(1, static_cast<char>(ch)) : std::to_string(hotkey);
 }
 
-void PushLook() {
-    Menu().SetText("_root.Button.Key.text", g_padConnected ? kPadLabel : KeyLabel(g_hotkey).c_str());
-    Menu().SetText("_root.Button.Label.text", !g_back ? kOpenLabel : g_overHero ? kBackToHeroLabel : kBackLabel);
-    Menu().SetNumber("_root.Button.Label.textColor", g_hover ? kHoverColor : sl::kButtonGray);
-    Menu().SetNumber("_root.Button.Glow._visible", g_hover ? 1 : 0);
+void PushLook(const Hint& hint) {
+    const std::string key = KeyLabel(&hint == &g_more ? kMoreKey : g_hotkey.load());
+    const char* label = !hint.back ? hint.label : g_overHero ? kBackToHeroLabel : kBackLabel;
+    Menu().SetText((hint.clip + ".Key.text").c_str(), g_padConnected ? hint.padLabel : key.c_str());
+    Menu().SetText((hint.clip + ".Label.text").c_str(), label);
+    Menu().SetNumber((hint.clip + ".Label.textColor").c_str(), hint.hover ? kHoverColor : sl::kButtonGray);
+    Menu().SetNumber((hint.clip + ".Glow._visible").c_str(), hint.hover ? 1 : 0);
+    Menu().SetNumber((hint.clip + "._visible").c_str(), hint.visible ? 1 : 0);
 }
 
-// The screen's left and bottom edges in stage pixels. Show-all scaling fits
+void PushLooks() {
+    for (const Hint* hint : kHints) PushLook(*hint);
+}
+
+// The screen's left, right and bottom edges in stage pixels. Show-all scaling fits
 // one side of the stage exactly, which tells whether the engine reported
 // pixels or twips.
-bool VisibleStage(double* left, double* bottom) {
+bool VisibleStage(double* left, double* right, double* bottom) {
     float rect[4] = {};
     if (!Menu().VisibleFrame(rect)) return false;
     for (double unit : {1.0, kTwips}) {
@@ -80,6 +106,7 @@ bool VisibleStage(double* left, double* bottom) {
         const double h = (rect[3] - rect[1]) / unit;
         if (std::abs(w - sl::kStageW) < 1 || std::abs(h - sl::kStageH) < 1) {
             *left = rect[0] / unit;
+            *right = rect[2] / unit;
             *bottom = rect[3] / unit;
             return true;
         }
@@ -89,34 +116,42 @@ bool VisibleStage(double* left, double* bottom) {
     return false;
 }
 
-// Into the screen's bottom-left corner, centered in the perks menu's bar.
+// Into the screen's bottom corners, centered in the perks menu's bar.
 void Place() {
-    double left = 0, bottom = sl::kStageH;
-    const bool visible = VisibleStage(&left, &bottom);
-    g_at.x = static_cast<int>(std::lround(left)) + sl::kButtonMargin;
-    g_at.y = static_cast<int>(std::lround(bottom)) - (sl::kPerksBarH + sl::kButtonH) / 2;
-    Menu().SetNumber("_root.Button._x", g_at.x);
-    Menu().SetNumber("_root.Button._y", g_at.y);
+    double left = 0, right = sl::kStageW, bottom = sl::kStageH;
+    const bool visible = VisibleStage(&left, &right, &bottom);
+    g_sheet.at.x = static_cast<int>(std::lround(left)) + sl::kButtonMargin;
+    g_more.at.x = static_cast<int>(std::lround(right)) - sl::kButtonMargin - g_more.at.w;
+    for (Hint* hint : kHints) {
+        hint->at.y = static_cast<int>(std::lround(bottom)) - (sl::kPerksBarH + sl::kButtonH) / 2;
+        Menu().SetNumber((hint->clip + "._x").c_str(), hint->at.x);
+        Menu().SetNumber((hint->clip + "._y").c_str(), hint->at.y);
+    }
     if (g_placeLogged) return;
     g_placeLogged = true;
-    Log("perks button: at stage (%d, %d)%s", g_at.x, g_at.y, visible ? "" : ", frame unknown");
+    Log("perks button: at stage (%d, %d), more perks at (%d, %d)%s", g_sheet.at.x, g_sheet.at.y, g_more.at.x,
+        g_more.at.y, visible ? "" : ", frame unknown");
 }
 
 void OnHover(double x, double y) {
-    const bool over = g_at.Contains(x, y);
-    if (over == g_hover) return;
-    g_hover = over;
-    PushLook();
+    for (Hint* hint : kHints) {
+        const bool over = hint->visible && hint->at.Contains(x, y);
+        if (over == hint->hover) continue;
+        hint->hover = over;
+        PushLook(*hint);
+    }
 }
 
 void OnClick(double x, double y) {
-    if (g_at.Contains(x, y)) g_clicked = true;
+    for (Hint* hint : kHints) {
+        if (hint->visible && hint->at.Contains(x, y)) hint->clicked = true;
+    }
 }
 
 void OnOpened() {
-    g_hover = false;
+    for (Hint* hint : kHints) hint->hover = false;
     Place();
-    PushLook();
+    PushLooks();
 }
 
 // XInputGetState from the first XInput the system has; null without one.
@@ -132,34 +167,47 @@ XInputGetStateFn XInputCall() {
     return get;
 }
 
-// Every controller slot: whether any is connected, and whether any holds the
-// button. A press taken on the first read after the button shows (`fresh`)
+// Every controller slot: whether any is connected, and whether any holds a hint's
+// button. A press taken on the first read after the hints show (`fresh`)
 // is ignored, so a held Y does not open the sheet as the perks menu opens.
 void PollPad(bool fresh) {
     const XInputGetStateFn get = XInputCall();
-    bool connected = false, held = false;
+    bool connected = false;
+    WORD buttons = 0;
     for (DWORD pad = 0; get && pad < XUSER_MAX_COUNT; ++pad) {
         XINPUT_STATE state{};
         if (get(pad, &state) != ERROR_SUCCESS) continue;
         connected = true;
-        held = held || (state.Gamepad.wButtons & kPadButton) != 0;
+        buttons |= state.Gamepad.wButtons;
     }
-    if (held && !g_padHeld && !fresh) g_clicked = true;
-    g_padHeld = held;
+    for (Hint* hint : kHints) {
+        const bool held = (buttons & hint->pad) != 0;
+        if (held && !hint->padHeld && !fresh && hint->visible) hint->clicked = true;
+        hint->padHeld = held;
+    }
     if (connected == g_padConnected) return;
     g_padConnected = connected;
-    PushLook();
+    PushLooks();
 }
 
-// Whether the cursor is on the button, from the movie's own mouse position.
+// More Perks' own key, taken like the pad's buttons.
+void PollMoreKey(bool fresh) {
+    const bool held = GameKeyDown(kMoreKey);
+    if (held && !g_moreKeyHeld && !fresh && g_more.visible) g_more.clicked = true;
+    g_moreKeyHeld = held;
+}
+
+// Whether the cursor is on a hint, from the movie's own mouse position.
 bool UnderCursor() {
     double x = 0, y = 0;
     return Menu().GetNumber("_root._xmouse", &x) && Menu().GetNumber("_root._ymouse", &y) &&
-           g_at.Contains(x, y);
+           std::any_of(std::begin(kHints), std::end(kHints), [x, y](const Hint* hint) {
+               return hint->visible && hint->at.Contains(x, y);
+           });
 }
 
 // The perks menu's own input gate: it refuses the mouse's buttons while the
-// cursor is on our button, so a click there opens the sheet and nothing else.
+// cursor is on a hint of ours, so a click there opens its window and nothing else.
 bool PerksCanProcess(void* handler, void* event) {
     if (g_shown && event && At<std::uint32_t>(event, ids::kOffInputDevice) == ids::kDeviceMouse &&
         At<std::uint32_t>(event, ids::kOffInputType) == ids::kInputButton && UnderCursor()) {
@@ -195,28 +243,44 @@ void SetPerksButtonKey(int hotkey) { g_hotkey = hotkey; }
 
 bool PerksMenuOpen() { return EngineMenuOpen(ids::kPerksMenu); }
 
-bool TickPerksButton(bool sheetOpen, bool enabled) {
+// Whether a hint shows, and whether it leads back; pushed when either changed.
+static void SetHint(Hint* hint, bool visible, bool back) {
+    if (hint->visible == visible && hint->back == back) return;
+    hint->visible = visible;
+    hint->back = back;
+    hint->hover = hint->hover && visible;
+    PushLook(*hint);
+}
+
+static bool Taken(Hint* hint) {
+    const bool clicked = hint->clicked && hint->visible;
+    hint->clicked = false;
+    return clicked;
+}
+
+PerksClicks TickPerksButtons(const PerksWindows& windows) {
     const bool hero = HeroMenuOpen();
-    const bool show = enabled && Menu().Installed() && (hero || PerksMenuOpen());
+    const bool sheet = windows.sheet;
+    const bool more = windows.more && !windows.sheetOpen && !hero;
+    const bool show = (sheet || more) && Menu().Installed() && (hero || PerksMenuOpen());
     const bool fresh = show && !g_shown;
     if (show != g_shown) {
         g_shown = show;
         g_overHero = hero;
-        g_clicked = false;
+        for (Hint* hint : kHints) hint->clicked = false;
         if (show) {
             Menu().Open();
         } else {
             Menu().Close();
         }
     }
-    if (show) PollPad(fresh);
-    if (sheetOpen != g_back) {
-        g_back = sheetOpen;
-        PushLook();
+    SetHint(&g_sheet, show && sheet, windows.sheetOpen);
+    SetHint(&g_more, show && more, false);
+    if (show) {
+        PollPad(fresh);
+        PollMoreKey(fresh);
     }
-    const bool clicked = g_clicked;
-    g_clicked = false;
-    return clicked && show;
+    return {Taken(&g_sheet), Taken(&g_more)};
 }
 
 }  // namespace tesruntime::mw

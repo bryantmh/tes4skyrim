@@ -42,6 +42,8 @@ struct Peers {
     // setting `setting`'s value, and an actor's level into `out`.
     bool (*customSkillUse)(const char* skill, const char* setting) = nullptr;
     bool (*customSkillLevel)(void* actor, const char* skill, float* out) = nullptr;
+    // How many ranks of a More Perks star (its lowercase key) the player holds.
+    int (*perkHeld)(const char* star) = nullptr;
     // Fallout's karma notice with its icon (legacy/karma_notice.h): shown,
     // false when it cannot be; and closed once its time is up.
     bool (*karmaNotice)(int kind, const char* text) = nullptr;
@@ -67,5 +69,11 @@ struct Peers {
 };
 
 Peers& PeerCalls();
+
+// How many ranks of a More Perks star the player holds; 0 while that part is off.
+inline int PerkHeld(const char* star) {
+    const auto held = PeerCalls().perkHeld;
+    return held ? held(star) : 0;
+}
 
 }  // namespace tesruntime

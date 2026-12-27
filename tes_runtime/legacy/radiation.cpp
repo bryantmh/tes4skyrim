@@ -14,6 +14,7 @@
 #include "engine.h"
 #include "json.h"
 #include "log.h"
+#include "perk_calls.h"
 #include "radiation_burst.h"
 #include "radiation_meter.h"
 #include "radiation_water.h"
@@ -136,6 +137,15 @@ float SumOf(const std::vector<FormRef>& globals) {
     return sum;
 }
 
+// The perks against radiation (perk_stars.py's texts give the same numbers): points of resistance, the
+// share of water's radiation that is left, and rads lost a second.
+constexpr float kRadResistance = 25.0f, kCyborg = 10.0f, kLeadBelly = 0.5f, kRadAbsorption = 1.0f / 20.0f;
+
+float Resistance() {
+    return SumOf(g_config.resist) + (PerkRanksHeld("radresistance") ? kRadResistance : 0.0f) +
+           (PerkRanksHeld("cyborg") ? kCyborg : 0.0f);
+}
+
 // The strongest placed source or explosion's burst reaching the player over `step` seconds,
 // resistance applied.
 float Exposure(float step) {
@@ -151,7 +161,7 @@ float Exposure(float step) {
         best = std::max(best, SourceExposure(m.level, m.radius, d));
     }
     best = std::max(best, BurstExposure(player, step));
-    return best * ResistanceMultiplier(SumOf(g_config.resist), g_config.maxResist);
+    return best * ResistanceMultiplier(Resistance(), g_config.maxResist);
 }
 
 // The rads after the scripts' changes since the last tick and `gained`, held at 0 or more and
@@ -286,13 +296,15 @@ void Tick() {
     }
     if (g_config.rads.empty() || (Hooks().gamePaused && Hooks().gamePaused())) return;
     const float sources = Exposure(step);
-    const float water = WaterRadiation() * ResistanceMultiplier(SumOf(g_config.resist), g_config.maxResist);
+    const float water = WaterRadiation() * ResistanceMultiplier(Resistance(), g_config.maxResist) *
+                        (PerkRanksHeld("leadbelly") ? kLeadBelly : 1.0f);
     const float exposure = sources + water;
     for (const FormRef& g : g_config.exposure) {
         if (float* slot = Hooks().globalSlot(g.plugin, g.formId)) *slot = exposure;
     }
     float rads = 0.0f;
-    const float gained = RadsGained(sources, g_config.accumulation, g_config.decay, step) + water * step;
+    const float absorbed = PerkRanksHeld("dlc03radabsorption") ? kRadAbsorption * step : 0.0f;
+    const float gained = RadsGained(sources, g_config.accumulation, g_config.decay, step) + water * step - absorbed;
     const float change = Settle(gained, &rads) + gained;
     UpdateStage(rads);
     Geiger(exposure > 0.0f);

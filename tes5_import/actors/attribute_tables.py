@@ -27,11 +27,12 @@ from ..dialogue.morrowind_sidecar import (ACTORS_TABLE, GMST_TABLE, PERSUADE_IND
 from ..dialogue.morrowind_teleport import EFFECT_FORMS_TABLE, TELEPORTS_TABLE, copy_rows
 from ..record_types.crime import bounty_rows
 from ..record_types.projectile_falloutnv import blast_damage
-from .custom_skill_items import custom_skill_item_rows, reset_skill_effects
+from .custom_skill_items import custom_skill_item_rows, heal_rows, reset_skill_effects
 from .disposition import disposition_rows
 from .karma_falloutnv import karma_rows
 from .misc_stats import stat_lines
 from .special_falloutnv import START_ATTRIBUTE, custom_governing_rows, skill_rows
+from .perks_falloutnv import perk_rows
 from .stat_factions import FALLOUT_SKILL_AVS, faction_rows
 
 #: Player attribute globals `strength=Plugin.esm|FormID`, then stat factions `faction.<TES4 av>=...`.
@@ -255,7 +256,7 @@ def weapon_skill_rows(weapons: list, plugin: str, masters: list) -> list:
 
 
 #: Each custom skill's own AVIF, by FO3/FNV actor value: AVIF FormID is 0x490 + actor value.
-_SKILL_AVIF_AV = {'Science': 40, 'Explosives': 35, 'Guns': 41}
+_SKILL_AVIF_AV = {'Science': 40, 'Explosives': 35, 'Guns': 41, 'EnergyWeapons': 34, 'Medicine': 37}
 #: Skills that merge several Fallout skills keep the runtime's own name, not one source AVIF's FULL.
 _MERGED_SKILLS = frozenset({'Guns'})
 _AVIF_FORMID_BASE = 0x490
@@ -287,6 +288,8 @@ def write_skill_table(by_type: dict, writer, output_path: str, fallout: bool, ma
     out_dir = os.path.join(os.path.dirname(output_path), SIDECAR_DIR, plugin_stem(plugin))
     lines = (faction_rows(plugin, writer.masters)
              + weapon_skill_rows(by_type.get('WEAP', []), plugin, writer.masters)
+             + heal_rows(by_type.get('ALCH', []), plugin, writer.masters)
+             + perk_rows(plugin, writer.masters)
              + skill_text_rows(by_type.get('AVIF', []))
              + karma_rows(by_type, master_export, plugin, writer.masters, table_field)
              + global_lines(plugin, writer.masters) + custom_governing_rows() if fallout else [])

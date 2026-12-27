@@ -130,6 +130,10 @@ float SecondsSince(long long* last, float cap);
 bool NodeHidden(void* node);
 void SetNodeHidden(void* node, bool hidden);
 
+// A BSGeometry's shader property, and where that keeps its material.
+void* GeometryEffect(void* geometry);
+constexpr std::size_t kShaderMaterial = 0x78;
+
 // Every *.<suffix> sidecar under SidecarDir(), then (DEPRECATED) each one
 // only an old runtime's folder holds, parsed (unreadable ones are logged and
 // skipped). `suffix` is e.g. "guns.json".

@@ -52,7 +52,8 @@ from PIL import Image
 from tools.navmesh import navmesh_rescue
 from asset_convert.ui.menu_art import ICON_SETS, STYLES
 from tools.release.package_runtime_dll import (EXPORT_ROOT, chargen_table, configured_choice,
-                                               fallout_menus, morrowind_menus, redguard_menus)
+                                               fallout_menus, more_perks_files, morrowind_menus,
+                                               redguard_menus)
 from tools.release.make_runtime_mcm import mcm_files
 from tools.release.runtime_files import MOD_NAME, MODS
 
@@ -373,6 +374,7 @@ def link_runtime(data: str, plugins: list, choice: tuple = (None, None)) -> list
     choice = tuple(mine or configured for mine, configured in zip(choice, configured_choice()))
     composed = ((morrowind_menus(EXPORT_ROOT, choice, chosen) or [])
                 + chargen_table(EXPORT_ROOT, chosen) + fallout_menus(EXPORT_ROOT, choice) + redguard_menus()
+                + more_perks_files(EXPORT_ROOT)
                 + (mcm_files() or []))
     written = []
     for target, payload in composed:

@@ -61,6 +61,7 @@ from tools.generators.gen_morrowind_repair_swf import REPAIR_MOVIE, repair_windo
 from tools.generators.gen_morrowind_spellmaking_swf import SPELLMAKING_MOVIE, spellmaking_window
 from tools.generators.gen_rope_prompt_swf import MOVIE as ROPE_MOVIE, rope_prompt_movie
 from tools.release.make_runtime_mcm import mcm_files
+from tools.release.more_perks import config_files
 from tools.release.runtime_files import DIALOGUE_MENU, DIST_DIR, MOD_NAME, MODS, PERSUASION_MENU
 from tools.generators.gen_morrowind_stats_swf import (BUTTON_MOVIE,
                                                       LEVELUP_MOVIE,
@@ -157,6 +158,14 @@ def fallout_menus(export_root: Path = EXPORT_ROOT, choice: tuple = (None, None))
     return menus
 
 
+def more_perks_files(export_root: Path = EXPORT_ROOT) -> list:
+    """The More Perks trees and skies, as `[(archive path, bytes)]`.
+
+    See: docs/plans/more_perks.md#menu
+    """
+    return [(Path(path), data) for path, data in config_files(str(export_root))]
+
+
 def redguard_menus() -> list:
     """The key hints at Redguard's ropes, as `[(archive path, bytes)]`; drawn, so it needs no game art.
 
@@ -226,7 +235,8 @@ def package(out_root: Path, mod_name: str = MOD_NAME,
             print(f"  menus: {style} look, {icons or 'no'} icons")
             members += [(str(arc), data) for arc, data in menus]
         members += [(str(arc), data) for arc, data in chargen_table(export_root, chargen)
-                    + fallout_menus(export_root, choice) + item_icon_movies() + redguard_menus()]
+                    + fallout_menus(export_root, choice) + item_icon_movies() + redguard_menus()
+                    + more_perks_files(export_root)]
         mcm = mcm_files()
         print(f"  MCM page: {'built' if mcm else 'the script did not compile, skipped'}")
         members += [(str(arc), data) for arc, data in mcm or []]

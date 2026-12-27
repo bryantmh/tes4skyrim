@@ -30,7 +30,11 @@ struct GunCone {
     float minSpread = 0.0f;
     float spread = 0.0f;
     std::string skill;
+    bool twoHanded = false;
 };
+
+// The Commando and Sniper perks: 25% more accurate (perk_stars.py's texts give the same number).
+constexpr float kSteadier = 1.0f / 1.25f;
 
 constexpr std::size_t kFormulaScan = 0x80;       // the skill read sits at +0x70
 // Skyrim keeps no aim drift: the gun is held steady.
@@ -86,9 +90,17 @@ bool InstallGunSpread() {
     return true;
 }
 
-void RegisterGunSpread(void* weapon, float minSpread, float spread, const std::string& skill) {
+void RegisterGunSpread(void* weapon, float minSpread, float spread, const std::string& skill, bool twoHanded) {
     if (minSpread <= 0.0f && spread <= 0.0f) return;
-    g_cones[weapon] = GunCone{minSpread, spread, skill};
+    g_cones[weapon] = GunCone{minSpread, spread, skill, twoHanded};
+}
+
+// What the player's perks make of a cone fired from now.
+static float PerkSteadiness(const GunCone& cone, bool aimed) {
+    float share = 1.0f;
+    if (cone.twoHanded && PerkHeld("commando")) share *= kSteadier;
+    if (aimed && PerkHeld("sniper")) share *= kSteadier;
+    return share;
 }
 
 float GunSpreadRadians(void* actor, void* weapon, bool player) {
@@ -98,12 +110,13 @@ float GunSpreadRadians(void* actor, void* weapon, bool player) {
     const bool aimed = player ? ZoomAimed() : NpcAims(actor);
     const auto conditionOf = PeerCalls().heldCondition;
     const float condition = conditionOf ? conditionOf(actor, weapon) : 1.0f;
+    const bool steadyRun = player && !cone.twoHanded && PerkHeld("runngun");
     t_skill = cone.skill.empty() ? nullptr : cone.skill.c_str();
     const float accuracy = g_formula(static_cast<char*>(actor) + ActorField(kActorValueOwner), weapon,
                                      condition, kNoDrift, aimed, Test(g_isSneaking, actor), kWalking,
-                                     Test(g_isRunning, actor));
+                                     !steadyRun && Test(g_isRunning, actor));
     t_skill = nullptr;
-    return (cone.minSpread + cone.spread * accuracy) * kDegToRad;
+    return (cone.minSpread + cone.spread * accuracy) * kDegToRad * (player ? PerkSteadiness(cone, aimed) : 1.0f);
 }
 
 void ApplyGunSpread(void* launchData, float radians) {

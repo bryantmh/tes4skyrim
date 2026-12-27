@@ -1,7 +1,7 @@
 # Fallout skill experience from Fallout's own experience awards
 
-**Status: PLAN, unimplemented; on hold at the user's request (2026-11-29).** What ships today is in
-[tes_runtime_custom_skills.md](../commentary/tes_runtime_custom_skills.md#which-skill-which-game-which-numbers).
+**Status: SUPERSEDED 2026-12-26** by the speeds in
+[tes_runtime_custom_skills.md](../commentary/tes_runtime_custom_skills.md#pace). Kept for its measurements.
 
 ## The problem
 

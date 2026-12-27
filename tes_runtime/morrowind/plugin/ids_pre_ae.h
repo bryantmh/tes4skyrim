@@ -111,6 +111,8 @@ constexpr IdRva kBuild1597[] = {
     {53994, 0x929580},  // kVmSleepStartProcess
     {53995, 0x9296b0},  // kVmSleepStopProcess
     {54003, 0x92a510},  // kVmUniqueIdProcess
+    {54642, 0x949ce0},  // kActorAddPerk
+    {54644, 0x949d20},  // kActorHasPerk
     {54647, 0x949db0},  // kActorRemoveSpell
     {54648, 0x949e10},  // kActorDispelSpell
     {54649, 0x949e70},  // kActorHasMagicEffect
@@ -395,6 +397,8 @@ constexpr IdRva kBuildVR[] = {
     {53994, 0x963fd0},  // kVmSleepStartProcess
     {53995, 0x964100},  // kVmSleepStopProcess
     {54003, 0x964f60},  // kVmUniqueIdProcess
+    {54642, 0x9840d0},  // kActorAddPerk
+    {54644, 0x984110},  // kActorHasPerk
     {54647, 0x9841a0},  // kActorRemoveSpell
     {54648, 0x984200},  // kActorDispelSpell
     {54649, 0x984260},  // kActorHasMagicEffect

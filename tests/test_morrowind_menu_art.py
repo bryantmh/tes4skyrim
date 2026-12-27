@@ -286,7 +286,7 @@ def test_both_styles_offer_the_same_parts():
 def test_drawn_styles_build_every_menu_without_an_install(art):
     """No game art at all: every movie still builds in a drawn look, marked for the plugin's palette."""
     marker = STYLE_MARKERS[art.style].encode()
-    for build in (dialogue_window, persuasion_window, stats_swf.stats_window, stats_swf.levelup_dialog,
+    for build in (dialogue_window, persuasion_window, stats_swf.levelup_dialog,
                   chargen_swf.class_window, chargen_swf.birth_window):
         movie = build(art)
         assert movie.serialize(compress=True)[:3] == b'CWS'
@@ -318,9 +318,19 @@ def test_oblivion_builds_every_menu_and_offers_every_part():
     assert {n for n in dir(MorrowindArt) if n.startswith('compose_')} <= set(dir(art))
     assert set(art.colors) == set(MorrowindArt.colors)
     marker = STYLE_MARKERS[art.style].encode()
-    for build in (dialogue_window, persuasion_window, stats_swf.stats_window, stats_swf.levelup_dialog,
+    for build in (dialogue_window, persuasion_window, stats_swf.levelup_dialog,
                   chargen_swf.class_window, chargen_swf.birth_window):
         assert any(tag.code == 26 and marker in tag.data for tag in build(art).tags)
+
+
+def test_the_sheet_is_in_skyrims_look_whatever_the_style():
+    """The character sheet lies over Skyrim's perks, so it takes that menu's look in every style.
+
+    See: docs/plans/more_perks.md#sheet
+    """
+    marker = STYLE_MARKERS['skyrim'].encode()
+    movie = stats_swf.stats_window(FalloutArt('green', NoIcons()))
+    assert any(tag.code == 26 and marker in tag.data for tag in movie.tags)
 
 
 def test_oblivion_without_an_install_says_so():

@@ -377,7 +377,8 @@ int ContainerHook(void* sink, const void* event, void* source) {
         const auto from = *reinterpret_cast<const std::uint32_t*>(e + ids::kOffContainerFrom);
         const auto to = *reinterpret_cast<const std::uint32_t*>(e + ids::kOffContainerTo);
         if (from == ids::kPlayerRefFormId || to == ids::kPlayerRefFormId) {
-            NoteCarriedChange(*reinterpret_cast<const std::uint32_t*>(e + ids::kOffContainerItem));
+            const auto item = *reinterpret_cast<const std::uint32_t*>(e + ids::kOffContainerItem);
+            NoteCarriedChange(item);
         }
     }
     return g_container(sink, event, source);

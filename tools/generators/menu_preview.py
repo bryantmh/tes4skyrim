@@ -27,8 +27,8 @@ from PIL import Image, ImageChops, ImageFilter
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 
-from asset_convert.ui.menu_art import CUSTOM_SKILLS, ICON_SETS, STYLES, effect_icons, menu_art
-from asset_convert.ui.skyrim_skills import skill_table_text
+from asset_convert.ui.skyrim_menu_art import SkyrimArt
+from asset_convert.ui.menu_art import ICON_SETS, STYLES, effect_icons, menu_art
 from asset_convert.ui.swf import TWIPS, BitReader
 from asset_convert.ui.text_faces import GlyphFace, TtfFace
 from tools.generators import gen_morrowind_chargen_swf as cg
@@ -347,140 +347,64 @@ def caption(origin: tuple, rect: tuple, title: str, font) -> dict:
 
 def tip_hidden() -> dict:
     """Every tooltip piece hidden, as the plugin leaves them when nothing is hovered."""
-    names = ['TipTop', 'TipMid', 'TipBottom', 'TipName', 'TipAttr', 'TipText', 'TipLabel',
+    names = ['TipTop', 'TipMid', 'TipBottom', 'TipName', 'TipText', 'TipLabel',
              'TipProgress', 'TipBar', 'TipBarCover']
     names += [f'TipIcon{i}' for i in range(st.ATTRIBUTES)]
-    names += [f'TipSkill{av}' for av in st.SKYRIM_SKILLS]
-    names += [f'TipCustom{i}' for i in range(len(CUSTOM_SKILLS))]
     return hidden(*names)
 
 
 def tip_shown(tip: dict, at: tuple, font) -> dict:
     """One tooltip laid out as `StatTip::Place` lays it.
 
-    `tip`: `icon`, `name`, `attr` ('' for an attribute), `text`, `progress` (0..100 or None).
+    `tip`: `icon`, `name` and `text`.
     """
-    text_h, extra, (left, top, _w, _h) = tip_box(tip, at, font)
-    name_dy = dlg.text_top(st.TIP_PAD, st.TIP_LINE if tip['attr'] else st.TIP_ICON)
+    text_h, (left, top, _w, _h) = tip_box(tip, at, font)
     state = tip_hidden()
     state.update({
         'TipTop': {'x': left, 'y': top},
-        'TipMid': {'x': left, 'y': top + st.TIP_TOP, 'height': text_h + extra},
-        'TipBottom': {'x': left, 'y': top + st.TIP_TOP + text_h + extra},
+        'TipMid': {'x': left, 'y': top + st.TIP_TOP, 'height': text_h},
+        'TipBottom': {'x': left, 'y': top + st.TIP_TOP + text_h},
         tip['icon']: {'x': left + st.TIP_PAD, 'y': top + st.TIP_PAD},
-        'TipName': {'x': left + st.tip_name_x(), 'y': top + name_dy, 'text': tip['name']},
+        'TipName': {'x': left + st.tip_name_x(), 'y': top + dlg.text_top(st.TIP_PAD, st.TIP_ICON),
+                    'text': tip['name']},
         'TipText': {'x': left + st.TIP_PAD, 'y': top + st.TIP_TOP, 'text': tip['text']}})
-    if tip['attr']:
-        state['TipAttr'] = {'x': left + st.tip_name_x(), 'text': tip['attr'],
-                            'y': top + dlg.text_top(st.TIP_PAD + st.TIP_LINE, st.TIP_LINE)}
-    if tip['progress'] is not None:
-        state.update(tip_progress(left, top + st.TIP_TOP + text_h, tip['progress']))
     return state
 
 
 def tip_box(tip: dict, at: tuple, font) -> tuple:
-    """`(text height, progress rows' height, (left, top, w, h))` of `tip` for a pointer at `at`, as
+    """`(text height, (left, top, w, h))` of `tip` for a pointer at `at`, as
     `StatTip::Place` puts it: 32 px below, shifted left by the pointer's share of the stage, kept on
     it, and 8 px above the pointer where it would run off the bottom."""
     text_h = text_height(font, tip['text'], st.TIP_W - 2 * st.TIP_PAD)
-    extra = 0 if tip['progress'] is None else st.TIP_GAP + st.TIP_LABEL_H + st.TIP_BAR_H
-    h = st.TIP_TOP + text_h + extra + st.TIP_PAD
+    h = st.TIP_TOP + text_h + st.TIP_PAD
     left = min(at[0] - at[0] / dlg.STAGE_W * st.TIP_W, dlg.STAGE_W - st.TIP_W)
     top = at[1] + 32 if at[1] + 32 + h <= dlg.STAGE_H else at[1] - h - 8
-    return text_h, extra, (left, top, st.TIP_W, h)
-
-
-def tip_progress(left: float, top: float, progress: int) -> dict:
-    """The label, the bar, its cover and its number, under the description."""
-    label_y = top + st.TIP_GAP
-    bar_x, bar_y = left + (st.TIP_W - st.TIP_BAR_W) / 2, label_y + st.TIP_LABEL_H
-    fill = st.TIP_BAR_W - 4
-    filled = fill * progress / 100
-    return {'TipLabel': {'x': left + st.TIP_PAD, 'y': label_y + dlg.text_top(0, st.TIP_LABEL_H),
-                         'text': 'Progress towards skill increase'},
-            'TipBar': {'x': bar_x, 'y': bar_y},
-            'TipBarCover': {'x': bar_x + 2 + filled, 'y': bar_y + 2, 'width': max(1, fill - filled)},
-            'TipProgress': {'x': bar_x, 'y': bar_y + dlg.text_top(0, st.TIP_BAR_H),
-                            'text': f'{progress}/100'}}
+    return text_h, (left, top, st.TIP_W, h)
 
 
 #: The stats window's sample character.
 ATTRIBUTES = (('Strength', 45), ('Intelligence', 52), ('Willpower', 38), ('Agility', 41),
               ('Speed', 50), ('Endurance', 44), ('Personality', 30), ('Luck', 40))
-#: Skyrim's skills in the runtime's three groups (stats_sheet.cpp `kSkillGroups`), as actor values.
-SKILL_GROUPS = (('Combat', (6, 7, 8, 9, 10, 11)), ('Magic', (18, 19, 20, 21, 22, 23)),
-                ('Stealth', (12, 13, 14, 15, 16, 17)))
-
-#: The runtime's English names, for a machine whose Skyrim strings cannot be read.
-ENGLISH_SKILLS = ('One-handed', 'Two-handed', 'Archery', 'Block', 'Smithing', 'Heavy Armor',
-                  'Light Armor', 'Pickpocket', 'Lockpicking', 'Sneak', 'Alchemy', 'Speech',
-                  'Alteration', 'Conjuration', 'Destruction', 'Illusion', 'Restoration',
-                  'Enchanting')
+#: The sheet's sample rows: its identity pane, then karma, factions and statistics (None marks a heading).
+INFO = (('Level', 3), ('Class', 'Battlemage'), ('Birth Sign', 'The Lady'))
+SHEET_ROWS = (('Karma', 120), ('', None), ('Faction', None), ('House Telvanni', 'Oathman'), ('', None),
+              ('Oblivion', None), ('Bounty', 40), ('Fame', 3), ('Oblivion Gates Shut', 4), ('', None))
 
 
-def skyrim_skills() -> dict:
-    """`{actor value: (name, description)}`: the packaged table's, else English and none."""
-    out = {6 + i: (name, '') for i, name in enumerate(ENGLISH_SKILLS)}
-    for line in skill_table_text().splitlines():
-        av, _, rest = line.partition('=')
-        name, _, text = rest.partition('|')
-        out[int(av)] = (name, text.replace(chr(92) + 'n', chr(10)))
-    return out
-
-
-def skill_rows(skills: dict) -> list:
-    """The skill list as the runtime builds it: each group's heading, then its
-    skills by name with a sample value (None marks a heading or a blank row)."""
-    rows = []
-    for heading, group in SKILL_GROUPS:
-        if rows:
-            rows.append(('', None))
-        rows.append((heading, None))
-        rows += sorted((skills[av][0], 10 + 3 * (av % 7)) for av in group)
-    return rows
-
-#: The three bars' sample values: label, now, most.
-BARS = (('Health', 85, 100), ('Magicka', 40, 90), ('Fatigue', 120, 120))
-
-
-def stats_state(art, tip: dict, skills: dict, font) -> dict:
-    """The stats window with a sample character and `skills`' names, and `tip` over it."""
-    origin = st.stats_origin()
-    state = caption(origin, st.CAPTION, 'Nerevar', font)
+def stats_state(art, tip: dict, font) -> dict:
+    """The stats window with a sample character, and `tip` over it."""
+    state = caption(st.stats_origin(), st.CAPTION, 'Nerevar', font)
     state['Title'] = {'text': 'Nerevar'}
-    for row, (label, now, most) in enumerate(BARS):
-        x, _y, w, _h = st.on_stage(st.bar_fill_rect(row), origin)
-        filled = w * now / most
-        state[f'BarLabel{row}'] = {'text': label}
-        state[f'BarValue{row}'] = {'text': f'{now}/{most}'}
-        state[f'BarCover{row}'] = {'x': x + filled, 'width': max(1, w - filled),
-                                   'visible': filled < w}
-    for row, (name, value) in enumerate((('Level', 3), ('Race', 'Dark Elf'), ('Class', 'Battlemage'))):
-        state[f'InfoName{row}'], state[f'InfoValue{row}'] = {'text': name}, {'text': str(value)}
-    for row, (name, value) in enumerate(ATTRIBUTES):
-        state[f'AttrName{row}'], state[f'AttrValue{row}'] = {'text': name}, {'text': str(value)}
-    tab = 1 if tip is STATISTICS else 0
-    for i, label in enumerate(('Skills', 'Statistics')):
-        state[f'Tab{i}'] = {'text': label,
-                            'color': art.colors['normal_pressed' if i == tab else 'normal']}
-    rows = STATISTIC_ROWS if tab else skill_rows(skills)
-    for row, (name, value) in enumerate(rows[:st.skill_view()[3] // st.ROW_H]):
+    for pane, rows in (('Info', INFO), ('Attr', ATTRIBUTES)):
+        for row, (name, value) in enumerate(rows):
+            state[f'{pane}Name{row}'], state[f'{pane}Value{row}'] = {'text': name}, {'text': str(value)}
+    for row, (name, value) in enumerate(SHEET_ROWS):
         state[f'SkillName{row}'] = {'text': name}
         state[f'SkillValue{row}'] = {'text': '' if value is None else str(value)}
         if value is None:
             state[f'SkillName{row}']['color'] = art.colors['header']
-    state.update(tip_hidden() if tab else tip)
+    state.update(tip)
     return state
-
-
-#: The Statistics tab's sample rows (None marks a heading), and the marker that asks for them.
-STATISTIC_ROWS = (('Birth Sign', 'The Lady'), ('', None),
-                  ('Oblivion', None), ('Bounty', 40), ('Shivering Isles Bounty', 0),
-                  ('Fame', 3), ('Oblivion Gates Shut', 4), ('', None),
-                  ('Nehrim', None), ('Total XP', 4120), ('Learning Points', 7),
-                  ('Magical symbols found', 2), ('Bank balance', 1250), ('', None),
-                  ('Morroblivion', None), ('Reputation', 2), ('Bounty', 0))
-STATISTICS = {}
 
 
 #: The level-up sample: each attribute's multiplier, and the two already chosen.
@@ -629,25 +553,15 @@ def scenes(art, export_root: str) -> list:
     menu's effect icon comes from whichever install holds it."""
     font = face(art)
     stats, classes = st.stats_window(art), cg.class_window(art)
+    plain = SkyrimArt(art.icons)
+    sheet_font = face(plain)
     attr_x, attr_y, _w, _h = st.on_stage(st.row_rect(st.ATTRIBUTE_BOX, st.BOX_PAD),
                                          st.stats_origin())
-    skill_x, skill_y, _w, _h = st.on_stage(st.skill_view(), st.stats_origin())
-    attribute_tip = tip_shown({'icon': 'TipIcon1', 'name': 'Intelligence', 'attr': '',
-                               'text': 'Affects your maximum amount of Magicka.',
-                               'progress': None}, (attr_x + 40, attr_y + st.ROW_H + 9), font)
-    skills = skyrim_skills()
-    skill_tip = tip_shown({'icon': 'TipSkill6', 'name': skills[6][0],
-                           'attr': 'Governing Attribute: Strength', 'text': skills[6][1],
-                           'progress': 64}, (skill_x + 40, skill_y + 5 * st.ROW_H + 9), font)
-    custom_tip = tip_shown({'icon': 'TipCustom0', 'name': 'Guns', 'attr': 'Governing Attribute: Agility',
-                            'text': 'The use of firearms, from pistols to rifles.',
-                            'progress': 40}, (skill_x + 40, skill_y + 5 * st.ROW_H + 9), font)
+    attribute_tip = tip_shown({'icon': 'TipIcon1', 'name': 'Intelligence', 'text': 'Affects your maximum amount of Magicka.'},
+                              (attr_x + 40, attr_y + st.ROW_H + 9), sheet_font)
     return [('dialogue.png', dlg.dialogue_window(art), dialogue_state(font)),
-            ('stats.png', stats, stats_state(art, tip_hidden(), skills, font)),
-            ('stats_attribute_tip.png', stats, stats_state(art, attribute_tip, skills, font)),
-            ('stats_skill_tip.png', stats, stats_state(art, skill_tip, skills, font)),
-            ('stats_custom_skill_tip.png', stats, stats_state(art, custom_tip, skills, font)),
-            ('stats_statistics.png', stats, stats_state(art, STATISTICS, skills, font)),
+            ('stats.png', stats, stats_state(plain, tip_hidden(), sheet_font)),
+            ('stats_attribute_tip.png', stats, stats_state(plain, attribute_tip, sheet_font)),
             ('levelup.png', st.levelup_dialog(art), levelup_state(font)),
             ('class.png', classes, class_state(art, False)),
             ('class_custom.png', classes, class_state(art, True)),

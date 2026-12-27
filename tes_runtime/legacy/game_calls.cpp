@@ -975,11 +975,14 @@ float ActorValue(const std::string& actor, const char* valueName) {
     return g_getValue(PapyrusVm(), 0, ref, &name);
 }
 
-float BaseActorValue(const std::string& actor, const char* valueName) {
-    void* ref = OwnerRef(actor);
+float RefBaseValue(void* ref, const char* valueName) {
     void* name = nullptr;
     if (!ref || !g_getBaseValue || !FixedString(&name, valueName)) return 0.0f;
     return g_getBaseValue(PapyrusVm(), 0, ref, &name);
+}
+
+float BaseActorValue(const std::string& actor, const char* valueName) {
+    return RefBaseValue(OwnerRef(actor), valueName);
 }
 
 std::uint32_t RaceOf(const std::string& actor) {

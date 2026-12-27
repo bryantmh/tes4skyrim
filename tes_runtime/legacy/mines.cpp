@@ -85,7 +85,7 @@ bool Eligible(void* actor, void* shooter) {
 }
 
 // The first eligible actor within `radiusSq` of the round: the high-process
-// actors, then the player (whose perk chance roll no converted perk changes).
+// actors, then the player, whom Light Step keeps from setting off any but their own.
 void* FindTrigger(void* round, float radiusSq, void* shooter) {
     void* lists = g_processLists ? *g_processLists : nullptr;
     const auto* handles = lists ? At<std::uint32_t*>(lists, ids::kOffHighActorHandles) : nullptr;
@@ -98,6 +98,7 @@ void* FindTrigger(void* round, float radiusSq, void* shooter) {
         if (hit) return actor;
     }
     void* player = g_player ? *g_player : nullptr;
+    if (player != shooter && PerkHeld("lightstep")) return nullptr;
     return player && DistanceSquared(player, round) < radiusSq && Eligible(player, shooter) ? player : nullptr;
 }
 

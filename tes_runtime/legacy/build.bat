@@ -164,6 +164,14 @@ if errorlevel 1 (
     exit /b 1
 )
 
+echo [build] compiling More Perks...
+cl %MWFLAGS% %MWINCLUDES% /I"%MWP%" /I"%RT%\legacy" ^
+   "%RT%\legacy\more_perks.cpp" "%RT%\legacy\perk_tiles.cpp" "%RT%\legacy\perk_trees.cpp" "%RT%\legacy\game_calls_perks.cpp" /Fo:obj\morrowind\
+if errorlevel 1 (
+    echo [build] ERROR: More Perks failed to compile
+    exit /b 1
+)
+
 echo [build] compiling spellmaking...
 cl %MWFLAGS% %MWINCLUDES% /I"%MWP%" /I"%RT%\legacy" ^
    "%RT%\legacy\spellmaking.cpp" "%RT%\legacy\spellmaking_forms.cpp" "%RT%\legacy\spellmaking_math.cpp" ^

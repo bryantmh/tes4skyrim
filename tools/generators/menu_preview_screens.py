@@ -1,8 +1,8 @@
 """
 The GUI's interactive menu preview: each shared menu built once in a look, then
 redrawn for whatever the pointer is over, lit and tooltipped as the runtime does
-it: the hovered row, tab, topic or button in `normalOver` (a pressed one keeps
-its color), and `StatTip` over an attribute or a skill.
+it: the hovered row, topic or button in `normalOver` (a pressed one keeps
+its color), and `StatTip` over an attribute.
 
 See: docs/commentary/core_gui.md#menu-preview
 """
@@ -10,6 +10,7 @@ See: docs/commentary/core_gui.md#menu-preview
 from PIL import Image, ImageChops
 
 from asset_convert.ui.menu_art import effect_icons
+from asset_convert.ui.skyrim_menu_art import SkyrimArt
 from tools.generators import gen_morrowind_chargen_swf as cg
 from tools.generators import gen_morrowind_menu_swf as dlg
 from tools.generators import gen_morrowind_stats_swf as st
@@ -32,17 +33,8 @@ MARGIN = 24
 
 def attribute_tip(attribute: int) -> dict:
     """`StatTip::FillAttribute`'s lines for `attribute`."""
-    return {'icon': f'TipIcon{attribute}', 'name': mp.ATTRIBUTES[attribute][0], 'attr': '',
-            'text': ATTRIBUTE_TEXT[attribute], 'progress': None}
-
-
-def skill_tip(av: int, skills: dict) -> dict:
-    """`StatTip::FillSkill`'s lines for actor value `av`, with a sample progress.
-
-    See: docs/commentary/core_gui.md#menu-preview
-    """
-    name, text = skills[av]
-    return {'icon': f'TipSkill{av}', 'name': name, 'attr': '', 'text': text, 'progress': av * 37 % 100}
+    return {'icon': f'TipIcon{attribute}', 'name': mp.ATTRIBUTES[attribute][0],
+            'text': ATTRIBUTE_TEXT[attribute]}
 
 
 def field_boxes(renderer) -> dict:
@@ -99,7 +91,7 @@ class Screen:
         left, top, right, bottom = menu or (0, 0, dlg.STAGE_W, dlg.STAGE_H)
         for _name, (x, y, w, h), (_lit, tip) in self.targets:
             for corner in ((x, y), (x + w, y), (x, y + h), (x + w, y + h)) if tip else ():
-                tx, ty, tw, th = mp.tip_box(tip, corner, self.font)[2]
+                tx, ty, tw, th = mp.tip_box(tip, corner, self.font)[1]
                 left, top = min(left, tx), min(top, ty)
                 right, bottom = max(right, tx + tw), max(bottom, ty + th)
         return (max(0, int(left) - MARGIN), max(0, int(top) - MARGIN),
@@ -144,27 +136,22 @@ def list_hovers(count: int) -> dict:
     return lit(*[f'Row{i}' for i in range(count)], 'OkCaption')
 
 
-def stats_hovers(skills: dict) -> dict:
-    """The stats sheet: its tabs light; attributes and visible skill rows show their tooltips."""
-    hovers = lit('Tab0', 'Tab1')
-    hovers.update({f'AttrName{a}': (False, attribute_tip(a)) for a in range(len(mp.ATTRIBUTES))})
-    by_name = {name: av for av, (name, _text) in skills.items()}
-    rows = mp.skill_rows(skills)[:st.skill_view()[3] // st.ROW_H]
-    hovers.update({f'SkillName{row}': (False, skill_tip(by_name[name], skills))
-                   for row, (name, value) in enumerate(rows) if value is not None})
-    return hovers
+def stats_hovers() -> dict:
+    """The stats sheet: each attribute shows its tooltip."""
+    return {f'AttrName{a}': (False, attribute_tip(a)) for a in range(len(mp.ATTRIBUTES))}
 
 
 def screens(art, export_root: str) -> list:
     """A Screen for each of LABELS, in `art`'s look."""
-    font, skills = mp.face(art), mp.skyrim_skills()
+    font, plain = mp.face(art), SkyrimArt(art.icons)
+    sheet_font = mp.face(plain)
     levelup = {f'AttrName{a}': (True, attribute_tip(a)) for a in range(len(mp.ATTRIBUTES))}
     birth = cg.birth_window(art, effect_icons(export_root, mp.LADY_ICONS))
     return [
         Screen(dlg.dialogue_window(art), mp.dialogue_state(font), font, art,
                lit(*[f'Topic{i}' for i in range(len([t for t in mp.TOPICS if t]))], 'Bye')),
-        Screen(st.stats_window(art), mp.stats_state(art, mp.tip_hidden(), skills, font), font, art,
-               stats_hovers(skills)),
+        Screen(st.stats_window(art), mp.stats_state(plain, mp.tip_hidden(), sheet_font), sheet_font, plain,
+               stats_hovers()),
         Screen(st.levelup_dialog(art), mp.levelup_state(font), font, art, {**levelup, **lit('OkCaption')}),
         Screen(cg.class_window(art), mp.class_state(art, False), font, art, list_hovers(len(mp.CLASS_ROWS))),
         Screen(birth, mp.birth_state(art), font, art, list_hovers(len(mp.SIGN_ROWS))),

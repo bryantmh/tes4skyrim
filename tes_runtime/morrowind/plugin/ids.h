@@ -456,6 +456,7 @@ constexpr std::uint64_t kVmContainerProcess = 53966;
 constexpr std::size_t kOffContainerFrom = 0x0;
 constexpr std::size_t kOffContainerTo = 0x4;
 constexpr std::size_t kOffContainerItem = 0x8;
+// The dropped or picked-up reference's handle; 0 for an item used up or moved.
 // The player's reference, Skyrim.esm 0x14, the same in every load order.
 constexpr std::uint32_t kPlayerRefFormId = 0x14;
 
@@ -571,6 +572,8 @@ constexpr std::uint64_t kActorBaseDeadCount = 55987;
 constexpr std::size_t kOffActorMoveFlags = 0xCC;
 constexpr std::uint32_t kActorFlagForceSneak = 4;
 constexpr std::uint64_t kActorIsEquipped = 54707;
+constexpr std::uint64_t kActorAddPerk = 54642;
+constexpr std::uint64_t kActorHasPerk = 54644;
 constexpr std::uint64_t kActorEquippedSpell = 54683;
 
 // The spell natives, each read off its registration site's `lea` beside the
@@ -731,7 +734,9 @@ constexpr std::uint64_t kGameShowTrainingMenu = 55582;
 //        reach the increment by other callers, so the cap leaves them alone.
 // See: docs/commentary/morrowind_runtime.md#skill-cap
 constexpr std::uint64_t kPlayerAdvanceSkill = 40488;
-constexpr std::size_t kMaxPlayerVirtuals = 400;
+// Its slot in PlayerCharacter's vtable: 1.5.97 and 1.6.1170, and VR 1.4.15, whose Actor has two more virtuals.
+constexpr std::size_t kAdvanceSkillSlot = 247;
+constexpr std::size_t kAdvanceSkillSlotVr = 249;
 constexpr std::uint64_t kTrainingMenuTrain = 52667;
 constexpr std::uint64_t kTrainingMenuTrainCaller = 52662;
 constexpr std::size_t kTrainingCallerScan = 0x200;
@@ -1156,6 +1161,10 @@ constexpr std::uint64_t kWeaponSkillValue = 27284;
 constexpr std::size_t kWeaponDamageScan = 0x300;
 constexpr std::size_t kOffActorValueOwner = 0xB8;
 constexpr std::size_t kOffWeaponSkill = 0x190;
+// The weapon's ranged data, and in it the u8 count of projectiles one shot fires (DNAM +26): 7 on New Vegas's riot
+// shotgun, 1 on its hunting rifle, read in game on 1.6.1170.
+constexpr std::size_t kOffWeaponRanged = 0x168;
+constexpr std::size_t kOffRangedProjectiles = 0x18;
 constexpr std::uint8_t kFormTypeWeapon = 0x29;
 constexpr std::uint64_t kHitArmorXp = 38627;
 constexpr std::size_t kHitArmorScan = 0x560;

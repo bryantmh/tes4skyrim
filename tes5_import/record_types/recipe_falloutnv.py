@@ -15,7 +15,8 @@ from script_convert.pipeline import build_vmad_object_script
 
 from ..base.conditions import convert_ctda
 from ..base.owned_records import adopt_or_write, adopted_or_derived, global_record
-from ..base.text_reader import export_formid, get_formid, get_int, get_str
+from ..actors.perks_falloutnv import is_converted_perk
+from ..base.text_reader import export_formid, get_formid, get_int, get_str, remap_formid
 from ..base.writer import (pack_formid_subrecord, pack_obnd, pack_record,
                            pack_string_subrecord, pack_subrecord)
 from ..packages.aliases import master_records
@@ -49,7 +50,7 @@ _PERSISTENT = 0x400
 #: WBDT: bench type Create Object, no skill.
 _CREATE_OBJECT_WBDT = struct.pack('<Bb', 1, -1)
 
-#: FNV condition function -> (global it reads instead, value): HasPerk is never true.
+#: FNV condition function -> (global it reads instead, value): HasPerk of a perk no tree has is never true.
 _UNCONVERTED = {449: ('TES4RecipePerk', 0.0)}
 
 #: Skyrim GetGlobalValue, and the plain GetActorValue a skill requirement is written as.
@@ -154,9 +155,9 @@ def create_recipe_benches(writer, master_index, by_type: dict, master_export: di
 
 
 def _authored_condition(raw: bytes) -> 'bytes | None':
-    """One authored recipe CTDA, a perk test read from its global."""
-    func = struct.unpack_from('<H', raw, 8)[0]
-    if func not in _globals:
+    """One authored recipe CTDA, a test of a perk no tree has read from its global."""
+    func, perk = struct.unpack_from('<H2xI', raw, 8)
+    if func not in _globals or is_converted_perk(remap_formid(perk)):
         return convert_ctda(raw)
     return struct.pack('<B3x4sH2xIIIIi', raw[0], raw[4:8], _GET_GLOBAL_VALUE, _globals[func], 0, 0, 0, -1)
 

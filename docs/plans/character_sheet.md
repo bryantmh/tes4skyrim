@@ -111,27 +111,17 @@ converted: FNV 130 player-global and 6 faction-rank reads, FO3 119 and 6 (all
 calls (VCG01 Vigor Tester, VCG04), 24 SPECIAL reads, 40 × 10 writes; FO3 2
 (CG01 SPECIAL book, Vault101Exit), 13 reads, 13 writes.
 
-### <a id="icon-sets"></a>Icon sets: every set has every icon (decided 2026-12-08)
+### <a id="icon-sets"></a>Icon sets: every set has every icon (2026-12-08, cut 2026-12-26)
 
-The sheet's tooltips show an icon for each of the 8 attributes, the 18 Skyrim
-skills and the 4 custom skills (Guns, Explosives, Science, Unarmored), and the
-level-up shows a coin: 31 per set. Every icon set carries all 31. Today the
-custom-skill tooltip shows no icon in any set (`StatTip::FillCustomSkill` sets
-none). A picture no source game has is made in that game's style.
-
-**Missing from the source data** (checked against the installed archives):
-Morrowind lacks Pickpocket (Sneak's is reused), Guns, Explosives and Science;
-Oblivion lacks Pickpocket, Enchanting (Mysticism stood in), Unarmored, Guns,
-Explosives and Science. Trial drawings of all ten were approved; they are
-generated from the installed games' art (Morrowind's stone grounds rebuilt from
-its own icons, Oblivion's painted edge and motifs) with glyphs traced from
-reference pictures, so they contain Bethesda art and cannot be committed as
-files: how they ship is open.
+The menus show an icon for each of the 8 attributes and a coin: nine per set,
+and every source game has all nine. The sheet once showed an icon for each
+skill too; those tooltips are gone, and with them the ten pictures drawn for
+skills a game lacked (Pickpocket, Enchanting, Unarmored, Guns, Explosives and
+Science), their generator and the skill tables.
 
 **Fallout set** (chosen by the user; every picture is in both Fallout 3's
 `Fallout - Textures.bsa` and New Vegas's `Fallout - Textures2.bsa`, under
-`textures\interface\icons\`): Fallout has art for its own stats only, so the
-rest are Vault Boy pictures from perks, weapons, apparel and items.
+`textures\interface\icons\`):
 
 | Icon | Picture |
 |---|---|
@@ -139,23 +129,6 @@ rest are Vault Boy pictures from perks, weapons, apparel and items.
 | Personality | `special_charisma` |
 | Willpower | `pipboyimages\perks\perk_intense training` |
 | Speed | `pipboyimages\derived statistics\actions_points` |
-| One-Handed | `stats\skills_melee_weapons` |
-| Two-Handed | `pipboyimages\weapons\weapons_sledge_hammer` |
-| Archery | `pipboyimages\weapons\weapons_dart_gun` |
-| Block | `pipboyimages\perks\perk_paralyzing palm` |
-| Smithing | `stats\skills_repair` |
-| Heavy Armor | `pipboyimages\apparel\power_armor` |
-| Light Armor | `pipboyimages\apparel\appearal_leather_armor` |
-| Sneak, Lockpicking, Speech, Restoration | `stats\skills_sneak`, `skills_lockpick`, `skills_speech`, `skills_medicine` |
-| Pickpocket | `pipboyimages\perks\perk_thief` |
-| Alchemy | `pipboyimages\perks\perk_chemist` |
-| Alteration | `pipboyimages\perks\perk_ms03_mutation` |
-| Conjuration | `pipboyimages\perks\perk_animal friend` |
-| Destruction | `pipboyimages\perks\perk_pyromaniac` |
-| Illusion | `pipboyimages\weapons\weapons_mesmatron` |
-| Enchanting | `pipboyimages\weapons\weapons_shishkebab` |
-| Guns, Explosives, Science | `stats\skills_small_guns`, `skills_explosives`, `skills_science` |
-| Unarmored | `pipboyimages\apparel\vault_suit` |
 | Coin | `pipboyimages\items\items_nuka_cola_cap` |
 
 ---

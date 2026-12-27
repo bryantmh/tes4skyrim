@@ -133,7 +133,7 @@ Why the SHIPPED code is the way it is. Named after the code it explains; opens w
 | [tes_runtime_dialogue.md](commentary/tes_runtime_dialogue.md) | tes_runtime/tes/exit_hold.cpp - a converted conversation cannot be left while a line's choices are offered |
 | [tes_runtime_radiation.md](commentary/tes_runtime_radiation.md) | tes_runtime/legacy/radiation.cpp, tes5_import/actors/radiation_falloutnv.py - Fallout radiation: rads and resistance globals, sickness-stage abilities, rad effects, placed radiation, rad meter, health-bar penalty beside Survival |
 | [tes_runtime_karma.md](commentary/tes_runtime_karma.md) | tes_runtime/morrowind/plugin/karma.cpp, tes5_import/actors/karma_falloutnv.py - Fallout karma: the player's global, actors' faction ranks, conditions, RewardKarma, notices, sheet row |
-| [tes_runtime_custom_skills.md](commentary/tes_runtime_custom_skills.md) | tes_runtime/legacy/custom_skills.cpp, game_calls_skills.cpp - Science, Explosives, Guns and Unarmored as real skills: sheet rows, use experience, Skyrim's notice, level progress, conditions, gun damage |
+| [tes_runtime_custom_skills.md](commentary/tes_runtime_custom_skills.md) | tes_runtime/legacy/custom_skills.cpp, game_calls_skills.cpp - Guns, Energy Weapons, Explosives, Science, Medicine and Unarmored as real skills: use experience, Skyrim's notice, level progress, conditions, gun damage |
 | [tes_runtime_guns.md](commentary/tes_runtime_guns.md) | tes_runtime/legacy/fire.cpp - the gun shot, reload key and ammo restriction in FalloutRuntime |
 | [tes_runtime_movement_queue.md](commentary/tes_runtime_movement_queue.md) | tes_runtime/legacy/movement_queue.cpp - the freeze when more far-away actors move at once than the engine's 1024-node movement pool holds, and the deferred drain that fixes it |
 | [tes_runtime_player_voice.md](commentary/tes_runtime_player_voice.md) | tes4_export/redguard_player_voice.py, redguard_remarks.py, tes_runtime/legacy/player_voice.cpp, player_remarks.cpp - Cyrus says the line the player picks and his remarks, in his recorded voice; the skip key, the setting |
@@ -155,6 +155,7 @@ Designed, NOT yet built. Opens with `Status: PLAN`. Becomes commentary when buil
 | [fallout_skill_experience.md](plans/fallout_skill_experience.md) | Guns/Explosives/Science experience from Fallout's own experience awards instead of borrowed Skyrim rates (on hold) |
 | [fnv_gun_parity.md](plans/fnv_gun_parity.md) | What converted FO3/FNV guns still do differently: critical data, pairs, combat styles, NPC bursts |
 | [horse_rideability.md](plans/horse_rideability.md) | Rideable Horse Conversion: Oblivion CREA → Skyrim Mountable Actor |
+| [more_perks.md](plans/more_perks.md) | More Perks: a perk menu for Unarmored and the Fallout skills, new Energy Weapons and Medicine skills, a smaller character sheet |
 | [navmesh_native_rewrite.md](plans/navmesh_native_rewrite.md) | Navmesh generator as one C++ process on a thread pool, bit-identical to the Python reference |
 | [navmesh_lattice.md](plans/navmesh_lattice.md) | Lattice navmesh generator: collision columns grown from the pathgrid (experimental, opt-in via `--navmesh-generator lattice`) |
 | [redguard_support.md](plans/redguard_support.md) | Redguard as a source game: TamrielMerge's readers ported, TES4 export, Oblivion dialogue path, SOUP scripts on its Papyrus engine |

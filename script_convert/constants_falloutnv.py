@@ -175,7 +175,8 @@ FALLOUT_COMMAND_ROWS = {
     'getreputation': dict(emit='0', note='{f} {a} - Skyrim has no reputation (read as 0)'),
     'getreputationthreshold': dict(emit='0', note='{f} {a} - Skyrim has no reputation (read as 0)'),
     'isplayerinregion': dict(emit='0', note='{f} {a} - Skyrim has no region query (read as 0)'),
-    'hasperk': dict(emit='0', note='{f} {a} - FO3/FNV perks are not converted (read as 0)'),
+    #: commands_falloutnv.has_perk declines the perks of the trees, which this renders.
+    'hasperk': dict(emit='({ref}.HasPerk({a0}) as Int)', subj='ACTOR', types={0: 'Perk'}),
     #: Rendered by commands_falloutnv.quest_native; the rows carry the Bool flags.
     'getobjectivedisplayed': dict(emit='IsObjectiveDisplayed', subj='MAP', bare=True,
                                   flags='bare_bool cmp_bool'),

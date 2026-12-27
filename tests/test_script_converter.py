@@ -602,7 +602,7 @@ class TestFalloutActorValueNames:
 
     @pytest.mark.parametrize('name, skyrim', [
         ('Repair', 'Smithing'), ('Speech', 'Speechcraft'), ('Barter', 'Speechcraft'),
-        ('Lockpick', 'Lockpicking'), ('Medicine', 'Restoration'), ('Unarmed', 'OneHanded')])
+        ('Lockpick', 'Lockpicking'), ('Unarmed', 'OneHanded')])
     def test_renamed_skill_reads_skyrim_name(self, converter, name, skyrim):
         """Each renamed skill reads the Skyrim value its condition reads."""
         result = conv_expr(converter, f'player.getav {name} >= 50', 'Quest')
@@ -656,7 +656,7 @@ class TestFalloutActorValueNames:
 
     @pytest.mark.parametrize('name, skill', [
         ('Science', 'Science'), ('Explosives', 'Explosives'), ('Guns', 'Guns'), ('SmallGuns', 'Guns'),
-        ('BigGuns', 'Guns'), ('EnergyWeapons', 'Guns')])
+        ('BigGuns', 'Guns'), ('EnergyWeapons', 'EnergyWeapons'), ('Medicine', 'Medicine')])
     def test_custom_skill_reads_its_stat_faction(self, converter, name, skill):
         """Science, Explosives and the gun skills are every actor's stat faction rank, the player's too.
 

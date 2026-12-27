@@ -3,7 +3,8 @@
 Records (Skyrim.esm the only master): one GLOB per LegacyRuntime.ini setting, the form the script
 sends that setting's mod events from, a Start Game Enabled QUST running LegacyRuntimeMCM
 (SkyUI's SKI_ConfigBase) with a Player alias running SkyUI's SKI_PlayerLoadGameAlias, and the
-smiths' repair topic (smith_repairs.py), and the blank spells of spell_slots.py. Without
+smiths' repair topic (smith_repairs.py), the blank spells of spell_slots.py and the More Perks
+trees (more_perks.py). Without
 SkyUI the scripts do not bind and the runtime runs on the ini alone. The packager ships these
 in the TESRuntime mod; the script's source ships from `runtime_files.MODS`.
 
@@ -28,6 +29,7 @@ from tes5_import.base.writer import (count_records_and_groups, pack_record, pack
                                      pack_subrecord, pack_tes4_header, pack_top_group, pack_uint32_subrecord)
 from tools.release.detect_glows import glow_files, glow_records, last_glow
 from tools.release.make_game_select_esp import SGE_FLAGS, build_glob, player_alias, quest_dnam
+from tools.release.more_perks import last_perk, perk_records
 from tools.release.runtime_files import MCM_SCRIPT, MCM_SOURCE
 from tools.release.spell_slots import last_slot, slot_records
 from tools.release.smith_repairs import FID_QUEST, SMITH_SCRIPT, last_formid, smith_records
@@ -86,13 +88,16 @@ def build_quest() -> bytes:
 def build_plugin() -> bytes:
     """LegacyRuntime.esp; its HEDR counts records and GRUPs, as vanilla does."""
     records = smith_records()
-    records['GLOB'] = b''.join(build_glob(fid, edid) for _p, edid, fid in GLOBALS) + records['GLOB']
     records['QUST'] = build_quest() + records['QUST']
-    records['SPEL'] = slot_records()
+    perks = perk_records()
+    records['GLOB'] = (b''.join(build_glob(fid, edid) for _p, edid, fid in GLOBALS) + records['GLOB']
+                       + perks['GLOB'])
+    records['SPEL'] = slot_records() + perks['SPEL']
+    records['PERK'] = perks['PERK']
     records['EFSH'] = glow_records()
     groups = [pack_top_group(sig, body) for sig, body in records.items()]
     header = pack_tes4_header(['Skyrim.esm'], num_records=sum(count_records_and_groups(g) for g in groups),
-                              next_object_id=(max(last_formid(), last_slot(), last_glow(),
+                              next_object_id=(max(last_formid(), last_slot(), last_glow(), last_perk(),
                                                *(f for _p, _e, f in GLOBALS)) + 1) & 0xFFFFFF,
                               author='TESConversion', description='Legacy Runtime settings (SkyUI MCM)',
                               is_esm=False)

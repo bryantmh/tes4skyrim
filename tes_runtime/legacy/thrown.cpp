@@ -6,8 +6,10 @@
 
 #include "addresses.h"
 #include "engine.h"
+#include "fire.h"
 #include "ids.h"
 #include "log.h"
+#include "peers.h"
 #include "ref_handle.h"
 
 namespace tesruntime {
@@ -51,12 +53,25 @@ void Load(void* round, void* node) {
     g_enable(node, true, true, false);
 }
 
+// The Heave, Ho! perk (perk_stars.py's text gives the same number).
+constexpr float kHeaveHo = 1.5f;
+
+// How much faster the round's thrower throws.
+float ThrowerScale(void* round) {
+    void* thrower = RefFromHandle(At<std::uint32_t>(round, ActorField(ids::kOffProjectileShooter)));
+    if (!thrower) return 1.0f;
+    const bool player = IsPlayerActor(thrower);
+    ReleaseRef(thrower);
+    return player && PerkHeld("heaveho") ? kHeaveHo : 1.0f;
+}
+
 // Launch: the body takes the round's launch velocity, in game units (the call scales it).
 void Launch(void* round, void* node) {
     const float* vel = &At<float>(round, ActorField(ids::kOffProjectileVelocity));
-    alignas(16) const float v[4] = {vel[0], vel[1], vel[2], 0.0f};
+    const float scale = ThrowerScale(round);
+    alignas(16) const float v[4] = {vel[0] * scale, vel[1] * scale, vel[2] * scale, 0.0f};
     g_setVelocity(node, v, true);
-    Log("thrown: round %p flies at (%.0f, %.0f, %.0f)", round, vel[0], vel[1], vel[2]);
+    Log("thrown: round %p flies at (%.0f, %.0f, %.0f)", round, v[0], v[1], v[2]);
 }
 
 // Ride: the round stands where its body is, so its explosion and its mine check are there.

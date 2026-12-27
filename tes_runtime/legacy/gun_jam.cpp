@@ -27,6 +27,9 @@ constexpr float kAgilityModifier = 0.1f;
 constexpr int kAgility = 3;             // TES3's index
 constexpr float kSpecialScale = 10.0f;  // an attribute is ten times Fallout's SPECIAL
 
+// The Rapid Reload perk (perk_stars.py's text gives the same number).
+constexpr float kRapidReload = 1.25f;
+
 std::unordered_set<void*> g_jams;
 std::mutex g_lock;
 
@@ -39,10 +42,12 @@ bool Rolls(void* actor, void* weapon, bool afterReload) {
 }
 
 float ReloadSpeed(void* actor) {
+    if (!IsPlayerActor(actor)) return 1.0f;
+    const float perk = PerkHeld("rapidreload") ? kRapidReload : 1.0f;
     float attribute = 0.0f;
     const auto read = PeerCalls().playerAttribute;
-    if (!read || !IsPlayerActor(actor) || !read(kAgility, &attribute)) return 1.0f;
-    return 1.0f + (attribute / kSpecialScale - kAgilityBase) * kAgilityModifier;
+    if (!read || !read(kAgility, &attribute)) return perk;
+    return perk * (1.0f + (attribute / kSpecialScale - kAgilityBase) * kAgilityModifier);
 }
 
 }  // namespace

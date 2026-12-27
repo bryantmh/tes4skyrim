@@ -259,6 +259,9 @@ bool InstallGuns() {
     return a > 0 && b > 0 && InstallFire();
 }
 
+// Whether gun class `cls` (gun_vocabulary_falloutnv.py's GUN_CLASSES: 1hp, 2hr, 2ha, 2hh, 2hl...) takes both hands.
+static bool TwoHandedClass(int cls) { return cls >= 1 && cls <= 4; }
+
 void ResolveGunForms() {
     int n = 0;
     for (const PendingGun& g : g_pending) {
@@ -271,7 +274,7 @@ void ResolveGunForms() {
         }
         void* projectile = g.projectile.local ? FormFromFile(g.projectile.local, g.projectile.file) : nullptr;
         RegisterGunAmmo(form, std::move(ammo), projectile, g.traits);
-        RegisterGunSpread(form, g.minSpread, g.spread, g.skill);
+        RegisterGunSpread(form, g.minSpread, g.spread, g.skill, TwoHandedClass(g.profile.cls));
         if (!g.scope.empty()) RegisterGunScope(form, g.scope);
         RegisterGunHolster(form, g.holster);
         if (g.pairs && g.profile.cls == 0 && g.profile.handType == kGunHandType) RegisterPairGun(form);

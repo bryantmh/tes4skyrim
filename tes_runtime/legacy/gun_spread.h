@@ -18,8 +18,8 @@ namespace tesruntime {
 bool InstallGunSpread();
 
 // After DataLoaded: a gun's DNAM Min Spread and Spread (degrees) and the
-// custom skill it trains ('' = the weapon's own Skyrim skill).
-void RegisterGunSpread(void* weapon, float minSpread, float spread, const std::string& skill);
+// custom skill it trains ('' = the weapon's own Skyrim skill), and whether it takes both hands.
+void RegisterGunSpread(void* weapon, float minSpread, float spread, const std::string& skill, bool twoHanded);
 
 // The cone half-angle (radians) `actor` fires `weapon` with now; 0 for a
 // weapon with no spread or before InstallGunSpread succeeded.

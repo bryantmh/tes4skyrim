@@ -7,7 +7,7 @@ bitmap, OpenMW's embedded face, and every string a dynamic field the plugin
 writes. Rows are single-line fields the plugin places, so a list's pitch is the
 layout's, not the font's.
 
-- `morrowind_stats.swf`: `openmw_stats_window.layout`.
+- `morrowind_stats.swf`: a narrow Skyrim-style panel at the screen's left edge, whatever the look.
 - `morrowind_levelup.swf`: `openmw_levelup_dialog.layout`, with every class
   image as a hidden sprite and the gold coins.
 
@@ -24,8 +24,9 @@ import struct
 
 from PIL import Image, ImageDraw
 
-from asset_convert.ui.menu_art import CUSTOM_SKILLS, ICON_SETS, STYLES, fit_picture, menu_art
+from asset_convert.ui.menu_art import ICON_SETS, STYLES, fit_picture, menu_art
 from asset_convert.ui.morrowind_menu_art import SCROLL_TRACK, SCROLL_W
+from asset_convert.ui.skyrim_menu_art import SkyrimArt
 from asset_convert.ui import avm1
 from asset_convert.ui.swf import (Swf, Tag, define_bits_lossless2, do_action,
                                   define_shape3_bitmap_rects,
@@ -53,45 +54,42 @@ BAR_COLORS = ((200, 60, 30), (53, 69, 159), (0, 150, 60))
 #: The outline round a number drawn over a bar, for a look with `bar_text`: its width in STAGE px and its strength.
 BAR_OUTLINE, BAR_OUTLINE_STRENGTH = 1.0, 6.0
 
+#: Field height past a row's, as Flash cuts off the descenders of Skyrim's face without it.
+LINE_ROOM = 6
+
+#: The hairline between the sheet's panes.
+PANE_LINE = (150, 150, 150, 110)
+
 #: The cover over a bar's empty part when the look names no `track` color of its own.
 BLACK = (0, 0, 0, 255)
 
-#: MW_Window at `openmw_stats_window.layout`'s size, its caption strip, client origin and inner frame.
-STATS_W = 500
-STATS_H = 342
+#: The sheet's size, its place on the stage (left edge, between Skyrim's plates and bars), caption and client origin.
+STATS_W, STATS_H = 300, 450
+STATS_AT = (18, 140)
 CAPTION = (4, 4, STATS_W - 8, 20)
 CLIENT = (8, 28)
-INNER_FRAME = (4, 24, STATS_W - 8, STATS_H - 28)
 
-#: The layout's MW_Box panes in CLIENT space: dynamic stats, level box, attributes, skills.
-DYNAMIC_BOX = (8, 8, 212, 62)
-INFO_BOX = (8, 78, 212, 62)
-ATTRIBUTE_BOX = (8, 148, 212, 152)
-SKILL_BOX = (228, 34, 248, 266)
+#: The panes top to bottom, in CLIENT space: level, class and birthsign; the attributes; karma, factions, statistics.
+INFO_BOX = (0, 0, 284, 62)
+ATTRIBUTE_BOX = (0, 62, 284, 154)
+SKILL_BOX = (0, 216, 284, 198)
 
-#: The Skills and Statistics tabs above the right pane, in CLIENT space.
-TABS = ((228, 8, 122, 22), (354, 8, 122, 22))
-
-#: A dynamic stat row inside its box: 4 px in, 18 px apart; the label 70 wide, the bar from 74 to 204.
+#: Row pitch, and the gap between a pane's edge and its rows.
 BOX_PAD = 4
 ROW_H = 18
-BAR_LABEL_W = 70
-BAR_X = 74
-BAR_W = 130
 
-#: The level box's HBoxes sit at these offsets inside it.
-INFO_ROWS = (4, 24, 42)
+#: The info pane's rows: Level, Class and Birth Sign.
+INFO_ROWS = (4, 22, 40)
 
-#: Attribute rows, each ROW_H tall.
+#: The eight attributes.
 ATTRIBUTE_ROWS = 8
 
 #: Row fields kept for the skill list; the plugin places each, and a partly shown row is hidden.
-SKILL_FIELDS = 16
+SKILL_FIELDS = 12
 
-#: Character ids for the stats movie: chrome, the caption cover, three bar covers, sprites, fields.
+#: Character ids for the stats movie: chrome, the caption cover, sprites, fields.
 CHAR_STATS_BMP = 20
 CHAR_COVER = 22
-CHAR_BAR_COVER_FIRST = 30
 CHAR_STATS_SPRITE_FIRST = 60
 CHAR_STATS_FIELD_FIRST = 100
 
@@ -156,9 +154,7 @@ TIP_ICON = 32
 TIP_TOP = TIP_PAD + TIP_ICON + TIP_PAD
 TIP_TEXT_H = 200
 
-#: SkillToolTip: name and governing attribute as two 16 px lines beside the icon.
-TIP_LINE = 16
-#: Then a 2 px gap, the 18 px progress label and the 200x20 MW_Progress_Red bar.
+#: LevelToolTip: a 2 px gap, the 18 px progress label and the 200x20 MW_Progress_Red bar.
 TIP_GAP = 2
 TIP_LABEL_H = 18
 TIP_BAR_W = 200
@@ -166,7 +162,6 @@ TIP_BAR_H = 20
 
 #: The TES3 attribute count and Skyrim's skills (actor values 6..23), one tooltip icon each.
 ATTRIBUTES = 8
-SKYRIM_SKILLS = range(6, 24)
 
 #: Tooltip character ids: box pieces, icons and bar (three each), the bar's cover, then fields.
 CHAR_TIP_SPRITE_FIRST = 400
@@ -191,6 +186,9 @@ BUTTON_SUPERSAMPLE = 4
 PERKS_BAR_H = 72
 BUTTON_MARGIN = 18
 
+#: The More Perks hint at the other end of the bar is the same drawing, this wide.
+MORE_BUTTON_W = 164
+
 #: Button character ids: key cap and glow (bitmap, shape), the glow's sprite, two fields, the button sprite.
 CHAR_BUTTON_FIRST = 700
 
@@ -200,8 +198,8 @@ CHAR_BUTTON_FIRST = 700
 # ---------------------------------------------------------------------------
 
 def stats_origin() -> tuple:
-    """The stats window's top-left on the stage: centered."""
-    return ((STAGE_W - STATS_W) // 2, (STAGE_H - STATS_H) // 2)
+    """The stats window's top-left on the stage."""
+    return STATS_AT
 
 
 def dialog_origin() -> tuple:
@@ -220,9 +218,9 @@ def on_stage(rect: tuple, origin: tuple) -> tuple:
 
 
 def line_in(box: tuple) -> tuple:
-    """A field rect whose one line is vertically centered in `box`."""
+    """A field rect whose one line is vertically centered in `box`, with room for a face taller than its size."""
     x, y, w, h = box
-    return (x, text_top(y, h), w, h)
+    return (x, text_top(y, h), w, h + LINE_ROOM)
 
 
 def field(char_id: int, rect: tuple, origin: tuple, colors: dict,
@@ -330,7 +328,7 @@ def outline_script(art, names: tuple) -> list:
 
 def tip_sprites(art) -> list:
     """The tooltip box as top, a 1 px middle the plugin stretches, and bottom;
-    each attribute, skill and custom skill icon a game supplies; the skill progress bar.
+    each attribute icon a game supplies; the level progress bar.
 
     All at the stage origin: the plugin moves every piece beside the pointer.
     See: docs/commentary/morrowind_runtime.md#attribute-tooltips
@@ -340,8 +338,6 @@ def tip_sprites(art) -> list:
               (box.crop((0, TIP_TOP, TIP_W, TIP_TOP + 1)), 'TipMid'),
               (box.crop((0, TIP_TOP + 1, TIP_W, TIP_TOP + 1 + TIP_PAD)), 'TipBottom')]
     icons = [(art.icons.attribute(i), f'TipIcon{i}') for i in range(ATTRIBUTES)]
-    icons += [(art.icons.skill(av), f'TipSkill{av}') for av in SKYRIM_SKILLS]
-    icons += [(art.icons.custom(key), f'TipCustom{i}') for i, key in enumerate(CUSTOM_SKILLS)]
     pieces += [(image.resize((TIP_ICON, TIP_ICON)), name) for image, name in icons if image]
     pieces.append((art.compose_stat_bar(TIP_BAR_W, TIP_BAR_H, BAR_COLORS[0]), 'TipBar'))
     return [sprite(CHAR_TIP_SPRITE_FIRST + 3 * i, image, name, (0, 0, *image.size), (0, 0))
@@ -354,15 +350,14 @@ def tip_name_x() -> int:
 
 
 def tip_fields(colors: dict, bar: tuple = (None, [])) -> list:
-    """The tooltip's name and governing attribute beside the icon, its wrapped
+    """The tooltip's name beside the icon, its wrapped
     text (HTML, for the faction tooltip's two colors), and the progress label
     and value, all at the origin."""
     name_w, inner_w = TIP_W - tip_name_x() - TIP_PAD, TIP_W - 2 * TIP_PAD
     rows = (('TipName', name_w, TIP_ICON, ALIGN_LEFT),
-            ('TipAttr', name_w, TIP_LINE, ALIGN_LEFT),
             ('TipText', inner_w, TIP_TEXT_H, ALIGN_LEFT),
-            ('TipLabel', inner_w, TIP_LABEL_H, ALIGN_CENTER),
-            ('TipProgress', TIP_BAR_W, TIP_BAR_H, ALIGN_CENTER))
+            ('TipLabel', inner_w, TIP_LABEL_H + LINE_ROOM, ALIGN_CENTER),
+            ('TipProgress', TIP_BAR_W, TIP_BAR_H + LINE_ROOM, ALIGN_CENTER))
     return [(field(CHAR_TIP_FIELD_FIRST + i, (0, 0, w, h), (0, 0), colors, align=align,
                    html=name == 'TipText', rgb=bar[0] if name == 'TipProgress' else None), name,
              bar[1] if name == 'TipProgress' else [])
@@ -394,18 +389,6 @@ def movie(tags: list, font: Tag = None) -> Swf:
 # Stats window
 # ---------------------------------------------------------------------------
 
-def bar_rect(row: int) -> tuple:
-    """Dynamic stat `row`'s bar, in WINDOW space."""
-    x, y, _w, _h = client(DYNAMIC_BOX)
-    return (x + BOX_PAD + BAR_X, y + BOX_PAD + row * ROW_H, BAR_W, ROW_H)
-
-
-def bar_fill_rect(row: int) -> tuple:
-    """The tinted part of a bar, inside its box border, in WINDOW space."""
-    x, y, w, h = bar_rect(row)
-    return (x + 2, y + 2, w - 4, h - 4)
-
-
 def row_rect(box: tuple, offset: int) -> tuple:
     """A full-width row `offset` px down a CLIENT-space box, in WINDOW space."""
     x, y, w, _h = client(box)
@@ -426,22 +409,13 @@ def skill_scroll() -> tuple:
 
 
 def compose_stats(art):
-    """The stats window's chrome: frames, caption plate, four panes, three full bars."""
+    """The sheet's chrome: one panel, the caption plate, and a line between panes."""
     panel = art.compose_frame(STATS_W, STATS_H, fill=art.background)
-    ix, iy, iw, ih = INNER_FRAME
-    panel.alpha_composite(art.compose_frame(iw, ih), (ix, iy))
     cx, cy, cw, ch = CAPTION
     panel.alpha_composite(art.compose_head(cw, ch), (cx, cy))
-    for box in (DYNAMIC_BOX, INFO_BOX, ATTRIBUTE_BOX, SKILL_BOX):
-        bx, by, bw, bh = client(box)
-        panel.alpha_composite(art.compose_box(bw, bh), (bx, by))
-    for tab in TABS:
-        tx, ty, tw, th = client(tab)
-        panel.alpha_composite(art.compose_button(tw, th), (tx, ty))
-    for row, rgb in enumerate(BAR_COLORS):
-        bx, by, bw, bh = bar_rect(row)
-        panel.alpha_composite(art.compose_stat_bar(bw, bh, rgb),
-                              (bx, by))
+    for box in (ATTRIBUTE_BOX, SKILL_BOX):
+        x, y, w, _h = client(box)
+        ImageDraw.Draw(panel).line((x, y, x + w - 1, y), fill=PANE_LINE)
     return panel
 
 
@@ -455,27 +429,18 @@ def paired_rows(ids, rects: list, name: str, colors: dict) -> list:
     return out
 
 
-def stats_fields(colors: dict, bar: tuple = (None, [])) -> list:
+def stats_fields(colors: dict) -> list:
     """Every stats-window field as `(tag, instance_name)`."""
     origin = stats_origin()
     ids = iter(range(CHAR_STATS_FIELD_FIRST, CHAR_STATS_FIELD_FIRST + 200))
     out = [(field(next(ids), line_in(CAPTION), origin, colors, 'header', ALIGN_CENTER),
             'Title')]
-    for row in range(len(BAR_COLORS)):
-        x, y, _w, _h = row_rect(DYNAMIC_BOX, BOX_PAD + row * ROW_H)
-        out.append((field(next(ids), line_in((x, y, BAR_LABEL_W, ROW_H)),
-                          origin, colors), f'BarLabel{row}'))
-        out.append((field(next(ids), line_in(bar_rect(row)), origin, colors,
-                          align=ALIGN_CENTER, rgb=bar[0]), f'BarValue{row}', bar[1]))
     out += paired_rows(ids, [row_rect(INFO_BOX, y) for y in INFO_ROWS], 'Info', colors)
     out += paired_rows(ids, [row_rect(ATTRIBUTE_BOX, BOX_PAD + r * ROW_H)
                              for r in range(ATTRIBUTE_ROWS)], 'Attr', colors)
     x, y, w, _h = skill_view()
-    out += paired_rows(ids, [(x, y + r * ROW_H, w, ROW_H)
-                             for r in range(SKILL_FIELDS)], 'Skill', colors)
-    out += [(field(next(ids), line_in(client(tab)), origin, colors, align=ALIGN_CENTER), f'Tab{i}')
-            for i, tab in enumerate(TABS)]
-    return out
+    return out + paired_rows(ids, [(x, y + r * ROW_H, w, ROW_H)
+                                   for r in range(SKILL_FIELDS)], 'Skill', colors)
 
 
 def stats_sprites(art) -> list:
@@ -493,22 +458,19 @@ def stats_sprites(art) -> list:
 
 
 def stats_window(art) -> Swf:
-    """The stats window movie.
+    """The stats window movie, in Skyrim's look and face with `art`'s icons.
 
-    See: docs/plans/character_sheet.md#m2-swf
+    See: docs/plans/more_perks.md#sheet
     """
-    origin = stats_origin()
+    art, origin = SkyrimArt(art.icons), stats_origin()
     tags = chrome_tags(CHAR_STATS_BMP, compose_stats(art), origin)
     tags += cover(CHAR_COVER, 'Cover', CAPTION, origin, 2, art.cover)
-    for row in range(len(BAR_COLORS)):
-        tags += cover(CHAR_BAR_COVER_FIRST + 2 * row, f'BarCover{row}',
-                      bar_fill_rect(row), origin, 3 + row, getattr(art, 'track', BLACK))
-    sprites, fields = stats_sprites(art), stats_fields(art.colors, bar_number(art))
-    depth = 3 + len(BAR_COLORS)
+    sprites, fields, depth = stats_sprites(art), stats_fields(art.colors), 3
     tags += place_all(sprites, fields, depth)
-    tags += tip_tags(art, depth + len(sprites) + len(fields))
-    tags += outline_script(art, tuple(f'BarValue{row}' for row in range(len(BAR_COLORS))) + ('TipProgress',))
-    return movie(tags + style_marker(art), embed_font(art))
+    depth += len(sprites) + len(fields)
+    tags += tip_tags(art, depth)
+    tags += outline_script(art, ('TipProgress',))
+    return movie(tags + style_marker(art), import_font(char_id=CHAR_MW_FONT))
 
 
 # ---------------------------------------------------------------------------
@@ -620,9 +582,9 @@ def button_text(char_id: int, rect: tuple, px: int, rgb: tuple, align: int) -> T
 
 def perks_button(_art) -> Swf:
     """The key hint the plugin lays over Skyrim's perks menu, in that menu's
-    own look whatever the sheet's style: one `Button` sprite holding `Glow`,
-    the key cap, `Key` and `Label`, which the plugin moves to the screen's
-    bottom-left corner.
+    own look whatever the sheet's style: `Button` and `More`, each holding
+    `Glow`, the key cap, `Key` and `Label`, which the plugin moves to the
+    screen's bottom corners.
 
     See: docs/commentary/morrowind_runtime.md#perks-button
     """
@@ -639,7 +601,8 @@ def perks_button(_art) -> Swf:
     parts = ((first + 4, 'Glow'), (first + 1, 'Cap'), (first + 5, 'Key'), (first + 6, 'Label'))
     tags.append(define_sprite(first + 7, [place_object2(depth=depth, character_id=char, name=name)
                                           for depth, (char, name) in enumerate(parts, 1)]))
-    tags.append(place_object2(depth=1, character_id=first + 7, name='Button'))
+    tags += [place_object2(depth=depth, character_id=first + 7, name=name)
+             for depth, name in enumerate(('Button', 'More'), 1)]
     return movie(tags, import_font())
 
 
@@ -657,17 +620,12 @@ def stats_lines() -> list:
     """The stats window's rects, row counts and pitch."""
     origin = stats_origin()
     lines = rect_lines('Caption', CAPTION, origin)
-    for row in range(len(BAR_COLORS)):
-        lines += rect_lines(f'BarFill{row}', bar_fill_rect(row), origin)
     lines += rect_lines('SkillView', skill_view(), origin)
     lines += rect_lines('SkillScroll', skill_scroll(), origin)
     lines += rect_lines('AttrRow', row_rect(ATTRIBUTE_BOX, BOX_PAD), origin)
     lines += rect_lines('LevelRow', row_rect(INFO_BOX, INFO_ROWS[0]), origin)
-    for i, tab in enumerate(TABS):
-        lines += rect_lines(f'Tab{i}', client(tab), origin)
     return lines + [f'constexpr int kCaptionPad = {CAPTION_PAD};',
                     f'constexpr int kRowH = {ROW_H};',
-                    f'constexpr int kBarRows = {len(BAR_COLORS)};',
                     f'constexpr int kInfoRows = {len(INFO_ROWS)};',
                     f'constexpr int kAttributeRows = {ATTRIBUTE_ROWS};',
                     f'constexpr int kSkillFields = {SKILL_FIELDS};']
@@ -703,24 +661,20 @@ def tip_lines() -> list:
             f'constexpr int kTipTop = {TIP_TOP};',
             f'constexpr int kTipNameX = {tip_name_x()};',
             f'constexpr int kTipNameDy = {text_top(TIP_PAD, TIP_ICON)};',
-            f'constexpr int kTipSkillNameDy = {text_top(TIP_PAD, TIP_LINE)};',
-            f'constexpr int kTipAttrDy = {text_top(TIP_PAD + TIP_LINE, TIP_LINE)};',
             f'constexpr int kTipGap = {TIP_GAP};',
             f'constexpr int kTipLabelH = {TIP_LABEL_H};',
             f'constexpr int kTipLabelDy = {text_top(0, TIP_LABEL_H)};',
             f'constexpr int kTipBarW = {TIP_BAR_W};',
             f'constexpr int kTipBarH = {TIP_BAR_H};',
             f'constexpr int kTipBarTextDy = {text_top(0, TIP_BAR_H)};',
-            f'constexpr int kTipIcons = {ATTRIBUTES};',
-            f'constexpr int kTipSkillFirst = {SKYRIM_SKILLS[0]};',
-            f'constexpr int kTipSkillIcons = {len(SKYRIM_SKILLS)};',
-            f'constexpr int kTipCustomIcons = {len(CUSTOM_SKILLS)};']
+            f'constexpr int kTipIcons = {ATTRIBUTES};']
 
 
 def button_lines() -> list:
     """The button's size, its place in the perks menu's bar, and its text sizes."""
     return [f'constexpr int kButtonW = {BUTTON_GLOW[2]};',
             f'constexpr int kButtonH = {BUTTON_GLOW[3]};',
+            f'constexpr int kMoreButtonW = {MORE_BUTTON_W};',
             f'constexpr int kButtonMargin = {BUTTON_MARGIN};',
             f'constexpr int kPerksBarH = {PERKS_BAR_H};',
             'constexpr unsigned kButtonGray = 0x%02x%02x%02x;' % BUTTON_GRAY]

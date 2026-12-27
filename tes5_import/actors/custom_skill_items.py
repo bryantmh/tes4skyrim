@@ -10,8 +10,8 @@ See: docs/commentary/tes_runtime_custom_skills.md#books-and-effects
 """
 
 from ..base.owned_records import owner_row
-from ..base.text_reader import get_formid, get_int
-from ..record_types.magic import source_record
+from ..base.text_reader import get_formid, get_int, get_str
+from ..record_types.magic import code_to_fid, source_record
 from ..record_types.world_falloutnv import is_fallout_source
 from .stat_factions import FALLOUT_SKILL_AVS
 
@@ -21,6 +21,9 @@ FALLOUT_SKILL_AV_BASE = 32
 _TES3_UNARMORED = 17
 #: FO3/FNV MGEF DATA flag Detrimental (xEdit wbMagicEffectFlags): the effect lowers its actor value.
 _DETRIMENTAL = 0x4
+
+#: The FO3/FNV MGEF archetype Stimpak, and the actor value Health.
+_STIMPAK, _HEALTH = 34, 16
 
 #: {converted MGEF FormID: (custom skill, 'fortify' or 'damage')} noted while items convert.
 _effects: dict = {}
@@ -43,6 +46,22 @@ def note_skill_effect(fid: int, base_fid: int, effect_av: int) -> None:
     if source is not None and fid:
         kind = 'damage' if get_int(source, 'DATA.Flags') & _DETRIMENTAL else 'fortify'
         _effects[fid] = (skill, kind)
+
+
+def _healed(rec: dict) -> float:
+    """The Health a FO3/FNV ALCH's Stimpak effects restore: the least of its variants, which conditions pick from."""
+    healed = []
+    for i in range(get_int(rec, 'EffectCount')):
+        source = source_record(code_to_fid.get(get_str(rec, f'Effect[{i}].EFID'), 0))
+        if source and get_int(source, 'DATA.Archetype', -1) == _STIMPAK and get_int(source, 'DATA.ActorValue') == _HEALTH:
+            healed.append(get_int(rec, f'Effect[{i}].Magnitude') * max(1, get_int(rec, f'Effect[{i}].Duration')))
+    return min(healed, default=0)
+
+
+def heal_rows(potions: list, plugin: str, masters: list) -> list:
+    """`heal.medicine=Plugin|FormID|<Health>` for each ALCH that heals as a Stimpak does, which trains Medicine."""
+    rows = [(get_formid(rec, 'FormID'), _healed(rec)) for rec in potions]
+    return [f"{owner_row('heal.medicine', fid, plugin, masters)}|{healed:g}" for fid, healed in rows if healed > 0]
 
 
 def reset_skill_effects() -> None:

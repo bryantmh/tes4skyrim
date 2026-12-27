@@ -4789,7 +4789,9 @@ that menu is open a key hint, **[C] CHARACTER**, sits in the screen's
 bottom-left corner, in the empty end of vanilla's bottom bar. Clicking it or
 pressing the key opens the sheet over the perks; the hint then reads **BACK TO
 PERKS**, and the click, the key or Tab returns to them. The key cap shows the
-configured `Hotkey`, drawn at 4x so it stays sharp up to a 4K screen.
+configured `Hotkey`, drawn at 4x so it stays sharp up to a 4K screen. A second hint, **[M] MORE PERKS** (X on a
+controller), sits in the bottom-right corner while a loaded game has a skill Skyrim lacks; it leaves the perks menu
+for [those skills' trees](../plans/more_perks.md#menu), over which neither hint shows.
 
 Measured in game on the user's 3440×1440 screen (log, 2026-10-03): the
 button placed at stage (-202, 666), so the visible stage starts 202 px left
@@ -5011,50 +5013,28 @@ The description is Morrowind's own, cut down to what the attribute does here:
 Personality reads its GMST, so a translated Morrowind keeps its language; the
 changed lines are English.
 
-### <a id="skyrim-skill-list"></a>The skill list is Skyrim's (2026-10-02, unconfirmed in game)
+### <a id="skyrim-skill-list"></a>Skyrim's skills are named, not listed (changed 2026-12-26)
 
-**Code:** `plugin/stats_sheet.cpp` `BuildRows` / `kSkillGroups`;
-`asset_convert/ui/skyrim_skills.py`.
+**Code:** `asset_convert/ui/skyrim_skills.py`; `legacy/stat_tip.cpp` (`SkyrimSkillName`).
 
-The player's skills ARE Skyrim's, so the stats window lists Skyrim's 18, in
-the three groups Skyrim's own skills menu draws (warrior, mage, thief) under
-Morrowind's `sSpecializationCombat/Magic/Stealth` headings, each group by
-name, with the actor value's current value. (The first sheet copied OpenMW's
-list of Morrowind's 27 skills, against [the plan](../plans/character_sheet.md#m2-swf);
-that was wrong.) The converted games' [custom skills](tes_runtime_custom_skills.md) join
-it, each in its group: Unarmored (now the runtime's own skill 17, no longer
-Light Armor) while a Morrowind-format game runs, Science, Explosives and Guns
-while a Fallout game runs.
+The stats window has no skill list. It once copied OpenMW's 27 Morrowind skills, then listed Skyrim's 18, but the
+perks menu it opens over already shows those, and the [added skills](tes_runtime_custom_skills.md) have trees of their
+own in [More Perks](../plans/more_perks.md).
 
-The names and descriptions are Skyrim's own, in the install's language:
-`package_runtime_dll.py` reads the 18 skill AVIFs from the player's Skyrim.esm
-(FormIDs 0x44C..0x45D, actor value 6 first; Illusion's is `AVMysticism`), looks
-their FULL and DESC string ids up in `strings\skyrim_<sLanguage>.strings` /
-`.dlstrings` from the Skyrim BSAs, and ships `skyrim_skills.txt`
-(`av=name|description`) beside the menus. Nothing of Bethesda's is committed;
-without the table the runtime shows English names and no description. The running game's own
-AVIF name wins over the table's, and a skill it renames shows no description
+Skill names are still needed: an attribute's tooltip names the skills it governs, and a faction's names its favored
+skills. They are Skyrim's own, in the install's language: `package_runtime_dll.py` reads the 18 skill AVIFs from the
+player's Skyrim.esm (FormIDs 0x44C..0x45D, actor value 6 first; Illusion's is `AVMysticism`), looks their FULL and DESC
+string ids up in `strings\skyrim_<sLanguage>.strings` / `.dlstrings` from the Skyrim BSAs, and ships
+`skyrim_skills.txt` (`av=name|description`) beside the menus. Nothing of Bethesda's is committed; without the table the
+runtime shows English names. The running game's own AVIF name wins over the table's
 ([Enderal](enderal.md#hero-menu)).
 
-### <a id="skill-tooltips"></a>Skill tooltips (2026-10-02, unconfirmed in game)
+### <a id="skill-tooltips"></a>What an attribute governs (changed 2026-12-26)
 
-**Code:** `plugin/stat_tip.cpp` (`StatTip`, which also shows the attribute
-tooltips); `gen_morrowind_stats_swf.tip_tags`. OpenMW's `SkillToolTip`
-(`openmw_tooltips.layout`) laid over a Skyrim skill: its icon (the nearest
-Morrowind or Oblivion skill picture, `SKILL_ICONS` / `OB_SKILLS`), Skyrim's
-name, `sGoverningAttribute`: "Governing Attribute: X" (the attribute the cap
-and the level-up credit use, `GoverningAttribute`), Skyrim's description, then
-`sSkillProgress` ("Progress towards skill increase") over a red bar reading
-`NN/100`, or `sSkillMaxReached` alone at 100. Hovering a skill row shows it;
-headings show nothing, and faction rows show the
-[faction tooltip](#faction-and-level-tooltips).
+**Code:** `legacy/stat_tip.cpp`; `CustomSkillAttribute` in `legacy/custom_skills.cpp`.
 
-**The progress** is `PlayerSkills` data's `points / pointsMax` for the skill.
-The pointer's offset in PlayerCharacter differs by build (0x9b8 on 1.6.1170,
-0x9c0 on 1.7.104), so it is read from `PlayerCharacter::AdvanceSkill`'s own
-`mov rcx,[rcx+disp32]`; the 12-byte `{level, points, pointsMax}` entries from
-+0x08 are what `PlayerSkills::AdvanceSkill` adds to and compares (`ids.h`, read
-on both builds).
+With no skill rows there are no skill tooltips. What only they said, each skill's governing attribute, is in the
+attribute's tooltip: its description, then the skills it governs, the added ones of the running game included.
 
 ### <a id="faction-and-level-tooltips"></a>Faction and level tooltips (2026-10-03, unconfirmed in game)
 
@@ -5630,10 +5610,9 @@ movie holds depends on the art installed.
 `tes5_import/actors/misc_stats.py`, `record_types/crime.bounty_rows`;
 `script_convert/misc_stats.py`, `commands.pc_misc_stat`, `converter._mirror_page_stat`.
 
-The stats window's right pane has two tabs above it: Skills (Skyrim's 18 and
-the player's factions, as before) and Statistics. The box on the left holds
-Level, Race and Class, as OpenMW's does (the race's name is TESRace's
-`TESFullName`, `+0x28`). The Statistics tab lists the birthsign, then under
+Since 2026-12-26 the window has no tabs and no health, magicka or fatigue bars (Skyrim's perks menu shows its own):
+one plain 300 x 450 panel at the left edge holds Level, Class and Birth Sign, the attributes, karma, the factions, and
+these statistics below them in one list. The list shows, under
 each converted game's name: its bounty per realm, its Fame and Infamy, its
 general statistics and the rows of its own statistics page. Morrowind_ob's
 heading is Morroblivion. Reputation is Morrowind's own stat, so it leads the

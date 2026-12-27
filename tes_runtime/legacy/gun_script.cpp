@@ -31,11 +31,7 @@ constexpr std::size_t kCameraRoot = 0x20;   // TESCamera::cameraRoot
 constexpr std::size_t kWorldRotate = 0x7c;  // NiAVObject world rotation, row-major
 constexpr float kLongestReach = 50000.0f;   // PlaceAtReticle's own limit (0x005df040)
 
-// BSGeometry's effect shader property (VR's NiAVObject is larger), a shader property's material, an effect
-// material's source texture (its CopyMembers, 0x14e9cf0), NiObject's reference count and its deleting slot.
-constexpr std::size_t kGeometryEffect = 0x128;
-constexpr std::size_t kGeometryEffectVr = 0x150;
-constexpr std::size_t kShaderMaterial = 0x78;
+// An effect material's source texture (its CopyMembers, 0x14e9cf0).
 constexpr std::size_t kSourceTexture = 0x58;
 
 // An event with no arguments, as skse64's IFunctionArguments.
@@ -100,7 +96,7 @@ void SwapTexture(void* ref, const std::string& name, const std::string& path) {
         void* found = root ? VCall<ObjectByNameFn>(root, IsVr() ? kVtGetObjectByNameVr : kVtGetObjectByName)(
                                  root, &shape.ptr) : nullptr;
         void* geometry = found ? VCall<AsGeometryFn>(found, kVtAsGeometry)(found) : nullptr;
-        void* shader = geometry ? At<void*>(geometry, IsVr() ? kGeometryEffectVr : kGeometryEffect) : nullptr;
+        void* shader = geometry ? GeometryEffect(geometry) : nullptr;
         void* material = shader ? At<void*>(shader, kShaderMaterial) : nullptr;
         if (!material) continue;
         HoldObject(texture);

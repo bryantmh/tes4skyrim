@@ -314,7 +314,7 @@ _RECORD_TYPE_PAPYRUS = {
     # needs base-aware comparison/assignment emission (GetBaseObject()).
     'QUST': 'Quest', 'NPC_': 'Actor', 'CREA': 'Actor',
     'FACT': 'Faction', 'GLOB': 'GlobalVariable',
-    'SPEL': 'Spell', 'ENCH': 'Enchantment', 'MGEF': 'MagicEffect',
+    'SPEL': 'Spell', 'PERK': 'Perk', 'ENCH': 'Enchantment', 'MGEF': 'MagicEffect',
     'CELL': 'Cell', 'WRLD': 'WorldSpace', 'PACK': 'Package',
     'SOUN': 'Sound', 'SNDR': 'Sound', 'DIAL': 'Topic', 'RACE': 'Race',
     'MESG': 'Message', 'MSTT': 'Static',

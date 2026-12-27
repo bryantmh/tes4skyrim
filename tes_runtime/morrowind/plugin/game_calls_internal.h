@@ -320,11 +320,19 @@ void ShowBox(const std::string& text, const std::vector<std::string>& buttons,
 // Whether `weapon` (a WEAP whose own skill is actor value `av`) trains a
 // custom skill, which it then names.
 bool WeaponTrainsSkill(void* weapon, std::uint32_t av, CustomSkill* out);
+// A hit's experience `points` for `skill`, paid on the game thread: hits land on several threads at once.
+void PaySkillUse(CustomSkill skill, float points);
+// The projectiles one shot of `weapon` fires, at least 1.
+int WeaponProjectiles(void* weapon);
 // A hit `byPlayer` with weapon `source` (runtime FormID) on `target`: an
 // explosive weapon's on an actor other than the player pays Explosives, once per blast. Main thread.
 void NoteSkillHit(std::uint32_t target, std::uint32_t source, bool byPlayer);
+// Actor `ref`'s base value of the Skyrim actor value named `valueName`; 0 for no actor. game_calls.cpp.
+float RefBaseValue(void* ref, const char* valueName);
 // A book opening: a custom skill's book raises it by one point, once per book.
 void ReadSkillBook(void* book);
+// The player used an item (runtime FormID): a Stimpak pays Medicine.
+void NoteUsedItem(std::uint32_t item);
 // Skyrim's skill-increase notice with `text`.
 void ShowSkillIncreased(const std::string& text);
 // The current game, the player's skill effects, Fallout skill ranks and

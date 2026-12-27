@@ -53,20 +53,6 @@ OBLIVION_MARK = chr(92).join(('textures', 'menus', 'level_up', 'attributes_icons
 OB_ATTRIBUTES = ('strength', 'intelligence', 'willpower', 'agility', 'speed',
                  'endurance', 'personality', 'luck')
 
-#: Each Skyrim skill (actor value 6..23) as Oblivion pictures it (textures\menus\class\attributes).
-OB_SKILLS = {6: 'blade', 7: 'blunt', 8: 'marksman', 9: 'block', 10: 'armorer',
-             11: 'heavy_armor', 12: 'light_armor', 13: 'sneak', 14: 'security',
-             15: 'sneak', 16: 'alchemy', 17: 'speechcraft', 18: 'alteration',
-             19: 'conjuration', 20: 'destruction', 21: 'illusion',
-             22: 'restoration', 23: 'mysticism'}
-
-#: The custom skills, in custom_skills.cpp's order: their tooltip icons are TipCustom0..3.
-CUSTOM_SKILLS = ('guns', 'explosives', 'science', 'unarmored')
-
-#: Oblivion-style pictures for skills Oblivion has none for; nothing in them is Oblivion's, so they ship.
-SHIPPED_OBLIVION = Path(__file__).resolve().parents[1] / 'generated' / 'skill_icons' / 'oblivion'
-OB_MADE_SKILLS = {15: 'pickpocket', 23: 'enchanting'}
-
 #: The level-up picture's own size (Morrowind's 256x128), which Oblivion's tall paintings are fitted into.
 CLASS_PIXELS = (256, 128)
 
@@ -154,12 +140,6 @@ def sign_pictures(files, folder: str) -> dict:
     return out
 
 
-def shipped_oblivion(name: str):
-    """The shipped Oblivion-style picture `name`, RGBA, or None."""
-    path = SHIPPED_OBLIVION / f'load_image_{name}_small.png'
-    return Image.open(path).convert('RGBA') if path.is_file() else None
-
-
 class OblivionIcons:
     """Icons from Oblivion-format menu art (`textures\\menus`); None where it has none."""
 
@@ -175,16 +155,6 @@ class OblivionIcons:
         """Attribute `index`'s icon (TES3 order)."""
         return self._load('level_up', 'attributes_icons',
                           f'attributes_icon_{OB_ATTRIBUTES[index]}.dds')
-
-    def skill(self, av: int):
-        """Skyrim skill `av`'s picture: a shipped one where Oblivion has none, else its nearest Oblivion skill's."""
-        if av in OB_MADE_SKILLS:
-            return shipped_oblivion(OB_MADE_SKILLS[av])
-        return self._load('class', 'attributes', f'load_image_{OB_SKILLS[av]}_small.dds')
-
-    def custom(self, key: str):
-        """Custom skill `key`'s shipped picture, or None."""
-        return shipped_oblivion(key)
 
     def class_image(self, name: str):
         """The class painting for `name`, fitted whole into the level-up picture's shape."""
@@ -204,14 +174,6 @@ class NoIcons:
     """No install supplies icons: none, and a drawn coin."""
 
     def attribute(self, _index: int):
-        """None."""
-        return None
-
-    def skill(self, _av: int):
-        """None."""
-        return None
-
-    def custom(self, _key: str):
         """None."""
         return None
 

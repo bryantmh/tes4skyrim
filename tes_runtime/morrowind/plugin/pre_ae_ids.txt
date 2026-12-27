@@ -92,6 +92,8 @@ kActorModValue
 kActorRemoveFromFaction
 kActorRemoveSpell
 kActorRestoreValue
+kActorAddPerk
+kActorHasPerk
 kActorResurrect
 kActorSetRace
 kActorShowBarterMenu

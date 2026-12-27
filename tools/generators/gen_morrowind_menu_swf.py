@@ -280,9 +280,9 @@ def import_assets(movie: str, names: dict) -> Tag:
     return Tag(TAG_IMPORT_ASSETS2, body)
 
 
-def import_font(name: str = FONT_NAME) -> Tag:
-    """Skyrim's shared face `name` under `CHAR_FONT`; the real Morrowind menu embeds its own."""
-    return import_assets(FONT_LIB, {CHAR_FONT: name})
+def import_font(name: str = FONT_NAME, char_id: int = CHAR_FONT) -> Tag:
+    """Skyrim's shared face `name` under `char_id`; the real Morrowind menu embeds its own."""
+    return import_assets(FONT_LIB, {char_id: name})
 
 
 def hello_world() -> Swf:

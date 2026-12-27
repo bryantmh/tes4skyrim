@@ -400,25 +400,25 @@ def test_fallout_skill_rows_carry_fallouts_governing_attributes():
     assert rows['5'] == '0|-1|0,0' and rows['23'] == '3|-1|0,0' and rows['25'] == '6|-1|0,0'
     assert rows['18'] == '3|-1|0,0', 'Lockpick: Perception, cut to Agility'
     assert special_falloutnv.custom_governing_rows() == [
-        'govern.explosives=3', 'govern.guns=3', 'govern.science=1']
+        'govern.energyweapons=3', 'govern.explosives=3', 'govern.guns=3', 'govern.medicine=1', 'govern.science=1']
 
 
 def test_fallout_custom_skills_rank_every_npc():
-    """A FO3/FNV source makes the three custom skill factions; Guns is the highest gun skill.
+    """A FO3/FNV source makes a faction per custom skill; Guns is the higher of Guns and Big Guns.
 
     See: docs/commentary/tes_runtime_custom_skills.md#design
     """
     made = stat_factions.create_stat_factions(_Writer(), None, wanted=False, fallout=True)
     assert sorted(edid for edid in made if edid.startswith('TES4Skill')) == [
-        'TES4SkillExplosives', 'TES4SkillGuns', 'TES4SkillScience']
+        'TES4SkillEnergyWeapons', 'TES4SkillExplosives', 'TES4SkillGuns', 'TES4SkillMedicine', 'TES4SkillScience']
     npc = {'DNAM.Skill.Science': '40', 'DNAM.Skill.Explosives': '12', 'DNAM.Skill.Guns': '30',
            'DNAM.Skill.EnergyWeapons': '55', 'DNAM.Skill.BigGuns': '200'}
     ranks = dict(stat_factions.stat_memberships(npc))
     assert ranks[made['TES4SkillScience']] == 40 and ranks[made['TES4SkillExplosives']] == 12
-    assert ranks[made['TES4SkillGuns']] == 127
+    assert ranks[made['TES4SkillGuns']] == 127 and ranks[made['TES4SkillEnergyWeapons']] == 55
     rows = stat_factions.faction_rows('FalloutNV.esm', [])
     assert any(row.startswith('skill.science=FalloutNV.esm|') for row in rows)
-    assert stat_factions.fallout_skill_faction(34) == made['TES4SkillGuns']
+    assert stat_factions.fallout_skill_faction(34) == made['TES4SkillEnergyWeapons']
     stat_factions.create_stat_factions(_Writer(), None, wanted=False)
 
 

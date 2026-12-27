@@ -217,10 +217,6 @@ struct GameHooks {
     int (*questStageOf)(const std::string& plugin, std::uint32_t formId) = nullptr;
     bool (*factionCrimeGold)(const std::string& plugin, std::uint32_t formId,
                              float* out) = nullptr;
-    // How far the player's Skyrim skill (by actor value name) is toward its
-    // next point, 0..1; negative when it cannot be read.
-    // See: docs/commentary/morrowind_runtime.md#skill-tooltips
-    float (*skillProgress)(const char* skill) = nullptr;
     // The player's experience toward Skyrim's next level and what it takes;
     // false when it cannot be read.
     bool (*levelProgress)(float* points, float* most) = nullptr;

@@ -13,6 +13,7 @@ See: docs/commentary/script_convert.md#getfactionrelation-has-two-receivers
 from script_convert.constants import TALKING_LISTS_PROPERTY, USE_WEAPON_QUEST, safe_property_name, typed_already
 from script_convert.message_menus import authored_site
 from tes5_import.actors.karma_falloutnv import KARMA_GLOBAL
+from tes5_import.actors.perk_stars import STARS
 from tes5_import.actors.radiation_falloutnv import EXPOSURE_GLOBAL
 from tes5_import.base.owned_records import CHARGEN_REQUEST_GLOBAL
 from tes5_import.dialogue.say_topics import PLAYER_TOKENS
@@ -284,11 +285,23 @@ def swap_texture(ctx, call):
     return f'{call.arg(0)}.SendModEvent("LegacyRuntimeSwapTexture", "{shape}|{texture}")'
 
 
+#: The perks (lowercase EditorIDs) every FO3/FNV plugin that authors them converts.
+_TREE_PERKS = frozenset(star.key.lower() for star in STARS if not star.game)
+
+
+def has_perk(ctx, call):
+    """`<actor>.HasPerk <perk>`: declines for a perk of the trees, which the row renders; any other is never held."""
+    if len(call) and call.source(0).strip().lower() in _TREE_PERKS:
+        return None
+    return ctx.note(f'NE: HasPerk {call.source(0) if len(call) else ""} - on no perk tree (read as 0)')
+
+
 #: TES4 command name -> handler, merged into `commands.REGISTRY`.
 FALLOUT_HANDLERS = {'getfactionrelation': faction_relation,
                     'addnote': add_note,
                     'gethasnote': get_has_note,
                     'getradiationlevel': get_radiation_level,
+                    'hasperk': has_perk,
                     'rewardkarma': reward_karma,
                     'showrecipemenu': show_recipe_menu,
                     'showmessage': show_message,

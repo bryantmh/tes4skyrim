@@ -29,13 +29,13 @@ _DATA_FIELDS = {0: 'Strength', 1: 'Intelligence', 3: 'Agility', 5: 'Endurance', 
 START_ATTRIBUTE = 40
 
 #: Skill actor value -> governing SPECIAL actor value: FalloutNV.exe's table at 0x0119B144, the same in Fallout3.exe.
-_GOVERNING = {35: 6, 36: 6, 37: 9, 38: 5, 39: 9, 40: 9, 41: 10, 42: 10, 43: 8}
+_GOVERNING = {34: 6, 35: 6, 36: 6, 37: 9, 38: 5, 39: 9, 40: 9, 41: 10, 42: 10, 43: 8}
 
 #: TES3 skill a Skyrim skill is governed through (MorrowindRuntime's kTracked) -> the Fallout skill folded into it.
-_FOLDED_SKILLS = {5: 38, 23: 41, 18: 36, 15: 37, 1: 39, 25: 43, 19: 42}
+_FOLDED_SKILLS = {5: 38, 23: 41, 18: 36, 1: 39, 25: 43, 19: 42}
 
 #: Custom skill -> the Fallout skill whose governing attribute it keeps.
-_CUSTOM_SKILLS = {'guns': 41, 'explosives': 35, 'science': 40}
+_CUSTOM_SKILLS = {'guns': 41, 'energyweapons': 34, 'explosives': 35, 'science': 40, 'medicine': 37}
 
 
 #: GLOB record flag Constant: no script changes its value.

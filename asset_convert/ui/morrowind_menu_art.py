@@ -282,28 +282,12 @@ ATTRIBUTE_ICONS = ('attribute_strength', 'attribute_int', 'attribute_wilpower',
                    'attribute_agility', 'attribute_speed', 'attribute_endurance',
                    'attribute_personality', 'attribute_luck')
 
-#: Each Skyrim skill (actor value 6..23) as Morrowind pictures it, under icons\k (OpenMW `mwworld/store.cpp`).
-SKILL_ICONS = {6: 'combat_longblade', 7: 'combat_axe', 8: 'stealth_marksman',
-               9: 'combat_block', 10: 'combat_armor', 11: 'combat_heavyarmor',
-               12: 'stealth_lightarmor', 13: 'stealth_sneak', 14: 'stealth_security',
-               15: 'stealth_sneak', 16: 'magic_alchemy', 17: 'stealth_speechcraft',
-               18: 'magic_alteration', 19: 'magic_conjuration', 20: 'magic_destruction',
-               21: 'magic_illusion', 22: 'magic_restoration', 23: 'magic_enchant'}
-
 #: The cover the plugin slides behind a caption: opaque, over the window's own black.
 COVER_RGBA = (0, 0, 0, 255)
 
 
-#: Skyrim skills Morrowind has no icon for, made in its style (`morrowind_made_icons`).
-MADE_SKILLS = {15: 'stealth_pickpocket'}
-
-#: Each custom skill's icon (custom_skills.cpp's keys): made in Morrowind's style, or Morrowind's own under icons\k.
-MADE_CUSTOM = {'guns': 'combat_guns', 'explosives': 'combat_explosives', 'science': 'magic_science'}
-OWN_CUSTOM = {'unarmored': 'magic_unarmored'}
-
-
 class MorrowindIcons:
-    """Morrowind's attribute and skill icons, level-up class images and gold coin."""
+    """Morrowind's attribute icons, level-up class images and gold coin."""
 
     def __init__(self, files):
         self.root = files
@@ -311,21 +295,6 @@ class MorrowindIcons:
     def attribute(self, index: int):
         """Attribute `index`'s icon (TES3 order)."""
         return load(self.root, 'k' + chr(92) + ATTRIBUTE_ICONS[index], ICONS)
-
-    def _made(self, name):
-        """The made icon `name`, or None; imported late, as morrowind_made_icons imports this module."""
-        from asset_convert.ui.morrowind_made_icons import made_icon
-        return made_icon(self.root, name) if name else None
-
-    def skill(self, av: int):
-        """Skyrim skill `av`'s icon: made in Morrowind's style, else its nearest Morrowind skill's."""
-        return self._made(MADE_SKILLS.get(av)) or load(self.root, 'k' + chr(92) + SKILL_ICONS[av], ICONS)
-
-    def custom(self, key: str):
-        """Custom skill `key`'s icon: Morrowind's own, or made in its style; None for another key."""
-        if key in OWN_CUSTOM:
-            return load(self.root, 'k' + chr(92) + OWN_CUSTOM[key], ICONS)
-        return self._made(MADE_CUSTOM.get(key))
 
     def class_image(self, name: str):
         """The level-up picture for class image `name`, at its own 256x128."""

@@ -65,6 +65,7 @@ from .packages.own_copies import plan_own_copies
 from .actors.misc_stats import create_misc_stat_globals
 from .actors import npc_face_morrowind
 from .actors.karma_falloutnv import create_karma_records
+from .actors.perks_falloutnv import create_perks
 from .actors.radiation_falloutnv import create_radiation_records
 from .actors.water_source_falloutnv import attach_water_sources
 from .actors.stat_factions import create_stat_factions
@@ -325,12 +326,13 @@ def _register_run_tables(by_type: dict, ctx, writer) -> None:
 
 
 def _create_fallout_globals(by_type: dict, writer, master_index, master_export) -> None:
-    """Karma, radiation and weapon condition, which scripts read as globals; nothing for another source."""
+    """Karma, radiation and weapon condition, which scripts read as globals, and perks; nothing for another source."""
     fallout = is_fallout_export(by_type)
     WELL_KNOWN_PROPERTIES.update(create_karma_records(writer, master_index, by_type, master_export, fallout=fallout))
     WELL_KNOWN_PROPERTIES.update(create_condition_global(writer, master_index, fallout))
     WELL_KNOWN_PROPERTIES.update(create_radiation_records(writer, master_index, by_type, master_export,
                                                           fallout=fallout))
+    create_perks(writer, master_index, by_type, master_export, fallout)
 
 
 def _prescan_special_records(by_type: dict, ctx, writer, export_dir: str, _step_done):

@@ -45,6 +45,7 @@ from .split_summon import summon_and_strike
 from .touch_reach import at_touch_reach
 from ..actors.custom_skill_items import FALLOUT_SKILL_AV_BASE, book_custom_skill, note_skill_effect
 from ..actors.disease_contact import contact_effect
+from ..actors.perks_falloutnv import weapon_perk_keywords
 from ..actors.radiation_falloutnv import effect_duration
 from ..base.conditions import convert_ctda_list
 from ..base.conditions_falloutnv import FALLOUT_AV_TO_TES5
@@ -587,13 +588,19 @@ def _weapon_dnam(rec: dict, anim_type: int, speed: float, reach: float) -> bytes
     return bytes(dnam)
 
 
+def _critical(rec: dict) -> bytes:
+    """CRDT (24 bytes, form version 44): a FO3/FNV weapon's criticals, else zeros."""
+    return struct.pack('<H2xfB7xI4x', get_int(rec, 'CRDT.Damage'), get_float(rec, 'CRDT.Mult'),
+                       get_int(rec, 'CRDT.OnDeath'), get_formid(rec, 'CRDT.Effect'))
+
+
 def convert_WEAP(rec: dict, writer=None) -> bytes:
     """Convert WEAP; a thrown weapon also adds its hidden round (add_thrown_ammo, add_thrown_round).
 
     TES5 order: EDID OBND FULL MODL EITM EAMT ETYP BIDS BAMT INAM WNAM SNAM XNAM
     NAM7 TNAM UNAM NAM9 NAM8 DATA DNAM CRDT VNAM. ETYP (the EQUP: which hand),
     BIDS (block bash impact set), BAMT (block material), INAM and VNAM (violence)
-    follow the anim type; CRDT is 24 zero bytes (SSE, form version 44).
+    follow the anim type.
     """
     subs = common_header_subs(rec, obnd_sig='WEAP')
     model = get_str(rec, 'Model.MODL')
@@ -606,7 +613,7 @@ def convert_WEAP(rec: dict, writer=None) -> bytes:
     subs += pack_formid_subrecord('BIDS', WEAPON_ANIM_BIDS.get(anim_type, 0x000183FF))
     subs += pack_formid_subrecord('BAMT', WEAPON_ANIM_BAMT.get(anim_type, 0x000774C2))
     vendor = get_str(rec, 'Skyrim.VendorKeyword') or ('Staff' if tes4_type == 4 else 'Weapon')
-    subs += pack_keywords([VENDOR_KYWD[vendor]] + item_keywords(rec))
+    subs += pack_keywords([VENDOR_KYWD[vendor]] + item_keywords(rec) + weapon_perk_keywords(rec))
     subs += embedded_node_subs(rec)
     subs += pack_formid_subrecord(
         'INAM', get_formid(rec, 'INAM')
@@ -616,7 +623,7 @@ def convert_WEAP(rec: dict, writer=None) -> bytes:
     subs += pack_subrecord('DATA', struct.pack('<IfH', get_int(rec, 'DATA.Value'), get_float(rec, 'DATA.Weight'),
                                                get_int(rec, 'DATA.Damage')))
     subs += pack_subrecord('DNAM', _weapon_dnam(rec, anim_type, speed, get_float(rec, 'DATA.Reach', 1.0)))
-    subs += pack_subrecord('CRDT', bytes(24))
+    subs += pack_subrecord('CRDT', _critical(rec))
     subs += pack_subrecord('VNAM', struct.pack(
         '<I', get_int(rec, 'Skyrim.SoundLevel', WEAPON_ANIM_VNAM.get(anim_type, 1))))
     add_thrown_ammo(rec, writer)

@@ -8,6 +8,7 @@
 #include <cstdlib>
 #include <cstring>
 
+#include "perk_trees.h"
 #include "scope.h"
 #include "store.h"
 
@@ -150,13 +151,16 @@ LayeredTable<FormRef> g_statFactions{false};
 // `<kind>.<name>=Plugin|FormID` rows (each form that moves one).
 // See: docs/commentary/tes_runtime_custom_skills.md#books-and-effects
 constexpr const char* kSkillFactionPrefix = "skill.";
-constexpr const char* kSkillItemKinds[] = {"weapon", "book", "fortify", "damage"};
+constexpr const char* kSkillItemKinds[] = {"weapon", "book", "fortify", "damage", "heal"};
 LayeredTable<FormRef> g_skillFactions{false};
 std::vector<SkillItem> g_skillItems;
 // And its `name.<skill>` / `desc.<skill>` rows: the skill's own text; and
 // `govern.<skill>`: its governing attribute.
 constexpr const char* kSkillTextPrefixes[] = {"name.", "desc.", "govern."};
 LayeredTable<std::string> g_skillText{false};
+// And its perks' rows (perk_trees.h).
+constexpr const char* kPerkPrefix = "perk.";
+constexpr const char* kPerkBase = "perkbase";
 
 // Its `karma.<key>` rows: the karma globals, forms, settings and notice texts.
 // See: docs/commentary/tes_runtime_karma.md#settings
@@ -543,6 +547,7 @@ char ScriptLocals::TypeOf(const std::string& name) const {
 }
 
 void ClearScriptTables() {
+    ClearGamePerks();
     g_watchList.clear();
     g_watchBuilt = false;
     g_globals.clear();
@@ -870,6 +875,14 @@ void LoadWorldRows(int layer, const std::string& pluginDir) {
                    if (key.rfind(kSkillFactionPrefix, 0) == 0) {
                        g_skillFactions.Add(layer, key.substr(std::strlen(kSkillFactionPrefix)),
                                            ParseFormRef(value));
+                       return;
+                   }
+                   if (key.rfind(kPerkPrefix, 0) == 0) {
+                       AddGamePerk(key.substr(std::strlen(kPerkPrefix)), ParseFormRef(value));
+                       return;
+                   }
+                   if (key == kPerkBase) {
+                       AddGamePerk("", ParseFormRef(value));
                        return;
                    }
                    for (const char* prefix : kSkillTextPrefixes) {

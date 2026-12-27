@@ -8,8 +8,8 @@ Get/SetFactionRank, with or without MorrowindRuntime. Factions never make
 their members allies: 200 of Skyrim.esm's 1,084 factions list themselves as
 Ally because membership alone does not.
 
-A FO3/FNV source keeps its custom skills the same way (Science, Explosives,
-Guns), and the player joins them too: MorrowindRuntime holds the player's rank
+A FO3/FNV source keeps its custom skills the same way (Guns, Energy Weapons,
+Explosives, Science, Medicine), and the player joins them too: MorrowindRuntime holds the player's rank
 at its skill. Its actors join the attribute factions at their SPECIAL × 10.
 
 See: docs/commentary/morrowind_runtime.md#npc-attributes
@@ -30,11 +30,11 @@ STAT_FACTIONS = {**{av: f'TES4Attribute{name}' for av, name in enumerate(TES4_AT
                  **{av: f'TES4Skill{name}' for av, name in KEPT_SKILLS.items()}}
 
 #: A FO3/FNV custom skill -> the NPC_ DNAM skills it holds (the highest wins).
-FALLOUT_SKILLS = {'Science': ('Science',), 'Explosives': ('Explosives',),
-                  'Guns': ('Guns', 'BigGuns', 'EnergyWeapons')}
+FALLOUT_SKILLS = {'Science': ('Science',), 'Explosives': ('Explosives',), 'Guns': ('Guns', 'BigGuns'),
+                  'EnergyWeapons': ('EnergyWeapons',), 'Medicine': ('Medicine',)}
 
-#: FO3/FNV actor value -> the custom skill it reads: Big Guns, Energy Weapons, Explosives, Science, Guns.
-FALLOUT_SKILL_AVS = {33: 'Guns', 34: 'Guns', 35: 'Explosives', 40: 'Science', 41: 'Guns'}
+#: FO3/FNV actor value -> the custom skill it reads: Big Guns, Energy Weapons, Explosives, Medicine, Science, Guns.
+FALLOUT_SKILL_AVS = {33: 'Guns', 34: 'EnergyWeapons', 35: 'Explosives', 37: 'Medicine', 40: 'Science', 41: 'Guns'}
 
 #: A faction rank is a signed byte; the few creatures authored above it hold the most it can.
 RANK_MAX = 127

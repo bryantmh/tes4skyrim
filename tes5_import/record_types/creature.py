@@ -16,6 +16,7 @@ from ..actors.disease_contact import actor_diseases, attack_subs
 from ..packages.continue_in_combat_falloutnv import ecor_subrecord
 from ..actors.actor_spells import authored_spells, spell_list_subs
 from ..actors.confidence import flee_memberships, flee_spells
+from ..actors.perks_falloutnv import robot_keyword
 from ..actors.stat_factions import stat_memberships
 from ..actors.creature_unarmed import creature_unarmed_ability
 from ..actors.vanilla_creature_swap import stand_in_race
@@ -444,7 +445,7 @@ def _crea_outfit_subs(rec: dict, edid: str, outfit_fids: list, writer) -> bytes:
 
 
 def _crea_keyword_subs(rec: dict) -> bytes:
-    """KSIZ/KWDA: ActorTypeHorse on a mount, where all 32 vanilla horse NPC_ carry it.
+    """KSIZ/KWDA: a Fallout robot's keyword, and ActorTypeHorse on a mount, as all 32 vanilla horse NPC_ carry it.
 
     The engine marks an actor as a mount only from a keyword on the actor's
     own base record.  Imported here: creature_races imports record_types,
@@ -452,10 +453,12 @@ def _crea_keyword_subs(rec: dict) -> bytes:
     See: docs/commentary/asset_convert_creature.md#rideable-mounts
     """
     from ..actors.creature_races import KW_ACTOR_TYPE_HORSE, creature_is_mount
-    if not creature_is_mount(get_formid(rec, 'FormID') & 0x00FFFFFF):
+    mount = creature_is_mount(get_formid(rec, 'FormID') & 0x00FFFFFF)
+    keywords = [kwd for kwd in (robot_keyword(rec), KW_ACTOR_TYPE_HORSE if mount else 0) if kwd]
+    if not keywords:
         return b''
-    return (pack_subrecord('KSIZ', struct.pack('<I', 1))
-            + pack_subrecord('KWDA', struct.pack('<I', KW_ACTOR_TYPE_HORSE)))
+    return (pack_subrecord('KSIZ', struct.pack('<I', len(keywords)))
+            + pack_subrecord('KWDA', struct.pack(f'<{len(keywords)}I', *keywords)))
 
 
 def _crea_ai_subs(rec: dict, writer) -> bytes:
