@@ -11,14 +11,17 @@
 #include <iterator>
 
 #include "addresses.h"
+#include "engine.h"
 #include "gun_script.h"
 #include "guns.h"
 #include "ids_pre_ae.h"
+#include "json.h"
 #include "log.h"
 #include "part.h"
 #include "peers.h"
 #include "gun_pair_ammo.h"
 #include "pipboy.h"
+#include "settings.h"
 #include "sever.h"
 #include "shot_ray.h"
 #include "terminal.h"
@@ -67,6 +70,16 @@ void OnMessage(SKSEMessagingInterface::Message* msg) {
 }
 
 }  // namespace
+
+// Only a converted Fallout game ships body parts.
+int FalloutInstalled() {
+    static bool found = false;
+    static const bool read = [] {
+        ForEachSidecar("bodyparts.json", [](const std::string&, const Json&) { found = true; });
+        return true;
+    }();
+    return read && found;
+}
 
 const Part& FalloutPart() {
     static const Part part = [] {

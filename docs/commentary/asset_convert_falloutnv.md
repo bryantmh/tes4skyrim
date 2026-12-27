@@ -303,7 +303,7 @@ rebuild (`dismember_falloutnv.authored_cap_partitions`, passed to
 number when its limb comes off: `200 + type` on the body, `100 + type` on the
 dropped limb, as `BGSBodyPart::HideLimb`/`ShowLimb` do. Body sections keep
 their Skyrim slot numbers, because an ARMA renders only the partitions of the
-slots it claims. The body loses a limb by bone fold instead (scale 0). On
+slots it claims. The body loses a limb's triangles instead ([cutting the mesh](#cutting-the-mesh)). On
 republicanF_01 the output cap partitions and triangle counts match the
 source's exactly: 210/207/203/205 with 156/156/146/146 triangles, and
 110/107/103/105, 201 and 101 likewise.
@@ -335,6 +335,13 @@ is cut. From there the ordinary path applies: the body shows `200 + type` and
 the dropped limb's clone shows `100 + type`. The RACE export writes the face
 (`NAM0`) and body (`NAM1`) part lists under the same `MalePart[n]` keys, body
 last, so the body model is the key's last value.
+
+**A borrowed cap is stretched to the body it lands on** (`sever_mesh.cpp`, `FitCaps`), since a Skyrim arm is thinner
+than the Fallout arm the cap was modeled for and the cap stood off it like a ring. The body's outline is where its own
+mesh crosses the cap's rim, the nearest surface along 32 rays (skin or sleeve, never a loose skirt), and the cap's points
+move outward or inward so the rim is 1.03 times that outline. That ratio is FO3's own: the median of every cap, stump
+and limb side alike, over 130 FNV outfits and both bare bodies. A cap the body has no closed outline for stays as
+modeled (the severed head's, which the head covers). It is done again when the clothes change.
 
 ## <a id="pipboy-sleeves"></a>Pip-Boy sleeves
 
@@ -1844,9 +1851,61 @@ Skill experience: New Vegas's `Actor::HitMe` gives none for a hit on a dead targ
 neither does Skyrim's weapon-XP site (hit function id 38627, +0x2d2: `IsDead` vtable +0x4c8
 checked first). Measured 2026-12-12: corpse hits with the 10mm paid no Guns experience.
 
-The part comes off by its FO3 partitions where the worn meshes carry them; otherwise
-(every Skyrim, Oblivion and Morrowind mesh) its bone gets **local scale 0**, folding it
-and its children into the joint. The ragdoll keeps the scale.
+The part comes off by its triangles; no bone moves ([cutting the mesh](#cutting-the-mesh)). As in
+`Actor::Dismember`, a child (`Actor::IsChild`) is never cut.
+
+### <a id="cutting-the-mesh"></a>Cutting the mesh
+
+**Code:** `tes_runtime/legacy/sever_mesh.cpp`; `dismember_falloutnv.authored_sections` / `write_sections`.
+
+FO3/FNV never move a bone for a cut: `BGSBodyPart::HideLimb` stops drawing the limb's body sections. The
+runtime used to fold the limb into the joint instead (bone scale 0). Every stump cap is weighted to that same
+bone (cap 207 is 99% left thigh), so each stump folded to a point with it and no wound was ever seen, on
+Fallout outfits and borrowed caps alike.
+
+The runtime now takes the limb's triangles off: the shape gets a `NiSkinPartition` of its own with index buffers
+that leave them out. Skyrim shares one partition between every actor in the same armor, so the original is never
+written. Which triangles are the limb's:
+
+1. **The authored section.** A converted mesh carries Skyrim's slot numbers, so the converter also writes each
+   triangle's FO3 section as `NiIntegersExtraData` named `TESSections`: `section << 16 | triangles` runs, in the
+   order the partitions list them.
+2. **The plane of the stump cap's open rim**, 5 units past it, in the space of the bone the cap hangs on, for every
+   other game's mesh. The caps lap over the skin: over 323 cuts of 160 FNV outfits the body's edge lies 4.6 to 4.9
+   units past the rim on arms and 6.6 to 7.1 on legs. Points across the plane are drawn in to it. A mesh without that
+   bone is reached through any bone it shares with the cap: Skyrim's body has no head bone, where the neck's cap hangs.
+3. **The weights**, for a shape that shares no bone with the cap or whose points the CPU does not keep.
+
+A face (`BSDynamicTriShape`) keeps its points in its own buffer (0x160, VR 0x1a0), written anew as it moves, so they
+cannot be drawn in: the triangles across the plane go, under the lap of the caps. Hair, and a face part that only the limb's bones move (a beard), goes whole with the head, as FNV hides it: with the
+limb as soon as any of its points is past the plane. A worn shape is hair when every partition is 31, 41, 131 or 141; a part
+of the head when any is, since vanilla numbers some hair in part as body (HairLine04 is 132 and 141, the Khajiit's 31 and 32)
+and left a fringe on the neck.
+
+Measured over 929 FNV meshes, as wrong triangles per limb triangle: people's outfits 26% by plane and 47% by
+weight, creatures 13% and 17%, plain bodies 7-12% by plane. Hence the authored sections.
+
+Two things of Skyrim's hide a limb's parts from a naive walk. Fingers and toes have no node: the engine folds
+them into the skeleton's `BSFlattenedBoneTree` and the skin's bone pointer is null, so a bone is found through
+the tree's entry for its world transform. And heads and hair use partitions 130, 131 and 230, so only 100-114
+and 200-214 are caps.
+
+SE 1.5.97 and VR 1.4.15 were read side by side with 1.6.1170 (2026-12-26): `NiSkinPartition` (0x28, partitions of
+0x50 at +0x18) and `NiIntegersExtraData` are the same on all three; `BSFlattenedBoneTree`'s count and entries are at
+0x128/0x130 on AE and SE, 0x150/0x158 on VR (destructors 0xd30bf0, 0xc69a60, 0xcafca0), with the same entries.
+
+### <a id="a-cut-body-loads-again"></a>A cut body loads again
+
+A cut takes the lost limb's bodies out of the havok world (id 77864), as `Actor::DismemberLimb` does in both games. Both
+games also flag them disabled (id 77878), and that flag must NOT be copied for a limb. Loading a save in the cell of a
+cut corpse reuses its 3D, and the engine's havok setup (id 37652) then puts back every joint of the ragdoll that has no
+world. The flag keeps the limb's bodies out, so the joint to one of them reads a null world: an access violation at
+AE 0xb42484 (id 61508, called from 63632). Skyrim itself never meets this because it only takes heads off, and nothing under
+a head has a body. Measured 2026-12-26 on AE 1.6.1170: a whole corpse loads in place, one without its left arm and head
+crashed 4 of 4 times; without the flag it loads.
+
+Without the flag a load puts the bodies back with the joints, unseen where the limb was, so `ReapplyAllTask` takes them
+out again after each load of a cut actor's 3D.
 
 ### <a id="what-a-cut-leaves-behind"></a>What a cut leaves behind
 
@@ -1858,8 +1917,8 @@ runtime runs the same sequence with the same engine calls:
 1. The limb bone is cloned (`NiObject::Clone`) and placed at the original's world transform
    under a new node on the 3D root.
 2. Every skinned shape bound to the limb, clothing included (`FillBoneArray` 37635,
-   `IsSkinnedToLimb` 37634), is cloned and re-bound to the cloned bones. A bone outside
-   the limb goes to a scale-0 node, so the part the body keeps folds away.
+   `IsSkinnedToLimb` 37634), is cloned, cut to the limb's triangles and re-bound to the
+   cloned bones; a bone outside the limb gets a node of its own where it was.
 3. The clone shows only `100 + type` of its caps (`BGSBodyPart::ShowLimb`). It is parented
    beside the piece, as the engine parents its own: a skinned shape draws relative to its
    skin's root.
@@ -1868,15 +1927,13 @@ runtime runs the same sequence with the same engine calls:
 5. The piece gets `TESHavokUtilities::AddVelocity` of (piece - body center) x
    fCombatDismemberedLimbVelocity 10 game units/s (the FalloutNV.exe default at 0x1017b78; no
    ESM sets it), through `NiAVObject::SetLinearVelocity` (26008; 26010 beside it sets the spin).
-   **Open:** a severed head does not fall in place. Six heads cut by the laser rifle came to rest 330 to 690 units
-   away while the body moved 2 to 54, with either call: the head starts inside the neck's own body and havok pushes
-   them apart. New Vegas ends the sever with `bhkRagdollPenetrationUtil::Initialize` (0x00ca2ad0), which Skyrim still
-   has (RTTI) and its own dismember (37640) does not call.
+   On 2026-12-12 six heads came to rest 330 to 690 units away. Measured again on 2026-12-26 with the cut above, a head
+   came to rest 31 units from its neck, and every one photographed since lies beside it.
 
-The body then hides the limb's section partitions and shows its `200 + type` cap
-(`BGSBodyPart::HideLimb`); a mesh without sections folds the bone instead. Caps come from
-the worn meshes ([gore caps](#dismemberment-gore-caps)); a body with none borrows the
-race's ([borrowed caps](#borrowed-gore-caps)).
+The body then loses the limb's triangles and shows its `200 + type` cap (`BGSBodyPart::HideLimb`). Caps come from
+the worn meshes ([gore caps](#dismemberment-gore-caps)); a body with none borrows the race's
+([borrowed caps](#borrowed-gore-caps)). Skyrim shows every cap again and rebuilds a worn mesh whenever what the actor
+wears changes (looting a corpse), so the cuts are checked every 100 ms and made again on what is new.
 
 **An explode** (`Actor::ExplodeLimb`) leaves no limb. The BPND limb replacement model (meat)
 is placed at the old limb's transform and scale with the same push, and the body shows the
@@ -1898,11 +1955,13 @@ The rest comes from BPND's severable or explodable effect set (`sever_effects.cp
   percent x count / 100 pieces, at least one while fewer than count are out, at rest
   (`NiPoint3::ZERO`) in a random orientation; models without collision are skipped.
 - **The explosion**, placed at the limb (else the first debris piece, else the actor).
-- **The impact data set** (blood), cast with `PlayImpactEffect` from the dropped piece toward
-  the body. Cast from the actor, the pick skips the actor and lands on the floor's
-  material. The piece spawns inside the body's collision, which a pick from there passes
-  through, so the cast repeats each tick as the throw carries it clear (before: 1 of 2
-  landed; after: 4 of 4).
+- **The impact data set** (blood, or a robot's sparks), as `Actor::DismemberLimb` does it, once from the stump and
+  once from the piece. Its model is spawned at the wound along the cut's normal, riding the bone
+  (`BSTempEffectParticle::Spawn`, id 30071). Its decals are `BGSDecalEmitter::Update`'s: one each tick for a second
+  until BPND's decal count is used up, along the same direction x fSprayDecalsDistance 64, up to 20 units aside on each
+  axis, falling up to fSprayDecalsGravity 128 over the second. FNV lays each flat on whatever it meets; Skyrim plays a set
+  only on the materials it lists, so the import mints one IPCT and IPDS per set (`gore_sprays`) that names every
+  material and lies along the surface's normal. The sidecar's `impacts` has the model and that set.
 
 Placed pieces load their 3D some frames later, and the SKSE task queue reruns a requeued
 task in the same frame, so pieces wait on a 50 ms main-thread tick (`StartMainThreadTick`,
@@ -1910,8 +1969,9 @@ up to 10 s).
 
 ### Setting
 
-`LegacyRuntime.ini` `[Dismemberment] Enabled`, off (`0`) by default, switchable mid-game from the MCM
-([settings](tes_runtime_settings.md#applied-live)). The hooks install either way; off, a hit
+`LegacyRuntime.ini` `[Dismemberment] Enabled`, switchable mid-game from the MCM
+([settings](tes_runtime_settings.md#applied-live)). With no value in the ini it is on when a converted Fallout game is
+installed (one with a `bodyparts.json` sidecar, `FalloutInstalled`). The hooks install either way; off, a hit
 records nothing, no death severs, and a 3D load puts no severed part back, so bodies stay whole.
 Switched back on, the actors already loaded get their severed parts back at once.
 

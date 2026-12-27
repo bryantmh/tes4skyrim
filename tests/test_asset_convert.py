@@ -5018,13 +5018,13 @@ class TestDismemberGoreCaps:
 
     @staticmethod
     def _race_export(folder, fallout):
-        """An export folder with one playable race whose face and body parts share the part keys."""
+        """An export folder with one playable race: a face part and its body models."""
         folder.mkdir()
         (folder / 'RACE.txt').write_text(
             '---RECORD_BEGIN---\nFormID=00000019\nDATA.Flags=1\n'
             'MalePart[0].Model=Characters\\\\Head\\\\HeadHuman.NIF\n'
-            'MalePart[0].Model=characters\\\\_Male\\\\UpperBody.nif\n'
-            'FemalePart[0].Model=Characters\\\\_Male\\\\FemaleUpperBody.NIF\n---RECORD_END---\n', encoding='utf-8')
+            'MaleBody[0].Model=characters\\\\_Male\\\\UpperBody.nif\n'
+            'FemaleBody[0].Model=Characters\\\\_Male\\\\FemaleUpperBody.NIF\n---RECORD_END---\n', encoding='utf-8')
         if fallout:
             (folder / 'TERM.txt').write_text('', encoding='utf-8')
         return folder

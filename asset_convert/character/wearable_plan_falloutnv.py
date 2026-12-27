@@ -69,12 +69,6 @@ def with_childrens(wearables) -> list:
 _RACE_PLAYABLE = 1
 
 
-def _body_model(rec: dict, key: str) -> str:
-    """A RACE's body part 0 model; the export writes the face (NAM0) and body (NAM1) parts under one key, body last."""
-    value = rec.get(key) or ''
-    return (value[-1] if isinstance(value, list) else value).strip()
-
-
 def cap_bodies(races) -> tuple:
     """(male, female) upper body of the first playable FO3/FNV race, the gore caps a capless body borrows; else ('', '').
 
@@ -83,7 +77,7 @@ def cap_bodies(races) -> tuple:
     for rec in races:
         flags = rec.get('DATA.Flags') or '0'
         if int(flags[-1] if isinstance(flags, list) else flags) & _RACE_PLAYABLE:
-            return _body_model(rec, 'MalePart[0].Model'), _body_model(rec, 'FemalePart[0].Model')
+            return tuple(rec.get(key, '').strip() for key in ('MaleBody[0].Model', 'FemaleBody[0].Model'))
     return '', ''
 
 

@@ -38,6 +38,15 @@ constexpr std::size_t kSkinInstance = 0x130;      // BSGeometry
 constexpr std::size_t kSkinInstanceVr = 0x170;
 constexpr std::size_t kNodeSize = 0x128;          // sizeof(NiNode)
 constexpr std::size_t kNodeSizeVr = 0x150;
+// BSFlattenedBoneTree, a NiNode: its bone count and entries follow the node; an entry holds the local and world
+// transforms, the parent's index, the bone's node (null once folded in) and its name.
+constexpr std::size_t kTreeEntries = 0x08;
+constexpr std::size_t kTreeEntrySize = 0x80;
+constexpr std::size_t kEntryWorld = 0x34;
+constexpr std::size_t kEntryParent = 0x68;
+constexpr std::size_t kEntryNode = 0x70;
+constexpr std::size_t kEntryName = 0x78;
+constexpr std::size_t kVtGetRtti = 2;
 // NiNode::AttachChild(child, firstAvailable) and bhkWorld::AddObject(object, a, b, c, d), as id 37640 calls them
 // (SE 0x5f25f0, VR 0x5fad30): VR's NiNode vtable has AttachChild one slot later.
 constexpr std::size_t kVtAttachChild = 0x1a8 / 8;
@@ -78,7 +87,6 @@ using SetEnabledFn = void (*)(void* object, bool enabled);
 using SetupFn = void (*)(void* object, std::uint32_t value, bool recurse);
 using MotionFn = void (*)(void* object, std::uint32_t motion, bool a, bool b, bool c);
 using RemoveFn = void (*)(void* object, bool recurse, bool force);
-using DisableFn = void (*)(void* object, bool disabled, bool recurse, bool force);
 using DemandFn = std::uint32_t (*)(const char* path, void** entry, const std::uint32_t* args);
 
 struct LimbEngine {
@@ -99,7 +107,6 @@ struct LimbEngine {
     SetupFn setup = nullptr;
     MotionFn motion = nullptr;
     RemoveFn remove = nullptr;
-    DisableFn disable = nullptr;
     DemandFn demand = nullptr;
 };
 
@@ -166,27 +173,33 @@ const char* NameOf(void* object) {
     return name ? name : "";
 }
 
-void* SkinOf(void* object) {
-    using AsGeometryFn = void* (*)(void*);
-    if (!VCall<AsGeometryFn>(object, kVtAsGeometry)(object)) return nullptr;
-    return At<void*>(object, IsVr() ? kSkinInstanceVr : kSkinInstance);
+// The skeleton's flattened bone tree at or under `node`, or null.
+void* FlattenedTree(void* node, int depth = 3) {
+    if (IsKind(node, "BSFlattenedBoneTree")) return node;
+    void* found = nullptr;
+    if (depth > 0) ForEachChild(node, [&](void* child) { if (!found) found = FlattenedTree(child, depth - 1); });
+    return found;
 }
 
-// BipedAnim::AttachToSkeleton for the piece: each bone of `geometry`'s skin goes to the
-// same-named node of `limb`; a bone outside the limb goes to `fold`, a node of scale 0 at
-// the limb's joint, so what the body keeps folds away on the piece.
-void Rebind(void* geometry, void* limb, void* fold) {
+// BipedAnim::AttachToSkeleton for the piece: each of `bones`, the bones of the shape `geometry` was cloned from (a clone
+// loses the folded ones), goes to the same-named node of `limb`; a bone the limb does not have gets a node of its name
+// where it is now, under its nearest bone the limb has.
+void Rebind(void* geometry, const std::vector<SkinBone>& bones, void* limb, const Transform& limbWorld) {
     void* skin = SkinOf(geometry);
-    void* data = skin ? At<void*>(skin, kSkinData) : nullptr;
-    if (!data) return;
-    void** bones = At<void**>(skin, kSkinBones);
-    void** worlds = At<void**>(skin, kSkinBoneWorlds);
-    const std::uint32_t count = At<std::uint32_t>(data, kSkinDataBoneCount);
-    for (std::uint32_t i = 0; bones && worlds && i < count; ++i) {
-        void* bone = bones[i] ? FindNode(limb, NameOf(bones[i])) : nullptr;
-        if (!bone) bone = fold;
-        bones[i] = bone;
-        worlds[i] = &At<float>(bone, kWorldTransform);
+    for (std::size_t i = 0; i < bones.size(); ++i) {
+        const SkinBone& from = bones[i];
+        if (!from.world) continue;
+        void* bone = FindNode(limb, from.name);
+        if (!bone && (bone = NewNode()) != nullptr) {
+            void* parent = !from.node && from.nearest ? FindNode(limb, NameOf(from.nearest)) : nullptr;
+            FixedString name(from.name);
+            g_limb.setName(bone, &name.ptr);
+            SetLocal(bone, LocalUnder(parent ? WorldOf(from.nearest) : limbWorld, *static_cast<const Transform*>(from.world)));
+            Attach(parent ? parent : limb, bone);
+        }
+        if (!bone) continue;
+        At<void**>(skin, kSkinBones)[i] = bone;
+        At<void**>(skin, kSkinBoneWorlds)[i] = &At<float>(bone, kWorldTransform);
     }
 }
 
@@ -198,32 +211,28 @@ void CollectSkins(void* actor, void* node, void* limb, std::vector<void*>* shape
     });
 }
 
-// The actor's skinned shapes that bind to `limb` (Actor::HideDismemberedLimb walks the 3D root's
-// children; Skyrim parents each worn model's shapes one node further down): each cloned, re-bound
-// to the piece, showing the limb's cap, and parented under `container` as the engine parents its
+// The actor's skinned shapes that bind to the limb (Actor::HideDismemberedLimb walks the 3D root's
+// children; Skyrim parents each worn model's shapes one node further down): each cloned, cut to the limb's
+// triangles or its cap, re-bound to the piece, and parented under `container` as the engine parents its
 // own (the replacement's parent): a skinned shape draws relative to its skin's root, the actor's.
-int CloneSkins(void* actor, void* root, void* limb, int type, void* piece, void* fold, void* container) {
-    g_limb.fillBones(actor, limb, false);
+int CloneSkins(void* actor, void* root, const LimbCut& limb, const std::vector<LimbCut>& gone, void* piece, void* container) {
+    g_limb.fillBones(actor, limb.node, false);
     std::vector<void*> shapes;
-    CollectSkins(actor, root, limb, &shapes);
+    CollectSkins(actor, root, limb.node, &shapes);
+    int kept = 0;
     for (void* shape : shapes) {
         void* copy = g_limb.clone(shape);
         if (!copy) continue;
-        Rebind(copy, piece, fold);
-        ShowLimbCap(copy, type);
+        if (IsCapShape(copy) ? !ShowLimbCap(copy, limb.type) : !KeepLimb(root, shape, copy, limb, gone)) {
+            HoldObject(copy);
+            ReleaseObject(copy);
+            continue;
+        }
+        Rebind(copy, BonesOf(SkinOf(shape)), piece, WorldOf(limb.node));
         Attach(container, copy);
+        ++kept;
     }
-    return static_cast<int>(shapes.size());
-}
-
-// Takes the body's own limb bodies out of the havok world, as Actor::DismemberLimb does
-// before the piece takes their place.
-void RemoveLimbBodies(void* limb) {
-    if (!At<void*>(limb, kCollisionObject)) return;
-    ForEachChild(limb, [](void* child) {
-        g_limb.remove(child, true, true);
-        g_limb.disable(child, true, true, true);
-    });
+    return kept;
 }
 
 // The piece's havok, the sequence the engine's own dismember (id 37640) runs on its cloned
@@ -268,14 +277,11 @@ void CollectCapShapes(void* node, std::vector<void*>* shapes) {
 
 // Whether every bone `shape`'s skin binds to has a same-named node under `root`.
 bool BindsUnder(void* shape, void* root) {
-    void* skin = SkinOf(shape);
-    void* data = skin ? At<void*>(skin, kSkinData) : nullptr;
-    void** bones = data ? At<void**>(skin, kSkinBones) : nullptr;
-    const std::uint32_t count = bones ? At<std::uint32_t>(data, kSkinDataBoneCount) : 0;
-    for (std::uint32_t i = 0; i < count; ++i) {
-        if (!bones[i] || !FindNode(root, NameOf(bones[i]))) return false;
+    const std::vector<SkinBone> bones = BonesOf(SkinOf(shape));
+    for (const SkinBone& bone : bones) {
+        if (!bone.node || !FindNode(root, bone.name)) return false;
     }
-    return bones != nullptr;
+    return !bones.empty();
 }
 
 template <class Fn>
@@ -285,6 +291,57 @@ bool Need(Fn* slot, const char* name, std::uint64_t id) {
 }
 
 }  // namespace
+
+bool IsKind(void* object, const char* name) {
+    struct Rtti { const char* name; };
+    const Rtti* rtti = VCall<const Rtti* (*)(void*)>(object, kVtGetRtti)(object);
+    return rtti && std::strcmp(rtti->name, name) == 0;
+}
+
+void* SkinOf(void* object) {
+    using AsGeometryFn = void* (*)(void*);
+    if (!VCall<AsGeometryFn>(object, kVtAsGeometry)(object)) return nullptr;
+    return At<void*>(object, IsVr() ? kSkinInstanceVr : kSkinInstance);
+}
+
+std::vector<SkinBone> BonesOf(void* skin) {
+    std::vector<SkinBone> out;
+    void* data = skin ? At<void*>(skin, kSkinData) : nullptr;
+    void** nodes = data ? At<void**>(skin, kSkinBones) : nullptr;
+    void** worlds = data ? At<void**>(skin, kSkinBoneWorlds) : nullptr;
+    if (!nodes || !worlds) return out;
+    out.resize(At<std::uint32_t>(data, kSkinDataBoneCount));
+    void* root = At<void*>(skin, kSkinRootParent);
+    void* tree = root ? FlattenedTree(root) : nullptr;
+    const std::size_t at = IsVr() ? kNodeSizeVr : kNodeSize;
+    char* entries = tree ? At<char*>(tree, at + kTreeEntries) : nullptr;
+    char* end = entries ? entries + At<std::uint32_t>(tree, at) * kTreeEntrySize : nullptr;
+    for (std::size_t i = 0; i < out.size(); ++i) {
+        SkinBone& bone = out[i];
+        bone.world = worlds[i];
+        if (nodes[i]) {
+            bone.node = bone.nearest = nodes[i];
+            bone.name = NameOf(nodes[i]);
+            continue;
+        }
+        char* entry = static_cast<char*>(worlds[i]) - kEntryWorld;
+        if (!entries || !worlds[i] || entry < entries || entry >= end) continue;
+        if (const char* name = At<const char*>(entry, kEntryName)) bone.name = name;
+        for (std::int16_t up; !bone.nearest; entry = entries + up * kTreeEntrySize) {
+            bone.nearest = At<void*>(entry, kEntryNode);
+            up = At<std::int16_t>(entry, kEntryParent);
+            if (up < 0) break;
+        }
+    }
+    return out;
+}
+
+// The bodies are not also disabled, as DismemberLimb does it: a load puts every joint of the ragdoll back, and one to
+// a body kept out of the world is a crash. See docs/commentary/asset_convert_falloutnv.md#a-cut-body-loads-again
+void RemoveLimbBodies(void* limb) {
+    if (!At<void*>(limb, kCollisionObject)) return;
+    ForEachChild(limb, [](void* child) { g_limb.remove(child, true, true); });
+}
 
 bool ResolveNodeUpdate() {
     return Need(&g_limb.update, "NiAVObject::Update", ids::kNiUpdate);
@@ -334,8 +391,7 @@ bool ResolveLimbDrop() {
         & Need(&e.setEnabled, "collision enable", ids::kCollisionEnable)
         & Need(&e.setup, "limb havok setup", ids::kLimbHavokSetup)
         & Need(&e.motion, "NiAVObject::SetMotionType", ids::kNodeSetMotionType)
-        & Need(&e.remove, "bhkWorld remove objects", ids::kHavokRemove)
-        & Need(&e.disable, "bhkWorld set disabled", ids::kHavokDisable);
+        & Need(&e.remove, "bhkWorld remove objects", ids::kHavokRemove);
     if (!g_ready) Log("sever: a limb-drop address is unresolved; severed limbs vanish instead of dropping");
     if (!ResolveModelLoad()) Log("sever: no model loader; capless bodies get no caps");
     return g_ready;
@@ -354,7 +410,7 @@ int AttachGoreCaps(void* root, const std::string& model) {
     for (void* shape : shapes) {
         void* copy = BindsUnder(shape, root) ? g_limb.clone(shape) : nullptr;
         if (!copy) continue;
-        Rebind(copy, root, root);
+        Rebind(copy, BonesOf(SkinOf(shape)), root, WorldOf(root));
         At<void*>(SkinOf(copy), kSkinRootParent) = root;
         Attach(container, copy);
         ++attached;
@@ -365,29 +421,25 @@ int AttachGoreCaps(void* root, const std::string& model) {
     return attached;
 }
 
-bool DropLimb(void* actor, void* root, void* limbNode, int type, const float* bodyCenter) {
-    if (!g_ready || !actor || !root || !limbNode) return false;
+void* DropLimb(void* actor, void* root, const LimbCut& limb, const std::vector<LimbCut>& gone, const float* bodyCenter) {
+    if (!g_ready || !actor || !root || !limb.node) return nullptr;
     void* container = NewNode();
-    void* piece = container ? g_limb.clone(limbNode) : nullptr;
-    void* fold = piece ? NewNode() : nullptr;
-    if (!fold) return false;
+    void* piece = container ? g_limb.clone(limb.node) : nullptr;
+    if (!piece) return nullptr;
     FixedString name(kDroppedLimbNode);
     g_limb.setName(container, &name.ptr);
     Attach(root, container);
     UpdateNode(container);
-    SetLocal(piece, LocalUnder(WorldOf(container), WorldOf(limbNode)));
-    At<float>(fold, kLocalScale) = 0.0f;
-    Attach(piece, fold);
+    SetLocal(piece, LocalUnder(WorldOf(container), WorldOf(limb.node)));
     if (void* weapon = FindNode(piece, "WEAPON")) SetNodeHidden(weapon, true);
-    const int skins = CloneSkins(actor, root, limbNode, type, piece, fold, container);
-    RemoveLimbBodies(limbNode);
+    const int skins = CloneSkins(actor, root, limb, gone, piece, container);
+    RemoveLimbBodies(limb.node);
     Attach(container, piece);
     UpdateNode(container);
     AddToWorld(actor, piece);
     Push(piece, bodyCenter);
-    SetNodeHidden(limbNode, true);
-    Log("sever: %s dropped as a piece with %d skinned shape(s)", NameOf(limbNode), skins);
-    return true;
+    Log("sever: %s dropped as a piece with %d skinned shape(s)", NameOf(limb.node), skins);
+    return piece;
 }
 
 bool IsDroppedLimb(void* node) {

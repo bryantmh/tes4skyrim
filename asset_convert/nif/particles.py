@@ -12,6 +12,7 @@ See: docs/commentary/asset_convert_nif.md#nif-particle-system-conversion
 
 from asset_convert.nif.nifcore import NifFormat
 
+from asset_convert.nif.nif_behavior_patches import set_texture_windows
 from asset_convert.nif.nif_flags import NIF_FLAGS
 from asset_convert.nif.shaders import (apply_fx_soft_effect,
                                        attach_tex_transform_ctrls,
@@ -316,7 +317,7 @@ def _own_psys_data(data):
 
 
 def _fresh_psys_data(node):
-    """Replace the particle data, keeping only the pool size and the fields of a strip or mesh system's own class.
+    """Replace the particle data, keeping the pool size, texture windows, rotation and its own class's fields.
 
     UV2=11 and UV2=83 disagree on the binary layout, so the block is rebuilt rather than converted. The engine runs
     the class's own code on it, so a plain NiPSysData there is read past its end.
@@ -328,6 +329,8 @@ def _fresh_psys_data(node):
     fresh.bs_max_vertices = max(node.data.num_vertices, _PSYS_MIN_POOL)
     fresh.has_vertices = True
     fresh.has_normals = False
+    fresh.has_rotation_angles = node.data.has_rotation_angles
+    set_texture_windows(fresh, [(w.x, w.y, w.z, w.w) for w in node.data.uv_quadrants])
     node.data = fresh
 
 
@@ -400,6 +403,14 @@ def _own_alpha_property(alpha_prop):
     return own
 
 
+def _largest_radius(node):
+    """The radius a particle of `node` grows to: its emitter's, times the peak of its scale curve."""
+    radius = max((m.initial_radius for m in node.modifiers if isinstance(m, NifFormat.NiPSysEmitter)), default=0.0)
+    peaks = [max(m.floats) for m in node.modifiers
+             if isinstance(m, NifFormat.BSPSysScaleModifier) and len(m.floats)]
+    return radius * max(peaks, default=1.0)
+
+
 def convert_particle_system(node, fix_textures):
     """Convert an Oblivion NiParticleSystem's properties for Skyrim.
 
@@ -407,6 +418,7 @@ def convert_particle_system(node, fix_textures):
     systems use a BSEffectShaderProperty in bs_properties. All modifiers are
     kept, rewritten into the Skyrim vocabulary.
     See: docs/commentary/asset_convert_nif.md#nif-particle-system-conversion
+    See: docs/commentary/asset_convert_shader.md#particle-fade-depth
     """
     psys_curve_hue = _color_curve_carries_hue(node)
     tex_transforms = collect_tex_transform_ctrls(node.properties)
@@ -430,7 +442,8 @@ def convert_particle_system(node, fix_textures):
 
     alpha_prop = _own_alpha_property(alpha_prop)
     node.bs_properties[1] = alpha_prop
-    apply_fx_soft_effect(shader, alpha_prop, psys_emissive)
+    if apply_fx_soft_effect(shader, alpha_prop, psys_emissive):
+        shader.soft_falloff_depth = min(shader.soft_falloff_depth, _largest_radius(node) or shader.soft_falloff_depth)
 
 
 def wrap_in_billboard(child, bb_mode):

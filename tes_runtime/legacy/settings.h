@@ -13,6 +13,9 @@ namespace tesruntime {
 // 1 while the player character is male (player_voice.cpp).
 int PlayerIsMale();
 
+// 1 while a converted Fallout game is installed (fallout_part.cpp).
+int FalloutInstalled();
+
 // One ini setting: its [section] and key, the value it has when unset, and
 // whether it is a key (a virtual-key code in the ini, a DirectInput scan code
 // in the MCM). With `unset`, that is asked for the unset value instead.
@@ -30,7 +33,7 @@ inline constexpr IniSetting kSheetHotkey{"CharacterSheet", "Hotkey", 'C', true};
 inline constexpr IniSetting kGunsReloadKey{"Guns", "ReloadKey", 0x05, true};  // VK_XBUTTON1
 inline constexpr IniSetting kGunsZoomKey{"Guns", "ZoomKey", 0x02, true};      // VK_RBUTTON
 inline constexpr IniSetting kGunsBashKey{"Guns", "BashKey", 'V', true};
-inline constexpr IniSetting kDismembermentEnabled{"Dismemberment", "Enabled", 0, false};
+inline constexpr IniSetting kDismembermentEnabled{"Dismemberment", "Enabled", 1, false, FalloutInstalled};
 inline constexpr IniSetting kDeferredMovement{"Stability", "DeferredMovement", 0, false};
 inline constexpr IniSetting kQuestMarkers{"QuestMarkers", "Enabled", 0, false};
 inline constexpr IniSetting kPlayerVoice{"PlayerVoice", "Enabled", 1, false, PlayerIsMale};

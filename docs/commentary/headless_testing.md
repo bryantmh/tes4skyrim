@@ -1654,6 +1654,22 @@ off and deletes itself; its `FF` id then went to the next form made, the Script 
 (`SkyrimSE+0x33fb4c`, 1.6.1170). A player cannot do this. The bridge now refuses a `ref` whose form is not a
 reference and says which type holds the id.
 
+## <a id="sever-range"></a>The sever range: any limb off any actor
+
+`python -m tools.live.sever_range --instance N --weapon 05004326 --out temp/<task>/x --cut 0502F6D3:7 000C3CA0:3`
+kills an actor and hits the named Fallout part (sidecar `type`) through the runtime's own hook on `Actor::ApplyHit`
+until the part comes off, then photographs the wound. A weapon whose On Hit is 1 (`004326`) severs, 2 (`004328`)
+explodes. Dismemberment is on by default with a Fallout plugin loaded. The original for the same limb: `KillActor <killer> <part type>` on a
+[headless New Vegas](headless_fallout.md) always explodes an explodable part and severs any other;
+`python -m tools.live.sever_original -i N --out temp/<task>/fnv --cut 0002F6D3:7` photographs it from the same views.
+
+- `--cell TestJoshWeapons` is a room both games have, so the two sheets show the same floor and light.
+- An instance runs with decals off. `python -m tools.live.sever_range --instance N --decals` turns them on in its
+  `SkyrimPrefs.ini`; the game reads that only at startup, so do it before `creature_sweep start`.
+- The game runs about 21 times too fast, so a blood spray (0.7 s) is over in 35 ms. `--burst` freezes the world at the
+  cut and photographs one step after another. In a frozen world the cut body itself fades for a step or two (its bounds
+  are not refreshed); a running world never shows that.
+
 ## <a id="lineup"></a>People side by side
 
 `python -m tools.live.lineup --instance N --plugin X.esm --out temp/<task>/faces --view face body back <EditorID>...`

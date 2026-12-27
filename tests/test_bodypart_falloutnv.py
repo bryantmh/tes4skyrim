@@ -14,6 +14,7 @@ from tes5_import.record_types.bodypart_falloutnv import (
     BPND_EXPLODABLE, BPND_SEVERABLE, DEFAULT_BODY_PART_DATA, bptd_sidecar, chance_settings,
     debris_models, debris_sidecar, limb_models, limb_static, weapon_hits,
     write_body_part_aliases, write_sidecar)
+from tes5_import.record_types.impact_falloutnv import SPLATTER_MATERIALS, gore_sprays
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BPTD_TXT = os.path.join(REPO, 'export', 'FalloutNV.esm', 'BPTD.txt')
@@ -160,10 +161,12 @@ class TestEffects:
         assert part['sever_effects']['explosion'] == '' and part['sever_effects']['debris'] == ''
 
     def test_cap_bodies_are_the_playable_races_body_models(self, tmp_path):
-        """The first playable race's body part 0 (the key's last value, after the face's) names the cap bodies."""
-        races = [{'DATA.Flags': '0', 'MalePart[0].Model': ['h.nif', 'other.nif']},
-                 {'DATA.Flags': '1', 'MalePart[0].Model': [r'Characters\Head\HeadHuman.NIF', r'characters\_Male\UpperBody.nif'],
-                  'FemalePart[0].Model': [r'Characters\Head\HeadFemale.NIF', r'Characters\_Male\FemaleUpperBody.NIF']}]
+        """The first playable race's body part 0, never its face part 0, names the cap bodies."""
+        races = [{'DATA.Flags': '0', 'MaleBody[0].Model': 'other.nif'},
+                 {'DATA.Flags': '1', 'MalePart[0].Model': r'Characters\Head\HeadHuman.NIF',
+                  'MaleBody[0].Model': r'characters\_Male\UpperBody.nif',
+                  'FemalePart[0].Model': r'Characters\Head\HeadFemale.NIF',
+                  'FemaleBody[0].Model': r'Characters\_Male\FemaleUpperBody.NIF'}]
         with open(write_sidecar([], str(tmp_path), 'FalloutNV.esm', races=races), encoding='utf-8') as f:
             caps = json.load(f)['cap_bodies']
         assert caps['male'].lower().endswith(r'characters\_male\upperbody.nif')
@@ -251,3 +254,36 @@ class TestCreatureBodyParts:
         data = __import__('json').loads(side.read_text())
         assert data['aliases'] == [{'local': 0x123, 'file': 'FalloutNV.esm', 'of_local': 0x456,
                                     'of_file': 'Update.esm'}]
+
+
+def _blood(**fields):
+    """An IPCT that sprays and leaves a decal."""
+    return {'FormID': '00000801', 'EditorID': 'Blood', 'Model.MODL': r'Gore\Spray.NIF', 'DATA': '00' * 24,
+            'DODT': '00' * 36, 'DNAM': '00000802', **fields}
+
+
+def _sprays(impact):
+    """(the sprays of the set body parts name, the writer) for one impact two sets share."""
+    writer = _Writer()
+    sets = [{'FormID': form, 'EditorID': 'Set', 'DATA.Organic': '00000801'} for form in ('00000900', '00000901')]
+    return gore_sprays({'IPCT': [impact], 'IPDS': sets}, {0x900}, writer, lambda fid: fid), writer
+
+
+class TestGoreSprays:
+    def test_only_sets_a_body_part_names_get_a_splatter(self):
+        """The decal lands on every surface Skyrim has a material for; the other set mints nothing."""
+        sprays, writer = _sprays(_blood())
+        assert list(sprays) == [0x900] and sprays[0x900]['model'].lower().endswith(r'gore\spray.nif')
+        assert [sig for sig, _ in writer.added] == ['IPCT', 'IPDS']
+        assert writer.added[1][1].count(b'PNAM') == len(SPLATTER_MATERIALS)
+
+    def test_a_splatter_lies_flat_on_what_it_hits(self):
+        """The impact's own orientation (2: off the projectile) would stretch it along the throw."""
+        _, writer = _sprays(_blood(DATA='9A99193E02000000' + '00007041' + '00' * 12))
+        ipct = writer.added[0][1]
+        assert ipct[ipct.index(b'DATA') + 6:][:12] == bytes.fromhex('9A99193E0000000000007041')
+
+    def test_an_impact_without_a_decal_only_sprays(self):
+        """Robot sparks leave nothing on the floor."""
+        sprays, writer = _sprays(_blood(DNAM='00000000'))
+        assert sprays[0x900]['splatter'] == 0 and not writer.added

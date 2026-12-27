@@ -55,7 +55,7 @@ load and again whenever the MCM writes one, on the Papyrus thread:
 | `CharacterSheet.SkillCap` | the cap, still only while the windows and the tick run |
 | `CharacterSheet.Hotkey` | the key the tick polls and the perks button's key cap (next time it shows) |
 | `Guns.ReloadKey`, `Guns.ZoomKey`, `Guns.BashKey` | the keys the key thread polls |
-| `Dismemberment.Enabled` | the hooks install either way; off, nothing severs and a 3D load re-severs nothing; back on, loaded actors get their severed parts back ([dismemberment](asset_convert_falloutnv.md#setting)) |
+| `Dismemberment.Enabled` | with no value in the ini, on when a converted Fallout game is installed; the hooks install either way; off, nothing severs and a 3D load re-severs nothing; back on, loaded actors get their severed parts back ([dismemberment](asset_convert_falloutnv.md#setting)) |
 | `Condition.Enabled`, `Condition.SkyrimWeapons` | read by every hook; off, no weapon or armor wears, every damage, rating and price is the engine's, and the smiths' Repair topics go away. Conditions already worn are kept ([weapon and armor condition](tes_runtime_condition.md)) |
 | `Condition.RepairKey` | the key polled while the inventory is open |
 | `QuestMarkers.Enabled` | written into every loaded `TES4QuestMarkers` global, which the markers are gated on ([quest markers](tes_runtime_quest_markers.md)) |

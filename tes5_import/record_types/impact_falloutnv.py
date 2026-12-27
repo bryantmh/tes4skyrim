@@ -23,6 +23,9 @@ from .reference_falloutnv import convertible
 
 #: IPCT DATA flag bit 0: the impact places no decal.
 _NO_DECAL_DATA = 0x01
+
+#: IPCT DATA's effect orientation (its second field) for an effect laid along the surface's normal.
+_SURFACE_NORMAL = '00000000'
 #: DODT decal data size, identical in both games.
 _DODT_SIZE = 36
 #: Skyrim MATT FormIDs per FNV IPDS slot name, the vanilla material each names first.
@@ -39,6 +42,17 @@ IMPACT_SLOT_MATERIALS = (
     ('HollowMetal', (0x12F3B,)),
     ('OrganicBug', (0x10D5CC,)),
     ('OrganicGlow', (0xD309F,)),
+)
+
+#: The materials Skyrim's own blood lands on: BloodSprayImpactSetRed (0001F82A).
+SPLATTER_MATERIALS = (
+    0x12F34, 0x12F35, 0x12F36, 0x12F37, 0x12F38, 0x12F39, 0x12F3A, 0x12F3B, 0x12F3C, 0x12F3D, 0x12F3E,
+    0x12F3F, 0x12F40, 0x12F41, 0x12F42, 0x12F43, 0x12F44, 0x12F45, 0x12F46, 0x12F47, 0x12F48, 0x1686A,
+    0x1686B, 0x16978, 0x16979, 0x18401, 0x1A353, 0x1C151, 0x1EFF7, 0x21340, 0x28E99, 0x2EE2C, 0x2EE2D,
+    0x2FD39, 0x363B0, 0x388FB, 0x388FC, 0x43DCC, 0x4D2B3, 0x50AFA, 0x50DBE, 0x5178C, 0x52798, 0x52ED0,
+    0x5A28F, 0x5ADD4, 0x5CF14, 0x624AE, 0x624B4, 0x70343, 0x77251, 0x774B6, 0x774C0, 0x774C1, 0x774C2,
+    0x84782, 0x876B5, 0x876B8, 0x9150B, 0x9644C, 0x97786, 0xAF63D, 0xC1AD7, 0xC6FB1, 0xC8244, 0xD309F,
+    0xD6C11, 0xD9B1E, 0xE64A6, 0xE64A9, 0xE7527, 0xE7530, 0xE7714,
 )
 
 
@@ -58,10 +72,9 @@ def flatten_blast_areas(by_type: dict) -> int:
     return flat
 
 
-def convert_IPCT(rec: dict, writer=None) -> bytes:
-    """A FNV IPCT as a TES5 IPCT: model, DATA with result Default, the decal
-    (DODT + TXST) when both are authored, else No Decal Data, and both
-    sounds as SNDRs."""
+def convert_IPCT(rec: dict, writer=None, own_id: int = 0) -> bytes:
+    """A FNV IPCT as a TES5 IPCT (`own_id` instead of its id if given): model, DATA with result
+    Default, the decal (DODT + TXST) when both are authored, else No Decal Data, and both sounds as SNDRs."""
     subs = pack_string_subrecord('EDID', get_str(rec, 'EditorID'))
     model = get_str(rec, 'Model.MODL')
     if model:
@@ -81,7 +94,7 @@ def convert_IPCT(rec: dict, writer=None) -> bytes:
         fid = sndr_of(writer, get_formid(rec, sig))
         if fid:
             subs += pack_formid_subrecord(sig, fid)
-    return pack_record('IPCT', get_formid(rec, 'FormID'),
+    return pack_record('IPCT', own_id or get_formid(rec, 'FormID'),
                        get_int(rec, 'RecordFlags'), subs)
 
 
@@ -158,3 +171,46 @@ def convert_IPDS(rec: dict, writer=None) -> bytes:
                 subs += pack_subrecord('PNAM', struct.pack('<II', matt, ipct))
     return pack_record('IPDS', get_formid(rec, 'FormID'),
                        get_int(rec, 'RecordFlags'), subs)
+
+
+def gore_sprays(by_type: dict, sets: set, writer, form_ref) -> dict:
+    """{IPDS ref: {model, splatter}} of the impact sets FO3/FNV body parts bleed by, for LegacyRuntime.
+
+    FO3 spawns the impact's model at the wound and throws its decal at whatever the spray reaches; Skyrim plays a
+    set only on the materials it lists, so each decal gets an IPCT and an IPDS of its own for every surface.
+    See: docs/commentary/asset_convert_falloutnv.md#what-a-cut-leaves-behind
+    """
+    impacts = {get_formid(rec, 'FormID'): rec for rec in by_type.get('IPCT', [])}
+    out = {}
+    for rec in by_type.get('IPDS', []):
+        fid = get_formid(rec, 'FormID')
+        slots = (get_formid(rec, f'DATA.{slot}') for slot, _ in IMPACT_SLOT_MATERIALS)
+        impact = next((impacts[slot] for slot in slots if slot in impacts), None)
+        if fid not in sets or impact is None:
+            continue
+        model = get_str(impact, 'Model.MODL')
+        out[form_ref(fid)] = {'model': prefix_path(model) if model else '',
+                              'splatter': form_ref(_splatter_set(impact, fid, writer))}
+    return out
+
+
+def _splatter_set(impact: dict, fid: int, writer) -> int:
+    """Mint the decal of `impact` alone, flat on every surface, for the set `fid`; the new IPDS, 0 without a decal.
+
+    BGSDecalEmitter::Update lays each decal along the surface's normal, whatever orientation the impact has.
+    See: docs/commentary/asset_convert_falloutnv.md#what-a-cut-leaves-behind
+    """
+    if not (get_formid(impact, 'DNAM') and convertible(impact.get('DNAM')) and get_hex_bytes(impact, 'DODT')):
+        return 0
+    name = get_str(impact, 'EditorID')
+    decal, decals = (writer.derive_formid(kind, f'{fid & 0xFFFFFF:06X}') for kind in ('GORE_SPLAT', 'GORE_SPLATS'))
+    alone = {key: value for key, value in impact.items() if key not in ('Model.MODL', 'SNAM', 'NAM1')}
+    alone['EditorID'] = f'TES4Splat{name}'
+    data = get_str(impact, 'DATA').ljust(16, '0')
+    alone['DATA'] = data[:8] + _SURFACE_NORMAL + data[16:]
+    writer.add_record('IPCT', convert_IPCT(alone, writer, decal))
+    subs = pack_string_subrecord('EDID', f'TES4Splats{name}')
+    for material in SPLATTER_MATERIALS:
+        subs += pack_subrecord('PNAM', struct.pack('<II', material, decal))
+    writer.add_record('IPDS', pack_record('IPDS', decals, 0, subs))
+    return decals

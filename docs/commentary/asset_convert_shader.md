@@ -195,6 +195,16 @@ every billboard shows its own quad edge. `alpha_prop` is always set by the time
 the particle path calls this (defaulted to additive), so blended systems all
 qualify.
 
+<a id="particle-fade-depth"></a>**A particle fades over at most its own largest radius**
+(emitter radius x the scale curve's peak), and never over more than 100. The fade
+hides the line where the picture cuts into a surface, and that happens only within
+the particle's own radius; a deeper fade erases small particles near anything
+solid. At a flat 100 the 1.4-unit drops of a severed limb's spray never showed
+beside the body or the floor (2026-12-26, seen in game with only that flag
+toggled). Vanilla agrees: of 1,175 particle systems, none with a radius under 50
+fades over 100 units, 239 of 288 under radius 3 do not fade at all, and 22 of 759
+fading systems use 100, all of radius 50 or more.
+
 **The test uses the AUTHORED emissive, never the shader's final value.** The
 shader ends up white in three different situations and only one of them is a
 flame: authored full white (**109** systems), a fallback because the source

@@ -150,6 +150,7 @@ Designed, NOT yet built. Opens with `Status: PLAN`. Becomes commentary when buil
 | Doc | Covers |
 |---|---|
 | [character_sheet.md](plans/character_sheet.md) | Character sheet in TESRuntime: attributes, legacy skills, Nehrim leveling takeover; converter bugs found on the way |
+| [crippled_limbs.md](plans/crippled_limbs.md) | Crippled limbs for every game: Skyrim's own limb values as the store, penalties, healing, status screen |
 | [e2e_blast_radius_and_proof.md](plans/e2e_blast_radius_and_proof.md) | Map each change to the E2E cases it reaches (tool + gate); proof as a real in-game check |
 | [fallout_skill_experience.md](plans/fallout_skill_experience.md) | Guns/Explosives/Science experience from Fallout's own experience awards instead of borrowed Skyrim rates (on hold) |
 | [fnv_gun_parity.md](plans/fnv_gun_parity.md) | What converted FO3/FNV guns still do differently: critical data, pairs, combat styles, NPC bursts |

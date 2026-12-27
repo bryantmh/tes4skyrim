@@ -215,7 +215,6 @@ kRigidBodyReset
 kCollisionEnable
 kLimbHavokSetup
 kHavokRemove
-kHavokDisable
 # The model loader that borrowed gore caps (a capless body's) load their body mesh through.
 kModelDemand
 
@@ -242,3 +241,4 @@ kSetFiringNode
 kDebrisCtor
 kActorCollisionFilter
 kLoadTexture
+kSpawnParticle

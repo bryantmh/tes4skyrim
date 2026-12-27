@@ -21,8 +21,6 @@ Later Issues:
 
 	7 - OBSE load-time scripting: convert GetGameLoaded (now always 0), RunBatchScript (now dropped) and a real FileExists (now always 1), and ship the INIs a script runs as loose files; this makes Better Cities' INI open cities on load (hand-flipping OBCSkingradToggle from an interior already works) and sets Morroblivion's mwFnInitialize defaults, but wakes 8 Morroblivion and 2 Nehrim on-load blocks, so rerun both games' cases
 
-	8 - Dismemberment (off by default): a severed head flies 330 to 690 units instead of dropping in place, because it starts inside the neck's own collision body and havok pushes them apart. New Vegas ends the sever with bhkRagdollPenetrationUtil::Initialize; Skyrim has the class (docs/commentary/asset_convert_falloutnv.md, step 5 of the sever)
-
 	9 - Fallout guns: critical hit data (CRDT) and VATS are not converted (what else still differs: docs/plans/fnv_gun_parity.md)
 
 Minor Issues:

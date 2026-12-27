@@ -49,7 +49,8 @@ fired properly. It does nothing in other games.
 a crippled limb, on humans and Fallout creatures alike. As in New Vegas, a severed
 limb drops where it was with its clothing and a bloody end, the body shows a stump,
 and explosions (a Fat Man nuke, grenades) take off the limbs nearest the blast.
-Bodies with no stumps of their own (Skyrim's, Oblivion's) borrow New Vegas's. Off by default; turn it on with `Enabled=1` under
+Blood sprays from both ends and lands on what is around; robots spark. Bodies with no stumps of their
+own (Skyrim's, Oblivion's) borrow New Vegas's, fitted to the body and what it wears. On by default with a Fallout game installed; turn it off with `Enabled=0` under
 `[Dismemberment]` in `LegacyRuntime.ini`.
 
 ---
@@ -76,11 +77,12 @@ Bodies with no stumps of their own (Skyrim's, Oblivion's) borrow New Vegas's. Of
 - **Limb severing** (`../legacy/sever.cpp`, effects in `../legacy/sever_effects.cpp`):
   New Vegas's hit path on every hit, alive or dead: the struck part's limb condition, the
   part's damage multiplier on ranged hits, and after a hit that leaves the body dead the
-  `CheckDismemberOrExplode` roll on a crippled limb (corpses included); the part comes off by
-  FO3 partitions or by folding its bone, with the limb, debris, explosion and impact set.
+  `CheckDismemberOrExplode` roll on a crippled limb (corpses included); the limb's triangles
+  come off every worn shape (`../legacy/sever_mesh.cpp`: by the FO3 section authored on them, else by the plane of the
+  stump's cap), with the limb, debris, explosion, blood spray and stains.
   A sever clones the actor's own limb and its skinned shapes as a havok piece in place
   (`../legacy/sever_limb.cpp`); a body without caps borrows the sidecar's `cap_bodies`
-  (`BSModelDB::Demand`). Explosions strike the two parts nearest the blast. Creatures resolve through the sidecar's `aliases`. Cuts and limb conditions persist in
+  (`BSModelDB::Demand`), stretched to its own outline. Explosions strike the two parts nearest the blast. Creatures resolve through the sidecar's `aliases`. Cuts and limb conditions persist in
   the co-save (records `SEVR`, `SEVL`). `[Dismemberment] Enabled`.
   [asset_convert_falloutnv.md](../../docs/commentary/asset_convert_falloutnv.md#dismemberment)
 

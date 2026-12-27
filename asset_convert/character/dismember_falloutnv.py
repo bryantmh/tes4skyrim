@@ -9,6 +9,9 @@ bit keeps them off and the geometry prep carries it through.
 See: docs/commentary/asset_convert_falloutnv.md#dismemberment-gore-caps
 """
 
+from collections import Counter
+from itertools import groupby
+
 from asset_convert.nif.nifcore import NifFormat
 
 from asset_convert.character.skyrim_overrides import SBP_34_FOREARMS
@@ -17,6 +20,9 @@ from asset_convert.nif.nif_flags import NIF_FLAG_HIDDEN
 
 #: BSDismemberBodyPartType values FO3/FNV hide until that limb is severed.
 _CAP_RANGE = range(100, 1000)
+
+#: The extra data LegacyRuntime reads a shape's authored body sections from (sever_mesh.h, kSectionsName).
+SECTIONS_NAME = b'TESSections'
 
 #: Shape-name prefixes of the cut sleeve FO3/FNV show under a Pip-Boy and the full sleeve it shows without one.
 _PIPBOY_ON, _PIPBOY_OFF = b'pipboyon', b'pipboyoff'
@@ -106,3 +112,66 @@ def hide_dismember_caps(data) -> int:
                 block.flags = int(block.flags) | NIF_FLAG_HIDDEN
                 hidden += 1
     return hidden
+
+
+def authored_sections(data) -> dict:
+    """{id of a FO3/FNV dismember skin: (the skin, {its triangle's points: body section})}, gore caps left out.
+
+    Taken before the rebuild gives every partition one Skyrim slot; `write_sections` puts it back on the shape.
+    See: docs/commentary/asset_convert_falloutnv.md#cutting-the-mesh
+    """
+    found = {}
+    if not is_fallout_source():
+        return found
+    for root in filter(None, data.roots):
+        for block in root.tree():
+            skin = getattr(block, 'skin_instance', None)
+            if (isinstance(skin, NifFormat.BSDismemberSkinInstance) and skin.skin_partition is not None
+                    and not is_cap_skin(skin)):
+                triangles, sections = skin.get_dismember_partitions()
+                found[id(skin)] = (skin, {frozenset(t): int(s) for t, s in zip(triangles, sections)})
+    return found
+
+
+def write_sections(data, found: dict) -> int:
+    """Put the sections `authored_sections` took on each shape that still has its skin; the shapes written.
+
+    Runs of `section << 16 | triangles` in the order the finished partitions list the triangles.
+    See: docs/commentary/asset_convert_falloutnv.md#cutting-the-mesh
+    """
+    written = 0
+    for root in filter(None, data.roots):
+        for block in list(root.tree()) if found else ():
+            _, sections = found.get(id(getattr(block, 'skin_instance', None)), (None, None))
+            order = sections and _section_order(block.skin_instance.skin_partition, sections)
+            if not order:
+                continue
+            runs = [section << 16 | len(list(run)) for section, run in groupby(order)]
+            extra = NifFormat.NiIntegersExtraData()
+            extra.name = SECTIONS_NAME
+            extra.num_integers = len(runs)
+            extra.data.update_size()
+            for i, run in enumerate(runs):
+                extra.data[i] = run
+            block.add_extra_data(extra)
+            written += 1
+    return written
+
+
+def _section_order(partition, sections: dict) -> list:
+    """The section of each triangle of `partition` in turn; a triangle the source lacks takes its points' commonest."""
+    of_point = {}
+    for points, section in sections.items():
+        for point in points:
+            of_point.setdefault(point, Counter())[section] += 1
+    order = []
+    for part in partition.skin_partition_blocks if partition is not None else ():
+        for triangle in part.get_mapped_triangles():
+            section = sections.get(frozenset(triangle))
+            if section is None:
+                votes = sum((of_point.get(point, Counter()) for point in triangle), Counter())
+                if not votes:
+                    return []
+                section = votes.most_common(1)[0][0]
+            order.append(section)
+    return order

@@ -289,7 +289,6 @@ constexpr std::uint64_t kRigidBodyReset = 78105;
 constexpr std::uint64_t kCollisionEnable = 78383;
 constexpr std::uint64_t kLimbHavokSetup = 78000;
 constexpr std::uint64_t kHavokRemove = 77864;
-constexpr std::uint64_t kHavokDisable = 77878;
 // BSModelDB::Demand(path, entry**, args) (0xe03c00): loads "meshes\<path>" into the model database;
 // 0 on success, the entry's NiNode at +0x28. Borrowed gore caps (sever_limb.cpp).
 constexpr std::uint64_t kModelDemand = 75781;
@@ -320,6 +319,7 @@ constexpr std::uint64_t kApplyHavokImpulse = 56147;
 //                    bool useNodeLocalRotation)
 constexpr std::uint64_t kSetScale = 56240;
 constexpr std::uint64_t kPlayImpactEffect = 56208;
+constexpr std::uint64_t kSpawnParticle = 30071;
 // float ObjectReference.GetMass(VM*, stack, TESObjectREFR* self) (0xa2d290): the 3D's havok mass.
 constexpr std::uint64_t kGetMass = 56176;
 

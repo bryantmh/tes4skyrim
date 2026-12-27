@@ -67,6 +67,13 @@ def bptd_parts(rec: dict) -> list:
     return out
 
 
+def impact_sets(records: list) -> set:
+    """The converted FormIDs of every impact set the parts of these BPTDs bleed by."""
+    raw = {struct.unpack_from('<I', p['BPND'], layout[4])[0] for rec in records for p in bptd_parts(rec)
+           for layout in (_SEVER_EFFECTS, _EXPLODE_EFFECTS)}
+    return {remap_formid(fid) for fid in raw if fid}
+
+
 def record_formid(rec: dict, key: str = 'FormID') -> int:
     """A BPTD FormID field converted: Skyrim's own 0x1D for DefaultBodyPartData, 0 when absent."""
     raw_fid = int(rec.get(key, '0'), 16)
@@ -117,18 +124,19 @@ def form_ref(fid: int, plugin_name: str, masters=()) -> str:
 
 
 def _effects(b: bytes, layout: tuple, plugin_name: str, masters) -> dict:
-    """One gore effect set of a BPND: explosion, debris (count, scale) and impact data set refs.
+    """One gore effect set of a BPND: explosion, debris (count, scale) and impact data set refs, decal count.
 
-    `layout` is the (explosion, debris, count offset and format, scale, impact) offsets.
+    `layout` is the (explosion, debris, count offset and format, scale, impact, decal count) offsets.
     """
-    expl, debris, (count_at, count_fmt), scale, impact = layout
+    expl, debris, (count_at, count_fmt), scale, impact, decals = layout
 
     def ref(at: int) -> str:
         raw = struct.unpack_from('<I', b, at)[0]
         return form_ref(remap_formid(raw), plugin_name, masters) if raw else ''
     return {'explosion': ref(expl), 'debris': ref(debris),
             'debris_count': struct.unpack_from(count_fmt, b, count_at)[0],
-            'debris_scale': struct.unpack_from('<f', b, scale)[0], 'impact': ref(impact)}
+            'debris_scale': struct.unpack_from('<f', b, scale)[0], 'impact': ref(impact),
+            'decals': b[decals]}
 
 
 #: The GMSTs CombatFormulas::CheckDismemberOrExplode rolls against -> their sidecar keys.
@@ -136,8 +144,8 @@ _CHANCE_SETTINGS = {'iCombatDismemberPartChance': 'dismember_chance',
                     'iCombatExplodePartChance': 'explode_chance'}
 
 #: BPND offsets of the explodable and the severable effect sets (wbBodyPartData, FNV and FO3).
-_EXPLODE_EFFECTS = (16, 12, (10, '<H'), 24, 72)
-_SEVER_EFFECTS = (36, 32, (28, '<i'), 40, 68)
+_EXPLODE_EFFECTS = (16, 12, (10, '<H'), 24, 72, 77)
+_SEVER_EFFECTS = (36, 32, (28, '<i'), 40, 68, 76)
 
 
 def bptd_sidecar(rec: dict, plugin_name: str, limb_forms: dict, masters=()) -> dict:
@@ -235,8 +243,8 @@ def chance_settings(gmsts: list) -> dict:
 
 def write_sidecar(records: list, plugin_out_dir: str, plugin_name: str,
                   limb_forms: dict = None, weapons: list = (), debris: list = (), masters=(),
-                  gmsts: list = (), races: list = ()) -> str:
-    """Write every BPTD's gore data, DEBR model, WEAP On Hit and cap bodies for the SKSE plugin; the file path.
+                  gmsts: list = (), races: list = (), impacts: dict = None) -> str:
+    """Write every BPTD's gore data, DEBR model, blood spray, WEAP On Hit and cap bodies for the SKSE plugin; the path.
 
     Records carry their plugin-local FormID and owning file; the plugin
     resolves them through the engine's own load order at DataLoaded.
@@ -249,7 +257,7 @@ def write_sidecar(records: list, plugin_out_dir: str, plugin_name: str,
             'bodyparts': {s['formid']: s for s in side},
             'weapons': weapon_hits(weapons, plugin_name),
             'debris': debris_sidecar(debris, limb_forms or {}, plugin_name, masters),
-            'settings': chance_settings(gmsts), 'aliases': [],
+            'impacts': impacts or {}, 'settings': chance_settings(gmsts), 'aliases': [],
             'cap_bodies': dict(zip(('male', 'female'), (m and prefix_path(m) for m in cap_bodies(races))))}
     with open(path, 'w', encoding='utf-8') as f:
         json.dump(data, f, indent=1)
@@ -291,14 +299,15 @@ def write_body_part_aliases(output_path: str, sources: dict, masters) -> int:
 def write_falloutnv_sidecars(by_type: dict, writer, output_path: str, export_dir: str = '') -> None:
     """FO3/FNV limb and gun data the TES5 records cannot hold, for FalloutRuntime.
 
-    Mints one MSTT per gore model so a severed limb has something to place. The gun and
-    armor writers import late: equipment_falloutnv imports this module, equipment imports it.
+    Mints one MSTT per gore model so a severed limb has something to place. The impact, gun and
+    armor writers import late: each reaches this module through its own imports.
     See: docs/commentary/asset_convert_falloutnv.md#dismemberment
     """
     out_dir = os.path.dirname(output_path)
     plugin = os.path.basename(output_path)
     if not is_fallout_source():
         return
+    from .impact_falloutnv import gore_sprays
     bptd, weapons, debris = (by_type.get(t, []) for t in ('BPTD', 'WEAP', 'DEBR'))
     if bptd or weapons or debris:
         limb_forms = {}
@@ -306,8 +315,9 @@ def write_falloutnv_sidecars(by_type: dict, writer, output_path: str, export_dir
             fid, rec_bytes = limb_static(writer, model)
             writer.add_record('MSTT', rec_bytes)
             limb_forms[model] = fid
+        sprays = gore_sprays(by_type, impact_sets(bptd), writer, lambda fid: form_ref(fid, plugin, writer.masters))
         side = write_sidecar(bptd, out_dir, plugin, limb_forms, weapons, debris, writer.masters,
-                             by_type.get('GMST', []), by_type.get('RACE', []))
+                             by_type.get('GMST', []), by_type.get('RACE', []), sprays)
         print(f"  Body part sidecar: {len(bptd)} records, {len(weapons)} weapons, {len(debris)} debris, "
               f"{len(limb_forms)} limb and debris statics -> {os.path.relpath(side, out_dir)}")
     from .equipment import unclaimed_addon_slots

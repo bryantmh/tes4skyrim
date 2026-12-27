@@ -39,6 +39,7 @@ constexpr IdRva kBuild1597[] = {
     {27284, 0x3e5250},  // kWeaponSkillValue
     {29888, 0x4447a0},  // kConditionIsTrue
     {30026, 0x447b90},  // kDebrisCtor
+    {30071, 0x44b9a0},  // kSpawnParticle
     {34202, 0x544ea0},  // kPerformDefaultAction
     {35182, 0x56b600},  // kAddEventSink
     {37147, 0x5ccb20},  // kActionIdle
@@ -114,7 +115,6 @@ constexpr IdRva kBuild1597[] = {
     {77866, 0xda81e0},  // kNodeSetMotionType
     {77867, 0xda8280},  // kNodeHavokFlag
     {77875, 0xda8780},  // kNodeHavokEnable
-    {77878, 0xda8960},  // kHavokDisable
     {78000, 0xdae420},  // kLimbHavokSetup
     {78105, 0xdb4da0},  // kRigidBodyReset
     {78383, 0xdc5ee0},  // kCollisionEnable
@@ -183,6 +183,7 @@ constexpr IdRva kBuildVR[] = {
     {27284, 0x3f4da0},  // kWeaponSkillValue
     {29888, 0x4542f0},  // kConditionIsTrue
     {30026, 0x4576e0},  // kDebrisCtor
+    {30071, 0x45b4f0},  // kSpawnParticle
     {34202, 0x548f70},  // kPerformDefaultAction
     {35182, 0x571c00},  // kAddEventSink
     {37147, 0x5d5120},  // kActionIdle
@@ -258,7 +259,6 @@ constexpr IdRva kBuildVR[] = {
     {77866, 0xdfd160},  // kNodeSetMotionType
     {77867, 0xdfd200},  // kNodeHavokFlag
     {77875, 0xdfd700},  // kNodeHavokEnable
-    {77878, 0xdfd8e0},  // kHavokDisable
     {78000, 0xe033a0},  // kLimbHavokSetup
     {78105, 0xe09d20},  // kRigidBodyReset
     {78383, 0xe1ae70},  // kCollisionEnable

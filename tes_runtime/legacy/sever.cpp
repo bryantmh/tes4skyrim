@@ -26,6 +26,7 @@
 #include "settings.h"
 #include "sever_effects.h"
 #include "sever_limb.h"
+#include "sever_mesh.h"
 
 namespace tesruntime {
 
@@ -50,13 +51,12 @@ struct SkinLayout {
 constexpr SkinLayout kSkin{0x130, 0x88, 0x90, 0x98};
 constexpr SkinLayout kSkinVr{0x170, 0x68, 0x70, 0x78};
 
-// NiAVObject::local (NiTransform at +0x48) scale, +0x30 into it.
-constexpr std::size_t kLocalScale = 0x78;
-
 // FO3 partition numbering (wbBodyLocationEnum): sections 0-14, limb caps
 // 100+type, torso caps 200+type, adjoining torso sections 1000*type.
 constexpr int kLimbCapBase   = 100;
 constexpr int kTorsoCapBase  = 200;
+constexpr int kJoiningBase   = 1000;
+constexpr int kPartTypes     = 15;
 
 // WEAP DNAM "On Hit" (FO3/FNV WEAPONHITBEHAVIOR). A weapon with none listed
 // is not a Fallout weapon and never dismembers.
@@ -77,6 +77,8 @@ constexpr int kTorso = 0;
 constexpr int kWeaponPart = 14;
 // Explosion::CheckLimbTarget keeps each struck actor's this many nearest parts.
 constexpr int kBlastParts = 2;
+// How often the bodies with a limb off are looked over for meshes put on since (looting changes what a corpse wears).
+constexpr int kRecutTickMs = 100;
 // Actor::GetClosestBone's fallback: the closest bone within this many units of the hit.
 constexpr float kMaxBoneDistance = 200.0f;
 // ActorValueOwner: GetActorValue and GetBaseActorValue.
@@ -101,8 +103,13 @@ using ActorQueryFn = bool (*)(void* vm, std::uint32_t stack, void* actor);
 // A part's effect set as the sidecar names it ("File.esm:LLLLLL" refs, a debris key).
 struct PendingEffects {
     std::string explosion, impact, debris;
-    int debrisCount = 0;
+    int debrisCount = 0, decals = 0;
     float debrisScale = 1.0f;
+};
+
+// An impact set's blood: its spray model and the ref of the set of its decal.
+struct PendingSpray {
+    std::string model, splatter;
 };
 
 struct Part {
@@ -180,6 +187,7 @@ struct Engine {
     RttiCastFn   rttiCast = nullptr;
     void*        dismemberRtti = nullptr;
     ActorQueryFn isDead = nullptr;
+    ActorQueryFn isChild = nullptr;
 };
 
 Engine g_engine;
@@ -193,6 +201,7 @@ std::map<std::uint32_t, LastHit> g_lastHit;              // actor FormID -> last
 std::map<std::uint32_t, std::map<int, float>> g_limbDamage;  // actor FormID -> condition AV -> damage, kept past death
 std::map<std::string, std::vector<PendingDebris>> g_pendingDebris;  // "File:LLLLLL" -> models
 std::map<std::string, std::vector<DebrisModel>> g_debris;
+std::map<std::string, PendingSpray> g_pendingSprays;                // the IPDS ref -> its blood
 int g_dismemberChance = kDefaultDismemberChance;
 int g_explodeChance = kDefaultExplodeChance;
 // The sidecars' cap bodies, male then female: where a capless body borrows its gore caps.
@@ -212,6 +221,7 @@ PendingEffects ReadEffects(const Json& e) {
     fx.impact = e["impact"].asString();
     fx.debris = e["debris"].asString();
     fx.debrisCount = e["debris_count"].asInt();
+    fx.decals = e["decals"].asInt();
     fx.debrisScale = static_cast<float>(e["debris_scale"].asNumber(1.0));
     return fx;
 }
@@ -258,6 +268,9 @@ void LoadSidecar(const std::string& name, const Json& doc) {
         for (const auto& m : kv.second.items()) {
             models.push_back({m["percent"].asInt(), m["collision"].asBool(), m["local"].asU32(), limbFile});
         }
+    }
+    for (const auto& kv : doc["impacts"].fields()) {
+        g_pendingSprays[kv.first] = {kv.second["model"].asString(), kv.second["splatter"].asString()};
     }
     const Json& settings = doc["settings"];
     if (settings.has("dismember_chance")) g_dismemberChance = settings["dismember_chance"].asInt();
@@ -327,6 +340,12 @@ bool Holds(const Partitions& p, int bodyPart) {
     return false;
 }
 
+// Whether a partition number is a gore cap's. Skyrim numbers head parts from 130 and 230.
+bool IsCap(int bodyPart) {
+    return (bodyPart >= kLimbCapBase && bodyPart < kLimbCapBase + kPartTypes) ||
+           (bodyPart >= kTorsoCapBase && bodyPart < kTorsoCapBase + kPartTypes);
+}
+
 // Sets each entry's visibility to `visible(bodyPart, was)` and the skin's visible summary.
 template <class Visible>
 void SetEntries(const Partitions& p, Visible visible) {
@@ -339,27 +358,24 @@ void SetEntries(const Partitions& p, Visible visible) {
     At<std::uint8_t>(p.skin, (IsVr() ? kSkinVr : kSkin).summary) = summary;
 }
 
-// Sets every partition numbered `bodyPart` under `node` (dropped limbs skipped); the number set.
-// FO3 hides every cap until its limb comes off, and a converted cap shape carries the hidden bit
-// instead, so the first cap shown on such a shape shows the shape with its other caps hidden.
-int SetPartitionVisible(void* node, int bodyPart, bool visible) {
+// Draws the gore caps numbered in `caps` under `node` (dropped limbs skipped) and no other; the partitions drawn.
+// FO3 hides every cap until its limb comes off; Skyrim shows them all again whenever what the actor wears changes.
+int ShowCaps(void* node, const std::set<int>& caps) {
     if (!node) return 0;
-    int changed = 0;
+    int shown = 0;
     if (VCall<AsNodeFn>(node, kVtAsNode)(node)) {
         ForEachChild(node, [&](void* child) {
-            if (!IsDroppedLimb(child)) changed += SetPartitionVisible(child, bodyPart, visible);
+            if (!IsDroppedLimb(child)) shown += ShowCaps(child, caps);
         });
-        return changed;
+        return shown;
     }
     const Partitions p = PartitionsOf(node);
-    if (!Holds(p, bodyPart)) return 0;
-    const bool reveal = visible && NodeHidden(node);
-    SetEntries(p, [&](int part, bool was) {
-        if (part == bodyPart) return ++changed, visible;
-        return was && !(reveal && part >= kLimbCapBase);
-    });
-    if (reveal) SetNodeHidden(node, false);
-    return changed;
+    bool any = false;
+    for (std::uint32_t i = 0; p.entries && i < p.count; ++i) any = any || IsCap(BodyPartAt(p, i));
+    if (!any) return 0;
+    SetEntries(p, [&](int part, bool was) { return !IsCap(part) ? was : caps.count(part) != 0 && ++shown; });
+    if (shown || IsCapShape(node)) SetNodeHidden(node, !shown);
+    return shown;
 }
 
 // Whether any shape under `node` (dropped limbs skipped) has a partition numbered `bodyPart`.
@@ -371,6 +387,11 @@ bool HasPartition(void* node, int bodyPart) {
     return found;
 }
 
+// Fits the caps the body borrowed, if any, to what it wears now.
+void FitBorrowed(void* root) {
+    if (void* caps = FindNode(root, kGoreCapsNode)) FitCaps(root, caps);
+}
+
 // A body with no torso cap for FO3 part `type` borrows the cap body's caps (male or female by the
 // actor's base), so a cut shows a stump on Skyrim's and Oblivion's bodies too.
 void BorrowCaps(void* actor, void* root, int type) {
@@ -379,20 +400,15 @@ void BorrowCaps(void* actor, void* root, int type) {
     const bool female = base && At<std::uint8_t>(base, kFormType) == kFormTypeNpc &&
                         (At<std::uint8_t>(base, kNpcSexFlags) & 1) != 0;
     AttachGoreCaps(root, g_capBodies[female].empty() ? g_capBodies[0] : g_capBodies[female]);
+    FitBorrowed(root);
 }
 
-// BGSBodyPart::HideLimb, then the body's own fallback: the part's section partitions hidden
-// and its torso cap (200 + type) shown where the worn meshes carry them; with no section
-// partitions (every converted mesh: they carry Skyrim's slots), the part's bone gets local
-// scale 0, folding it and its children into the joint. "partitions" or "bone" for the log,
-// null when neither applied.
-const char* CutPart(void* root, const Part& part, int* caps) {
-    *caps = SetPartitionVisible(root, kTorsoCapBase + part.type, true);
-    if (SetPartitionVisible(root, part.type, false) > 0) return "partitions";
-    void* node = FindNode(root, part.node);
-    if (!node) return nullptr;
-    At<float>(node, kLocalScale) = 0.0f;
-    return "bone";
+// Hides every skinned shape under `node` (dropped limbs skipped).
+void HideShapes(void* node) {
+    ForEachChild(node, [](void* child) {
+        if (SkinOf(child)) SetNodeHidden(child, true);
+        else if (!IsDroppedLimb(child)) HideShapes(child);
+    });
 }
 
 // ---------------------------------------------------------------- severing ----
@@ -439,7 +455,7 @@ private:
         const float* a = &At<float>(node, kWorldTranslate);
         bool leaf = true;
         ForEachChild(node, [&](void* child) {
-            if (!VCall<AsNodeFn>(child, kVtAsNode)(child) || IsDroppedLimb(child)) return;
+            if (!VCall<AsNodeFn>(child, kVtAsNode)(child) || IsDroppedLimb(child) || NodeHidden(child)) return;
             leaf = false;
             Consider(SegmentDistance(pos_, a, &At<float>(child, kWorldTranslate)), enclosing);
             Walk(child, enclosing);
@@ -519,30 +535,87 @@ void BodyCenter(const std::vector<Part>& parts, void* root, float* out) {
     for (int i = 0; n && i < 3; ++i) out[i] = sum[i] / n;
 }
 
+// The limb of part `part`: its bone and the types of the parts beyond it.
+LimbCut CutOf(const std::vector<Part>& parts, void* root, const Part& part) {
+    LimbCut cut;
+    cut.type = part.type;
+    cut.node = FindNode(root, part.node);
+    for (const Part& p : parts) {
+        void* node = p.type == part.type ? nullptr : FindNode(root, p.node);
+        if (node && cut.node && node != cut.node && IsUnder(node, cut.node)) cut.beyond.push_back(p.type);
+    }
+    return cut;
+}
+
+// The limbs `actor` has lost so far.
+std::vector<LimbCut> CutsOf(void* actor, void* root, const std::vector<Part>& parts) {
+    std::vector<LimbCut> cuts;
+    const std::set<int>& severed = g_severed[At<std::uint32_t>(actor, kFormID)];
+    for (const Part& p : parts) {
+        if (!severed.count(p.type)) continue;
+        LimbCut cut = CutOf(parts, root, p);
+        if (cut.node) cuts.push_back(std::move(cut));
+    }
+    return cuts;
+}
+
+// Actor::HideDismemberedLimb and BGSBodyPart::HideLimb for every limb the body has lost: its bone hidden, its triangles
+// off every worn shape, its stump cap shown and the caps beyond it not. A lost torso hides every shape. The caps shown.
+int ApplyCuts(void* actor, void* root, const std::vector<Part>& parts) {
+    const std::vector<LimbCut> cuts = CutsOf(actor, root, parts);
+    std::set<int> caps, beyond;
+    for (const LimbCut& cut : cuts) {
+        if (cut.type == kTorso) {
+            HideShapes(root);
+            return 0;
+        }
+        BorrowCaps(actor, root, cut.type);
+        SetNodeHidden(cut.node, true);
+        caps.insert(kTorsoCapBase + cut.type);
+        for (int type : cut.beyond) beyond.insert(kTorsoCapBase + type);
+    }
+    for (int cap : beyond) caps.erase(cap);
+    if (cuts.empty()) return 0;
+    if (CutBody(root, cuts)) FitBorrowed(root);
+    return ShowCaps(root, caps);
+}
+
+// Where the limb came off: its stump cap's rim, or the part's gore bone on a body without that cap.
+GoreSite SiteOf(void* actor, void* root, const Part& part, void* limb) {
+    GoreSite site;
+    site.actor = actor;
+    site.node = limb;
+    site.nodeName = part.node;
+    BodyCenter(*PartsOf(actor), root, site.body);
+    if (WoundOf(root, part.type, site.pos, site.out)) return site;
+    void* node = part.goreNode.empty() ? nullptr : FindNode(root, part.goreNode);
+    std::memcpy(site.pos, &At<float>(node ? node : limb, kWorldTranslate), sizeof(site.pos));
+    float length = 0.0f;
+    for (int i = 0; i < 3; ++i) { site.out[i] = site.pos[i] - site.body[i]; length += site.out[i] * site.out[i]; }
+    length = std::sqrt(length);
+    if (length < 0.001f) site.out[2] = length = 1.0f;
+    for (float& v : site.out) v /= length;
+    return site;
+}
+
 // Actor::DismemberLimb: a sever drops the actor's own limb where it was, then the body loses
 // it; an explode leaves only the limb replacement model (Actor::ExplodeLimb) and the gore.
 void Sever(void* actor, void* root, const Part& part, bool explode) {
+    const std::vector<Part>& parts = *PartsOf(actor);
+    const LimbCut cut = CutOf(parts, root, part);
+    if (!cut.node) return;
     BorrowCaps(actor, root, part.type);
-    void* limb = FindNode(root, part.node);
-    float body[3];
-    BodyCenter(*PartsOf(actor), root, body);
-    const bool dropped = !explode && limb && DropLimb(actor, root, limb, part.type, body);
-    int caps = 0;
-    const char* how = CutPart(root, part, &caps);
-    if (!how) return;
+    GoreSite site = SiteOf(actor, root, part, cut.node);
+    void* piece = explode ? nullptr : DropLimb(actor, root, cut, CutsOf(actor, root, parts), site.body);
+    if (!piece) RemoveLimbBodies(cut.node);
     g_severed[At<std::uint32_t>(actor, kFormID)].insert(part.type);
-    GoreSite site;
-    site.actor = actor;
-    void* node = part.goreNode.empty() ? nullptr : FindNode(root, part.goreNode);
-    if (!node) node = limb;
-    if (node) std::memcpy(site.pos, &At<float>(node, kWorldTranslate), sizeof(site.pos));
-    else RefPosition(actor, site.pos);
-    std::memcpy(site.body, body, sizeof(body));
+    const int caps = ApplyCuts(actor, root, parts);
+    site.piece = piece;
     site.limbForm = explode ? part.limbForm : nullptr;
     site.limbScale = part.limbScale;
     const std::string effects = SpawnGore(site, explode ? part.explode : part.sever);
-    Log("sever: %08X %s (type %d) by %s, %d cap partition(s) shown, %s%s, %s", At<std::uint32_t>(actor, kFormID),
-        part.node.c_str(), part.type, how, caps, explode ? "exploded" : "severed", dropped ? ", limb dropped in place" : "",
+    Log("sever: %08X %s (type %d), %d cap partition(s) shown, %s%s, %s", At<std::uint32_t>(actor, kFormID),
+        part.node.c_str(), part.type, caps, explode ? "exploded" : "severed", piece ? ", limb dropped in place" : "",
         effects.c_str());
 }
 
@@ -617,8 +690,9 @@ HitPlan PlanHit(void* actor, void* hitData, const Weapon* weapon) {
 }
 
 // Actor::Dismember: every part on `struck`'s condition actor value that is still on comes off,
-// exploding where it is explodable.
+// exploding where it is explodable. A child is never cut.
 void CutLimb(void* actor, void* root, const Part& struck, bool explode) {
+    if (g_engine.isChild && g_engine.isChild(g_api.vm, 0, actor)) return;
     const std::set<int>& severed = g_severed[At<std::uint32_t>(actor, kFormID)];
     for (const Part& p : *PartsOf(actor)) {
         if (p.actorValue != struck.actorValue || severed.count(p.type) || !FindNode(root, p.node)) continue;
@@ -730,19 +804,43 @@ void AroundHit(void* actor, void* hitData, ApplyHitFn apply) {
     t_diedInHit = false;
 }
 
+// Puts back the cuts of an actor whose limbs are off, on whatever it wears now.
 void Reapply(void* actor) {
     auto it = g_severed.find(At<std::uint32_t>(actor, kFormID));
-    if (!g_enabled || it == g_severed.end()) return;
+    if (!g_enabled || it == g_severed.end() || it->second.empty()) return;
+    const std::vector<Part>* parts = PartsOf(actor);
+    void* root = VCall<Get3DFn>(actor, kVtGet3D)(actor);
+    if (parts && root) ApplyCuts(actor, root, *parts);
+}
+
+// Takes a cut actor's lost limbs out of the havok world again: loading its 3D puts them back.
+void RemoveCutBodies(void* actor) {
     const std::vector<Part>* parts = PartsOf(actor);
     void* root = VCall<Get3DFn>(actor, kVtGet3D)(actor);
     if (!parts || !root) return;
-    for (const Part& p : *parts) {
-        int caps = 0;
-        if (!it->second.count(p.type)) continue;
-        BorrowCaps(actor, root, p.type);
-        CutPart(root, p, &caps);
+    for (const LimbCut& cut : CutsOf(actor, root, *parts)) RemoveLimbBodies(cut.node);
+}
+
+// `apply` on every actor in the severed table.
+void ForEachCut(void (*apply)(void* actor)) {
+    if (!g_api.lookupForm || !g_enabled) return;
+    std::lock_guard<std::mutex> lk(g_mutex);
+    for (const auto& kv : g_severed) {
+        void* actor = g_api.lookupForm(kv.first);
+        if (actor && At<std::uint8_t>(actor, kFormType) == kFormTypeActor) apply(actor);
     }
 }
+
+void ReapplyEach() { ForEachCut(Reapply); }
+
+class ReapplyAllTask : public TaskDelegate {
+public:
+    void Run() override {
+        ReapplyEach();
+        ForEachCut(RemoveCutBodies);
+    }
+    void Dispose() override { delete this; }
+};
 
 // Replacement for the engine's own on-3D-load dismemberment re-apply.
 void ReapplyHook(void* actor) {
@@ -750,20 +848,8 @@ void ReapplyHook(void* actor) {
     if (!actor || At<std::uint8_t>(actor, kFormType) != kFormTypeActor) return;
     std::lock_guard<std::mutex> lk(g_mutex);
     Reapply(actor);
+    if (g_severed.count(At<std::uint32_t>(actor, kFormID))) RunOnMainThread(new ReapplyAllTask());
 }
-
-class ReapplyAllTask : public TaskDelegate {
-public:
-    void Run() override {
-        if (!g_api.lookupForm) return;
-        std::lock_guard<std::mutex> lk(g_mutex);
-        for (const auto& kv : g_severed) {
-            void* actor = g_api.lookupForm(kv.first);
-            if (actor && At<std::uint8_t>(actor, kFormType) == kFormTypeActor) Reapply(actor);
-        }
-    }
-    void Dispose() override { delete this; }
-};
 
 // The sidecars' "File.esm:LLLLLL" key of a record.
 std::string RefKey(const std::string& file, std::uint32_t local) {
@@ -775,7 +861,12 @@ std::string RefKey(const std::string& file, std::uint32_t local) {
 GoreEffects ResolveEffects(const PendingEffects& p) {
     GoreEffects fx;
     fx.explosion = FormFromRef(p.explosion);
-    fx.impact = FormFromRef(p.impact);
+    auto spray = g_pendingSprays.find(p.impact);
+    if (spray != g_pendingSprays.end()) {
+        fx.spray = spray->second.model;
+        fx.splatter = FormFromRef(spray->second.splatter);
+        fx.decals = p.decals;
+    }
     auto it = g_debris.find(p.debris);
     fx.debris = it == g_debris.end() ? nullptr : &it->second;
     fx.debrisCount = p.debrisCount;
@@ -785,21 +876,45 @@ GoreEffects ResolveEffects(const PendingEffects& p) {
 
 }  // namespace
 
-void ShowLimbCap(void* shape, int type) {
+bool ShowLimbCap(void* shape, int type) {
     const Partitions p = PartitionsOf(shape);
-    if (!p.entries) return;
+    if (!p.entries) return false;
     const int cap = kLimbCapBase + type;
-    SetEntries(p, [&](int part, bool was) { return part >= kLimbCapBase ? part == cap : was; });
-    if (Holds(p, cap)) SetNodeHidden(shape, false);
+    SetEntries(p, [&](int part, bool was) { return IsCap(part) || part >= kJoiningBase ? part == cap : was; });
+    if (!Holds(p, cap)) return false;
+    SetNodeHidden(shape, false);
+    return true;
 }
 
-bool IsCapShape(void* shape) {
+int CapPartition(void* shape, int type) {
     const Partitions p = PartitionsOf(shape);
     for (std::uint32_t i = 0; p.entries && i < p.count; ++i) {
-        if (BodyPartAt(p, i) < kLimbCapBase) return false;
+        if (BodyPartAt(p, i) == kTorsoCapBase + type) return static_cast<int>(i);
+    }
+    return -1;
+}
+
+// Whether `shape` is dismember-skinned and `is` holds for the number of every partition.
+template <typename Test>
+bool EveryPartition(void* shape, Test is) {
+    const Partitions p = PartitionsOf(shape);
+    for (std::uint32_t i = 0; p.entries && i < p.count; ++i) {
+        if (!is(BodyPartAt(p, i))) return false;
     }
     return p.entries && p.count > 0;
 }
+
+// A worn shape is hair when all of it is numbered as hair; a part of the head when any of it is, since vanilla numbers
+// some hair in part as body (HairLine04 is 132 and 141, the Khajiit's 31 and 32).
+bool IsHair(void* shape) {
+    constexpr int kHair[] = {31, 41, 131, 141};
+    const auto isHair = [&](int part) { return std::find(std::begin(kHair), std::end(kHair), part) != std::end(kHair); };
+    if (!IsHeadPart(shape)) return EveryPartition(shape, isHair);
+    const Partitions p = PartitionsOf(shape);
+    return std::any_of(std::begin(kHair), std::end(kHair), [&](int part) { return Holds(p, part); });
+}
+
+bool IsCapShape(void* shape) { return EveryPartition(shape, IsCap); }
 
 void* FindNode(void* root, const std::string& name) {
     FixedString fs(name.c_str());
@@ -825,9 +940,11 @@ bool InstallSevering() {
     g_engine.rttiCast = reinterpret_cast<RttiCastFn>(cast);
     g_engine.dismemberRtti = reinterpret_cast<void*>(rtti);
     g_engine.isDead = reinterpret_cast<ActorQueryFn>(Resolve("Actor.IsDead", ids::kActorIsDeadNative, nullptr));
+    g_engine.isChild = reinterpret_cast<ActorQueryFn>(Resolve("Actor.IsChild", ids::kActorIsChildNative, nullptr));
     ResolveLimbDrop();
     if (!ResolveGoreNatives()) Log("sever: PlaceAtMe or SetPosition unresolved; no limbs, debris or explosions");
     if (PatchAllCalls(reapply, reinterpret_cast<void*>(&ReapplyHook), "ReapplyDismember") <= 0) return false;
+    if (!StartMainThreadTick(kRecutTickMs, ReapplyEach)) Log("sever: no main-thread tick; armor changed on a cut corpse is whole");
     GoAroundHits(AroundHit);
     PeerCalls().actorDying = OnActorDying;
     WatchSetting(kDismembermentEnabled, [](int on) {

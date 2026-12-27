@@ -143,8 +143,9 @@ from asset_convert.character.skyrim_overrides import (
     WEAPON_INV_MARKER_ROT_Z,
     WEAPON_INV_MARKER_ZOOM,
 )
-from asset_convert.character.dismember_falloutnv import (forearm_pipboy_sleeves, hide_dismember_caps,
-                                                         hide_pipboy_sleeves)
+from asset_convert.character.dismember_falloutnv import (authored_sections, forearm_pipboy_sleeves,
+                                                         hide_dismember_caps, hide_pipboy_sleeves,
+                                                         write_sections)
 from asset_convert.nif.mesh_scan_emit import record_scan_entry
 from asset_convert.collision.collision import (collision_owner,
                                                hoist_collision,
@@ -772,6 +773,7 @@ def _run_source_fixups(data, stats=None):
         blended = blend_faded_shapes(data)
         if stats is not None:
             stats['faded_shapes_blended'] = blended
+            stats['_sections'] = authored_sections(data)
 
 
 def _classify_wearable(src_path, nif_basename, worn, biped_flags):
@@ -1154,8 +1156,11 @@ def _convert_nif(data, fix_textures=True, src_path='', weight=0,
 
 
 def _finish_partitions(data, stats) -> None:
-    """Last partition pass: strip partitions become triangles, then FO3/FNV full sleeves take the forearm slot."""
+    """Last partition pass: strip partitions become triangles, FO3/FNV shapes get their authored sections
+    back as extra data, then full sleeves take the forearm slot.
+    """
     destripify_skin_partitions(data, stats)
+    stats['section_shapes'] = write_sections(data, stats.pop('_sections', {}))
     stats['pipboy_sleeves_on_forearm'] = forearm_pipboy_sleeves(data)
 
 
