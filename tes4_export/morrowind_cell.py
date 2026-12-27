@@ -12,7 +12,7 @@ See: docs/commentary/tes4_export_morrowind.md#cell-references
 import struct
 from dataclasses import dataclass, field
 
-from .tes3_reader import Tes3Record, get_string
+from .tes3_reader import Tes3Record, get_string, read_file, read_masters
 
 #: CELL.DATA flags.
 FLAG_INTERIOR = 0x01
@@ -66,6 +66,18 @@ class Cell:
     def interior(self) -> bool:
         """True when this cell is an interior rather than part of the world."""
         return bool(self.flags & FLAG_INTERIOR)
+
+
+def is_masterless_add_on(filepath: str) -> bool:
+    """Whether a plugin naming no master places things on ground it does not have, so it stands on another's.
+
+    See: docs/commentary/tes4_export_morrowind.md#masterless-add-ons
+    """
+    if read_masters(filepath):
+        return False
+    records = read_file(filepath)[1]
+    placed = any(rec.type == 'CELL' and not parse_cell(rec).interior and parse_cell(rec).refs for rec in records)
+    return placed and not any(rec.type == 'LAND' for rec in records)
 
 
 def parse_cell(rec: Tes3Record) -> Cell:

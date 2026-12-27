@@ -233,14 +233,6 @@ def read_masters(filepath: str) -> list:
     return [get_string(s) for s in get_all_subrecords(header, "MAST")]
 
 
-def is_own_game(filepath: str) -> bool:
-    """Whether a plugin is a game of its own: no masters, and terrain to stand on.
-
-    See: docs/commentary/tes4_export_morrowind.md#masterless-add-ons
-    """
-    return not read_masters(filepath) and any(rec.type == "LAND" for rec in read_file(filepath)[1])
-
-
 def file_type(header: Tes3Record) -> int:
     """The TES3 HEDR file type: 0 = esp, 1 = esm, 32 = ess."""
     hedr = get_subrecord(header, "HEDR")

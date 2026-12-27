@@ -30,7 +30,7 @@ from .morroblivion_markers import copied_markers, read_markers
 from .morroblivion_origin import OriginShifts
 from .morrowind_armor import add_body_models, master_records
 from .morrowind_cell import (FLAG_HAS_WATER, FLAG_INTERIOR,
-                             FLAG_QUASI_EXTERIOR, parse_cell)
+                             FLAG_QUASI_EXTERIOR, is_masterless_add_on, parse_cell)
 from .derived_formids import derive_unique
 from .morrowind_ids import (IdIndex, encode_editor_id, exterior_key,
                             interior_key, land_key, load_master_doors,
@@ -69,7 +69,7 @@ from .record_types.morrowind_scripts import MORROWIND_SCRIPT_EXPORTERS
 from .record_types.common import escape_value, format_record
 from .text_encoding import HEADER_KEY
 from .tes3_reader import (file_type, forget_reads, get_subrecord, is_tes3, read_file,
-                          is_own_game, read_masters)
+                          read_masters)
 
 #: TES3 signature -> exporter, over every base record type this pass converts.
 EXPORTERS = {**MORROWIND_ITEM_EXPORTERS, **MORROWIND_ACTOR_EXPORTERS,
@@ -494,7 +494,7 @@ def run_export(file_name: str, source: str, export_dir: str,
     mode = (config or {}).get(MORROWIND_SOURCE_KEY, SOURCE_VANILLA)
     if mode == SOURCE_MORROBLIVION and not morroblivion_allowed(file_name, source):
         print(f'[{file_name}] ERROR: {file_name} is a vanilla Morrowind master '
-              'or a game of its own, so it is never built in Morroblivion mode. '
+              'or stands alone, with no masters, so it is never built in Morroblivion mode. '
               'Export again with --morrowind-source vanilla, or choose '
               'Settings > Morrowind source > Vanilla.')
         return False
@@ -543,7 +543,7 @@ def converted_master_dirs(export_dir: str, plugin: str, source_path: str,
     if mode == SOURCE_MORROBLIVION:
         names = morroblivion_exports(export_dir) + [PATCH_NAME] + [
             n for n in names if n.lower() not in VANILLA_MASTERS]
-    elif not names and not is_own_game(source_path):
+    elif is_masterless_add_on(source_path):
         names = [n.capitalize() for n in VANILLA_MASTERS
                  if os.path.isfile(os.path.join(str(record_dir(export_dir, n.capitalize())), '_HEADER.txt'))]
     found, missing = [], []
@@ -563,7 +563,8 @@ def morroblivion_allowed(plugin: str, source_path: str) -> bool:
 
     See: docs/commentary/tes4_export_morrowind.md#masters
     """
-    return plugin.lower() not in VANILLA_MASTERS and not is_own_game(source_path)
+    return plugin.lower() not in VANILLA_MASTERS and (
+        bool(read_masters(source_path)) or is_masterless_add_on(source_path))
 
 
 def export_plugin(source_path: str, export_dir: str, masters=(), hybrid: bool = False) -> dict:
