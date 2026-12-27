@@ -69,7 +69,7 @@ from .record_types.morrowind_scripts import MORROWIND_SCRIPT_EXPORTERS
 from .record_types.common import escape_value, format_record
 from .text_encoding import HEADER_KEY
 from .tes3_reader import (file_type, forget_reads, get_subrecord, is_tes3, read_file,
-                          read_masters)
+                          is_own_game, read_masters)
 
 #: TES3 signature -> exporter, over every base record type this pass converts.
 EXPORTERS = {**MORROWIND_ITEM_EXPORTERS, **MORROWIND_ACTOR_EXPORTERS,
@@ -494,7 +494,7 @@ def run_export(file_name: str, source: str, export_dir: str,
     mode = (config or {}).get(MORROWIND_SOURCE_KEY, SOURCE_VANILLA)
     if mode == SOURCE_MORROBLIVION and not morroblivion_allowed(file_name, source):
         print(f'[{file_name}] ERROR: {file_name} is a vanilla Morrowind master '
-              'or has no masters, so it is never built in Morroblivion mode. '
+              'or a game of its own, so it is never built in Morroblivion mode. '
               'Export again with --morrowind-source vanilla, or choose '
               'Settings > Morrowind source > Vanilla.')
         return False
@@ -535,13 +535,17 @@ def converted_master_dirs(export_dir: str, plugin: str, source_path: str,
     The plugin's own MAST chain, in its order. In Morroblivion mode every
     converted `Morrowind_ob*` export comes first, then the compatibility patch
     supplying what Morroblivion lacks, and the three vanilla ESMs it replaces
-    are dropped, so those three are never reported missing.
+    are dropped, so those three are never reported missing. A masterless
+    add-on outside that mode takes whichever of the three are converted.
     See: docs/commentary/tes4_export_morrowind.md#masters
     """
     names = read_masters(source_path)
     if mode == SOURCE_MORROBLIVION:
         names = morroblivion_exports(export_dir) + [PATCH_NAME] + [
             n for n in names if n.lower() not in VANILLA_MASTERS]
+    elif not names and not is_own_game(source_path):
+        names = [n.capitalize() for n in VANILLA_MASTERS
+                 if os.path.isfile(os.path.join(str(record_dir(export_dir, n.capitalize())), '_HEADER.txt'))]
     found, missing = [], []
     for name in names:
         if name.lower() == plugin.lower():
@@ -555,12 +559,11 @@ def converted_master_dirs(export_dir: str, plugin: str, source_path: str,
 
 
 def morroblivion_allowed(plugin: str, source_path: str) -> bool:
-    """Whether Morroblivion mode may build this plugin: a dependent mod only.
+    """Whether Morroblivion mode may build this plugin: an add-on only.
 
     See: docs/commentary/tes4_export_morrowind.md#masters
     """
-    return (plugin.lower() not in VANILLA_MASTERS
-            and bool(read_masters(source_path)))
+    return plugin.lower() not in VANILLA_MASTERS and not is_own_game(source_path)
 
 
 def export_plugin(source_path: str, export_dir: str, masters=(), hybrid: bool = False) -> dict:

@@ -579,9 +579,9 @@ before the gate existed: TR_Mainland, whose chain is four long, took byte
 where Bloodmoon's belong. The refusal names each missing master and the command
 that converts it.
 
-**Morroblivion mode builds dependent mods only** (`morroblivion_allowed`).
-Morrowind.esm, Tribunal.esm and Bloodmoon.esm, and any plugin with no masters
-(a standalone TES3 game such as Arktwend), REFUSE the export in that mode. A
+**Morroblivion mode builds add-ons only** (`morroblivion_allowed`).
+Morrowind.esm, Tribunal.esm and Bloodmoon.esm, and a standalone TES3 game such
+as Arktwend, REFUSE the export in that mode. A
 standalone game owns every object it names, so bolting Morroblivion on as its
 master swaps its authored records for Morroblivion's (Arktwend's starting
 `common_shirt_01` became Morroblivion's `0commonUshirtU01`). The three vanilla
@@ -745,6 +745,19 @@ The value travels as `Model.OriginShift` on the base record; the importer
 subtracts it from every placed reference through the same `_BASE_ORIGIN_SHIFT`
 path the furniture re-origin uses, which already handles scale and rotation
 (see [asset_convert_nif.md](asset_convert_nif.md#master-owned-furniture)).
+
+### <a id="masterless-add-ons"></a>An add-on may name no master
+
+**Code:** `tes3_reader.is_own_game`, `converted_master_dirs`
+
+Morrowind finds every object and cell by name across the load order, so an add-on may ship an empty master list:
+Aesthesia's Grass Vanilla 1 and 2 and Grass Bloodmoon define their own statics and place them on Morrowind's ground
+(issue #115). What tells such a file from a game of its own is **terrain**: a masterless plugin with no `LAND` has no
+ground of its own to stand on. Of the installed masterless files (2026-12-27) only Morrowind.esm has any; Arktwend has too.
+
+An add-on builds in Morroblivion mode like any dependent mod. In the other modes it takes whichever of Morrowind.esm,
+Tribunal.esm and Bloodmoon.esm are converted as its masters. Before, it had none, so it defined a second `WrldMorrowind`
+with no land in it: Grass Bloodmoon's 24 grasses met 0 textured cells, and all 95,878 clumps stayed statics over water.
 
 ## <a id="hybrid-mode"></a>Hybrid mode: authored Morrowind wearing Morroblivion's reviewed meshes
 
