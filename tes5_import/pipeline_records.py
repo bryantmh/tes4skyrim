@@ -67,6 +67,7 @@ from .base.owned_records import (
 from .navmesh.navi import NAVI_SINGLETON_FID, build_navi_record
 from .navmesh import geom_cache, pool as navm_pool
 from .navmesh.phase import build_navmeshes
+from .actors.interior_water import InteriorWater
 from .actors.lava_placement import LavaPlanner
 from .record_types.region import record_default_water
 from asset_convert.sources.skyrim_assets import find_skyrim_data
@@ -536,8 +537,10 @@ def run_record_phases(st, export_dir: str, phase_done,
 def _build_groups(st, by_type: dict, land_cache: dict, phase_done, label: str) -> None:
     """The CELL then WRLD groups of `by_type`, sharing one index of each cell's children."""
     children = _children_by_cell(by_type)
+    water = InteriorWater(st.by_type, getattr(st.ctx, 'master_export', None), st.writer)
     _build_cell_groups(by_type, st.writer, st.navm_metas, st.base_model_by_fid,
-                       st.door_fids, st.navm_cache, land_cache, children)
+                       st.door_fids, st.navm_cache, land_cache, children, water)
+    print(f"    Water planes placed (interior): {water.placed}")
     phase_done(f'{label}CELL groups')
     _build_world_groups(by_type, st.writer, st.navm_metas, st.base_model_by_fid,
                         st.door_fids, st.navm_cache, land_cache, ctx=st.ctx,
@@ -584,18 +587,18 @@ def _children_by_cell(by_type: dict) -> tuple:
 
 
 def _pack_cell_children(cell_fid, refr_by_cell, achr_by_cell,
-                        leading=(), trailing=()):
+                        leading=(), trailing=(), placed=()):
     """Pack one cell's children as (group 6 payload, records converted).
 
-    Persistent REFR/ACHR go in a type-8 group, everything else in a type-9
-    group.  The type-9 order is fixed and load-bearing: `leading` (LAND) comes
+    Persistent REFR/ACHR go in a type-8 group after the generated ones in
+    `placed`, everything else in a type-9 group.  The type-9 order is fixed and load-bearing: `leading` (LAND) comes
     first, then the non-persistent refs, then `trailing` (lava, navmeshes).
 
     See: docs/commentary/tes5_import_pipeline.md#cell-world-group-builders
     """
     converted = 0
     children_parts = []
-    persistent = []
+    persistent = list(placed)
     for refr_rec in refr_by_cell.get(cell_fid, []):
         if _is_persistent(refr_rec):
             persistent.append(convert_REFR(refr_rec))
@@ -662,10 +665,11 @@ def _cell_temporaries(cell_rec, cell_fid, lava, land_cache, land_by_cell,
 def _build_cell_groups(by_type: dict, writer: PluginWriter,
                        navm_metas: list = None, base_model_by_fid: dict = None,
                        door_fids: set = None, navm_cache: dict = None,
-                       land_cache: dict = None, children: tuple = None):
+                       land_cache: dict = None, children: tuple = None, water=None):
     """Build CELL group hierarchy (interior cells only — exterior in WRLD).
 
-    `children` is `_children_by_cell(by_type)` when the caller already has it.
+    `children` is `_children_by_cell(by_type)` when the caller already has it;
+    `water` (an `InteriorWater`) adds each wet cell's plane.
     """
     if navm_metas is None:
         navm_metas = []
@@ -710,7 +714,8 @@ def _build_cell_groups(by_type: dict, writer: PluginWriter,
                         pgrd_by_cell, navm_cache, navm_metas)
                     child_bytes, n = _pack_cell_children(
                         cell_fid, refr_by_cell, achr_by_cell,
-                        leading, trailing)
+                        leading, trailing,
+                        water.refrs_for(cell_rec, refr_by_cell.get(cell_fid, [])) if water else ())
                     converted += n
                     if child_bytes:
                         sub_block_parts.append(child_bytes)

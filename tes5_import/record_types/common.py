@@ -204,6 +204,16 @@ def mesh_path(rec: dict, model: str = '') -> str:
     return get_str(rec, 'Skyrim.GroundModel') or prefix_path(model or get_str(rec, 'Model.MODL'))
 
 
+#: Marker color on 58 of Skyrim.esm's 62 water activators.
+WATER_MARKER_COLOR = 0x00334CCC
+
+
+def water_activator_fields(water_fid: int, sound: bytes = b'') -> bytes:
+    """PNAM, `sound`, WNAM and FNAM (0: a displaced plane) of an activator drawing the WATR `water_fid`."""
+    return (pack_uint32_subrecord('PNAM', WATER_MARKER_COLOR) + sound + pack_formid_subrecord('WNAM', water_fid)
+            + pack_subrecord('FNAM', struct.pack('<H', 0)))
+
+
 def _simple_object(rec: dict, sig: str, has_full: bool = True,
                    has_model: bool = True, extra_subs: bytes = b'', model: str = '') -> bytes:
     """Generic simple-object converter.

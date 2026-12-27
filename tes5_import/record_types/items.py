@@ -20,6 +20,7 @@ from .common import (
     prefix_path,
     _resolve_obnd,
     _simple_object,
+    water_activator_fields,
     get_float,
     get_formid,
     get_int,
@@ -66,10 +67,6 @@ def convert_STAT(rec: dict) -> bytes:
     return pack_record('STAT', get_formid(rec, 'FormID'), flags, subs)
 
 
-#: Marker color on 58 of Skyrim.esm's 62 water activators.
-WATER_MARKER_COLOR = 0x00334CCC
-
-
 def convert_ACTI(rec: dict) -> bytes:
     """Convert an activator: PNAM SNAM WNAM FNAM in TES5 order, the water fields only on placeable water.
 
@@ -78,13 +75,10 @@ def convert_ACTI(rec: dict) -> bytes:
     See: docs/commentary/tes4_export_falloutnv.md#placeable-water
     """
     water_fid = get_formid(rec, 'DNAM.Water')
-    extra = pack_uint32_subrecord('PNAM', WATER_MARKER_COLOR) if water_fid else b''
     snam_fid = get_formid(rec, 'SNAM')
-    if snam_fid:
-        extra += pack_formid_subrecord('SNAM', snam_fid)
+    extra = pack_formid_subrecord('SNAM', snam_fid) if snam_fid else b''
     if water_fid:
-        extra += pack_formid_subrecord('WNAM', water_fid)
-        extra += pack_subrecord('FNAM', struct.pack('<H', 0))
+        extra = water_activator_fields(water_fid, extra)
     return _simple_object(rec, 'ACTI', extra_subs=extra, model=activator_model(rec))
 
 
