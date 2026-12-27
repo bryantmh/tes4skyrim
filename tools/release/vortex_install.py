@@ -6,6 +6,7 @@ output/TESRuntime first (tools/release/package_runtime_dll.py) and installed wit
 to a mod Vortex already lists installs with Vortex open; only a mod new to Vortex needs it closed.
 
 Usage:
+    python -m tools.release.vortex_install EnderalGameSelect --game enderal   # into Enderal's staging folder
     python -m tools.release.vortex_install FalloutNV.esm Fallout3.esm   # those mods (+ TESRuntime if stale)
     python -m tools.release.vortex_install --updates                   # every mod Install & play marks "update"
 
@@ -21,6 +22,7 @@ from pathlib import Path
 from core.gui import install
 from core.gui import install_mods as mods
 from core.gui.config import load_config
+from core.gui.destinations import DESTINATIONS, SKYRIM, by_key, installs_into
 from core.subprocess_flags import POPEN_FLAGS
 from output_layout import configured_output
 
@@ -59,24 +61,27 @@ def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("mods", nargs="*", help="output/ mod folder names (FalloutNV.esm, TESRuntime, ...)")
     ap.add_argument("--updates", action="store_true", help="every mod Install & play marks as needing an update")
+    ap.add_argument("--game", choices=[d.key for d in DESTINATIONS], default=SKYRIM.key, help="the game to install into")
     args = ap.parse_args()
+    game = by_key(args.game)
     if not args.mods and not args.updates:
         ap.error("name the mods, or pass --updates")
     cfg = load_config()
     out_root = configured_output(cfg.get("outputDir", ""))
-    staging = install.vortex_staging(cfg.get("vortex.staging", ""))
+    staging = install.vortex_staging(cfg.get(game.staging_key, ""), game.vortex)
     if not staging:
-        sys.exit("Vortex's staging folder was not found")
+        sys.exit(f"Vortex's staging folder for {game.label} was not found")
     names = list(args.mods)
     if runtime_stale(out_root):
         package_runtime()
         names.append(RUNTIME_MOD)
-    everything = mods.list_mods(out_root)
+    everything = [m for m in mods.list_mods(out_root) if installs_into(m.name, game)]
     chosen = chosen_mods(everything, names, args.updates, staging)
     wanted = [(m, mods.files(m)) for m in chosen]
     for mod, entries in wanted:
         mods.save_summary(mod, entries)
-    new = install.vortex_install(install.find_vortex(), staging, wanted, [m.name for m in everything], out_root, print)
+    new = install.vortex_install(install.find_vortex(), staging, wanted, [m.name for m in everything], out_root, print,
+                                 game.vortex)
     print(f"Installed {', '.join(m.name for m in chosen) or 'nothing'} into {staging}"
           + (f"; listed new in Vortex: {', '.join(new)}" if new else ""))
     print("Open Vortex and deploy to put the new files in the game.")

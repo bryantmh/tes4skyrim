@@ -30,7 +30,8 @@ on by default, whose off reads every attribute as 100
 - every converted game with attributes uses it ([TES4 tables](../commentary/morrowind_runtime.md#tes4-tables));
 - [class and birthsign menus](../commentary/morrowind_runtime.md#chargen-menus), without major and minor skills;
 - NPC attributes and kept skills as [stat faction ranks](../commentary/morrowind_runtime.md#npc-attributes), read by scripts and conditions (M3, M4, M5);
-- the [Statistics tab](../commentary/morrowind_runtime.md#statistics-tab) (M9).
+- the [Statistics tab](../commentary/morrowind_runtime.md#statistics-tab) (M9), and the same rows in the
+  [pause menu's statistics page](../commentary/morrowind_runtime.md#journal-statistics) (2026-12-26).
 
 The player's kept skills still read their Skyrim stand-ins: nothing grows
 them yet.
@@ -51,7 +52,8 @@ them yet.
 | Kept skills when off | Read 100, like the attributes (not yet built) |
 | New-game options | Attribute rules (Standard or Strict), plus a Nehrim-only "slowed skill growth" option |
 | Nehrim's journal settings page | Dropped |
-| Enderal's system | Not ported. Kept as a reference (`ScriptsEnderal.zip` in the Enderal SE install) |
+| Enderal's system | Not ported into Skyrim. Nehrim can be played inside Enderal by Enderal's own progression, through a mod of its own ([enderal.md](../commentary/enderal.md#progression)) |
+| Nehrim's own leveling (2026-12-26) | Dropped from this plan: in plain Skyrim, Nehrim uses the generic system like every other game. Cut: the EP takeover and bridge ([M8](#m8-nehrim)), slowed skill growth ([M7](#m7-options)), its EP threshold, nag messages, `LevelUp1` spell, journal swap and magicka growth. Kept: learning points at each Skyrim level-up (10, then 7) and `EP` as a running total. M7 and M8 below predate this |
 | Fallout SPECIAL | Replaced by the eight attributes; Fallout's checks read them ×10 ([SPECIAL](#special)). Perception is cut |
 
 ### <a id="special"></a>Fallout SPECIAL in the shared attributes (decided 2026-12-07)

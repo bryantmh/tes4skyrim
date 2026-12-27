@@ -73,6 +73,28 @@ python -m tools.live.test_instance --instance 2 --token 1a2b3c4d checkin
 python -m tools.live.test_instance checkouts
 ```
 
+### <a id="five-in-total"></a>Five in total
+
+**Code:** `instance_lock.CAPPED_POOLS`, `live_leases`
+
+At most five test games run at once on this machine, whatever they are: Skyrim, Enderal (a build of a Skyrim
+slot, not a slot of its own) and Fallout. The Skyrim pool (1-5) and the Fallout pool (1-2) keep their own
+folders and lease files, but a `checkout` in either gives its lease back and refuses when it would be the sixth.
+A lease unused for 2 hours counts only while a game of its pool runs. OBRConversion's pool is not in the cap.
+
+### <a id="enderal-instance"></a>Enderal
+
+**Code:** `exe_builds.BUILDS['enderal']`, `enderal_loose.py`
+
+`build --exe enderal --mod Nehrim.esm` makes a leased Skyrim slot run Enderal Special Edition: AE's exe and SKSE with
+the Enderal install's masters, archives, `Enderal_default.ini` and its own loose files. Its menus and many animations
+are loose, so `enderal_loose.own_files` leaves out what Vortex deployed over them (`vortex.deployment.json`) and takes
+the `.vortex_backup` of an original a mod replaced. SKSE's scripts are not linked: Enderal's archives hold its own.
+`EnderalGameSelect` is linked in place of `TESGameSelect`, and the body patch, made of Skyrim's plugins, is left out.
+
+The choice lasts for one build (`PER_BUILD`): the next `build` without `--exe` makes the slot plain Skyrim AE again, so
+another session never gets Enderal unasked. Its saves and checkpoints go to `EnderalSaves` (`ExeBuild.saves`), apart from the slots' shared `Saves`.
+
 ### <a id="parallel-instances"></a>Parallel instances
 
 `--instance N` (before the subcommand) selects another instance:

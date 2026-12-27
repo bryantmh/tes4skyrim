@@ -470,9 +470,15 @@ the player by reference, any other actor's attribute faction rank
 (`conditions._special_ctda`); Charisma is Personality, Perception is Agility. A
 comparand global flagged Constant (0x40) is inlined at its value × 10 (FO3's
 speech checks against `SpeechSpecialHigh` 7 and its Medium and Low siblings,
-92 of FO3's 125 SPECIAL checks); any other global comparand drops. Action Points, XP, limb condition, rads and Survival
+92 of FO3's 125 SPECIAL checks); any other global comparand drops. Action Points, XP, rads and Survival
 have none and drop (fail open), for the reason TES4 attributes do (below).
 `Variable01`-`10` keep their names, as the converted FNV scripts do.
+
+**Limb condition (25-31) reads Skyrim's own (2026-12-26).** `FALLOUT_CONDITION_AVS` adds it for conditions. Skyrim still
+registers the seven values, 46 to 52 in Fallout's order (`0x43c807` on 1.6.1170; xEdit calls them Unknown), and they read
+100 in game. Dropping the test made its gate always true: `GenericScript` casts `PlayerConcussed` on every player, whose
+Perception penalty is gated on `PerceptionCondition <= 0`, so every New Vegas and Fallout 3 player was 40 Agility short.
+Magic effects on a limb (Doctor's Bag, Hydra, the dart gun) still move nothing, so no limb can stay crippled.
 
 ## <a id="convert-ctda-phases"></a>`convert_ctda`: the three phases and why each is shaped as it is
 

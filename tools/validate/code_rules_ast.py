@@ -136,7 +136,7 @@ def comment_tokens(text: str) -> list:
     """
     try:
         toks = list(tokenize.generate_tokens(io.StringIO(text).readline))
-    except (tokenize.TokenError, SyntaxError, IndentationError):
+    except (tokenize.TokenError, SyntaxError, IndentationError, SystemError):
         return []
     lines = text.split('\n')
     out = []

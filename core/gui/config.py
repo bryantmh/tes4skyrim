@@ -147,6 +147,14 @@ GLOBAL_ACTIONS = [
     ("modify_body_meshes", "Body Slot Patch",
      "Build the ARMA slot-44 body patch for your Skyrim load order",
      "Body Slot Patch", 2),
+    ("package_enderal_start", "Package Enderal Start Mod",
+     "Build EnderalGameSelect, the start mod for Enderal Special Edition, into output/EnderalGameSelect. "
+     "Install it into Enderal in place of TESGameSelect",
+     "Enderal Start Mod", None),
+    ("package_enderal_nehrim", "Package Nehrim in Enderal",
+     "Build the mod that plays the converted Nehrim by Enderal's progression, into "
+     "output/Nehrim Enderal Progression. Needs Nehrim converted",
+     "Nehrim in Enderal", None),
     ("package_runtime_dll", "Package SKSE Mod",
      "Write the built runtime DLLs (LegacyRuntime, ArchiveLoader, CreatureRuntime and "
      "HavokWorldSize, from tes_runtime/dist) as the mod folder "

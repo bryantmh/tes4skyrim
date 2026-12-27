@@ -36,10 +36,14 @@ FIRST, LAST = ("TESRuntime",), ("AutoConvertLOD",)
 NOT_MODS = frozenset({FINISHED_DIR_NAME.lower(), "zzz merged sibling lod"})
 #: What each load-order mod is, shown beside its name; these folders are mods without a plugin at their root.
 ROLES = {"TESRuntime": "SKSE runtime", "CreatureRuntime": "Creature runtime", "HavokWorldSize": "Havok world size",
-         "TESGameSelect": "Start mod", "AutoConvertLOD": "Distant LOD", "Oblivion UI": "Oblivion UI",
+         "TESGameSelect": "Start mod", "EnderalGameSelect": "Enderal start mod",
+         "Nehrim Enderal Progression": "Nehrim in Enderal", "AutoConvertLOD": "Distant LOD", "Oblivion UI": "Oblivion UI",
          "Body Slots Patch": "Body patch", "Quest Journal Stage Text": "Journal patch",
          HYBRID_MOD: "Morroblivion assets", REDGUARD_OVERHAUL: "Redguard models",
          **dict.fromkeys(REMASTERED_ITEMS.values(), "Item models")}
+#: A mod made for one converted game -> that game's plugin.
+COMPANION_OF = {**{mod: plugin for plugin, mod in REMASTERED_ITEMS.items()}, "Nehrim Enderal Progression": "Nehrim.esm",
+                HYBRID_MOD: "Morrowind.esm", REDGUARD_OVERHAUL: "Redguard.esm"}
 #: Seconds of slack when a zip's time is compared with its files' (the two clocks differ by under 2 s).
 SLACK = 2
 
@@ -75,6 +79,13 @@ def is_ours(rel: str) -> bool:
     """Whether a file of a mod folder belongs in the installed mod."""
     name = rel.rsplit("/", 1)[-1].lower()
     return name not in SIDECAR_NAMES and not name.endswith(SIDECAR_SUFFIXES)
+
+
+def games_in(mod: Mod) -> list:
+    """The plugins that tell which game a mod belongs to: the one it was made for, else those at its root."""
+    if mod.name in COMPANION_OF:
+        return [COMPANION_OF[mod.name]]
+    return [e.name for e in os.scandir(mod.folder) if e.is_file() and e.name.lower().endswith(PLUGIN_EXTS)]
 
 
 def _tree_files(root) -> list:

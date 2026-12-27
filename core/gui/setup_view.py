@@ -9,12 +9,21 @@ import version as version_info
 import slint
 
 from core.gui import checks, exe_update, install, morrowind, native
+from core.gui.destinations import ENDERAL, SKYRIM, enderal_data
 from core.gui.window import model, paint_rail
 from core.mo2 import find_mo2
 from source_paths import data_folder
 
 #: Setup lines whose problems keep the window opening on Setup.
 BLOCKING = frozenset({"skyrim", "skse", "addresslib"})
+#: Folder line -> (the setting it is saved as, what the folder picker asks for).
+FOLDERS = {"skyrim": ("tes5DataPath", "Skyrim Special Edition's folder"),
+           "enderal": ("enderalDataPath", "Enderal Special Edition's folder"),
+           "output": ("outputDir", "Folder for converted output"),
+           "mo2": (SKYRIM.mo2_key, "Mod Organizer 2's folder"),
+           "mo2-enderal": (ENDERAL.mo2_key, "Mod Organizer 2's Enderal instance"),
+           "staging": (SKYRIM.staging_key, "Vortex's staging folder for Skyrim SE"),
+           "staging-enderal": (ENDERAL.staging_key, "Vortex's staging folder for Enderal SE")}
 
 
 class SetupView:
@@ -24,6 +33,8 @@ class SetupView:
         """Wire the screen; nothing is checked until `refresh`."""
         self.ctx = ctx
         self.mo2 = None
+        self.mo2_enderal = None
+        self.enderal = ""
         self.vortex = ""
         self.problems = 0
         self.menus = {}
@@ -43,11 +54,17 @@ class SetupView:
         """Every Setup line, read from the disk."""
         session = self.ctx.session
         mo2 = find_mo2(session.cfg.get("mo2Path", ""))
+        enderal = enderal_data(session.cfg)
+        mo2_enderal = find_mo2(session.cfg.get(ENDERAL.mo2_key, ""), ENDERAL.instances) if enderal else None
         vortex = install.find_vortex()
         staging = install.vortex_staging(session.cfg.get("vortex.staging", "")) if vortex else ""
         targets = [("Mod Organizer 2's mods folder", str(mo2.mods) if mo2 else ""), ("Vortex's staging folder", staging)]
-        return {"skyrim": checks.skyrim_items(session, mo2), "tools": checks.tool_items(),
-                "places": checks.place_items(session, mo2, vortex), "mo2": mo2, "vortex": vortex,
+        places = checks.place_items(session, mo2, vortex)
+        if enderal:
+            places += checks.enderal_places(session, mo2_enderal, vortex)
+        return {"skyrim": checks.skyrim_items(session, mo2) + [checks.enderal_item(enderal, mo2_enderal)],
+                "tools": checks.tool_items(), "places": places, "mo2": mo2, "vortex": vortex,
+                "enderal": enderal, "mo2_enderal": mo2_enderal,
                 "drive": install.drive_notice(session.out_root(), targets),
                 "menus": morrowind.menu_choices(session.cfg)}
 
@@ -55,6 +72,7 @@ class SetupView:
         """Show what was found."""
         ui = self.ctx.ui
         self.mo2, self.vortex = found["mo2"], found["vortex"]
+        self.enderal, self.mo2_enderal = found["enderal"], found["mo2_enderal"]
         ui.drive_notice = found["drive"]
         ui.skyrim_checks = model(found["skyrim"])
         ui.tool_checks = model(found["tools"])
@@ -141,23 +159,27 @@ class SetupView:
         """Change or open one of the folders Setup lists."""
         session = self.ctx.session
         current = {"output": str(session.out_root()),
-                   "staging": install.vortex_staging(session.cfg.get("vortex.staging", ""))}
+                   **{key: install.vortex_staging(session.cfg.get(game.staging_key, ""), game.vortex)
+                      for key, game in (("staging", SKYRIM), ("staging-enderal", ENDERAL))}}
         if button == 2:
             native.open_path(current.get(key, ""))
             return
-        titles = {"skyrim": "Skyrim Special Edition's folder", "output": "Folder for converted output",
-                  "mo2": "Mod Organizer 2's folder", "staging": "Vortex's staging folder for Skyrim SE"}
-        folder = self.ctx.pick_folder(titles.get(key, "Folder"))
+        self.pick_folder(key)
+
+    def pick_folder(self, key: str) -> bool:
+        """Ask for one of `FOLDERS`, save it and check again; False when nothing was picked."""
+        session = self.ctx.session
+        setting, title = FOLDERS[key]
+        folder = self.ctx.pick_folder(title)
         if not folder:
-            return
+            return False
         if key == "skyrim":
             session.tes5 = data_folder(folder)
-            session.save("tes5DataPath", session.tes5)
+            session.save(setting, session.tes5)
         elif key == "output":
             session.set_output(folder)
             self.ctx.ui.output_path = str(session.out_root())
-        elif key == "mo2":
-            session.save("mo2Path", folder)
         else:
-            session.save(f"vortex.{key}", folder)
+            session.save(setting, folder)
         self.refresh()
+        return True

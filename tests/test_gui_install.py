@@ -335,6 +335,24 @@ def test_manual_install_zips_a_load_order_mod_from_its_folder(tmp_path):
         assert mods._zip_names(mod.zip) == [e[0] for e in entries]
 
 
+def test_each_install_has_its_own_settings_file(tmp_path):
+    """An SKSE plugin's ini is copied, an old install's hardlink is broken, and a changed one is kept."""
+    out = tmp_path / "output"
+    ini = _write(out / "TESRuntime" / "SKSE" / "Plugins" / "LegacyRuntime" / "LegacyRuntime.ini", b"Enabled=1")
+    _write(out / "TESRuntime" / "SKSE" / "Plugins" / "LegacyRuntime.dll", b"MZ")
+    old = tmp_path / "skyrim" / "TESRuntime" / "SKSE" / "Plugins" / "LegacyRuntime" / "LegacyRuntime.ini"
+    old.parent.mkdir(parents=True)
+    os.link(ini, old)
+    for game in ("skyrim", "enderal"):
+        _install(out, tmp_path / game, ["TESRuntime"])
+    ours = tmp_path / "enderal" / "TESRuntime" / "SKSE" / "Plugins"
+    ours.joinpath("LegacyRuntime", "LegacyRuntime.ini").write_bytes(b"Enabled=0")
+    assert ini.read_bytes() == old.read_bytes() == b"Enabled=1"
+    _install(out, tmp_path / "enderal", ["TESRuntime"])
+    assert ours.joinpath("LegacyRuntime", "LegacyRuntime.ini").read_bytes() == b"Enabled=0"
+    assert os.path.samefile(ours / "LegacyRuntime.dll", out / "TESRuntime" / "SKSE" / "Plugins" / "LegacyRuntime.dll")
+
+
 # ---------------------------------------------------------------------------
 # Setup's drive notice
 # ---------------------------------------------------------------------------
@@ -540,6 +558,16 @@ def test_staging_folder_reads_the_newest_write_and_fills_placeholders(tmp_path):
         str(tmp_path / "Vortex" / "skyrimse" / "mods"))
 
 
+def test_staging_folder_never_changed_is_vortexs_default(tmp_path):
+    """A game with no saved staging folder uses <Vortex>/<game>/mods once Vortex has made it."""
+    state = tmp_path / "Vortex" / "state.v2"
+    state.mkdir(parents=True)
+    assert vortex_state.staging_folder("enderalspecialedition", state) == ""
+    default = tmp_path / "Vortex" / "enderalspecialedition" / "mods"
+    default.mkdir(parents=True)
+    assert vortex_state.staging_folder("enderalspecialedition", state) == str(default)
+
+
 def test_staging_folder_is_empty_without_vortex(tmp_path):
     """No state folder means no staging folder, not an error."""
     assert vortex_state.staging_folder("skyrimse", tmp_path / "missing") == ""
@@ -649,11 +677,11 @@ def test_the_rail_counts_what_the_button_installs_and_an_install_unticks_its_mod
 def _vortex_setup(monkeypatch, listed: set, open_: bool) -> list:
     """Vortex owning the staging, listing `listed`, open or closed; returns the registered names."""
     registered = []
-    monkeypatch.setattr(install, "vortex_owns", lambda _staging: True)
+    monkeypatch.setattr(install, "vortex_owns", lambda _staging, _game: True)
     monkeypatch.setattr(install, "running", lambda _image: open_)
     monkeypatch.setattr(install.vortex_state, "read_setting",
                         lambda key: key.split("###")[3] if key.split("###")[3] in listed else None)
-    monkeypatch.setattr(install, "vortex_register", lambda _exe, names, _log: registered.extend(names))
+    monkeypatch.setattr(install, "vortex_register", lambda _exe, names, _log, _game: registered.extend(names))
     return registered
 
 

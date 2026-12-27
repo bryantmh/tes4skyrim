@@ -510,6 +510,7 @@ LEARN_MIN = 3.0
 GLOBAL_LIMIT, PLUGIN_LIMIT = 2.5, 10.0
 #: Seconds each load-order action takes on the profiling machine until it has run here; every one the window runs.
 ACTION_SECONDS = {"package_runtime_dll": 3.0, "modify_body_meshes": 10.0, "package_start_mod": 10.0, "convert_ui": 1.0,
+                  "package_enderal_start": 20.0, "package_enderal_nehrim": 20.0,
                   "make_master": 1.0, "journal": 1.0}
 #: Seconds a step takes that finds nothing of its kind in the plugin, or cannot open it and ends at once.
 IDLE_SECONDS = 1.0

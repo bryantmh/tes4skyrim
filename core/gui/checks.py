@@ -15,6 +15,7 @@ import preflight
 from asset_convert.paths import XWMAENCODE
 from asset_convert.sources.archive import SEVENZIP_EXE
 from core.gui import disk, install
+from core.gui.destinations import ENDERAL
 from core.gui.exe_update import download
 from core.subprocess_flags import POPEN_FLAGS
 from core.setup_check import (ADDRESS_LIBRARY_URL, CK_URL, ENGINE_FIXES_URL, ESL_SUPPORT, SKSE_URL,
@@ -210,10 +211,38 @@ def place_xwma(path: str) -> bool:
 
 
 # ---------------------------------------------------------------------------
-#  Output and mod managers
+#  Enderal
 # ---------------------------------------------------------------------------
 
+def enderal_item(data: str, mo2) -> dict:
+    """Enderal Special Edition's line: never a blocker, since converted games play in Skyrim without it."""
+    title = "Enderal Special Edition"
+    if not data:
+        return item("enderal", title, "Optional: converted games can be played inside it too.", "Not found", "idle", "Locate…")
+    game, folder = skyrim_folders(data)
+    library = address_library_name(skyrim_version(game))
+    missing = [name for name, there in (("SKSE64", (game / "skse64_loader.exe").is_file()),
+                                        ("Address Library", _skse_plugin_file(folder, library, mo2))) if not there]
+    if missing:
+        return item("enderal", title, f"{game} · needs {' and '.join(missing)}", "Incomplete", "warn", "Change", mono=True)
+    return item("enderal", title, str(game), "Found", "good", "Change", mono=True)
 
+
+def enderal_places(session, mo2, vortex: str) -> list:
+    """Enderal's own MO2 instance and Vortex staging folder."""
+    out = [item("mo2-enderal", "Mod Organizer 2 for Enderal", mo2.describe() if mo2 else "No Enderal instance found.",
+                "Found" if mo2 else "Not found", "good" if mo2 else "idle", "Change" if mo2 else "Locate…",
+                mono=bool(mo2))]
+    if vortex:
+        folder = install.vortex_staging(session.cfg.get(ENDERAL.staging_key, ""), ENDERAL.vortex)
+        out.append(item("staging-enderal", "Vortex staging folder for Enderal", folder or "Not set",
+                        "" if folder else "Not set", "idle", "Change", "Open" if folder else "", mono=bool(folder)))
+    return out
+
+
+# ---------------------------------------------------------------------------
+#  Output and mod managers
+# ---------------------------------------------------------------------------
 
 def place_items(session, mo2, vortex: str) -> list:
     """The output folder, Mod Organizer 2 and Vortex with its staging folder."""

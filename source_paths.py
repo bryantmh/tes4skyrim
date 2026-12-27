@@ -23,7 +23,7 @@ except ImportError:
 SCRIPT_DIR = Path(__file__).resolve().parent
 
 #: Game -> the conversion_config.json key overriding its auto-detected path.
-_CONFIG_PATH_KEYS = {"oblivion": "tes4DataPath", "skyrimse": "tes5DataPath"}
+_CONFIG_PATH_KEYS = {"oblivion": "tes4DataPath", "skyrimse": "tes5DataPath", "enderal": "enderalDataPath"}
 
 #: Game -> registry subkeys holding its install path, most specific first.
 _REGISTRY_KEYS = {
@@ -41,7 +41,8 @@ _REGISTRY_KEYS = {
     ),
 }
 #: Game -> its folder under a Steam library's steamapps/common, for an install never launched (no registry key).
-_STEAM_FOLDERS = {"oblivion": "Oblivion", "skyrimse": "Skyrim Special Edition", "skyrimvr": "SkyrimVR"}
+_STEAM_FOLDERS = {"oblivion": "Oblivion", "skyrimse": "Skyrim Special Edition", "skyrimvr": "SkyrimVR",
+                  "enderal": "Enderal Special Edition"}
 #: Registry folders whose subkeys are installed games: (root, value naming the install folder).
 _INSTALL_ROOTS = (
     (r"SOFTWARE\WOW6432Node\Bethesda Softworks", "Installed Path"),

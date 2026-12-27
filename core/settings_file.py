@@ -11,13 +11,13 @@ from output_layout import DATA_ROOT
 SETTINGS_FILE = DATA_ROOT / "conversion_config.json"
 #: The type each setting must have; one not listed is left to its reader.
 TYPES = {
-    **dict.fromkeys(("tes4DataPath", "tes5DataPath", "outputDir", "mo2Path",
-                     "vortex.staging", "navmeshPinsDir",
+    **dict.fromkeys(("tes4DataPath", "tes5DataPath", "enderalDataPath", "outputDir", "mo2Path",
+                     "vortex.staging", "mo2PathEnderal", "vortex.stagingEnderal", "installGame", "navmeshPinsDir",
                      "redguardSource", "remasterPath", "theme", "modManager", "lastGame", "morrowindSource",
                      "redguardModels", "itemModels", "menuStyle", "menuIcons", "chargenSource",
                      "morrowindThrowAnims", "sourceEncoding", "navmeshGenerator", "twoSidedCollision"), str),
     **dict.fromkeys(("files", "masterPlugins", "remasterGroups"), list),
-    **dict.fromkeys(("modGames", "lodChoice"), dict),
+    **dict.fromkeys(("modGames", "lodChoice", "playIn"), dict),
 }
 
 

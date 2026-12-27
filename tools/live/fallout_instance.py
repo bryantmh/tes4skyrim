@@ -310,8 +310,13 @@ def write_profile(inst: Instance, plugins: list) -> None:
 
 
 def launch(inst: Instance, cell: str, seconds: float) -> None:
-    """Start the game on its hidden desktop and wait for the driver; with `cell`, go there and wait to be in play."""
-    stop(inst)
+    """Start the game on its hidden desktop and wait for the driver; with `cell`, go there and wait to be in play.
+
+    A lease is one game: the slot's other game is stopped first.
+    See: docs/commentary/headless_testing.md#five-in-total
+    """
+    for game in GAMES.values():
+        stop(Instance(game, inst.slot))
     write_profile(inst, (inst.local_appdata / inst.game.profile / 'plugins.txt').read_text().split('\n')[:-1])
     env = {'TES_FALLOUT_PIPE': inst.pipe, 'TES_SANDBOX_DOCUMENTS': str(inst.documents), 'TES_SANDBOX_MUTE': '1',
            'TES_SANDBOX_LOCALAPPDATA': str(inst.local_appdata), 'DXVK_STATE_CACHE_PATH': str(inst.root),

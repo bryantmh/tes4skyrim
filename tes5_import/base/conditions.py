@@ -26,7 +26,7 @@ from .constants import ENGINE_GLOBAL_FORMIDS, mgef_family_keyword_name
 from .ctda_bool import bool_outcomes, count_operator
 from .equivalents import TES4_ITEM_FORMID_TO_SKYRIM
 from .objectives_falloutnv import objective_ctda
-from .conditions_falloutnv import (FALLOUT_AV_TO_TES5, FALLOUT_CTDA_SIZE, RUN_ON_REFERENCE,
+from .conditions_falloutnv import (FALLOUT_CONDITION_AVS, FALLOUT_CTDA_SIZE, RUN_ON_REFERENCE,
                                    authors_voice_type, fallout_ctda, fallout_function, fallout_global,
                                    fallout_run_on)
 from ..actors.karma_falloutnv import KARMA_AV, karma_faction, karma_global, rank_comparand
@@ -720,7 +720,7 @@ def convert_ctda(raw: bytes, offset: 'int | None' = None,
         fields = _run_on_fields(type_byte, func_idx, run_on, reference,
                                 run_on_target_ref, drop_run_on_target)
     else:
-        av_table = FALLOUT_AV_TO_TES5 if len(raw) >= FALLOUT_CTDA_SIZE else _TES4_AV_TO_TES5
+        av_table = FALLOUT_CONDITION_AVS if len(raw) >= FALLOUT_CTDA_SIZE else _TES4_AV_TO_TES5
         params = _convert_params(func_idx, param1, param2, offset, av_table)
         fields = _run_on_fields(type_byte, func_idx, run_on, reference,
                                 run_on_target_ref, drop_run_on_target)

@@ -37,14 +37,14 @@ from pathlib import Path
 from asset_convert.lod.esm_scan import plugin_masters
 from asset_convert.sources import output_files
 from asset_convert.sources.hybrid_assets import MOD_NAME as HYBRID_MOD, is_hybrid
-from output_layout import BODY_SLOTS_PATCH, GAME_SELECT, ledger_file, record_dir
+from output_layout import BODY_SLOTS_PATCH, ledger_file, record_dir
 from core.chargen_source import candidates
 from core.runtime_paths import OLD_RUNTIMES, RUNTIME_NAME
 from core.subprocess_flags import POPEN_FLAGS
 from core.worker_budget import free_commit_mb, wait_for_commit
 from source_paths import find_game_path
 from tools.disasm import address_lib
-from tools.live import (case_ledger, crash_capture, prior_work, proof_capture, proof_cases, engine_fixes, exe_builds, fail_snapshot, hidden_launch, instance_lock, movie_skip, obs_record, runtime_input, startup_race,
+from tools.live import (case_ledger, crash_capture, prior_work, proof_capture, proof_cases, enderal_loose, engine_fixes, exe_builds, fail_snapshot, hidden_launch, instance_lock, movie_skip, obs_record, runtime_input, startup_race,
                         runtime_settings, silences, tes4_cases)
 from tools.live.game_bridge import Bridge, BridgeError
 from tools.live.result_lines import ResultReader
@@ -259,8 +259,9 @@ def write_prefs(root: str, preset: str, extra=()) -> None:
 
 
 def write_skyrim_ini(root: str) -> None:
-    """Skyrim.ini from the game's Skyrim_Default.ini and SKYRIM_INI."""
-    with open(os.path.join(root, 'Skyrim_Default.ini'), encoding='utf-8', errors='replace') as f:
+    """Skyrim.ini from the game's Skyrim_Default.ini (or the build's own default) and SKYRIM_INI."""
+    default = os.path.join(steam_dir(BUILD.game), BUILD.default_ini) if BUILD.default_ini else ''
+    with open(default or os.path.join(root, 'Skyrim_Default.ini'), encoding='utf-8', errors='replace') as f:
         apply_ini('Skyrim.ini', SKYRIM_INI, f.read())
 
 
@@ -504,9 +505,10 @@ def game_select_mods(mods) -> list:
 
     See: docs/commentary/headless_testing.md#game-selector-always
     """
-    if not mods or GAME_SELECT in mods or not os.path.isdir(os.path.join(REPO, 'output', GAME_SELECT)):
+    name = BUILD.start_mod
+    if not mods or name in mods or not os.path.isdir(os.path.join(REPO, 'output', name)):
         return []
-    return [GAME_SELECT]
+    return [name]
 
 
 def body_patch_mods(mods) -> list:
@@ -514,23 +516,14 @@ def body_patch_mods(mods) -> list:
 
     See: docs/commentary/headless_testing.md#body-slots-patch
     """
-    if not mods or BODY_SLOTS_PATCH in map(os.path.basename, mods) or not os.path.isdir(os.path.join(REPO, 'output', BODY_SLOTS_PATCH)):
+    if BUILD.key == 'enderal' or not mods or BODY_SLOTS_PATCH in map(os.path.basename, mods) or not os.path.isdir(os.path.join(REPO, 'output', BODY_SLOTS_PATCH)):
         return []
     return [BODY_SLOTS_PATCH]
 
 
-def plugin_archives(data: str, plugins) -> list:
-    """The archives the game loads for each of `plugins` from `data`: `<name>.bsa` and `<name> - *.bsa`."""
-    found = []
-    for plugin in plugins:
-        stem = os.path.join(data, glob.escape(os.path.splitext(plugin)[0]))
-        found += [os.path.basename(p) for p in glob.glob(stem + '.bsa') + glob.glob(stem + ' - *.bsa')]
-    return found
-
-
 def skse_dll(root: str, archive: str) -> str:
     """The build's SKSE DLL: AE's beside the Steam exe, a pre-AE build's from its release, extracted once."""
-    if BUILD.key == 'ae':
+    if BUILD.skse_dll == exe_builds.BUILDS['ae'].skse_dll:
         return os.path.join(root, BUILD.skse_dll)
     release = os.path.join(FIRST_INSTANCE, BUILD.skse_dir)
     exe_builds.extract_once(archive, release, '--skse-archive')
@@ -547,8 +540,9 @@ def build(steam_exe: bool, plugins, mods=(), skse_plugins=(), choice: tuple = (N
     SKSE release and `esl_archives` the ESL-support files a pre-AE build extracts on its first build."""
     root = steam_dir()
     data = os.path.join(INSTANCE, 'Data')
-    enabled = list(plugins)
-    linked = set()
+    vanilla = os.path.join(steam_dir(BUILD.game), 'Data')
+    enabled = list(BUILD.plugins) + list(plugins)
+    linked = enderal_loose.link_into(vanilla, data, link) if BUILD.key == 'enderal' else set()
     for mod in list(mods) + hybrid_mods(plugins_of(mods), mods) + game_select_mods(mods) + body_patch_mods(mods):
         enabled += link_mod(mod, data, linked)
     drop_unlinked_mod_files(data, linked)
@@ -560,9 +554,7 @@ def build(steam_exe: bool, plugins, mods=(), skse_plugins=(), choice: tuple = (N
                          (BUILD.skse_dll, skse_dll(root, skse_archive))] + \
             [(n, os.path.join(root, n)) for n in ROOT_FILES] + list(BUILD.root_extras):
         link(source, os.path.join(INSTANCE, name))
-    vanilla = os.path.join(steam_dir(BUILD.game), 'Data')
-    archives = [os.path.basename(p) for p in glob.glob(os.path.join(vanilla, 'Skyrim - *.bsa'))]
-    archives += plugin_archives(vanilla, plugins)
+    archives = exe_builds.archives(BUILD, vanilla, plugins)
     for name in list(BUILD.data_files) + archives + list(plugins):
         link(os.path.join(vanilla, name), os.path.join(data, name))
         linked.add(os.path.normcase(os.path.join(data, name)))
@@ -575,7 +567,8 @@ def build(steam_exe: bool, plugins, mods=(), skse_plugins=(), choice: tuple = (N
     link_extra_skse(data, list(skse_plugins) + esl_dlls + face_fix())
     (engine_fixes.install(ENGINE_FIXES, INSTANCE, data, link) if BUILD.engine_fixes
      else engine_fixes.remove(INSTANCE, data))
-    link_skse_scripts(data, esl_scripts)
+    if BUILD.key != 'enderal':
+        link_skse_scripts(data, esl_scripts)
     if os.path.exists(os.path.join(INSTANCE, 'steam_appid.txt')):
         os.remove(os.path.join(INSTANCE, 'steam_appid.txt'))
     enabled = loadable(data, enabled)
@@ -976,11 +969,16 @@ def file_state(path: str) -> tuple:
     return (os.path.getmtime(path), os.path.getsize(path)) if os.path.exists(path) else (0, 0)
 
 
+def save_path(name: str) -> str:
+    """Save `name`, no extension, in the folder this build saves to."""
+    return os.path.join(MY_GAMES, BUILD.saves, name)
+
+
 def saves_written() -> list:
     """Paths (no extension) of the saves this game's own SKSE log names; every instance shares the Saves folder."""
     logs = glob.glob(os.path.join(MY_GAMES, 'SKSE', 'skse*.log'))
     with open(max(logs, key=os.path.getmtime), encoding='utf-8', errors='replace') as f:
-        return [os.path.join(MY_GAMES, 'Saves', n) for n in re.findall(r'^\s*save name is (.+?)\s*$', f.read(), re.M)]
+        return [save_path(n) for n in re.findall(r'^\s*save name is (.+?)\s*$', f.read(), re.M)]
 
 
 def saved(bridge: Bridge, name: str, seconds: float = 15) -> bool:
@@ -990,7 +988,7 @@ def saved(bridge: Bridge, name: str, seconds: float = 15) -> bool:
     See: docs/commentary/headless_testing.md#checkpoint-saves-are-engine-queued
     """
     before, last = len(saves_written()), None
-    target = os.path.join(MY_GAMES, 'Saves', name)
+    target = save_path(name)
     for ext in ('.ess', '.skse'):
         Path(target + ext).unlink(missing_ok=True)
     manager = struct.unpack('<Q', bytes.fromhex(bridge.readmem(id=SAVE_MANAGER_ID, length=8)['hex']))[0]
@@ -1330,7 +1328,7 @@ def enter_game(bridge: Bridge, args, cases: str) -> None:
     with `--new-game`, else coc `--cell`."""
     save = save_to_load(args, cases)
     if save:
-        if not os.path.isfile(os.path.join(MY_GAMES, 'Saves', save + '.ess')):
+        if not os.path.isfile(save_path(save) + '.ess'):
             raise SystemExit('no save %s in the sandbox; make it with --checkpoints' % save)
         time.sleep(args.settle)
         dismiss_popups(bridge)
@@ -1690,7 +1688,7 @@ def parse_args():
     b = sub.add_parser('build', help='link the instance and write its profile')
     b.add_argument('--steam-exe', action='store_true', help="use Steam's exe, not the unpacked one (AE only)")
     b.add_argument('--exe', choices=sorted(exe_builds.BUILDS), help='the build to run from now on: ae (1.6.1170, '
-                   'the default), se (1.5.97) or vr (1.4.15); the instance keeps its last choice')
+                   'the default), se (1.5.97), vr (1.4.15), or enderal, for this build only; the instance keeps the others')
     b.add_argument('--skse-archive', help="a pre-AE build's SKSE release .7z, extracted on its first build")
     b.add_argument('--esl-archive', action='append', default=[],
                    help="each archive of a pre-AE build's ESL support (se: BEES; vr: SkyrimVRESL and the VR Address "
@@ -1728,8 +1726,7 @@ def main() -> int:
                 else instance_lock.print_leases(FIRST_INSTANCE) or 0)
     if args.cmd not in instance_lock.OPEN_COMMANDS:
         instance_lock.require(FIRST_INSTANCE, args.instance, args.token)
-    if getattr(args, 'exe', None):
-        exe_builds.choose(instance_folder(args.instance), args.exe)
+    exe_builds.settle(instance_folder(args.instance), getattr(args, 'exe', None), args.cmd == 'build')
     use_instance(args.instance)
     if args.cmd == 'checkin':
         stop()

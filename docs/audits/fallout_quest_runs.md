@@ -384,6 +384,8 @@ one-off `shot` misses it; a 0.5 s capture loop during the run caught it). CASES:
   temp/fo3_raider_bounty/proof/compare_readout.png (console readouts; no in-game bounty or raider-vs-Enemy fight
   was reproduced, before or after).
 
+- 12-26 (FNV and FO3, FIXED): the player's Agility was always 40 low. `PlayerConcussed`'s Perception penalty is gated on a crippled head, and limb conditions (actor values 25-31) were dropped. They now read Skyrim's own limb values, 100 ([conditions](../commentary/tes5_import_conditions.md#fallout-actor-values)). Agility 0 -> 40 in game (New Vegas), 40 (Fallout 3). FNV: 2 SPEL and 24 dialogue records changed, no case reached. FO3: 2 SPEL and 10 dialogue records, cg00_birth 1/1. Hits (443 health lost) leave every limb at 100.
+
 ## Open
 - 12-23 (vcg01_farewell, 1 fail after 12-22's clean pass; not fixed): Doc Mitchell greeted the player again 3 ticks
   after his farewell conversation closed, so stage 200 never came. Measured on the kept game: his package's rest

@@ -499,6 +499,15 @@ def test_fallout_effect_keeps_its_conditions(monkeypatch):
     assert subs.index(b'CTDA') < subs.rindex(b'EFID')
 
 
+def test_fallout_limb_condition_reads_skyrims_own():
+    """A limb condition gate keeps its test: dropped, the concussion's Perception penalty never ended."""
+    crippled = bytes.fromhex('A0000000000000000E00000019000000000000000000000000000000')
+    out = conditions.convert_ctda(crippled, 0)
+    assert out[0] == 0xA0 and struct.unpack_from('<fHHI', out, 4) == (0.0, 14, 0, 46)
+    brain = crippled[:12] + struct.pack('<I', 31) + crippled[16:]
+    assert struct.unpack_from('<I', conditions.convert_ctda(brain, 0), 12) == (52,)
+
+
 #: A FO3 export's karma pieces: the KarmaEvil global, a notice GMST and the Karma AVIF.
 _KARMA_EXPORT = {'GLOB': [{'FormID': '00041E80', 'EditorID': 'KarmaEvil', 'FLTV.Value': '-250.0'}],
                  'GMST': [{'EditorID': 'sKarmaMinorGained', 'DATA.Value': "You've gained Karma!"}],

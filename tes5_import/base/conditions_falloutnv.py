@@ -57,6 +57,9 @@ FALLOUT_AV_TO_TES5 = {
     67: 73, 68: 74, 69: 75, 70: 76, 71: 77,   # Variable06-10
 }
 
+#: The table a condition reads: also limb condition (Perception to Brain), which Skyrim keeps at 100.
+FALLOUT_CONDITION_AVS = {**FALLOUT_AV_TO_TES5, **{25 + limb: 46 + limb for limb in range(7)}}
+
 #: GetHasNote in Skyrim's numbering (Fallout's 382), which a note's flag global answers.
 GET_HAS_NOTE = 381
 

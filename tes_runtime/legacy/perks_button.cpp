@@ -8,6 +8,7 @@
 #include <string>
 
 #include "addresses.h"
+#include "hero_menu.h"
 #include "ids.h"
 #include "log.h"
 #include "menu.h"
@@ -22,6 +23,7 @@ namespace sl = stats_layout;
 
 constexpr const char* kOpenLabel = "CHARACTER";
 constexpr const char* kBackLabel = "BACK TO PERKS";
+constexpr const char* kBackToHeroLabel = "BACK";
 constexpr unsigned kHoverColor = 0xffffff;
 constexpr double kTwips = 20;
 
@@ -42,6 +44,7 @@ Rect g_at{0, 0, sl::kButtonW, sl::kButtonH};
 bool g_shown = false;
 bool g_hover = false;
 bool g_back = false;
+bool g_overHero = false;
 bool g_clicked = false;
 bool g_placeLogged = false;
 std::atomic<int> g_hotkey{0};
@@ -61,7 +64,7 @@ std::string KeyLabel(int hotkey) {
 
 void PushLook() {
     Menu().SetText("_root.Button.Key.text", g_padConnected ? kPadLabel : KeyLabel(g_hotkey).c_str());
-    Menu().SetText("_root.Button.Label.text", g_back ? kBackLabel : kOpenLabel);
+    Menu().SetText("_root.Button.Label.text", !g_back ? kOpenLabel : g_overHero ? kBackToHeroLabel : kBackLabel);
     Menu().SetNumber("_root.Button.Label.textColor", g_hover ? kHoverColor : sl::kButtonGray);
     Menu().SetNumber("_root.Button.Glow._visible", g_hover ? 1 : 0);
 }
@@ -193,10 +196,12 @@ void SetPerksButtonKey(int hotkey) { g_hotkey = hotkey; }
 bool PerksMenuOpen() { return EngineMenuOpen(ids::kPerksMenu); }
 
 bool TickPerksButton(bool sheetOpen, bool enabled) {
-    const bool show = enabled && Menu().Installed() && PerksMenuOpen();
+    const bool hero = HeroMenuOpen();
+    const bool show = enabled && Menu().Installed() && (hero || PerksMenuOpen());
     const bool fresh = show && !g_shown;
     if (show != g_shown) {
         g_shown = show;
+        g_overHero = hero;
         g_clicked = false;
         if (show) {
             Menu().Open();

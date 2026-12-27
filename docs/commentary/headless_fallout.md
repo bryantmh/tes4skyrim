@@ -20,7 +20,8 @@ python -m tools.live.fallout_instance -i N -t T -g fnv run "button 0 1" "@4 shot
 python -m tools.live.fallout_instance -i N -t T checkin
 ```
 
-- One lease covers both games of instance N (1 or 2); both can run at once.
+- One lease covers both games of instance N (1 or 2), one at a time: `launch` stops the other. A lease counts
+  toward the [five in total](headless_testing.md#five-in-total).
 - Cells without NPCs: `TestJoshWeapons` (New Vegas, bright), `TestQANavMesh`
   (Fallout 3, a dark corridor). An NPC in the line of fire turns hostile.
 - A New Vegas gun's `NAM0` is usually an ammo LIST (FLST): `additem` wants the

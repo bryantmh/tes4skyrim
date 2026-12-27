@@ -21,16 +21,15 @@ import sys
 from pathlib import Path
 
 from core.gui import install_mods as mods, vortex_deploy, vortex_state
+from core.gui.destinations import SKYRIM
 from core.mo2 import Mo2, nxm_handler
 from core.subprocess_flags import POPEN_FLAGS
 from core.user_files import ANSI, read_lines, write_lines
 
 #: Written into each mod folder we install: the files placed and the source's stamp.
 MARKER = "tesract.json"
-#: The MO2 executable title SKSE is launched through.
-SKSE_TITLE = "SKSE"
-#: Vortex's id for Skyrim Special Edition.
-VORTEX_GAME = "skyrimse"
+#: Vortex's id for Skyrim SE, the game every Vortex function here means unless told another.
+VORTEX_GAME = SKYRIM.vortex
 #: Files between progress lines while placing a big mod.
 LOG_EVERY = 5000
 #: Vortex's state key of a mod's staging folder, the field its start-up check requires.
@@ -82,6 +81,24 @@ def _same_copy(src: Path, dst: Path) -> bool:
     return a.st_size == b.st_size and a.st_mtime_ns == b.st_mtime_ns
 
 
+def is_settings(rel: str) -> bool:
+    """Whether a mod's file is an SKSE plugin's settings, which the running game writes to."""
+    rel = rel.lower()
+    return rel.startswith("skse/plugins/") and rel.endswith(".ini")
+
+
+def _place_settings(src: Path, dst: Path) -> None:
+    """Give `dst` its own copy of settings file `src`, keeping one the player may have changed.
+
+    See: docs/commentary/enderal.md#own-settings
+    """
+    if dst.exists() and not os.path.samefile(src, dst):
+        return
+    dst.unlink(missing_ok=True)
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(src, dst)
+
+
 def _place(src: Path, dst: Path, link: bool) -> bool:
     """Make `dst` a hardlink to `src` (a copy when `link` is false or linking fails); True when it is a hardlink."""
     dst.parent.mkdir(parents=True, exist_ok=True)
@@ -104,7 +121,9 @@ def _place(src: Path, dst: Path, link: bool) -> bool:
 def _place_tree(entries: list, dest: Path, link: bool, log) -> str:
     """Place every file of a folder mod under `dest`; returns "link" or "copy" for what was done."""
     for i, (rel, src, _size, _mtime) in enumerate(entries, 1):
-        if link and not _place(src, dest / rel, True):
+        if is_settings(rel):
+            _place_settings(src, dest / rel)
+        elif link and not _place(src, dest / rel, True):
             link = False
             log("  Hardlinks are not possible here: copying the rest")
         elif not link:
@@ -280,11 +299,11 @@ def mo2_uninstall(mo2: Mo2, names: list, log) -> None:
 
 
 def mo2_launch(mo2: Mo2) -> bool:
-    """Start Skyrim through SKSE in MO2; False when MO2's executable is unknown."""
+    """Start the instance's game through SKSE in MO2; False when MO2's executable is unknown."""
     if mo2.exe is None or not mo2.exe.is_file():
         return False
     instance = "" if mo2.portable else mo2.dir.name
-    subprocess.Popen([str(mo2.exe), f"moshortcut://{instance}:{SKSE_TITLE}"], cwd=str(mo2.exe.parent))
+    subprocess.Popen([str(mo2.exe), f"moshortcut://{instance}:{mo2.skse_title()}"], cwd=str(mo2.exe.parent))
     return True
 
 
@@ -300,40 +319,41 @@ def find_vortex() -> str:
     return next((str(p) for p in candidates if p.name.lower() == "vortex.exe" and p.is_file()), "")
 
 
-def vortex_staging(saved: str) -> str:
+def vortex_staging(saved: str, game: str = VORTEX_GAME) -> str:
     """The saved staging folder, else the one Vortex's own settings name, else ""."""
-    return saved or vortex_state.staging_folder(VORTEX_GAME)
+    return saved or vortex_state.staging_folder(game)
 
 
-def vortex_owns(staging: str) -> bool:
+def vortex_owns(staging: str, game: str = VORTEX_GAME) -> bool:
     """Whether `staging` is the staging folder Vortex itself uses (so registering mods there makes sense)."""
-    own = vortex_state.staging_folder(VORTEX_GAME)
+    own = vortex_state.staging_folder(game)
     return bool(own) and os.path.normcase(os.path.normpath(own)) == os.path.normcase(os.path.normpath(staging))
 
 
-def _vortex_key(name: str, *leaf: str) -> str:
+def _vortex_key(game: str, name: str, *leaf: str) -> str:
     """Vortex's dotted state path of a mod's field (dots in the name escaped as Vortex's parser expects)."""
-    return ".".join(["persistent", "mods", VORTEX_GAME, name.replace(".", r"\."), *leaf])
+    return ".".join(["persistent", "mods", game, name.replace(".", r"\."), *leaf])
 
 
-def vortex_fields(name: str, when: str) -> dict:
+def vortex_fields(name: str, when: str, game: str = VORTEX_GAME) -> dict:
     """{state path: value} making Vortex list `name` (a folder in its staging) as an installed mod."""
     leaves = {("id",): name, ("installationPath",): name, ("state",): "installed", ("type",): "",
               ("attributes", "name"): name, ("attributes", "logicalFileName"): name,
               ("attributes", "installTime"): when}
-    return {_vortex_key(name, *leaf): value for leaf, value in leaves.items()}
+    return {_vortex_key(game, name, *leaf): value for leaf, value in leaves.items()}
 
 
-def vortex_set_args(names: list, when: str = "") -> list:
+def vortex_set_args(names: list, when: str = "", game: str = VORTEX_GAME) -> list:
     """The `-s path=value` arguments registering each mod in Vortex (the values are JSON)."""
     when = when or datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z")
-    pairs = [f"{path}={json.dumps(value)}" for name in names for path, value in vortex_fields(name, when).items()]
+    pairs = [f"{path}={json.dumps(value)}" for name in names
+             for path, value in vortex_fields(name, when, game).items()]
     return [arg for pair in pairs for arg in ("-s", pair)]
 
 
-def vortex_del_args(names: list) -> list:
+def vortex_del_args(names: list, game: str = VORTEX_GAME) -> list:
     """The `--del path` arguments removing each mod's registration from Vortex."""
-    return [arg for name in names for arg in ("--del", _vortex_key(name))]
+    return [arg for name in names for arg in ("--del", _vortex_key(game, name))]
 
 
 def vortex_cli(exe: str, args: list, log) -> None:
@@ -346,35 +366,36 @@ def vortex_cli(exe: str, args: list, log) -> None:
         log(f"Vortex exited with {done.returncode}: {done.stderr.strip()[-300:]}")
 
 
-def vortex_register(exe: str, names: list, log) -> None:
+def vortex_register(exe: str, names: list, log, game: str = VORTEX_GAME) -> None:
     """List the installed mods in Vortex, one start per mod, and check each was saved.
 
     See: docs/commentary/core_gui.md#vortex-staging
     """
     log("Registering the mods with Vortex")
     for name in names:
-        vortex_cli(exe, vortex_set_args([name]), log)
-        if vortex_state.read_setting(VORTEX_MOD_PATH.format(game=VORTEX_GAME, name=name)) != name:
+        vortex_cli(exe, vortex_set_args([name], game=game), log)
+        if vortex_unlisted([name], game):
             raise RuntimeError(f"Vortex did not save {name}: close Vortex and install it again.")
 
 
-def vortex_half_saved(names: list) -> list:
+def vortex_half_saved(names: list, game: str = VORTEX_GAME) -> list:
     """The mods of `names` Vortex has a name for but no `installationPath` (a start-up "state is invalid").
 
     See: docs/commentary/core_gui.md#vortex-staging
     """
     def field(key, name):
         """One of the mod's saved fields."""
-        return vortex_state.read_setting(key.format(game=VORTEX_GAME, name=name))
+        return vortex_state.read_setting(key.format(game=game, name=name))
     return [n for n in names if field(VORTEX_MOD_NAME, n) == n and field(VORTEX_MOD_PATH, n) != n]
 
 
-def vortex_unlisted(names: list) -> list:
+def vortex_unlisted(names: list, game: str = VORTEX_GAME) -> list:
     """The mods of `names` Vortex does not list as installed (no saved `installationPath`)."""
-    return [n for n in names if vortex_state.read_setting(VORTEX_MOD_PATH.format(game=VORTEX_GAME, name=n)) != n]
+    return [n for n in names if vortex_state.read_setting(VORTEX_MOD_PATH.format(game=game, name=n)) != n]
 
 
-def vortex_install(exe: str, staging: str, wanted: list, everything: list, out_root, log) -> list:
+def vortex_install(exe: str, staging: str, wanted: list, everything: list, out_root, log,
+                   game: str = VORTEX_GAME) -> list:
     """Stage each (mod, entries) of `wanted` in Vortex's `staging`; register the mods Vortex does not list yet.
 
     An update to a mod Vortex lists needs only its files, so it goes ahead with Vortex open; a new mod
@@ -383,27 +404,28 @@ def vortex_install(exe: str, staging: str, wanted: list, everything: list, out_r
     See: docs/commentary/core_gui.md#vortex-staging
     """
     names = [m.name for m, _e in wanted]
-    owned = bool(exe) and vortex_owns(staging)
-    new = vortex_unlisted(names) + vortex_half_saved([n for n in everything if n not in names]) if owned else []
+    owned = bool(exe) and vortex_owns(staging, game)
+    others = [n for n in everything if n not in names]
+    new = vortex_unlisted(names, game) + vortex_half_saved(others, game) if owned else []
     if new and running("Vortex.exe"):
         raise RuntimeError(f"Close Vortex first to add new mods ({', '.join(new)}): it holds its mod list "
                            "open. Updates to mods it already lists install with it open.")
     install_all(staging, wanted, out_root, log)
     if new:
-        vortex_register(exe, new, log)
+        vortex_register(exe, new, log, game)
     return new
 
 
-def vortex_unregister(exe: str, names: list, log) -> None:
+def vortex_unregister(exe: str, names: list, log, game: str = VORTEX_GAME) -> None:
     """Take the uninstalled mods out of Vortex's list."""
     log("Removing the mods from Vortex")
-    vortex_cli(exe, vortex_del_args(names), log)
+    vortex_cli(exe, vortex_del_args(names, game), log)
 
 
-def vortex_data_dir(fallback: str) -> str:
-    """The Data folder Vortex deploys Skyrim SE into (its found game folder's), else `fallback`."""
-    game = vortex_state.read_setting(VORTEX_GAME_PATH.format(game=VORTEX_GAME))
-    return str(Path(game) / "Data") if isinstance(game, str) and game else fallback
+def vortex_data_dir(fallback: str, game: str = VORTEX_GAME) -> str:
+    """The Data folder Vortex deploys `game` into (its found game folder's), else `fallback`."""
+    folder = vortex_state.read_setting(VORTEX_GAME_PATH.format(game=game))
+    return str(Path(folder) / "Data") if isinstance(folder, str) and folder else fallback
 
 
 def _vortex_notice(name: str, done) -> str:
@@ -418,7 +440,7 @@ def _vortex_notice(name: str, done) -> str:
     return " ".join(lines)
 
 
-def vortex_uninstall(exe: str, staging: str, data_dir: str, name: str, log) -> str:
+def vortex_uninstall(exe: str, staging: str, data_dir: str, name: str, log, game: str = VORTEX_GAME) -> str:
     """Uninstall mod `name` from Vortex's own staging: its deployed files out of `data_dir`, its folder, its entry.
 
     Vortex must be closed. Returns what the user must still do in Vortex, or "".
@@ -426,19 +448,19 @@ def vortex_uninstall(exe: str, staging: str, data_dir: str, name: str, log) -> s
     """
     if running("Vortex.exe"):
         raise RuntimeError("Close Vortex first: it holds its mod list open and rewrites it when it exits.")
-    done = vortex_deploy.undeploy(data_dir, staging, name, VORTEX_GAME) if data_dir else vortex_deploy.Undeployed()
+    done = vortex_deploy.undeploy(data_dir, staging, name, game) if data_dir else vortex_deploy.Undeployed()
     if done.removed:
         log(f"Took {done.removed:,} deployed file(s) of {name} out of {data_dir}")
     uninstall_mod(staging, name, log)
     if exe:
-        vortex_unregister(exe, [name], log)
+        vortex_unregister(exe, [name], log, game)
         if done.redeploy:
-            vortex_cli(exe, ["-s", f"{VORTEX_NEED_DEPLOY.format(game=VORTEX_GAME)}=true"], log)
+            vortex_cli(exe, ["-s", f"{VORTEX_NEED_DEPLOY.format(game=game)}=true"], log)
     return _vortex_notice(name, done)
 
 
-def vortex_launch(vortex: str) -> None:
-    """Open Vortex on Skyrim Special Edition, where the mods are enabled, deployed and the game started."""
-    subprocess.Popen([vortex, "--game", VORTEX_GAME])
+def vortex_launch(vortex: str, game: str = VORTEX_GAME) -> None:
+    """Open Vortex on `game`, where the mods are enabled, deployed and the game started."""
+    subprocess.Popen([vortex, "--game", game])
 
 

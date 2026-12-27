@@ -175,7 +175,8 @@ TESRACT walks through five steps, down its left side:
    - **Masters**: flags big converted plugins as masters. A plugin that is not a master has every reference
      always loaded, and past about a million of them the game hangs on the main menu.
    - **Distant LOD**: the distant view of the converted worlds, one mod for every worldspace.
-   - Optional: **Oblivion UI** (message boxes and cursor in Oblivion's art, read from your Oblivion install).
+   - Optional: **Oblivion UI** (message boxes and cursor in Oblivion's art, read from your Oblivion install), and
+     two mods for [Enderal](#playing-inside-enderal).
 5. **Install & play** installs every mod into Mod Organizer 2 or Vortex (hardlinked, so it costs no disk
    space on the same drive), or zips them into `output/Finished Mods/` for a manual install. Then start the
    game through SKSE (`skse64_loader.exe`, or your mod manager's SKSE button) and pick your world from the
@@ -224,6 +225,15 @@ traveling between the games within one save.
 Because it overrides `MQ101`, it conflicts with other alternate-start mods (Live Another Life, Skyrim Unbound,
 Alternate Perspective) — use one at a time. See [TESGameSelect/README.md](TESGameSelect/README.md) for how it
 works, configuring it, and rebuilding.
+
+#### Playing inside Enderal
+
+Converted games can also be played inside Enderal Special Edition, from the same output. **Choose** asks where you
+will play Nehrim (Enderal is recommended); for any other game, press **Change** beside "Plays in Skyrim". Your answer
+turns on the mods it needs, and **Install & play** has a Skyrim / Enderal switch showing what is left to install in
+each. Enderal has its own start mod, `EnderalGameSelect`, used in place of `TESGameSelect`. **Nehrim in Enderal** makes Nehrim use Enderal's
+leveling; its MCM page chooses between Nehrim's trainers and Enderal's training books. Both are new: starting,
+leveling and traveling are tested, a whole playthrough is not.
 
 Without the plugin, you can start a converted Oblivion game from the console instead:
 
@@ -310,6 +320,8 @@ python convert.py --modify-body-meshes --split-skyrim-gauntlets  # ... and make 
 python tools/release/create_lod.py --worldspaces TES4Tamriel   # Bake distant LOD (no --worldspaces: all)
 python tools/release/package_runtime_dll.py            # Build the TESRuntime mod folder
 python tools/release/package_start_mod.py              # Build the TESGameSelect starter mod folder
+python tools/release/make_enderal_select_esp.py        # Build Enderal's start mod (needs Enderal SE)
+python tools/release/make_enderal_nehrim_esp.py        # Build Nehrim in Enderal (needs Nehrim converted)
 ```
 
 ### Common options
@@ -389,6 +401,8 @@ TESConversion/
 ├── native/               # C++ extensions (navmesh, mesh geometry, SpeedTree, head fitting) and the TESRACT launcher
 ├── tes_runtime/          # The SKSE plugins (TESRuntime)
 ├── TESGameSelect/        # The start mod
+├── EnderalGameSelect/    # Enderal's start mod
+├── EnderalNehrim/        # Nehrim by Enderal's progression
 ├── external/             # Third-party binaries & vendored code (see License below)
 ├── tools/                # Release, analysis and test utilities
 ├── tests/                # Pytest suite

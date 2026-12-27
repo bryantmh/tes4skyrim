@@ -115,7 +115,7 @@ cl %MWFLAGS% %MWINCLUDES% /I"%MWP%" /I"%RT%\legacy" ^
    "%RT%\legacy\morrowind_part.cpp" "%MWP%\store.cpp" "%MWP%\scope.cpp" ^
    "%MWP%\menu.cpp" "%RT%\legacy\menu_widgets.cpp" "%MWP%\attribute_buffs.cpp" ^
    "%RT%\legacy\karma.cpp" "%RT%\legacy\stat_tip.cpp" "%RT%\legacy\stats_sheet.cpp" ^
-   "%MWP%\stat_rows.cpp" "%RT%\legacy\perks_button.cpp" "%MWP%\perks_skills.cpp" "%RT%\legacy\levelup_menu.cpp" ^
+   "%RT%\legacy\stat_rows.cpp" "%RT%\legacy\journal_stats.cpp" "%RT%\legacy\perks_button.cpp" "%RT%\legacy\hero_menu.cpp" "%MWP%\perks_skills.cpp" "%RT%\legacy\levelup_menu.cpp" ^
    "%MWP%\chargen_tables.cpp" "%MWP%\topic_events.cpp" "%MWP%\skyrim_persuasion.cpp" ^
    "%MWP%\filter.cpp" "%MWP%\session.cpp" "%RT%\legacy\activation.cpp" "%MWP%\game_actor.cpp" ^
    "%RT%\legacy\conversation.cpp" "%MWP%\script_context.cpp" "%MWP%\dialogue_state.cpp" "%MWP%\script_runner.cpp" ^

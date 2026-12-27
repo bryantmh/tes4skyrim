@@ -16,8 +16,13 @@ import secrets
 import sys
 import time
 
+from tools.live import hidden_launch
+
 #: The test instances a session may check out.
 SLOTS = (1, 2, 3, 4, 5)
+#: The pools (each its first instance's folder) whose leases share one cap of MAX_LEASES.
+CAPPED_POOLS = (r'C:\Other Games\Skyrim Test', r'C:\Other Games\Fallout Test')
+MAX_LEASES = 5
 #: The command line that takes `--instance N --token T`, printed after a checkout.
 TOOL = 'python -m tools.live.test_instance'
 #: A lease unused this long, on an instance whose game is not running, may be taken by the next checkout.
@@ -62,10 +67,22 @@ def is_stale(lease: dict, running: bool) -> bool:
     return not running and (lease.get('while_running') or time.time() - lease.get('last_used', 0) > STALE_SECONDS)
 
 
+def live_leases() -> int:
+    """How many leases of the capped pools count: used within STALE_SECONDS, or in a pool with a game running."""
+    count = 0
+    for pool in CAPPED_POOLS:
+        held = [lease for lease in (read(pool, slot) for slot in SLOTS) if lease]
+        fresh = sum(not is_stale(lease, False) for lease in held)
+        count += len(held) if fresh < len(held) and hidden_launch.running_under(pool) else fresh
+    return count
+
+
 def take(first_instance: str, who: str, running, slots=SLOTS, while_running: bool = False):
     """Leases the first free (or stale) instance of `slots` to `who`: (slot, token), or None when all are held.
 
     `running(slot)` says whether that instance's game is running. A `while_running` lease ends with its game.
+    In a capped pool the lease is given back when it is one more than MAX_LEASES.
+    See: docs/commentary/headless_testing.md#five-in-total
     """
     os.makedirs(lease_dir(first_instance), exist_ok=True)
     now = time.time()
@@ -78,6 +95,9 @@ def take(first_instance: str, who: str, running, slots=SLOTS, while_running: boo
             print('instance %d: reclaimed the stale lease of "%s"' % (slot, held.get('who')))
             os.remove(path)
         if _write(path, dict(lease, slot=slot), exclusive=True):
+            if first_instance in CAPPED_POOLS and live_leases() > MAX_LEASES:
+                os.remove(path)
+                return None
             return slot, lease['token']
     return None
 
@@ -90,7 +110,8 @@ def checkout(first_instance: str, who: str, running, slots=SLOTS, tool: str = TO
         print('use: %s --instance %d --token %s <subcommand>' % ((tool,) + taken))
         return 0
     print_leases(first_instance, slots)
-    print('every test instance is checked out; wait for one or coordinate with its holder')
+    print('no test instance is free (at most %d in all, Skyrim, Enderal and Fallout together); wait for one or '
+          'coordinate with its holder' % MAX_LEASES)
     return 1
 
 

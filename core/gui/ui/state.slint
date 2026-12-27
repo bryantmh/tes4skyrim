@@ -90,6 +90,14 @@ export global Ui {
     in-out property <string> mode-blurb;
     in-out property <string> mode-dialog-title;
     in-out property <string> mode-dialog-blurb;
+    // Where the game is played: the answer in its header, and the question's cards while it is asked.
+    in-out property <string> play-summary;
+    in-out property <bool> ask-play;
+    in-out property <[ModeOpt]> play-options;
+    in-out property <int> pending-play;
+    callback change-play();
+    callback locate-enderal();
+    callback use-play(int);
     in-out property <[PluginRow]> plugins;
     in-out property <string> filter: "all";
     in-out property <string> query;
@@ -167,6 +175,13 @@ export global Ui {
     callback lod-all-worlds(bool);
 
     // ---- Install
+    // The games to install into, empty when only Skyrim is on this PC (no switch is shown).
+    in-out property <[string]> install-games;
+    in-out property <int> install-game;
+    callback set-install-game(int);
+    // The mods the chosen game still needs built, "" when none.
+    in-out property <string> install-missing;
+    callback build-missing();
     in-out property <int> manager;
     in-out property <[string]> manager-options;
     in-out property <string> manager-where;

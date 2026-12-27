@@ -177,15 +177,15 @@ def build_glob(fid: int, edid: str) -> bytes:
     return pack_record('GLOB', fid, 0, subs)
 
 
-def prologue_for(mask: int) -> str:
+def prologue_for(mask: int, buttons: list = BUTTONS) -> str:
     """The prompt text for one installed set, a bitmask over the GATED BUTTONS.
 
-    Skyrim's line is unconditional; every other line appears only when its bit
+    The first game's line is unconditional; every other line appears only when its bit
     is set, and a line two games share prints once.
     """
     lines = [PROLOGUE_OPEN, '']
     gated = 0
-    for _text, gates, line, _const in BUTTONS:
+    for _text, gates, line, _const in buttons:
         shown = not gates or mask & (1 << gated)
         gated += bool(gates)
         if shown and line not in lines:
@@ -221,29 +221,29 @@ def build_mesg(fid: int, edid: str, title: str, text: str, buttons: list) -> byt
     return pack_record('MESG', fid, 0, subs)
 
 
-def build_prompt(mask: int) -> bytes:
+def build_prompt(mask: int, games: list = BUTTONS) -> bytes:
     """The new-game prompt for one installed set; each button gated on its game."""
-    buttons = [(text, installed_ctdas(gates)) for text, gates, _line, _c in BUTTONS]
+    buttons = [(text, installed_ctdas(gates)) for text, gates, _line, _c in games]
     return build_mesg(FID_MESG + mask, f'TESGSGameSelectMSG{mask:02d}',
-                      'The Threads of Prophecy', prologue_for(mask), buttons)
+                      'The Threads of Prophecy', prologue_for(mask, games), buttons)
 
 
-def travel_label(game: int, started_mask: int) -> str:
+def travel_label(game: int, started_mask: int, games: list = BUTTONS) -> str:
     """'Return to <world>' for a started game, else 'Begin <world>'."""
-    name = BUTTONS[game][0]
+    name = games[game][0]
     return f'Return to {name}' if started_mask >> game & 1 else f'Begin {name}'
 
 
-def build_travel_menu(mask: int) -> bytes:
+def build_travel_menu(mask: int, games: list = BUTTONS) -> bytes:
     """The travel menu for one started set: installed games but the current one, then Stay.
 
     See: docs/commentary/tesgameselect.md#menu-variants
     """
     buttons = []
-    for game, (_text, gates, _line, _const) in enumerate(BUTTONS):
+    for game, (_text, gates, _line, _const) in enumerate(games):
         conditions = installed_ctdas(gates)
         conditions.append(gate_ctda(FID_GLOB_CURRENT, float(game), OP_NOT_EQUAL))
-        buttons.append((travel_label(game, mask), conditions))
+        buttons.append((travel_label(game, mask, games), conditions))
     buttons.append((TRAVEL_STAY, []))
     return build_mesg(FID_MESG_TRAVEL + mask, f'TESGSTravelMSG{mask:03d}',
                       TRAVEL_TITLE, TRAVEL_TEXT, buttons)
@@ -263,7 +263,7 @@ def quest_dnam(flags: int) -> bytes:
                                               QUEST_TYPE_NONE))
 
 
-def build_qust() -> bytes:
+def build_qust(script: str = SCRIPT_NAME) -> bytes:
     """The selector quest: script-only, NOT Start Game Enabled (MQ101 drives it).
 
     See: docs/commentary/tesgameselect.md#mq101-takeover
@@ -271,7 +271,7 @@ def build_qust() -> bytes:
     props = {edid.replace('TESGS_', ''): fid for fid, edid in GLOBALS}
     props['Menus'] = FID_FLST_MENUS
     subs = pack_string_subrecord('EDID', 'TESGSGameSelect')
-    subs += pack_subrecord('VMAD', build_vmad_object_script(SCRIPT_NAME,
+    subs += pack_subrecord('VMAD', build_vmad_object_script(script,
                                                             object_props=props))
     subs += pack_string_subrecord('FULL', 'Threads of Prophecy')
     subs += quest_dnam(0)
@@ -299,15 +299,15 @@ def travel_props() -> dict:
             'BlindIn': FID_BLIND_IN_SOUND, 'BlindOut': FID_BLIND_OUT_SOUND}
 
 
-def build_travel_quest() -> bytes:
+def build_travel_quest(script: str = TRAVEL_SCRIPT_NAME, player_script: str = PLAYER_SCRIPT_NAME,
+                       props: dict = None) -> bytes:
     """The travel quest: Start Game Enabled, Player alias, and the scroll as a quest item.
 
     See: docs/commentary/tesgameselect.md#travel-scroll
     """
     vmad = build_vmad_quest_fragments(
-        'TESGSTravel', [], attached_script=(TRAVEL_SCRIPT_NAME, travel_props()),
-        alias_scripts=[(ALIAS_PLAYER, [(PLAYER_SCRIPT_NAME,
-                                        {'Travel': FID_TRAVEL_QUST})])],
+        'TESGSTravel', [], attached_script=(script, travel_props() | (props or {})),
+        alias_scripts=[(ALIAS_PLAYER, [(player_script, {'Travel': FID_TRAVEL_QUST})])],
         quest_fid=FID_TRAVEL_QUST)
     subs = pack_string_subrecord('EDID', 'TESGSTravel')
     subs += pack_subrecord('VMAD', vmad)
@@ -380,9 +380,9 @@ def _retarget_fragment(vmad: bytes, pos: int):
     """(entry bytes, next pos, retargeted key or None) for one fragment at `pos`."""
     stage, log, unknown = struct.unpack_from('<IIB', vmad, pos)
     name_at = pos + 9
-    name_end = _skip_wstring(vmad, name_at)
+    name_end = skip_wstring(vmad, name_at)
     script = vmad[name_at + 2:name_end].decode('utf-8')
-    frag_end = _skip_wstring(vmad, name_end)
+    frag_end = skip_wstring(vmad, name_end)
     fragment = vmad[name_end + 2:frag_end].decode('utf-8')
     target = MQ101_RETARGETS.get((stage, log))
     if target is None:
@@ -393,7 +393,7 @@ def _retarget_fragment(vmad: bytes, pos: int):
             f'{MQ101_VANILLA_FRAGMENT_SCRIPT}.{target[0]}; another mod or a game '
             f'update changed the record, refusing to retarget.')
     entry = (struct.pack('<IIB', stage, log, unknown)
-             + _pack_wstring(MQ101_SCRIPT_NAME) + _pack_wstring(target[1]))
+             + pack_wstring(MQ101_SCRIPT_NAME) + pack_wstring(target[1]))
     return entry, frag_end, (stage, log)
 
 
@@ -406,10 +406,10 @@ def _splice_mq101_vmad(vmad: bytes) -> bytes:
     version, obj_format, script_count = struct.unpack_from('<HHH', vmad, 0)
     pos = 6
     for _ in range(script_count):
-        pos = _skip_script_entry(vmad, pos)
+        pos = skip_script_entry(vmad, pos)
     scripts_end = pos
     frag_count = struct.unpack_from('<H', vmad, pos + 1)[0]
-    pos = _skip_wstring(vmad, pos + 3)
+    pos = skip_wstring(vmad, pos + 3)
     header = vmad[scripts_end:pos]
     frags, done = b'', set()
     for _ in range(frag_count):
@@ -420,7 +420,7 @@ def _splice_mq101_vmad(vmad: bytes) -> bytes:
     if missing:
         raise SystemExit(f'MQ101 fragments {sorted(missing)} not found; cannot '
                          f'install the takeover')
-    our_script = _pack_script_entry(MQ101_SCRIPT_NAME, {
+    our_script = pack_script_entry(MQ101_SCRIPT_NAME, {
         'Selector': FID_QUST, 'HoldingCellMarker': FID_HOLDING_CELL_MARKER,
         'GameHour': FID_GAMEHOUR, 'StashChest': FID_STASH_CHEST,
         'Travel': FID_TRAVEL_QUST})
@@ -428,18 +428,18 @@ def _splice_mq101_vmad(vmad: bytes) -> bytes:
             + vmad[6:scripts_end] + our_script + header + frags + vmad[pos:])
 
 
-def _skip_wstring(data: bytes, pos: int) -> int:
+def skip_wstring(data: bytes, pos: int) -> int:
     """The offset just past the U16-length string at `pos`."""
     return pos + 2 + struct.unpack_from('<H', data, pos)[0]
 
 
-def _skip_script_entry(data: bytes, pos: int) -> int:
+def skip_script_entry(data: bytes, pos: int) -> int:
     """The offset just past one objectFormat-2 script entry (name, flags, properties)."""
-    pos = _skip_wstring(data, pos) + 1
+    pos = skip_wstring(data, pos) + 1
     prop_count = struct.unpack_from('<H', data, pos)[0]
     pos += 2
     for _ in range(prop_count):
-        pos = _skip_wstring(data, pos)
+        pos = skip_wstring(data, pos)
         prop_type = data[pos]
         pos = _skip_property_value(data, pos + 2, prop_type)
     return pos
@@ -451,7 +451,7 @@ def _skip_property_value(data: bytes, pos: int, prop_type: int) -> int:
     if prop_type in fixed:
         return pos + fixed[prop_type]
     if prop_type == 2:
-        return _skip_wstring(data, pos)
+        return skip_wstring(data, pos)
     if prop_type >= 11:
         count = struct.unpack_from('<I', data, pos)[0]
         pos += 4
@@ -461,17 +461,17 @@ def _skip_property_value(data: bytes, pos: int, prop_type: int) -> int:
     raise ValueError(f'unhandled VMAD property type {prop_type}')
 
 
-def _pack_wstring(text: str) -> bytes:
+def pack_wstring(text: str) -> bytes:
     """A U16-length UTF-8 string."""
     raw = text.encode('utf-8')
     return struct.pack('<H', len(raw)) + raw
 
 
-def _pack_script_entry(name: str, object_props: dict) -> bytes:
+def pack_script_entry(name: str, object_props: dict) -> bytes:
     """One attached-script entry: name, flags 0, Object-typed Edited properties."""
-    out = _pack_wstring(name) + struct.pack('<BH', 0, len(object_props))
+    out = pack_wstring(name) + struct.pack('<BH', 0, len(object_props))
     for prop_name, fid in object_props.items():
-        out += _pack_wstring(prop_name) + struct.pack('<BBHhI', 1, 1, 0, -1, fid)
+        out += pack_wstring(prop_name) + struct.pack('<BBHhI', 1, 1, 0, -1, fid)
     return out
 
 

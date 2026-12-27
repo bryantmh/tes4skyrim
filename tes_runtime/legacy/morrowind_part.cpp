@@ -16,6 +16,7 @@
 #include "dialogue_state.h"
 #include "game_calls.h"
 #include "game_calls_internal.h"
+#include "journal_stats.h"
 #include "ids_pre_ae.h"
 #include "log.h"
 #include "main_thread.h"
@@ -78,6 +79,7 @@ void OnDataLoaded() {
     Log("sheet: %zu skill row(s) staged, custom skills %s", SkillCount(),
         AnyCustomSkillDefined() ? "defined" : "none");
     if (SkillCount() || AnyCustomSkillDefined()) InstallCharacterSheet();
+    InstallJournalStats();
     StartObjectTick();
 }
 

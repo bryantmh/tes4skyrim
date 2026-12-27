@@ -15,9 +15,9 @@
 #include "chargen_menu.h"
 #include "conversation.h"
 #include "custom_skills.h"
-#include "karma.h"
 #include "dialogue_state.h"
 #include "engine.h"
+#include "hero_menu.h"
 #include "leveling.h"
 #include "levelup_menu.h"
 #include "log.h"
@@ -254,27 +254,16 @@ void BuildRows() {
         g_rows.push_back({Gmst(kSpecializationGmst[spec]), "", true});
         g_rows.insert(g_rows.end(), skills.begin(), skills.end());
     }
-    if (KarmaActive()) {
-        const std::string name = KarmaText("name");
+    for (const StatisticRow& karma : KarmaRows()) {
         g_rows.push_back({});
-        g_rows.push_back({name.empty() ? "Karma" : name,
-                          std::to_string(static_cast<int>(std::lround(KarmaValue())))});
+        g_rows.push_back({karma.name, karma.value});
     }
-    bool first = true;
-    for (const auto& [key, membership] : State().Factions()) {
-        if (membership.rank < 0 || membership.expelled) continue;
-        if (first) {
-            g_rows.push_back({});
-            g_rows.push_back({GmstText("sFaction", "Faction"), "", true});
-            first = false;
-        }
-        const std::string id = SplitStateKey(key).second;
-        const FactionDef* def = FindFaction(id);
-        const bool ranked = def && membership.rank < static_cast<int>(def->rankNames.size());
-        g_rows.push_back({def && !def->id.empty() ? def->id : id,
-                          ranked ? def->rankNames[membership.rank]
-                                 : std::to_string(membership.rank + 1),
-                          false, -1, membership.rank, def});
+    const std::vector<FactionStanding> factions = PlayerFactions();
+    if (factions.empty()) return;
+    g_rows.push_back({});
+    g_rows.push_back({GmstText("sFaction", "Faction"), "", true});
+    for (const FactionStanding& faction : factions) {
+        g_rows.push_back({faction.name, faction.rankName, false, -1, faction.rank, faction.def});
     }
 }
 
@@ -460,7 +449,7 @@ void OpenSheet(std::uint8_t depth) {
 }
 
 // The hotkey or the perks menu's button toggles the window, which opens only
-// over the perks -- in the world on a build that cannot see that menu; a
+// over the perks or Enderal's Hero Menu -- in the world on a build that cannot see that menu; a
 // script's class or birthsign menu, then a pending level-up step, open before
 // anything else. Ticks at UI time: it fills and paints movies.
 // See: docs/commentary/morrowind_runtime.md#movies-are-touched-at-ui-time
@@ -479,6 +468,11 @@ void Tick() {
     if (PerksMenuOpen()) {
         TickPerksSkills();
         if (toggled) OpenSheet(kOverPerksDepth);
+        return;
+    }
+    if (HeroMenuOpen()) {
+        GuardHeroMenu(StatsSheetOpen, []() { Menu().Close(); });
+        if (toggled) OpenSheet(0);
         return;
     }
     if (!InGameplay()) return;

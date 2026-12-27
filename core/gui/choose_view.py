@@ -10,8 +10,9 @@ import os
 
 from asset_convert.sources import source_view
 from asset_convert.sources.source_registry import label_for_directory
-from core.gui import disk, eta, games, mods, morrowind, path_room, redguard, remaster, runner
+from core.gui import disk, eta, games, mods, morrowind, path_room, play_in, redguard, remaster, runner
 from core.gui.config import EXPORT_DIR, STEPS, scan_mesh_subdirs, scan_plugins
+from core.gui.destinations import enderal_data
 from core.gui.window import Pick, model, paint_rail, pick_row
 
 #: Plugin statuses as the list shows them: (label, tone).
@@ -54,6 +55,7 @@ class ChooseView:
         self.import_pick = None
         self.plan_seconds = None
         self.planned = 0
+        self.changing_play = False
         ui = ctx.ui
         ui.pick_game = lambda i: self.select(self.games[i])
         ui.add_game = self._add_game
@@ -68,14 +70,21 @@ class ChooseView:
         ui.manage_mods = self._manage
         ui.plugin_parts = self._parts
         ui.clear_plugin = self._clear
-        ui.use_mode = self._use_mode
-        ui.mode_switch = self._switch_mode
-        ui.mode_action, ui.item_group = self._mode_action, self._tick_item_group
+        self._wire_questions(ui)
         ui.start_run = self.start
         ui.import_toggle_sub = self._import_sub
         ui.import_toggle_plugin = self._import_plugin
         ui.import_all = self._import_all
         ui.import_go = self._import_go
+
+    def _wire_questions(self, ui) -> None:
+        """The questions a game asks: how it converts, and where it is played."""
+        ui.use_mode = self._use_mode
+        ui.mode_switch = self._switch_mode
+        ui.mode_action, ui.item_group = self._mode_action, self._tick_item_group
+        ui.change_play = self._change_play
+        ui.use_play = self._use_play
+        ui.locate_enderal = self._locate_enderal
 
 
     def setup_changed(self) -> None:
@@ -117,6 +126,7 @@ class ChooseView:
         if pick is not None:
             self.select(pick)
         self.ctx.screens["loadorder"].plugins_changed(self.all_rows())
+        self.ctx.screens["install"].places_changed(self.places())
 
     def all_rows(self) -> dict:
         """{plugin name: row} across every game."""
@@ -124,6 +134,7 @@ class ChooseView:
 
     def select(self, game: dict) -> None:
         """Show one game."""
+        self.changing_play = self.changing_play and self.game is not None and self.game["id"] == game["id"]
         self.game = game
         if games.data_folders([game]):
             games.select_game(game)
@@ -192,6 +203,7 @@ class ChooseView:
             ui.pending_creatures = redguard.creature_index(self.ctx.session.cfg)
             ui.mode_title, ui.mode_blurb, ui.mode_note = asks.ASK_TITLE, asks.ASK_BLURB, asks.ASK_NOTE
             ui.mode_dialog_title, ui.mode_dialog_blurb = asks.DIALOG_TITLE, asks.DIALOG_BLURB
+        self._paint_play()
         self.paint_list()
         paint_rail(self.ctx)
 
@@ -233,6 +245,10 @@ class ChooseView:
     def current_rows(self) -> list:
         """The selected game's rows."""
         return self.rows.get(self.game["id"], []) if self.game else []
+
+    def _names(self, game_id: str) -> list:
+        """A game's plugin names."""
+        return [r["name"] for r in self.rows.get(game_id, [])]
 
     def shown(self) -> list:
         """The rows the filter and search leave."""
@@ -407,6 +423,7 @@ class ChooseView:
 
     def _convert(self) -> None:
         """Convert the ticked plugins, masters first."""
+        self._aim_install()
         owed = {p: s for p, s in self.owed().items() if s}
         rows = {r["name"]: r for r in self.current_rows()}
         masters = {p: mods.plugin_masters(rows[p]["path"]) for p in owed}
@@ -559,6 +576,47 @@ class ChooseView:
             return
         self.run.start_commands(morrowind.patch_items(self.ctx.session, data_dir), "Morroblivion compatibility patch")
 
+
+    def places(self) -> dict:
+        """{plugin name, lowercased: the destinations its games are played in}."""
+        found = {}
+        for game_id in self.rows:
+            for name in self._names(game_id):
+                found.setdefault(name.lower(), set()).update(play_in.places(self.ctx.session.cfg, game_id))
+        return found
+
+    def _paint_play(self) -> None:
+        """The shown game's answer in its header, or the question while it is asked."""
+        ui, cfg, game_id = self.ctx.ui, self.ctx.session.cfg, self.game["id"]
+        names, enderal = self._names(game_id), bool(self.ctx.screens["setup"].enderal)
+        ui.play_options = model(play_in.options(names, enderal))
+        ui.pending_play = play_in.choice_index(cfg, game_id, names, enderal)
+        ui.ask_play = self.changing_play or play_in.must_ask(cfg, game_id, names)
+        ui.play_summary = "" if ui.ask_play else play_in.summary(cfg, game_id)
+
+    def _change_play(self) -> None:
+        """Ask again where the shown game is played."""
+        self.changing_play = True
+        self._paint_play()
+
+    def _use_play(self, index: int) -> None:
+        """Save where the shown game is played, and have Shared mods and Install & play follow."""
+        self.changing_play = False
+        play_in.save_choice(self.ctx.session, self.game["id"], index, {g["id"]: self._names(g["id"]) for g in self.games})
+        self._aim_install()
+        self.ctx.screens["loadorder"].paint()
+        self.ctx.screens["install"].places_changed(self.places())
+        self.paint_game()
+
+    def _aim_install(self) -> None:
+        """Point Install & play at a game the shown one is played in."""
+        self.ctx.screens["install"].aim(play_in.places(self.ctx.session.cfg, self.game["id"]))
+
+    def _locate_enderal(self) -> None:
+        """Pick Enderal's folder, as Setup does, and say so when it is not there."""
+        if self.ctx.screens["setup"].pick_folder("enderal") and not enderal_data(self.ctx.session.cfg):
+            self.ctx.info("Enderal", "That folder does not hold Enderal Special Edition. Choose the folder Steam "
+                          "installs it in (steamapps\\common\\Enderal Special Edition).")
 
     def _add_folder(self) -> None:
         """Ask for a mod folder, then add it."""

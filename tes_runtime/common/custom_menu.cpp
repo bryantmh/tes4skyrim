@@ -132,6 +132,9 @@ using VisibleRectFn = float* (*)(void* movie, float* rect);
 using IsMenuOpenFn = bool (*)(void* manager, void** name);
 using FixedStringFn = void* (*)(void** out, const char* text);
 using ReleaseManagedFn = void (*)(void* iface, void* value, void* data);
+using CreateObjectFn = void (*)(void* movie, void* value, const char* className, void* args,
+                                std::uint32_t count);
+using CreateArrayFn = void (*)(void* movie, void* value);
 using CreateFunctionFn = void (*)(void* movie, void* value, GFxFunctionHandler* handler, void* refCon);
 using ObjectInvokeFn = bool (*)(void* iface, void* object, void* result, const char* name, void* args,
                                 std::uint32_t count, bool isDisplayObject);
@@ -718,6 +721,22 @@ void MovieSetNumber(void* view, const char* path, double number) {
     if (!view) return;
     NumberValue value(number);
     VCall<SetVariableFn>(view, ids::kMovieViewSetVariableSlot)(view, path, value.raw, 0);
+}
+
+void MovieCreate(void* view, const char* path, MovieObject what) {
+    static const auto release = reinterpret_cast<ReleaseManagedFn>(
+        Resolve("GFxValue release", ids::kGfxReleaseManaged, nullptr));
+    if (!view || !release) return;
+    alignas(8) char value[ids::kGfxValueSize] = {0};
+    if (what == MovieObject::kArray) {
+        VCall<CreateArrayFn>(view, ids::kMovieViewCreateArraySlot)(view, value);
+    } else {
+        VCall<CreateObjectFn>(view, ids::kMovieViewCreateObjectSlot)(view, value, nullptr, nullptr, 0);
+    }
+    VCall<SetVariableFn>(view, ids::kMovieViewSetVariableSlot)(view, path, value, 0);
+    if (At<std::uint32_t>(value, ids::kGfxValueTypeOffset) & ids::kGfxValueManaged) {
+        release(At<void*>(value, 0), value, At<void*>(value, ids::kGfxValueDataOffset));
+    }
 }
 
 bool MovieInvoke(void* view, const char* path, const double* args, std::size_t count,

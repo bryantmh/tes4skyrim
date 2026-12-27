@@ -169,6 +169,8 @@ constexpr std::uint64_t kGfxSetString = 51740;
 // offset, which is slot 2 -- an unrelated getter -- so SetVariable never ran
 // and every field stayed empty with nothing in the log to say so.
 // CreateFunction 0x0f (view, out value, GFxFunctionHandler*, refCon): a native function as a movie value.
+constexpr std::size_t kMovieViewCreateObjectSlot = 0x0d;
+constexpr std::size_t kMovieViewCreateArraySlot = 0x0e;
 constexpr std::size_t kMovieViewCreateFunctionSlot = 0x0f;
 constexpr std::size_t kMovieViewSetVariableSlot = 0x10;
 constexpr std::size_t kMovieViewGetVariableSlot = 0x11;

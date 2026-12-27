@@ -8,6 +8,7 @@
 #include "chargen_menu.h"
 #include "chargen_tables.h"
 #include "dialogue_state.h"
+#include "karma.h"
 #include "leveling.h"
 #include "scope.h"
 #include "script_tables.h"
@@ -92,7 +93,8 @@ std::vector<StatisticRow> GameRows(std::set<std::string>& shown, const StatsTabl
     std::vector<StatisticRow> game;
     for (std::size_t i = 0; i < table.bounties.size(); ++i) {
         if (FirstSight(shown, table.bounties[i].faction)) {
-            game.push_back({BountyLabel(table, i), BountyText(table.bounties[i].faction)});
+            game.push_back({BountyLabel(table, i), BountyText(table.bounties[i].faction), false,
+                            table.bounties[i].name});
         }
     }
     if (FirstSight(shown, table.fame)) {
@@ -116,17 +118,14 @@ StatisticRow ReputationRow() {
     return {GmstText("sReputation", "Reputation"), std::to_string(State().reputation)};
 }
 
-// One game's heading and rows; Reputation leads a Morrowind game's, once.
-void AddGame(std::vector<StatisticRow>& rows, std::vector<StatisticRow> game,
+// One game's rows; Reputation leads a Morrowind game's, once.
+void AddGame(std::vector<StatisticGame>& games, std::vector<StatisticRow> game,
              const std::string& title, bool& reputation) {
     if (!reputation && IsMorrowindGame(title)) {
         game.insert(game.begin(), ReputationRow());
         reputation = true;
     }
-    if (game.empty()) return;
-    rows.push_back({});
-    rows.push_back({title, "", true});
-    rows.insert(rows.end(), game.begin(), game.end());
+    if (!game.empty()) games.push_back({title, std::move(game)});
 }
 
 // The Morrowind game a sidecar is loaded for, by heading, or "".
@@ -143,8 +142,8 @@ std::string ChosenClassText() {
     return row ? row->name : TitleCase(chosen);
 }
 
-std::vector<StatisticRow> StatisticRows() {
-    std::vector<StatisticRow> rows = {{GmstText("sBirthSign", "Birth Sign"), SignText()}};
+std::vector<StatisticGame> StatisticGames() {
+    std::vector<StatisticGame> games;
     // Masters first, so a form is listed under the game that owns it.
     std::vector<const StatsTable*> tables;
     for (const StatsTable& table : StatsTables()) tables.push_back(&table);
@@ -154,11 +153,51 @@ std::vector<StatisticRow> StatisticRows() {
     std::set<std::string> shown;
     bool reputation = false;
     for (const StatsTable* table : tables) {
-        AddGame(rows, GameRows(shown, *table), GameTitle(table->plugin), reputation);
+        AddGame(games, GameRows(shown, *table), GameTitle(table->plugin), reputation);
     }
     const std::string morrowind = LoadedMorrowindGame();
-    if (!reputation && !morrowind.empty()) AddGame(rows, {}, morrowind, reputation);
+    if (!reputation && !morrowind.empty()) AddGame(games, {}, morrowind, reputation);
+    return games;
+}
+
+std::vector<StatisticRow> StatisticRows() {
+    std::vector<StatisticRow> rows = {{GmstText("sBirthSign", "Birth Sign"), SignText()}};
+    for (const StatisticGame& game : StatisticGames()) {
+        rows.push_back({});
+        rows.push_back({game.title, "", true});
+        rows.insert(rows.end(), game.rows.begin(), game.rows.end());
+    }
     return rows;
+}
+
+std::vector<StatisticRow> IdentityRows() {
+    std::vector<StatisticRow> rows;
+    const std::string chosen = ChosenClassText();
+    const std::string sign = SignText();
+    if (!chosen.empty()) rows.push_back({GmstText("sClass", "Class"), chosen});
+    if (!sign.empty()) rows.push_back({GmstText("sBirthSign", "Birth Sign"), sign});
+    return rows;
+}
+
+std::vector<StatisticRow> KarmaRows() {
+    if (!KarmaActive()) return {};
+    const std::string name = KarmaText("name");
+    return {{name.empty() ? "Karma" : name, Number(KarmaValue())}};
+}
+
+std::vector<FactionStanding> PlayerFactions() {
+    std::vector<FactionStanding> factions;
+    for (const auto& [key, membership] : State().Factions()) {
+        if (membership.rank < 0 || membership.expelled) continue;
+        const std::string id = SplitStateKey(key).second;
+        const FactionDef* def = FindFaction(id);
+        const bool ranked = def && membership.rank < static_cast<int>(def->rankNames.size());
+        factions.push_back({def && !def->id.empty() ? def->id : id,
+                            ranked ? def->rankNames[membership.rank]
+                                   : std::to_string(membership.rank + 1),
+                            membership.rank, def});
+    }
+    return factions;
 }
 
 }  // namespace tesruntime::mw

@@ -186,10 +186,11 @@ def read_setting(key: str, state_dir=STATE_DIR):
 
 
 def staging_folder(game: str, state_dir=STATE_DIR) -> str:
-    """Vortex's staging folder for `game` with its placeholders filled in, or "" when unknown."""
+    """Vortex's staging folder for `game`: the saved one, else its default when that exists, else ""."""
     value = read_setting(STAGING_KEY.format(game=game), state_dir)
-    if not isinstance(value, str) or not value:
-        return ""
     userdata = str(Path(state_dir).parent)
+    if not isinstance(value, str) or not value:
+        default = os.path.join(userdata, game, "mods")
+        return default if os.path.isdir(default) else ""
     return os.path.normpath(value.replace("{game}", game).replace("{GAME}", game)
                             .replace("{USERDATA}", userdata).replace("{userdata}", userdata))

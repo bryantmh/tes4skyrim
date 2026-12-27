@@ -10,8 +10,9 @@ See: docs/commentary/core_gui.md#mod-managers
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 
-from core.gui import checks, install, native
+from core.gui import checks, install, native, play_in
 from core.gui import install_mods as mods
+from core.gui.destinations import DESTINATIONS, GAME_CONFIG_KEY, SKYRIM, by_key, installs_into
 from core.gui.session import MANAGER_CONFIG_KEY
 from core.gui.window import model, paint_rail
 from output_layout import FINISHED_DIR_NAME, finished_dir
@@ -28,8 +29,8 @@ IN_PLACE = frozenset({"installed", "update"})
 #: Way of installing -> the folder button's text.
 FOLDER_LABELS = {"mo2": "Open mods folder", "vortex": "Open staging folder", "zips": "Open Finished Mods"}
 #: Way of installing -> what the folder line says when that manager was not found.
-NOT_FOUND = {"mo2": "Mod Organizer 2 not found: set its folder in Setup",
-             "vortex": "Vortex's folder not found: set it in Setup"}
+NOT_FOUND = {"mo2": "Mod Organizer 2 not found for {game}: set its folder in Setup",
+             "vortex": "Vortex's folder for {game} not found: set it in Setup"}
 
 
 @dataclass
@@ -39,6 +40,7 @@ class Row:
     mod: mods.Mod
     summary: dict
     status: str = ""
+    games: tuple = ()
 
 
 def megabytes(size: int) -> str:
@@ -53,21 +55,21 @@ def status_of(mod: mods.Mod, summary: dict, key: str, target: str) -> str:
     return install.mod_status(target, mod, summary) if target else "new"
 
 
-def read_rows(out_root, key: str, target: str) -> list:
-    """Every mod with its files summarized and its status; the folders are read side by side (disk waits)."""
+def read_rows(out_root, key: str, target: str, game=SKYRIM) -> list:
+    """Every mod for `game` with its files summarized and its status; the folders are read side by side (disk waits)."""
     def _one(mod):
         """One mod's row."""
-        row = Row(mod, mods.summary(mod))
+        row = Row(mod, mods.summary(mod), games=tuple(mods.games_in(mod)))
         row.status = status_of(mod, row.summary, key, target)
         return row
 
     with ThreadPoolExecutor(max_workers=8) as pool:
-        return list(pool.map(_one, mods.list_mods(out_root)))
+        return list(pool.map(_one, [m for m in mods.list_mods(out_root) if installs_into(m.name, game)]))
 
 
 def restatus(rows: list, key: str, target: str) -> list:
     """The same rows with statuses for another way of installing; the files are not read again."""
-    return [Row(r.mod, r.summary, status_of(r.mod, r.summary, key, target)) for r in rows]
+    return [Row(r.mod, r.summary, status_of(r.mod, r.summary, key, target), r.games) for r in rows]
 
 
 def how_placed(out_root, target: str) -> str:
@@ -79,10 +81,17 @@ def how_placed(out_root, target: str) -> str:
 class InstallView:
     """The Install & play screen."""
 
+    #: The game the mods go into.
+    game = SKYRIM
+    #: The games there are here to install into.
+    offered = (SKYRIM,)
+
     def __init__(self, ctx):
         """Wire the screen; rows are read when Setup has found the managers."""
         self.ctx = ctx
         self.rows = []
+        self.others = {}
+        self.places = {}
         self.checked = set()
         self.seen = {}
         self.dirty = True
@@ -93,6 +102,8 @@ class InstallView:
         ui.manager_options = model(label for _k, label in MANAGERS)
         ui.manager = self.index
         ui.set_manager = self._set_manager
+        ui.set_install_game = self._set_game
+        ui.build_missing = self._build_missing
         ui.install_toggle = self._toggle
         ui.install_select = self._select
         ui.install = self._install
@@ -108,19 +119,54 @@ class InstallView:
         """Setup's screen, which found MO2 and Vortex."""
         return self.ctx.screens["setup"]
 
-    def target(self) -> str:
-        """The folder the mods go into, or "" when the chosen manager was not found (and for manual installs)."""
-        key = self.key()
+    def _mo2(self, game=None):
+        """The MO2 instance of `game` (the chosen one when None), or None."""
+        return self._setup().mo2 if (game or self.game) is SKYRIM else self._setup().mo2_enderal
+
+    def target(self, game=None) -> str:
+        """The folder `game`'s mods go into (the chosen one's when None), or "" when the chosen manager was not found
+        (and for manual installs)."""
+        key, game = self.key(), game or self.game
         if key == "mo2":
-            mo2 = self._setup().mo2
+            mo2 = self._mo2(game)
             return str(mo2.mods) if mo2 else ""
         if key == "vortex":
-            return install.vortex_staging(self.ctx.session.cfg.get("vortex.staging", ""))
+            return install.vortex_staging(self.ctx.session.cfg.get(game.staging_key, ""), game.vortex)
         return ""
 
     def setup_changed(self) -> None:
-        """Setup checked again: reread the rows."""
+        """Setup checked again: offer Enderal when it is installed, and reread the rows."""
+        ui, enderal = self.ctx.ui, bool(self._setup().enderal)
+        self.offered = DESTINATIONS if enderal else (SKYRIM,)
+        self.game = by_key(self.ctx.session.cfg.get(GAME_CONFIG_KEY, "")) if enderal else SKYRIM
+        ui.install_games = model(d.label for d in self.offered) if enderal else model([])
+        ui.install_game = DESTINATIONS.index(self.game)
         self.refresh()
+
+    def places_changed(self, places: dict) -> None:
+        """Choose knows (again) where each plugin is played: only mods whose place changed get their default tick anew."""
+        before, self.places = {r.mod.name: self._plays(r, self.game) for r in self.rows}, places
+        for row in self.rows:
+            if self._plays(row, self.game) != before[row.mod.name]:
+                self.checked.discard(row.mod.name)
+                self.seen.pop(row.mod.name, None)
+        if self.rows:
+            self._paint(self.rows)
+
+    def aim(self, places) -> None:
+        """Switch to a game in `places`, unless the chosen one is among them or it is not here."""
+        wanted = next((d for d in places if d in self.offered), None)
+        if wanted is not None and self.game not in places:
+            self._set_game(DESTINATIONS.index(wanted))
+
+    def _plays(self, row: Row, game) -> bool:
+        """Whether a mod is played in `game`: its own games' answer, and for a shared mod any converted game's."""
+        own = [self.places[p.lower()] for p in row.games if p.lower() in self.places]
+        if own:
+            return any(game in where for where in own)
+        rows = self.rows if game is self.game else self.others.get(game, self.rows)
+        known = [self.places[p.lower()] for r in rows for p in r.games if p.lower() in self.places]
+        return not known or any(game in where for where in known)
 
     def run_finished(self) -> None:
         """A run ended: read the output again when next shown (saved summaries make that cheap)."""
@@ -137,33 +183,76 @@ class InstallView:
         """Read each mod's status on a worker, then paint."""
         key, target, out_root = self.key(), self.target(), self.ctx.session.out_root()
         self.dirty = False
-        self.ctx.work(lambda: read_rows(out_root, key, target), self._paint)
+        game = self.game
+        others = {d: self.target(d) for d in self.offered if d is not game}
+        self.ctx.work(lambda: (game, read_rows(out_root, key, target, game),
+                               {d: read_rows(out_root, key, there, d) for d, there in others.items()}), self._read)
+
+    def _read(self, got: tuple) -> None:
+        """Take the rows of the game they were read for and the other's, then paint; another game chosen since drops them."""
+        game, rows, others = got
+        if game is self.game:
+            self.others = others
+            self._paint(rows)
 
     def _restatus(self) -> None:
         """Another way of installing: new statuses for the rows already read."""
-        rows, key, target = self.rows, self.key(), self.target()
+        rows, key, target, game = self.rows, self.key(), self.target(), self.game
         if not rows:
             self.refresh()
             return
-        self.ctx.work(lambda: restatus(rows, key, target), self._paint)
+        others = {d: (found, self.target(d)) for d, found in self.others.items()}
+        self.ctx.work(lambda: (game, restatus(rows, key, target),
+                               {d: restatus(found, key, there) for d, (found, there) in others.items()}), self._read)
 
     def _paint(self, rows: list) -> None:
-        """Take the rows, tick each one that newly has work to do (unseen, or its status or files changed), and paint.
+        """Take the rows, tick each one that newly has work to do (unseen, or its status or files changed) and is
+        played or already installed here, and paint.
 
         See: docs/commentary/core_gui.md#install-ticks
         """
         self.rows = rows
         for row in rows:
             state = (row.status, row.summary)
-            if row.status in TODO and self.seen.get(row.mod.name) != state:
+            if self._owed(row, self.game) and self.seen.get(row.mod.name) != state:
                 self.checked.add(row.mod.name)
             self.seen[row.mod.name] = state
         self._show()
+
+    def _owed(self, row: Row, game) -> bool:
+        """Whether a mod has work to do in `game`, where it is played or already installed."""
+        return row.status in TODO and (row.status == "update" or self._plays(row, game))
+
+    def _game_label(self, game) -> str:
+        """A game's name on the switch, with how many mods it still wants when it has any to play."""
+        rows = self.rows if game is self.game else self.others.get(game, [])
+        count = sum(self._owed(r, game) for r in rows)
+        return f"{game.label} · {count} to do" if count else game.label
+
+    def _needed(self) -> list:
+        """The shared mods the converted games ticked or installed here cannot be played without."""
+        here = [p for r in self.rows if r.mod.name in self.checked or r.status in IN_PLACE
+                for p in r.games if p.lower() in self.places]
+        return play_in.needed_mods(self.game, here) if here else []
+
+    def paint_missing(self) -> None:
+        """The line naming the mods the chosen game still needs built."""
+        names = [title for _key, title in self.ctx.screens["loadorder"].unbuilt(self._needed())]
+        self.ctx.ui.install_missing = (f"Not built, or out of date: {', '.join(names)}. The games you install into "
+                                       f"{self.game.label} need {'it' if len(names) == 1 else 'them'}.") if names else ""
+
+    def _build_missing(self) -> None:
+        """Build what `paint_missing` names."""
+        loadorder = self.ctx.screens["loadorder"]
+        loadorder.build_needed([key for key, _title in loadorder.unbuilt(self._needed())])
 
     def _show(self) -> None:
         """The switch, the folder line, the list and the buttons from the rows and ticks."""
         ui, key, target = self.ctx.ui, self.key(), self.target()
         ui.manager = self.index
+        if len(self.offered) > 1:
+            ui.install_games = model(self._game_label(d) for d in self.offered)
+        self.paint_missing()
         ui.installs = model(self._row(i, r) for i, r in enumerate(self.rows))
         ui.manager_where, ui.manager_detail, folder = self._place(key, target)
         ui.folder_label, ui.folder_enabled = FOLDER_LABELS[key], bool(folder)
@@ -193,10 +282,10 @@ class InstallView:
             finished = str(out_root / FINISHED_DIR_NAME)
             return finished, "Zips of the ticked mods whose zip is missing or out of date", finished
         if not target:
-            return NOT_FOUND[key], "", ""
+            return NOT_FOUND[key].format(game=self.game.label), "", ""
         detail = how_placed(out_root, target)
         if key == "mo2":
-            detail = f'profile "{self._setup().mo2.profile}" · {detail}'
+            detail = f'profile "{self._mo2().profile}" · {detail}'
         return target, detail, target
 
     def _open_target(self) -> None:
@@ -216,13 +305,13 @@ class InstallView:
 
     def _manager_exe(self):
         """MO2 or Vortex as found, or a false value."""
-        return {"mo2": self._setup().mo2, "vortex": self._setup().vortex}.get(self.key())
+        return {"mo2": self._mo2(), "vortex": self._setup().vortex}.get(self.key())
 
     def rail_state(self) -> tuple:
         """(state, summary) for the rail."""
         if not self.rows:
             return "idle", "Nothing converted yet"
-        if self.key() == "vortex" and not self.target() or self.key() == "mo2" and not self._setup().mo2:
+        if self.key() == "vortex" and not self.target() or self.key() == "mo2" and not self._mo2():
             return "warn", f"{MANAGERS[self.index][1]} not found"
         todo = len(self._todo())
         return ("warn", f"{todo} to install") if todo else ("done", MANAGERS[self.index][1])
@@ -233,6 +322,14 @@ class InstallView:
         self.seen, self.checked = {}, set()
         self.ctx.session.save(MANAGER_CONFIG_KEY, self.key())
         self._restatus()
+
+    def _set_game(self, index: int) -> None:
+        """Pick the game to install into: its mods and folders differ, so the rows are read again."""
+        self.game = DESTINATIONS[index]
+        self.ctx.ui.install_game = index
+        self.rows, self.seen, self.checked = [], {}, set()
+        self.ctx.session.save(GAME_CONFIG_KEY, self.game.key)
+        self.refresh()
 
     def _toggle(self, index: int, on: bool) -> None:
         """Tick or untick one row."""
@@ -249,7 +346,7 @@ class InstallView:
         """The function that does the install for the chosen way, taking a log callable."""
         key, target, session = self.key(), self.target(), self.ctx.session
         everything, out_root = [r.mod for r in self.rows], session.out_root()
-        mo2, exe = self._setup().mo2, self._setup().vortex
+        mo2, exe, game = self._mo2(), self._setup().vortex, self.game.vortex
         if key == "mo2":
             return lambda log: install.mo2_install(mo2, wanted, everything, out_root, log)
         if key == "zips":
@@ -258,7 +355,7 @@ class InstallView:
 
         def _vortex(log):
             """Place the files in Vortex's staging; list the mods it does not list yet."""
-            install.vortex_install(exe, target, wanted, [m.name for m in everything], out_root, log)
+            install.vortex_install(exe, target, wanted, [m.name for m in everything], out_root, log, game)
         return _vortex
 
     def _install(self) -> None:
@@ -285,7 +382,7 @@ class InstallView:
         self.checked -= set(done)
         if key == "vortex":
             note = "Open Vortex and deploy: it has the updated files. New mods are listed there; enable them first."
-            if not install.vortex_owns(self.target()):
+            if not install.vortex_owns(self.target(), self.game.vortex):
                 note = "The files are in that folder. Vortex does not use it, so add the mods in Vortex yourself."
             self.ctx.info("Installed", note)
         self.refresh()
@@ -293,10 +390,10 @@ class InstallView:
     def _launch(self) -> None:
         """Play through MO2, or open Vortex."""
         if self.key() == "mo2":
-            if not install.mo2_launch(self._setup().mo2):
+            if not install.mo2_launch(self._mo2()):
                 self.ctx.toast("Mod Organizer 2's program was not found")
         elif self._setup().vortex:
-            install.vortex_launch(self._setup().vortex)
+            install.vortex_launch(self._setup().vortex, self.game.vortex)
 
     def _uninstall(self, index: int) -> None:
         """Remove one installed mod from the chosen manager, after asking."""
@@ -309,23 +406,23 @@ class InstallView:
 
     def _start_uninstall(self, key: str, target: str, name: str) -> None:
         """Run the uninstall as a task; the output is untouched, so only the install states are reread."""
-        mo2, exe = self._setup().mo2, self._setup().vortex
-        data = str(checks.skyrim_folders(self.ctx.session.tes5)[1] or "")
+        data = str(checks.skyrim_folders(self.ctx.session.tes5)[1] or "") if self.game is SKYRIM else self._setup().enderal
+        found = (self._mo2(), self._setup().vortex, data, self.game.vortex)
         self.ctx.screens["convert"].start_task(f"Uninstalling {name}",
-                                               lambda log: self._remove(key, target, name, (mo2, exe, data), log),
+                                               lambda log: self._remove(key, target, name, found, log),
                                                self._uninstalled)
 
     @staticmethod
     def _remove(key: str, target: str, name: str, found: tuple, log) -> str:
         """Uninstall `name` from MO2 or Vortex's staging; returns what the user must still do, or ""."""
-        mo2, exe, data = found
+        mo2, exe, data, game = found
         if key == "mo2":
             install.mo2_uninstall(mo2, [name], log)
             return ""
-        if not install.vortex_owns(target):
+        if not install.vortex_owns(target, game):
             install.uninstall_mod(target, name, log)
             return ""
-        return install.vortex_uninstall(exe, target, install.vortex_data_dir(data), name, log)
+        return install.vortex_uninstall(exe, target, install.vortex_data_dir(data, game), name, log, game)
 
     def _uninstalled(self, notice: str) -> None:
         """Say what is left to do in the manager, if anything, and reread the install states."""

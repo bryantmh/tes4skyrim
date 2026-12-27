@@ -17,6 +17,8 @@ except ImportError:
 EXE, INI = "ModOrganizer.exe", "ModOrganizer.ini"
 #: What MO2 calls the games the converted mods run on, in the order an instance is chosen for them.
 GAMES = ("skyrim special edition", "skyrim vr")
+#: SKSE's program, and the title MO2 gives it when the instance's list of programs lacks it.
+SKSE_EXE, SKSE_TITLE = "skse64_loader.exe", "SKSE"
 #: Where MO2 records the global instance it last opened.
 _INSTANCE_KEY = r"Software\Mod Organizer Team\Mod Organizer"
 
@@ -42,6 +44,7 @@ class Mo2:
         self.profiles = self._dir(settings.get("profiles_directory"), base, "profiles")
         self.overwrite = self._dir(settings.get("overwrite_directory"), base, "overwrite")
         self.portable = (self.dir / EXE).is_file()
+        self.programs = ini.get("customexecutables", {})
 
     @staticmethod
     def _dir(raw, base: Path, default: str) -> Path:
@@ -52,6 +55,13 @@ class Mo2:
     def describe(self) -> str:
         """Where this instance is and which profile it uses."""
         return f'{self.dir} · profile "{self.profile}"'
+
+    def skse_title(self) -> str:
+        """The title this instance starts SKSE under (MO2 names it per game)."""
+        found = [key for key, raw in self.programs.items()
+                 if key.endswith("binary") and qt_value(raw).lower().endswith(SKSE_EXE)]
+        titles = [qt_value(self.programs.get(key[:-len("binary")] + "title", "")) for key in found]
+        return next(filter(None, titles), SKSE_TITLE)
 
     def profile_dir(self) -> Path:
         """The selected profile's folder."""
@@ -95,14 +105,14 @@ def _registered_exe() -> str:
     return str(candidate) if candidate and candidate.is_file() else ""
 
 
-def _instance_rank(mo2: Mo2, current: str) -> tuple:
-    """Sorts a PC's instances: by the order of `GAMES`, and the one MO2 last opened before the others."""
-    game = next((i for i, name in enumerate(GAMES) if name in mo2.game.lower()), len(GAMES))
+def _instance_rank(mo2: Mo2, current: str, games: tuple) -> tuple:
+    """Sorts a PC's instances: by the order of `games`, and the one MO2 last opened before the others."""
+    game = next((i for i, name in enumerate(games) if name in mo2.game.lower()), len(games))
     return game, mo2.dir.name.lower() != current.lower(), mo2.dir.name.lower()
 
 
-def find_mo2(saved: str = ""):
-    """The MO2 instance managing Skyrim, or None.
+def find_mo2(saved: str = "", games: tuple = GAMES):
+    """The MO2 instance managing one of `games` (Skyrim's names), or None.
 
     `saved` is a folder the user picked: an instance's own folder is used as it is, an MO2 install's names the
     program. Otherwise the program comes from MO2's nxm handler, and the instance from its folder (a portable one)
@@ -116,5 +126,5 @@ def find_mo2(saved: str = ""):
     root = Path(os.environ.get("LOCALAPPDATA", "")) / "ModOrganizer"
     found += [Mo2(ini.parent, exe) for ini in (root.glob("*/" + INI) if root.is_dir() else ())]
     current = _user_value(_INSTANCE_KEY, "CurrentInstance")
-    ranked = sorted((_instance_rank(mo2, current), i) for i, mo2 in enumerate(found))
-    return found[ranked[0][1]] if ranked and ranked[0][0][0] < len(GAMES) else None
+    ranked = sorted((_instance_rank(mo2, current, games), i) for i, mo2 in enumerate(found))
+    return found[ranked[0][1]] if ranked and ranked[0][0][0] < len(games) else None

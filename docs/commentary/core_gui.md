@@ -339,6 +339,27 @@ Mod archives (`.7z`, `.zip`, `.rar`) and folders are added by dropping them on t
 buttons beside the drop line; an installer with options asks which parts to use (`mods.ImportPick`).
 "From archives" filters the list to plugins that came from one.
 
+### <a id="play-in"></a>Where will you play it?
+
+**Code:** `core/gui/play_in.py`. Every game can be played in Skyrim, in Enderal or in both, from one conversion. Nothing
+used to say so before Install & play, and Enderal needs two shared mods that were off by default, so a Nehrim player
+could finish without learning Enderal was possible. Now a game that has a mod for Enderal's progression
+(`ENDERAL_PROGRESSION`: Nehrim) asks before showing its plugins; the others play in Skyrim until "Change" beside "Plays in
+Skyrim" asks the same question. Enderal's cards show even when Enderal is not found, with "Locate Enderal". The answers
+are saved per game as `playIn`, and nothing converts again when one changes.
+
+An answer does three things (`ChooseView._use_play`):
+- turns on the start mod of each game it names, and Nehrim's progression mod for Enderal. Enderal's mods go back to off
+  when no game is played there; Skyrim's start mod is never turned off.
+- points Install & play at that game (again when a conversion starts), so its list opens on the right one.
+- decides which mods start ticked there: a mod belongs to the games whose plugins are at its root, or to the one it was
+  made for (`install_mods.COMPANION_OF`); a shared mod follows any converted game. A mod already installed there still
+  ticks when it changed.
+
+Install & play then counts what is left on each side of its switch ("Enderal · 3 to do"), and names any mod the ticked
+games cannot be played without that is not built (the runtime, the start mod, the progression mod) with a Build button.
+A mod the user turned off on Shared mods is not named.
+
 ### <a id="loose-files"></a>Loose files in the Data folder
 
 A Data-folder plugin converts the loose files it owns: those overriding its archives, those its records
@@ -827,6 +848,10 @@ was already a folder and no longer zips itself, and the Distant LOD item runs on
 a Build-menu action). An end user upgrading from a zip-only build sees those mods as not built on Load order
 until they are built again; the old installs still uninstall, since that reads only `tesract.json`.
 
+**Skyrim or Enderal** (`core/gui/destinations.py`): with Enderal Special Edition installed, a switch above picks the game to
+install into; each has its own manager folders. Choose's [Where will you play it?](#play-in) picks the side and the
+ticks. See [enderal.md](enderal.md#install).
+
 **Which MO2 instance** (`core/mo2.py`): the folder the user picked when it holds a ModOrganizer.ini; otherwise the
 portable instance beside the registered program and those in `%LOCALAPPDATA%/ModOrganizer`, Skyrim Special Edition's
 first, then the one MO2 last opened. The ini holds Qt escapes (`@ByteArray(...)`, `\\`, `\xNN`), undone by
@@ -933,7 +958,9 @@ about 2 s per setting on a real 2,612-block state, twice per start; the indexed 
 both. The staging
 folder is the value of `settings###mods###installPath###skyrimse`, with `{game}`, `{GAME}` and
 `{USERDATA}` expanded. Vortex holds the `.log` open while it runs, so a running Vortex's newest
-change may not be readable yet; the `.ldb` tables always are. A folder chosen in Setup overrides it.
+change may not be readable yet; the `.ldb` tables always are. A folder chosen in Setup overrides it. A game whose
+folder was never changed has no such value (Enderal's, on the PC this was found on): Vortex then uses
+`%APPDATA%\Vortex\<game>\mods`, taken when it exists.
 
 Vortex lists a mod only when `persistent.mods.skyrimse.<id>` exists in that database; a folder dropped into
 staging is ignored. Writing LevelDB ourselves is not an option, so `install.vortex_register` uses Vortex's

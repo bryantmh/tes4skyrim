@@ -8,7 +8,9 @@
 #include <string.h>
 #include <vector>
 
+#include "activation.h"
 #include "actor_stats.h"
+#include "addresses.h"
 #include "custom_skills.h"
 #include "dialogue_state.h"
 #include "leveling.h"
@@ -56,6 +58,11 @@ SkyrimSkill g_skills[kSkills];
 constexpr int kSkillKey = 100;
 
 bool IsSkill(int av) { return av >= kFirstSkill && av < kFirstSkill + kSkills; }
+
+// The 18 skills' AVIF records in Skyrim.esm, in actor value order, and the BSFixedString of
+// TESFullName in one (a TESForm is 0x20 bytes, then the name's vtable), the same on every build.
+constexpr std::uint32_t kFirstSkillInfo = 0x44C;
+constexpr std::size_t kOffSkillInfoName = 0x28;
 
 // The level's and a faction row's hover keys, past the skills'.
 constexpr int kLevelKey = 200;
@@ -177,10 +184,27 @@ int AttributeNamed(const std::string& name) {
     return -1;
 }
 
-std::string SkyrimSkillName(int av) {
-    if (!IsSkill(av)) return std::string();
+namespace {
+
+// The packaged table's name of a skill, or English without the table.
+std::string PackagedName(int av) {
     const std::string& name = g_skills[av - kFirstSkill].name;
     return name.empty() ? kSkyrimSkillNames[av - kFirstSkill] : name;
+}
+
+// Skyrim's description; "" where the running game made the skill another one.
+std::string SkillDescription(int av) {
+    return SkyrimSkillName(av) == PackagedName(av) ? g_skills[av - kFirstSkill].description : std::string();
+}
+
+}  // namespace
+
+// The skill's own record in the running game, which Enderal and other mods rename.
+std::string SkyrimSkillName(int av) {
+    if (!IsSkill(av)) return std::string();
+    void* info = FormFromFile("Skyrim.esm", kFirstSkillInfo + static_cast<std::uint32_t>(av - kFirstSkill));
+    const char* live = info ? At<const char*>(info, kOffSkillInfoName) : nullptr;
+    return live && *live ? live : PackagedName(av);
 }
 
 void LoadSkyrimSkills(const std::string& path) {
@@ -321,7 +345,7 @@ void StatTip::FillSkill(int av) {
         : GmstText("sGoverningAttribute", "Governing Attribute") + ": " + governing;
     mMenu.SetText("_root.TipName.text", SkyrimSkillName(av).c_str());
     mMenu.SetText("_root.TipAttr.text", attr.c_str());
-    SetText(HtmlColored(g_skills[av - kFirstSkill].description, Colors().normal));
+    SetText(HtmlColored(SkillDescription(av), Colors().normal));
     const std::string label = mProgress >= kMaxed
         ? GmstText("sSkillMaxReached", "Maximum proficiency has been reached.")
         : GmstText("sSkillProgress", "Progress towards skill increase");

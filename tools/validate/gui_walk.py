@@ -28,6 +28,9 @@ from PIL import Image
 from pywinauto import Desktop
 
 from core.gui import install_mods as mods
+from core.gui.install import is_settings
+from core.gui.destinations import SKYRIM, installs_into
+from core.gui.play_in import PLAY_KEY
 from output_layout import DATA_ROOT, configured_output
 from tools.live import hidden_launch
 
@@ -528,7 +531,8 @@ def make_fakes() -> dict:
     (FAKE_MO2 / "ModOrganizer.ini").write_text(
         "[General]\ngameName=Skyrim Special Edition\nselected_profile=@ByteArray(Default)\n", encoding="utf-8")
     (FAKE_MO2 / "profiles" / "Default" / "modlist.txt").write_text("+SkyUI\n", encoding="utf-8")
-    return {"vortex.staging": str(INSTALL_TARGET), "mo2Path": str(FAKE_MO2)}
+    return {"vortex.staging": str(INSTALL_TARGET), "mo2Path": str(FAKE_MO2), "installGame": SKYRIM.key,
+            PLAY_KEY: {}}
 
 
 def walk_output() -> Path:
@@ -539,7 +543,7 @@ def walk_output() -> Path:
 
 def walk_mods() -> list:
     """Two mods of the rows shown unscrolled to install: a load-order one if shown, then the fewest files."""
-    shown = mods.list_mods(walk_output())[:VISIBLE_ROWS]
+    shown = [m for m in mods.list_mods(walk_output()) if installs_into(m.name, SKYRIM)][:VISIBLE_ROWS]
     return sorted(shown, key=lambda m: (m.name not in mods.ROLES, len(mods.files(m))))[:2]
 
 
@@ -548,6 +552,11 @@ def beside(win, label: str, anchor: str):
     at = win.find(anchor)
     hits = [pos for text, pos in win.labels() if text == label and at and abs(pos[1] - at[1]) < 12]
     return hits[0] if hits else None
+
+
+def pick_game(label: str):
+    """An action choosing the game to install into; nothing to do when the switch is not shown (no Enderal here)."""
+    return lambda win: win.click(label, exact=False) if win.find("Install into") else True
 
 
 def switch_stays_put(win) -> bool:
@@ -663,7 +672,8 @@ def install_ticked_mods(win) -> bool:
 
 
 def installed_files_are_hardlinks(win) -> bool:
-    """Each installed mod lists its files; a folder mod's are the same file (same index) as the output's."""
+    """Each installed mod lists its files; a folder mod's are the same file (same index) as the
+    output's, but for the settings each game keeps its own copy of."""
     good = True
     if installed_here(INSTALL_TARGET) != [m.name for m in walk_mods()]:
         return False
@@ -672,8 +682,7 @@ def installed_files_are_hardlinks(win) -> bool:
         marker = json.loads((dest / "tesract.json").read_text(encoding="utf-8"))
         wanted = {e[0]: e[1] for e in mods.files(mod)}
         listed = sorted(wanted) == sorted(marker["files"]) and all((dest / r).is_file() for r in wanted)
-        linked = all(os.stat(src).st_ino == os.stat(dest / rel).st_ino and
-                     os.path.samefile(src, dest / rel) for rel, src in wanted.items())
+        linked = all(os.path.samefile(src, dest / rel) != is_settings(rel) for rel, src in wanted.items())
         print(f"     {mod.name}: {len(wanted)} files, mode {marker['mode']}, listed {listed}, hardlinked {linked}")
         good = good and listed and linked and marker["mode"] == "link"
     return good
@@ -684,6 +693,12 @@ def answer_models(win) -> bool:
     if win.find("Which models should Redguard use?") is None:
         return True
     return win.click("Use Vanilla")
+
+
+def play_in_both(win) -> bool:
+    """Answer Both, or Skyrim where Enderal is not installed and Both cannot be picked."""
+    both = win.find("Locate Enderal") is None
+    return win.click("Both" if both else "Skyrim") and win.click("Play in both" if both else "Play in Skyrim")
 
 
 #: (name, action, labels expected afterwards; `!label` must be gone) for every screen, control and dialog.
@@ -717,7 +732,10 @@ STEPS = [
     ("choose item models folder", picker("Change folder", "Browse For Folder"), ("Remastered items",)),
     ("choose item models cancel", tap("Cancel"), ("!Change folder",)),
     ("choose card new vegas", tap("Fallout New Vegas"), ("Steps and options",)),
-    ("choose card nehrim", tap("Nehrim At Fate's Edge"), ("Steps and options",)),
+    ("choose card nehrim", tap("Nehrim At Fate's Edge"), ("Where will you play it?", "Recommended", "!Steps and options")),
+    ("choose nehrim in skyrim", taps("Skyrim", "Play in Skyrim"), ("Plays in Skyrim", "Steps and options")),
+    ("choose nehrim asks again", tap("Change", 1), ("Where will you play it?",)),
+    ("choose nehrim in both", play_in_both, ("Steps and options", "!Where will you play it?")),
     ("choose arrow right", tap("›"), ("Arktwend",)),
     ("choose card fallout 3", tap("Fallout 3 goty"), ("Fallout3.esm",)),
     ("choose card arktwend", tap("Arktwend"), ("Arktwend_English.esm",)),
@@ -788,6 +806,8 @@ STEPS = [
     ("load order include off", toggle("Include Body patch"), ()),
     ("load order include on", toggle("Include Body patch"), ()),
     ("install open", tap("Install & play"), ("Install with", "Select all")),
+    ("install into enderal", pick_game("Enderal"), ("Install with",)),
+    ("install into skyrim", pick_game("Skyrim"), ("Install with",)),
     ("install manual", tap("Manual install"), ("Zips of the ticked mods", "Open Finished Mods", "!Uninstall")),
     ("install vortex", tap("Vortex"), ("hardlinked, same drive", "Open staging folder")),
     ("install mo2", tap("Mod Organizer 2"), ('profile "Default"', "Open mods folder")),

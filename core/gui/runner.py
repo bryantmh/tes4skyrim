@@ -378,6 +378,22 @@ def _cmd_start_mod(session) -> list:
     return _with_out(_tool("tools", "release", "package_start_mod.py"), session.output)
 
 
+def _cmd_enderal_start(session) -> list:
+    """Build Enderal's start mod."""
+    return _tool("tools", "release", "make_enderal_select_esp.py") + ["--outdir", str(global_artifact(session, "package_enderal_start"))]
+
+
+def _cmd_enderal_nehrim(session) -> list:
+    """Build the mod playing the converted Nehrim by Enderal's progression."""
+    return _tool("tools", "release", "make_enderal_nehrim_esp.py") + [
+        "--outdir", str(global_artifact(session, "package_enderal_nehrim")), "--nehrim-esm", str(converted_nehrim(session))]
+
+
+def converted_nehrim(session) -> Path:
+    """The converted Nehrim.esm, whether or not it is built."""
+    return plugin_esm(session.out_root(), "Nehrim.esm", EXPORT_DIR)
+
+
 def _cmd_runtime_dll(session) -> list:
     """Write the built runtime DLLs as one SKSE mod folder."""
     return _with_out(_tool("tools", "release", "package_runtime_dll.py"), session.output)
@@ -434,6 +450,8 @@ def _cmd_body_patch(session) -> list:
 #: Load-order action -> the function building its argv.
 _CMD_FNS = {
     "package_start_mod": _cmd_start_mod,
+    "package_enderal_start": _cmd_enderal_start,
+    "package_enderal_nehrim": _cmd_enderal_nehrim,
     "package_runtime_dll": _cmd_runtime_dll,
     "pack_lod": _cmd_pack_lod,
     "convert_ui": _cmd_convert_ui,
@@ -474,6 +492,8 @@ def _artifact_pack_lod():
 #: Load-order action -> the mod folder (or zip) under the output folder that proves it ran.
 _ARTIFACTS = {
     "package_start_mod": lambda: "TESGameSelect",
+    "package_enderal_start": lambda: "EnderalGameSelect",
+    "package_enderal_nehrim": lambda: "Nehrim Enderal Progression",
     "package_runtime_dll": lambda: MOD_NAME,
     "convert_ui": _artifact_convert_ui,
     "pack_lod": _artifact_pack_lod,
@@ -548,6 +568,19 @@ def _stamp_start_mod(_session) -> str:
     """The starter mod's SOURCES: packaging builds from them."""
     return (_tree_stamp(REPO_ROOT / "TESGameSelect" / "scripts" / "source")
             + _stat_part(REPO_ROOT / "tools" / "release" / "make_game_select_esp.py", "gen", "missing"))
+
+
+def _stamp_enderal_start(session) -> str:
+    """The sources Enderal's start mod is built from: its own, and TESGameSelect's it extends."""
+    return SEP.join((_stamp_start_mod(session), _tree_stamp(REPO_ROOT / "EnderalGameSelect"),
+                     _stat_part(REPO_ROOT / "tools" / "release" / "make_enderal_select_esp.py", "enderal", "missing")))
+
+
+def _stamp_enderal_nehrim(session) -> str:
+    """The mod's sources, and the converted Nehrim its FormIDs are read from."""
+    return SEP.join((_tree_stamp(REPO_ROOT / "EnderalNehrim"),
+                     _stat_part(REPO_ROOT / "tools" / "release" / "make_enderal_nehrim_esp.py", "gen", "missing"),
+                     _stat_part(converted_nehrim(session), "nehrim", "missing")))
 
 
 def _stamp_runtime_dll(session) -> str:
@@ -651,6 +684,8 @@ def _stamp_converted_set(session, key: str) -> str:
 #: Actions whose inputs are NOT the converted plugin set.
 _STAMP_FNS = {
     "package_start_mod": _stamp_start_mod,
+    "package_enderal_start": _stamp_enderal_start,
+    "package_enderal_nehrim": _stamp_enderal_nehrim,
     "package_runtime_dll": _stamp_runtime_dll,
     "convert_ui": _stamp_convert_ui,
     "pack_lod": _stamp_pack_lod,

@@ -5032,7 +5032,9 @@ The names and descriptions are Skyrim's own, in the install's language:
 their FULL and DESC string ids up in `strings\skyrim_<sLanguage>.strings` /
 `.dlstrings` from the Skyrim BSAs, and ships `skyrim_skills.txt`
 (`av=name|description`) beside the menus. Nothing of Bethesda's is committed;
-without the table the runtime shows English names and no description.
+without the table the runtime shows English names and no description. The running game's own
+AVIF name wins over the table's, and a skill it renames shows no description
+([Enderal](enderal.md#hero-menu)).
 
 ### <a id="skill-tooltips"></a>Skill tooltips (2026-10-02, unconfirmed in game)
 
@@ -5624,7 +5626,7 @@ movie holds depends on the art installed.
 
 ### <a id="statistics-tab"></a>The Statistics tab (2026-10-02, unconfirmed in game)
 
-**Code:** `plugin/stats_sheet.cpp`, `plugin/stat_rows.cpp`;
+**Code:** `legacy/stats_sheet.cpp`, `legacy/stat_rows.cpp`;
 `tes5_import/actors/misc_stats.py`, `record_types/crime.bounty_rows`;
 `script_convert/misc_stats.py`, `commands.pc_misc_stat`, `converter._mirror_page_stat`.
 
@@ -5694,6 +5696,35 @@ remote `Set ErothinBankQuest.PlayerKontostand to` form. The interest is a
 that the runtime evaluates against each quest's current stage, the u16 at
 TESQuest `+0x228` that `Quest.GetCurrentStageID` returns on 1.6.1170, 1.5.97
 and VR alike. Both labels are English.
+
+### <a id="journal-statistics"></a>The same rows in the pause menu (2026-12-26)
+
+**Code:** `legacy/journal_stats.cpp`, `legacy/stat_rows.cpp`, `common/custom_menu.cpp` (`MovieCreate`).
+
+Skyrim's pause menu has a statistics page of its own (General Stats). Our stats window opens only from the
+perks menu, and Enderal has none, so a player there raised attributes and never saw them again. The page now
+holds the converted games' rows in every game; the stats window keeps its copy.
+
+| Where on the page | Rows |
+|---|---|
+| Crime (Skyrim's own category) | each converted realm's bounty, as "<realm> Bounty", beside the holds' |
+| Character | class, birthsign, the eight attributes, the extra skills in use, karma |
+| Faction | each faction's rank, for the games that keep ranks |
+| one category per game | Fame, Infamy, its general statistics and its own page's rows (Nehrim: symbols, bank balance, interest) |
+
+A category with no rows is left out. A name is put in capitals when the movie draws its own that way (Skyrim's does,
+Enderal's does not), read from the first list slot that has an `itemIndex`: `Entry0` is often unused and holds the
+movie file's placeholder "CATEGORY".
+
+**How.** `quest_journal.swf`'s page (`QuestJournalFader.Menu_mc.StatsFader.Page_mc`) lists its categories in
+`CategoryList.entryList`, each `{text, stats: [{text, value}], savedHighlight}`. The engine fills them the first time
+the page is shown. A 50 ms tick at UI time waits until the first category has rows, appends ours, and marks the page
+(`TESRT_Statistics`), so opening the page again adds nothing. The vanilla movie, SkyUI's and Enderal's share this
+layout; a movie without it is left alone. No engine address is new: objects and arrays come from GFxMovieView's
+own `CreateObject` (slot 0x0d) and `CreateArray` (0x0e).
+
+Tested in game on 1.6.1170: Enderal with Nehrim, Skyrim with Oblivion, Morrowind, New Vegas and Redguard, and
+Skyrim with New Vegas alone, where the page and the stats window show the same numbers. Not run on SE or VR.
 
 ## <a id="a-spell-load-cancelled-in-flight"></a>A spell load cancelled in flight (2026-11-29)
 

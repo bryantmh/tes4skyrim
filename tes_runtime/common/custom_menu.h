@@ -156,6 +156,9 @@ void MovieSetText(void* view, const char* path, const char* text);
 void MovieSetNumber(void* view, const char* path, double number);
 // A number variable of any movie; false when it is missing or not a number.
 bool MovieGetNumber(void* view, const char* path, double* out);
+// Puts a new, empty object or array at `path`, which may be an index of an array.
+enum class MovieObject { kObject, kArray };
+void MovieCreate(void* view, const char* path, MovieObject what);
 // Calls the ActionScript function at `path` with up to four numbers. With a
 // `result`, true only when the call answered a number; without, when it ran.
 bool MovieInvoke(void* view, const char* path, const double* args, std::size_t count,

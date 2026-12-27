@@ -11,6 +11,7 @@ from asset_convert.lod.mesh_decimate import LOD_DETAIL_DEFAULT
 from core import gauntlet_option
 from core.gui import journal, loadorder, runner
 from core.gui.config import LOD_DETAIL_CONFIG_KEY, lod_detail_labels
+from core.gui.destinations import enderal_data
 from core.gui.session import INCLUDE_PREFIX, MASTERS_CONFIG_KEY
 from core.gui.window import Pick, model, paint_rail, pick_row
 
@@ -31,7 +32,13 @@ ITEMS = (
 )
 #: Optional extras, built only when turned on.
 EXTRAS = (("ui", ("convert_ui",), "Oblivion UI", "Message boxes and menu cursor with Oblivion's art", "",
-           "Set up"),)
+           "Set up"),
+          ("enderal", ("package_enderal_start",), "Enderal start mod",
+           "The start mod for Enderal Special Edition: choose which converted game to start inside Enderal", "", ""),
+          ("enderal-nehrim", ("package_enderal_nehrim",), "Nehrim in Enderal",
+           "Plays the converted Nehrim by Enderal's progression, with Nehrim's trainers or Enderal's training books", "", ""))
+#: The extras for Enderal, offered only when it is installed (the second when Nehrim is converted too).
+ENDERAL_EXTRAS = frozenset({"enderal", "enderal-nehrim"})
 
 # ---------------------------------------------------------------------------
 #  The screen
@@ -39,6 +46,9 @@ EXTRAS = (("ui", ("convert_ui",), "Oblivion UI", "Message boxes and menu cursor 
 
 class LoadOrderView:
     """The Shared mods screen."""
+
+    #: The mods not offered on this PC.
+    hidden = ENDERAL_EXTRAS
 
     def __init__(self, ctx, run):
         """Wire the screen; statuses are read when the plugins are known."""
@@ -76,6 +86,17 @@ class LoadOrderView:
         else:
             self.paint()
 
+    def _offered(self) -> list:
+        """The rows of the mods this PC can use."""
+        return [row for row in ITEMS + EXTRAS if row[0] not in self.hidden]
+
+    @staticmethod
+    def _find_hidden(session) -> frozenset:
+        """The mods to leave out: Enderal's without Enderal, and Nehrim's Enderal mod without a converted Nehrim."""
+        if not enderal_data(session.cfg):
+            return ENDERAL_EXTRAS
+        return frozenset() if runner.converted_nehrim(session).is_file() else frozenset({"enderal-nehrim"})
+
     def refresh(self) -> None:
         """Read every mod's status and each worldspace's LOD state on a worker, then paint."""
         session = self.ctx.session
@@ -87,7 +108,7 @@ class LoadOrderView:
                        for key, actions, *_r in ITEMS + EXTRAS if key not in ("lod", "journal")}
             built = (session.out_root() / journal.MOD_NAME).is_dir()
             pick = loadorder.LodPick(session)
-            return current, built, pick, loadorder.world_rows(session, pick)
+            return current, built, pick, loadorder.world_rows(session, pick), self._find_hidden(session)
 
         self.reading = True
         self.ctx.work(_read, self._read_done)
@@ -95,7 +116,7 @@ class LoadOrderView:
     def _read_done(self, got) -> None:
         """Paint what `refresh` read; LOD reads the saved plugin choice, and is up to date when no worldspace is stale."""
         self.reading = False
-        current, journal_built, self.lod, self.world_rows = got
+        current, journal_built, self.lod, self.world_rows, self.hidden = got
         if self.ctx.session.selection.lod_order:
             self.ctx.session.selection.lod_plugins[:] = self.lod.checked()
         self.status = {**current, "journal": journal_built, "lod": not any(stale for *_r, stale in self.world_rows)}
@@ -118,25 +139,37 @@ class LoadOrderView:
         return sorted({p for w, owners, _s in self.world_rows if w in ticked for p in owners
                        if self.plugin_status.get(p) == "out"})
 
+    def unbuilt(self, keys: list) -> list:
+        """[(key, title)] of those `keys` not built or out of date, but for the ones the user turned off."""
+        return [(key, title) for key, _actions, title, *_r in self._offered() if key in keys and self.status
+                and not self.status.get(key, False) and self.ctx.session.cfg.get(INCLUDE_PREFIX + key) is not False]
+
+    def build_needed(self, keys: list) -> None:
+        """Turn `keys` on and build them."""
+        for key in keys:
+            self.ctx.session.save(INCLUDE_PREFIX + key, True)
+        self.build(keys)
+
     def _wants_build(self, key: str) -> bool:
         """Whether an included mod has work: LOD when a worldspace is ticked, the rest when out of date."""
         return bool(self.ticked_worlds()) if key == "lod" else not self.status.get(key, False)
 
     def ready_keys(self) -> list:
         """Included mods with work to do."""
-        return [key for key, *_r in ITEMS + EXTRAS if self.ctx.session.included(key) and self._wants_build(key)]
+        return [key for key, *_r in self._offered() if self.ctx.session.included(key) and self._wants_build(key)]
 
     def paint(self) -> None:
         """The two lists, the worldspaces and the build button."""
         ui = self.ctx.ui
         ui.lo_items = model(self._item(row) for row in ITEMS)
-        ui.lo_extras = model(self._item(row) for row in EXTRAS)
+        ui.lo_extras = model(self._item(row) for row in self._offered() if row in EXTRAS)
         ticked = set(self.ticked_worlds())
         ui.worlds = model(self._world(w, owners, stale, w in ticked) for w, owners, stale in self.world_rows)
         ui.lod_why = self.lod.why_empty() if self.lod is not None and not self.world_rows else ""
         ready = self.ready_keys()
         ui.build_label = f"Build {len(ready)} ready" if ready else "All built"
         ui.build_enabled = bool(ready)
+        self.ctx.screens["install"].paint_missing()
         paint_rail(self.ctx)
 
     def _world(self, world: str, owners: list, stale: bool, ticked: bool) -> dict:
@@ -186,7 +219,7 @@ class LoadOrderView:
 
     def rail_state(self) -> tuple:
         """(state, summary) for the rail."""
-        stale = [key for key, *_r in ITEMS + EXTRAS if self.ctx.session.included(key) and not self.status.get(key, False)]
+        stale = [key for key, *_r in self._offered() if self.ctx.session.included(key) and not self.status.get(key, False)]
         if not self.status:
             return "idle", "Reading…"
         return ("warn", f"{len(stale)} out of date") if stale else ("done", "Up to date")
