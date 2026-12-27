@@ -10,6 +10,7 @@ import struct
 from asset_convert.sources import source_files
 
 from ..base.tes5_reader import REC_HDR, decompress, first_sub
+from ..base.vanilla_quests import engine_sound_edid
 from .sound_falloutnv import MENU_SOUNDS
 from .common import (
     prefix_path,
@@ -283,11 +284,12 @@ def convert_SOUN(rec: dict, writer=None) -> tuple:
     EDID OBND SDSC.
 
     See: docs/commentary/tes5_import_sound.md#sndx-field-scaling
+    See: docs/commentary/tes5_import_sound.md#sound-names-that-clash-with-skyrim
     """
     subs = b''
     edid = get_str(rec, 'EditorID')
     if edid:
-        subs += pack_string_subrecord('EDID', edid)
+        subs += pack_string_subrecord('EDID', engine_sound_edid(edid))
     subs += pack_obnd()
 
     sndr_fid = 0

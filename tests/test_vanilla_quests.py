@@ -1,16 +1,19 @@
-"""A converted quest whose EditorID a vanilla Skyrim quest owns is renamed; others keep theirs."""
+"""A converted quest or sound whose EditorID vanilla Skyrim owns is renamed; others keep theirs."""
 
 import pytest
 
 from tes5_import.base import vanilla_quests
 from tes5_import.base.tes5_reader import first_sub, zstr
 from tes5_import.dialogue.quest import convert_QUST
+from tes5_import.record_types.sound import convert_SOUN
 
 
 @pytest.fixture(autouse=True)
 def _vanilla(monkeypatch):
-    """Pin the vanilla quest names so the test never depends on the local install."""
-    monkeypatch.setattr(vanilla_quests, 'vanilla_quest_edids', lambda: frozenset({'ms11'}))
+    """Pin the vanilla names so the test never depends on the local install."""
+    names = {b'QUST': {'ms11'}, b'SOUN': {'uimenuok'}, b'SNDR': {'uimenufocus'}}
+    monkeypatch.setattr(vanilla_quests, 'vanilla_edids',
+                        lambda *signatures: frozenset().union(*(names[s] for s in signatures)))
 
 
 def _edid(edid: str) -> str:
@@ -35,3 +38,11 @@ def test_voice_prefix_follows_the_rename():
     """The engine builds the voice path from the written EditorID."""
     assert vanilla_quests.engine_quest_edid('ms11') == 'TES4ms11'
     assert vanilla_quests.engine_quest_edid('') == ''
+
+
+@pytest.mark.parametrize('authored, written', [
+    ('UIMenuOK', 'TES4UIMenuOK'), ('UIMenuFocus', 'TES4UIMenuFocus'), ('MS11', 'MS11'), ('AMBBirds', 'AMBBirds')])
+def test_sound_leaves_skyrims_names_alone(authored, written):
+    """Skyrim plays its sounds by name, so a converted one never takes a name Skyrim's SOUN or SNDR has."""
+    soun = convert_SOUN({'Signature': 'SOUN', 'FormID': '00012345', 'EditorID': authored})[0]
+    assert zstr(first_sub(soun[24:], b'EDID')) == written

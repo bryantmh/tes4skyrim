@@ -19,6 +19,7 @@ and caches it rather than pinning every converted sound to a single model.
 - [SNDX/SNDD field scaling](#sndx-field-scaling)
 - [ANAM paths: relative form, and directory-valued FNAM](#anam-paths)
 - [set_sound_source_dir takes the ASSET root](#asset-root-not-record-dir)
+- [Sound names that clash with Skyrim](#sound-names-that-clash-with-skyrim)
 
 ## SOPM NAM1 is little-endian — do NOT reverse it
 <a id="sopm-nam1-little-endian"></a>
@@ -191,3 +192,20 @@ patcher uses (read the master's converted SOUN and take its `SDSC`), never by
 re-deriving, which would mint an id in this plugin's index space. A sound with
 no descriptor is omitted rather than written as 0: the runtime then falls
 through to silence instead of naming a record nothing wrote.
+
+## Sound names that clash with Skyrim
+<a id="sound-names-that-clash-with-skyrim"></a>
+
+**Code:** `engine_sound_edid` in `tes5_import/base/vanilla_quests.py`, used by `convert_SOUN`.
+
+Skyrim plays its menu, pickup and footstep sounds **by name**: `BSAudioManager` hands the name to a callback
+(1.6.1170: `0xcb3140` calls the pointer at `+0x180`), which answers a SOUN's EditorID or an SNDR's, the last plugin
+loaded winning. So a converted SOUN that keeps a name Skyrim uses replaces Skyrim's sound everywhere. Asked of the
+running game with Oblivion loaded (2026-12-27), all 71 shared names answered Oblivion's descriptor, `UIMenuOK`,
+`UIMenuFocus`, `ITMGoldUp` and `DRSLocked` among them. Shared names: Oblivion 71, Nehrim 63, FalloutNV 77, Fallout3 78,
+Morrowind, Morrowind_ob, Redguard and Knights 0.
+
+Such a SOUN is written as `TES4` + name. The name is checked against Skyrim's SOUN **and** SNDR EditorIDs: `UIMenuFocus`
+is only a descriptor in Skyrim. FormIDs do not move, every converted record names its sounds by FormID, and our SNDRs
+(`TES4_<name>_SNDR`) never clashed, so a converted item keeps its own sound. A sound the source engine itself played by
+one of these names is Skyrim's now, by decision: Skyrim's own sounds are never overwritten.
