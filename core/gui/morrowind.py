@@ -15,7 +15,7 @@ from asset_convert.havok.thrown_source import (THROW_ANIMS_KEY, THROW_MORROWIND,
 from asset_convert.sources import source_registry
 from asset_convert.ui.menu_art import (ICONS_FALLOUT, ICONS_MORROWIND, ICONS_OBLIVION, MENU_ICONS_KEY, MENU_STYLE_KEY,
                                        STYLE_FALLOUT_AMBER, STYLE_FALLOUT_GREEN, STYLE_FALLOUT_WHITE,
-                                       STYLE_MORROWIND, STYLE_OBLIVION, STYLE_SKYRIM, available, resolve)
+                                       STYLE_MORROWIND, STYLE_OBLIVION, STYLE_SKYRIM, buildable, resolve)
 from core.chargen_source import CHARGEN_SOURCE_KEY, candidates, chosen_source
 from core.python_cmd import python_cmd
 from convert_cli import PATCH_STEPS
@@ -53,14 +53,11 @@ ASK_NOTE = "Changeable later; converted Morrowind plugins then convert again."
 DIALOG_TITLE = "Morrowind conversion"
 DIALOG_BLURB = "Every Morrowind plugin converts in the same mode. Converted ones convert again."
 
-#: Menu look choices: (config value, label, the art it needs or None).
-LOOKS = ((STYLE_MORROWIND, "Morrowind", ICONS_MORROWIND), (STYLE_OBLIVION, "Oblivion", ICONS_OBLIVION),
-         (STYLE_SKYRIM, "Skyrim", None),
-         (STYLE_FALLOUT_GREEN, "Fallout 3 (green)", None), (STYLE_FALLOUT_AMBER, "New Vegas (amber)", None),
-         (STYLE_FALLOUT_WHITE, "Fallout (white)", None))
-#: Menu icon choices: (config value, label, the art it needs).
-ICONS = ((ICONS_MORROWIND, "Morrowind", ICONS_MORROWIND), (ICONS_OBLIVION, "Oblivion", ICONS_OBLIVION),
-         (ICONS_FALLOUT, "Fallout", ICONS_FALLOUT))
+#: The name of each menu look, and of each icon set, by config value; the MCM page uses the same names.
+LOOKS = {STYLE_MORROWIND: "Morrowind", STYLE_OBLIVION: "Oblivion", STYLE_SKYRIM: "Skyrim",
+         STYLE_FALLOUT_GREEN: "Fallout 3 (green)", STYLE_FALLOUT_AMBER: "New Vegas (amber)",
+         STYLE_FALLOUT_WHITE: "Fallout (white)"}
+ICONS = {ICONS_MORROWIND: "Morrowind", ICONS_OBLIVION: "Oblivion", ICONS_FALLOUT: "Fallout"}
 #: Which config key each shared-menu choice is saved under.
 MENU_KEYS = {"look": MENU_STYLE_KEY, "icons": MENU_ICONS_KEY, "chargen": CHARGEN_SOURCE_KEY}
 
@@ -243,13 +240,11 @@ def menu_choices(cfg: dict) -> dict:
     A look or icon set whose art no registered install has is left out; classes and birthsigns
     list the converted games that have them.
     """
-    have = available(EXPORT_DIR)
-    built = resolve(EXPORT_DIR, cfg.get(MENU_STYLE_KEY), cfg.get(MENU_ICONS_KEY))
+    styles, sets = buildable(EXPORT_DIR)
+    look, icons = resolve(EXPORT_DIR, cfg.get(MENU_STYLE_KEY), cfg.get(MENU_ICONS_KEY))
     out = {}
-    for name, table, current in (("look", LOOKS, built[0]), ("icons", ICONS, built[1])):
-        usable = [(value, label) for value, label, needs in table if needs is None or have[needs]]
-        values = [v for v, _l in usable]
-        out[name] = ([label for _v, label in usable], values.index(current) if current in values else 0, values)
+    for name, labels, values, current in (("look", LOOKS, styles, look), ("icons", ICONS, sets, icons)):
+        out[name] = ([labels[v] for v in values], values.index(current) if current in values else 0, list(values))
     names = candidates(EXPORT_DIR)
     pick = chosen_source(EXPORT_DIR, names, cfg.get(CHARGEN_SOURCE_KEY))
     out["chargen"] = (names, names.index(pick) if pick in names else 0, names)

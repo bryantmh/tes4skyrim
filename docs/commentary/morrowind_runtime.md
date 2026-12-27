@@ -5096,8 +5096,9 @@ the two objects have the same members: `compose_frame`, `compose_box`,
 which object it is built with; the layout, the field names and the plugin's
 hit rects do not move.
 
-Two choices, made apart, both in `conversion_config.json` and in Settings ▸
-Menu style:
+Two choices, made apart. Every pair is packaged, and the player switches between
+them [in the MCM](#menu-variants); the one in `conversion_config.json` (Setup,
+Menus in game) is what they start with:
 
 - **The look** (`menuStyle`): `morrowind` uses Morrowind's frame art (never
   committed); `skyrim` draws everything: thin light rules that fade at their
@@ -5105,11 +5106,11 @@ Menu style:
   shaded meters, white text that greys when disabled.
 - **The icons** (`menuIcons`): `morrowind` (`icons\k`, `textures\levelup`, the
   gold coin) or `oblivion` (`textures\menus`: `level_up\attributes_icons`,
-  `class\attributes\load_image_*_small`, `level_up\class_creation`, whose tall
+  `level_up\class_creation`, whose tall
   portraits on a transparent 512 px square are cropped to the painted part
-  and fitted whole into the 2:1 picture box). Each Skyrim skill shows its
-  nearest picture (Two-handed as Axe or Blunt, Pickpocket as Sneak,
-  Enchanting as Enchant or Mysticism). Fallout's pictures are one-color
+  and fitted whole into the 2:1 picture box). The menus show the eight
+  attributes, the class and birthsign pictures and a coin; no skill has an
+  icon. Fallout's pictures are one-color
   (white on transparent), so `menu_art.icon_tint` colors them for the look
   they sit in: a Fallout look's own green, amber or white, Morrowind's normal
   text gold, Oblivion's normal text brown, Skyrim's white.
@@ -5154,9 +5155,45 @@ plugins are called. So Arktwend's Data Files supply Morrowind's art and
 Nehrim's supply Oblivion's; the scan takes about a second here. The GUI greys
 out a choice no install can supply, and fills its cascade on first open so
 startup pays nothing. An unset choice (or one whose art is missing on this
-machine) builds from what is there: Morrowind's look and icons when found,
+machine) starts with what is there: Morrowind's look and icons when found,
 else Skyrim's look and Oblivion's icons. `package_runtime_dll.py` reads both
 keys (`--menu-style`, `--menu-icons` override them).
+
+#### <a id="menu-variants"></a>Every look and icon set ships; the MCM picks one
+
+**Code:** `package_runtime_dll.shared_menus`, `runtime_files.variant`,
+`legacy/menu_style.cpp`, `CustomMenu::LoadView`.
+
+Each menu ships once per look, and once per look and icon set when it shows
+icons (`morrowind_dialogue-oblivion.swf`,
+`morrowind_levelup-oblivion-fallout.swf`). With all three games installed that
+is 97 movies, 32 MB, composed in about 9 s. The karma notice and the rad meter
+ship once per look too, for their Fallout color. The perks menu's button is the
+same in every look and keeps its plain name.
+
+- **The names are flat, not folders**, because the movies import
+  `gfxfontlib.swf` by a path relative to their own.
+- **The setting** is `[Menus]` `Style` and `Icons`, an index into `STYLES` and
+  `ICON_SETS` (a test holds `menu_style.cpp` to the same order: append, never
+  reorder). With no line in the ini the default is
+  `SKSE\Plugins\LegacyRuntime\menu_default.txt`, the converter's choice. It is
+  not an `.ini` because an install never replaces those
+  (`install.is_settings`), so a new choice in the window would not arrive.
+- **What the MCM offers** is read off the shipped files: `Menus.StylesShipped`
+  and `Menus.IconsShipped` answer a bit per look or icon set. A pick that is
+  not shipped plays as the default.
+- **The switch happens when a menu next opens.** `CustomMenu` asks for its file
+  at every open and loads a new one beside the old. A loaded movie is kept for
+  the session: releasing one crashes in its teardown. The loader (id 82325)
+  releases whatever its output slot holds, so each load gets an empty slot. It
+  also replaces the menu's delegate at +0x28; each view is handed its own
+  delegate as external interface before the next load.
+- **An older package** has only the plain names: they still open, and the log
+  says `DEPRECATED`.
+
+Verified headless on AE 1.6.1170 with SkyUI 5.2 SE (2026-12-26): all six looks
+picked in the MCM in one session, the class, birthsign, level-up, stats, repair
+and spellmaking menus opened in each, then a return to a movie loaded before.
 
 **The plugin's colors follow the movie.** The runtime colors names, topics and
 buttons itself (hover, disabled, headers), so both palettes are generated into

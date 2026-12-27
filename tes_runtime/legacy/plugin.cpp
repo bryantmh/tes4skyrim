@@ -19,6 +19,7 @@
 #include "engine.h"
 #include "karma_notice.h"
 #include "log.h"
+#include "menu_style.h"
 #include "movement_queue.h"
 #include "old_cosave.h"
 #include "part.h"
@@ -209,6 +210,7 @@ __declspec(dllexport) bool SKSEPlugin_Load(const SKSEInterface* skse) {
     QueryInterfaces(skse);
     start.messaging = static_cast<SKSEMessagingInterface*>(skse->QueryInterface(kInterface_Messaging));
     start.engine = ResolveEngine();
+    InstallMenuStyle();
     PeerCalls().karmaNotice = ShowKarmaNotice;
     PeerCalls().karmaNoticeTick = TickKarmaNotice;
     for (const Part* part : Parts()) {

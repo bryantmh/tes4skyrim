@@ -17,6 +17,8 @@ GlobalVariable Property GunsBashKey Auto
 GlobalVariable Property QuestMarkers Auto
 GlobalVariable Property PlayerVoice Auto
 GlobalVariable Property RopeHints Auto
+GlobalVariable Property MenuStyle Auto
+GlobalVariable Property MenuIcons Auto
 
 int[] optionIds
 
@@ -25,8 +27,11 @@ Event OnConfigInit()
 EndEvent
 
 Event OnPageReset(string a_page)
-	optionIds = new int[14]
+	optionIds = new int[17]
 	SetCursorFillMode(TOP_TO_BOTTOM)
+	AddHeaderOption("Menus")
+	AddSetting(15)
+	AddSetting(16)
 	AddHeaderOption("Morrowind character sheet")
 	AddSetting(0)
 	AddSetting(1)
@@ -52,7 +57,7 @@ EndEvent
 
 Event OnOptionSelect(int a_option)
 	int i = optionIds.Find(a_option)
-	if i >= 0 && !IsKey(i)
+	if i >= 0 && !IsKey(i) && !IsList(i)
 		SetToggleOptionValue(a_option, WriteSetting(i, 1 - ReadSetting(i)) != 0)
 	endif
 EndEvent
@@ -61,6 +66,39 @@ Event OnOptionKeyMapChange(int a_option, int a_keyCode, string a_conflictControl
 	int i = optionIds.Find(a_option)
 	if i >= 0
 		SetKeyMapOptionValue(a_option, WriteSetting(i, a_keyCode))
+	endif
+EndEvent
+
+Event OnOptionMenuOpen(int a_option)
+	int i = optionIds.Find(a_option)
+	if i < 0 || !IsList(i)
+		return
+	endif
+	int shipped = ReadShipped(i)
+	int current = ReadSetting(i)
+	int start = 0
+	string[] names = Utility.CreateStringArray(CountChoices(shipped))
+	int n = 0
+	while n < names.Length
+		int value = ChoiceAt(shipped, n)
+		names[n] = ChoiceName(i, value)
+		if value == current
+			start = n
+		endif
+		n += 1
+	endwhile
+	SetMenuDialogOptions(names)
+	SetMenuDialogStartIndex(start)
+	SetMenuDialogDefaultIndex(start)
+EndEvent
+
+Event OnOptionMenuAccept(int a_option, int a_index)
+	int i = optionIds.Find(a_option)
+	if i >= 0 && a_index >= 0
+		int value = ChoiceAt(ReadShipped(i), a_index)
+		if value >= 0
+			SetMenuOptionValue(a_option, ChoiceName(i, WriteSetting(i, value)))
+		endif
 	endif
 EndEvent
 
@@ -74,6 +112,12 @@ EndEvent
 Function AddSetting(int i)
 	if IsKey(i)
 		optionIds[i] = AddKeyMapOption(SettingLabel(i), ReadSetting(i))
+	elseif IsList(i)
+		int flags = OPTION_FLAG_NONE
+		if CountChoices(ReadShipped(i)) < 2
+			flags = OPTION_FLAG_DISABLED
+		endif
+		optionIds[i] = AddMenuOption(SettingLabel(i), ChoiceName(i, ReadSetting(i)), flags)
 	else
 		optionIds[i] = AddToggleOption(SettingLabel(i), ReadSetting(i) != 0)
 	endif
@@ -93,6 +137,65 @@ EndFunction
 
 bool Function IsKey(int i)
 	return (i >= 2 && i <= 4) || i == 9 || i == 10
+EndFunction
+
+bool Function IsList(int i)
+	return i == 15 || i == 16
+EndFunction
+
+; The looks or icon sets installed for list setting i, a bit each.
+int Function ReadShipped(int i)
+	GlobalVariable setting = SettingGlobal(i)
+	if i == 15
+		setting.SendModEvent("LegacyRuntimeReadSetting", "Menus.StylesShipped")
+	else
+		setting.SendModEvent("LegacyRuntimeReadSetting", "Menus.IconsShipped")
+	endif
+	return setting.GetValueInt()
+EndFunction
+
+int Function CountChoices(int shipped)
+	int count = 0
+	while shipped > 0
+		count += shipped % 2
+		shipped = shipped / 2
+	endwhile
+	return count
+EndFunction
+
+; The value of the nth installed choice, from 0; -1 past the last.
+int Function ChoiceAt(int shipped, int n)
+	int value = 0
+	while shipped > 0
+		if shipped % 2 == 1
+			if n == 0
+				return value
+			endif
+			n -= 1
+		endif
+		shipped = shipped / 2
+		value += 1
+	endwhile
+	return -1
+EndFunction
+
+; A look's or icon set's name, in the order of menu_style.cpp.
+; The space ends Morrowind's so that Skyrim, which pools strings ignoring case, cannot answer "morrowind".
+string Function ChoiceName(int i, int value)
+	if value == 0
+		return "Morrowind "
+	elseif value == 1
+		return "Oblivion"
+	elseif i == 16
+		return "Fallout"
+	elseif value == 2
+		return "Skyrim"
+	elseif value == 3
+		return "Fallout 3 (green)"
+	elseif value == 4
+		return "New Vegas (amber)"
+	endif
+	return "Fallout (white)"
 EndFunction
 
 GlobalVariable Function SettingGlobal(int i)
@@ -122,6 +225,10 @@ GlobalVariable Function SettingGlobal(int i)
 		return PlayerVoice
 	elseif i == 13
 		return RopeHints
+	elseif i == 15
+		return MenuStyle
+	elseif i == 16
+		return MenuIcons
 	endif
 	return DeferredMovement
 EndFunction
@@ -153,6 +260,10 @@ string Function SettingName(int i)
 		return "PlayerVoice.Enabled"
 	elseif i == 13
 		return "Redguard.RopeHints"
+	elseif i == 15
+		return "Menus.Style"
+	elseif i == 16
+		return "Menus.Icons"
 	endif
 	return "Stability.DeferredMovement"
 EndFunction
@@ -184,6 +295,10 @@ string Function SettingLabel(int i)
 		return "Cyrus speaks"
 	elseif i == 13
 		return "Rope control hints"
+	elseif i == 15
+		return "Look"
+	elseif i == 16
+		return "Icons"
 	endif
 	return "Deferred far-away movement"
 EndFunction
@@ -215,6 +330,10 @@ string Function SettingInfo(int i)
 		return "The line you pick is said aloud in Cyrus's own voice before the answer. Skipping ends your line first, then the answer. On from the start for a male character, off for a female one."
 	elseif i == 13
 		return "Shows which keys or controller buttons take hold of a rope, swing, climb, leap off and let go. They are the ones you have bound in Skyrim's own controls."
+	elseif i == 15
+		return "The look of the menus every converted game shares: dialogue, level-up, class and birthsign, repairs and spellmaking. The next menu you open has it."
+	elseif i == 16
+		return "Whose icons and pictures those menus and the character sheet show. The next menu you open has them."
 	endif
 	return "Prevents a freeze: when more far-away NPCs move at once than Skyrim's 1024 slots hold, the extra ones move a moment later instead of inside an engine lock that one walking near the player can hang on. Off: the engine's own behavior."
 EndFunction

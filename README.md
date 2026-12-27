@@ -162,7 +162,8 @@ You'll want a strong PC: it was tested with 32 GB of RAM, and converting Oblivio
 TESRACT walks through five steps, down its left side:
 
 1. **Setup** checks Skyrim, SKSE, the Address Library, the Creation Kit, xWMAEncode and your mod manager, and
-   picks the in-game menu look shared by every converted game.
+   picks the in-game menu look shared by every converted game. Every look is installed, so you can
+   change it (and the icons) while playing, under Mod Configuration > Legacy Runtime (needs SkyUI).
 2. **Choose** the game and plugins to convert. Your Oblivion install is found automatically; add Morrowind and
    Fallout installs with **Add a game**. For Redguard, pick its install folder (or the folder holding its
    install disc image, `.cue`/`.bin`; keep the play disc image beside it for the movies) with **Add a game**; it shows as its own game with one plugin,

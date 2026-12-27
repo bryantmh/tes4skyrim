@@ -63,6 +63,8 @@ GLOBALS = (
     ("QuestMarkers", "LegacyRuntime_QuestMarkers", 0x01000814),
     ("PlayerVoice", "LegacyRuntime_PlayerVoice", 0x01000815),
     ("RopeHints", "LegacyRuntime_RopeHints", 0x01000816),
+    ("MenuStyle", "LegacyRuntime_MenuStyle", 0x01000818),
+    ("MenuIcons", "LegacyRuntime_MenuIcons", 0x01000819),
 )
 
 #: The archive paths of the plugin, its .seq and the compiled script.

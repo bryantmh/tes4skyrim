@@ -96,13 +96,13 @@ BUTTON = {
 _DECODED = {}
 
 
-class MissingArtError(RuntimeError):
-    """No registered install has such a texture."""
-
-
 # ---------------------------------------------------------------------------
 # The art, composed
 # ---------------------------------------------------------------------------
+
+class MissingArtError(RuntimeError):
+    """No registered install has such a texture."""
+
 
 def load(files, name: str, folder: str = TEXTURES):
     """One UI texture as a Pillow RGBA image, by its name under `folder` (no

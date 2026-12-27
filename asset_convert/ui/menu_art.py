@@ -8,6 +8,9 @@ Two choices, made apart:
 - the ICONS: `morrowind` (`icons\\k`, `textures\\levelup`, the gold coin) or
   `oblivion` (`textures\\menus`).
 
+The packager builds every pair (`buildable`) and the player switches between
+them in the MCM; the choice here is the one they start with.
+
 Both come from the registered GAME INSTALLS (`source_registry.directories`,
 never imported mods), each indexed once for the file that marks its art --
 whatever the plugin is called, so Arktwend's Data Files supply Morrowind's and
@@ -43,6 +46,9 @@ FALLOUT_STYLES = (STYLE_FALLOUT_GREEN, STYLE_FALLOUT_AMBER, STYLE_FALLOUT_WHITE)
 STYLES = (STYLE_MORROWIND, STYLE_OBLIVION, STYLE_SKYRIM) + FALLOUT_STYLES
 ICONS_MORROWIND, ICONS_OBLIVION, ICONS_FALLOUT = 'morrowind', 'oblivion', 'fallout'
 ICON_SETS = (ICONS_MORROWIND, ICONS_OBLIVION, ICONS_FALLOUT)
+
+#: The looks made of a game's own art, by the art they need; the others are drawn.
+STYLE_NEEDS = {STYLE_MORROWIND: ICONS_MORROWIND, STYLE_OBLIVION: ICONS_OBLIVION}
 
 #: The file that marks each game's menu art in an install.
 MORROWIND_MARK = TEXTURES + chr(92) + FRAME['top'] + '.dds'
@@ -194,21 +200,25 @@ class NoIcons:
 # The choice
 # ---------------------------------------------------------------------------
 
+def buildable(export_root) -> tuple:
+    """`(looks, icon sets)` the registered installs can supply, in STYLES' and ICON_SETS' order."""
+    have = available(export_root)
+    return (tuple(s for s in STYLES if s not in STYLE_NEEDS or have[STYLE_NEEDS[s]]),
+            tuple(name for name in ICON_SETS if have[name]))
+
+
 def resolve(export_root, style=None, icons=None) -> tuple:
-    """`(style, icons)` as built: an unset style is Morrowind's when its art is
+    """`(style, icons)` as built: an unset or missing style is Morrowind's when its art is
     installed, else Skyrim's; unset or missing icons are Morrowind's, else
     Oblivion's, else Fallout's, else None."""
-    have = available(export_root)
-    if style not in STYLES:
-        style = STYLE_MORROWIND if have[ICONS_MORROWIND] else STYLE_SKYRIM
-    if icons not in ICON_SETS or not have[icons]:
-        icons = next((name for name in ICON_SETS if have[name]), None)
-    return style, icons
+    styles, sets = buildable(export_root)
+    if style not in styles:
+        style = STYLE_MORROWIND if STYLE_MORROWIND in styles else STYLE_SKYRIM
+    return style, icons if icons in sets else next(iter(sets), None)
 
 
 def menu_art(export_root, style=None, icons=None):
-    """The art object for the chosen look and icons. A Morrowind look with no
-    install holding its art raises `MissingArtError` at the first texture."""
+    """The art object for the look and icons `resolve` settles on."""
     style, icons = resolve(export_root, style, icons)
     morrowind, oblivion = art_sources(str(export_root))
     tint = fallout_tint(style)

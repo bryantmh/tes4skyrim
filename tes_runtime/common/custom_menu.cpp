@@ -156,6 +156,7 @@ void**         g_allocator = nullptr;
 SetStringFn    g_setString = nullptr;
 bool           g_resolved = false;
 MenuOpenGate   g_openGate = nullptr;
+MovieVariant   g_variant = nullptr;
 
 // The vtable every window's object carries. Only the slots the engine calls
 // on a simple menu are implemented; the rest return without touching anything.
@@ -374,6 +375,8 @@ BOOL CALLBACK KeepLargestOwnWindow(HWND window, LPARAM kept) {
 
 void SetMenuOpenGate(MenuOpenGate gate) { g_openGate = gate; }
 
+void SetMovieVariant(MovieVariant variant) { g_variant = variant; }
+
 void** ControlMapSlot() { return g_controlMap; }
 
 bool TextInputRaised() {
@@ -426,19 +429,29 @@ void* CustomMenu::Create() {
     menu->vtable = g_vtable;
     menu->owner = this;
     InstallScaleformLog(*g_gfxLoader);
-    bool ok = false;
-    {
-        LoadMovieScope scope(mMovie);
-        ok = g_loadMovie(*g_gfxLoader, menu, &menu->view, mMovie,
-                         ids::kScaleModeShowAll, 0.0f);
-    }
+    const bool ok = LoadView(menu);
     ArmMenu(menu, mOverlay, mDepth);
-    Log("menu: LoadMovie('%s') %s, view=%p flags=%08x", mMovie,
-        ok ? "ok" : "FAILED", menu->view, menu->flags);
-    if (!ok) LogMovieLookup(mMovie);
     mLive = menu;
     mKept = ok ? menu : nullptr;
     return menu;
+}
+
+// Gives the menu the movie it should show now: one loaded before, or a new
+// one. A load that fails leaves it the movie it had.
+bool CustomMenu::LoadView(EngineMenu* menu) {
+    const std::string movie = g_variant ? g_variant(mMovie) : mMovie;
+    if (menu->view && movie == mShown) return true;
+    void*& kept = mViews[movie];
+    if (!kept) {
+        LoadMovieScope scope(movie.c_str());
+        const bool ok = g_loadMovie(*g_gfxLoader, menu, &kept, movie.c_str(), ids::kScaleModeShowAll, 0.0f);
+        Log("menu: LoadMovie('%s') %s, view=%p", movie.c_str(), ok ? "ok" : "FAILED", kept);
+        if (!ok) LogMovieLookup(movie.c_str());
+    }
+    if (!kept) return menu->view != nullptr;
+    menu->view = kept;
+    mShown = movie;
+    return true;
 }
 
 // 🛑 The OPEN, driven by the kMessage_Open the engine delivers to slot 4. It
@@ -448,6 +461,7 @@ void* CustomMenu::Create() {
 // See: docs/commentary/morrowind_runtime.md#open-and-close-come-from-slot-4
 void CustomMenu::OnOpen(EngineMenu* menu) {
     if (mOpen) return;
+    LoadView(menu);
     // 🛑 A menu with no movie still pauses the game and takes the cursor,
     // and draws nothing: the player sees the game freeze. Hand it straight
     // back instead.

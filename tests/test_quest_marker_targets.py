@@ -123,12 +123,14 @@ def test_the_redguard_table_names_real_objectives():
 
 
 def test_every_setting_has_an_mcm_global_and_an_ini_entry():
-    """settings.h, the MCM's globals and the ini agree, so each switch works in game and offline."""
+    """settings.h, the MCM's globals and the ini agree, so each switch works in game and offline; the
+    `...Shipped` rows are answers the page only reads, with no global or ini line."""
     header = (ROOT / 'tes_runtime/legacy/settings.h').read_text(encoding='utf-8')
     settings = re.findall(r'IniSetting k\w+\{"(\w+)", "(\w+)"', header)
     script = (ROOT / 'tes_runtime/mcm/LegacyRuntimeMCM.psc').read_text(encoding='utf-8')
     ini = (ROOT / 'tes_runtime/legacy/LegacyRuntime.ini').read_text(encoding='utf-8')
+    assert all(f'"{section}.{key}"' in script for section, key in settings)
+    settings = [(section, key) for section, key in settings if not key.endswith('Shipped')]
     assert len(settings) == len(GLOBALS)
     for section, key in settings:
-        assert f'"{section}.{key}"' in script
         assert re.search(rf'^\[{section}\][^\[]*^;?{key}=', ini, re.MULTILINE)

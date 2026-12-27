@@ -107,6 +107,7 @@ public:
     void OnFrame(EngineMenu* menu);
 
 private:
+    bool LoadView(EngineMenu* menu);
     void* LiveView() const;
     void ApplyText(const char* variable, const char* text);
     bool MousePosition(double* x, double* y);
@@ -127,6 +128,11 @@ private:
     // created, reused across opens.
     EngineMenu* mLive = nullptr;
     EngineMenu* mKept = nullptr;
+    // Every movie loaded for it, by file, and the one it shows. Kept for the
+    // session: releasing a movie crashes inside its teardown.
+    // See: docs/commentary/morrowind_runtime.md#menu-variants
+    std::map<std::string, void*> mViews;
+    std::string mShown;
     // What the fields should say, kept so a menu created later still gets it.
     std::map<std::string, std::string> mPending;
     // Where the cursor last was, in stage pixels, for events that carry none.
@@ -137,6 +143,11 @@ private:
 // it later), false to let it post now. One per process, set before any Open.
 using MenuOpenGate = bool (*)(CustomMenu* menu);
 void SetMenuOpenGate(MenuOpenGate gate);
+
+// The file a menu's `movie` opens from, asked at every open; `movie` itself
+// without one. One per process, set before any Open.
+using MovieVariant = std::string (*)(const char* movie);
+void SetMovieVariant(MovieVariant variant);
 
 // Whether the engine's menu `name` is open. False before any Install, or
 // where MenuManager::IsMenuOpen does not resolve.

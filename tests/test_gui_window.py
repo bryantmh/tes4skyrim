@@ -541,7 +541,7 @@ def test_the_runtime_reads_out_of_date_when_any_built_dll_is_newer_than_its_pack
         (out / runtime_files.MOD_NAME / arc).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(src, out / runtime_files.MOD_NAME / arc)
     monkeypatch.setitem(runtime_files.MODS, runtime_files.MOD_NAME, (tuple(files), ()))
-    monkeypatch.setattr(runner.source_registry, "directory_for", lambda *_a: None)
+    monkeypatch.setattr(runtime_files.source_registry, "directory_for", lambda *_a: None)
     session = SimpleNamespace(out_root=lambda: out)
     assert runner.global_is_current(session, "package_runtime_dll", {})
     files[1][0].write_bytes(b"rebuilt")

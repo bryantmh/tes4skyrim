@@ -3,7 +3,7 @@
 **Code:** `tes_runtime/legacy/settings.{h,cpp}`, `tes_runtime/mcm/LegacyRuntimeMCM.psc`,
 `tools/release/make_runtime_mcm.py`, `tools/release/package_runtime_dll.py`.
 
-`LegacyRuntime.ini` (`SKSE\Plugins\LegacyRuntime\`) holds fourteen settings: `[CharacterSheet]`
+`LegacyRuntime.ini` (`SKSE\Plugins\LegacyRuntime\`) holds the settings: `[Menus]` `Style` and `Icons`, `[CharacterSheet]`
 `Enabled`, `SkillCap` and `Hotkey`, `[Guns]` `ReloadKey`, `ZoomKey` and `BashKey`, `[Dismemberment]`
 `Enabled`, `[Condition]` `Enabled`, `SkyrimWeapons` and `RepairKey`, `[Stability]`
 `DeferredMovement`, `[QuestMarkers]` `Enabled`, `[PlayerVoice]` `Enabled`, and `[Redguard]` `RopeHints`. `settings.h` names each once, with the value it has when unset, and every reader goes
@@ -33,6 +33,12 @@ event's sender, and SKSE dispatches it synchronously (`PapyrusForm.cpp`
 When `SendModEvent` returns, the script reads the global. The page re-reads every value each
 time it opens, so a hand-edited ini shows as it is.
 
+`Menus.StylesShipped` and `Menus.IconsShipped` are read the same way and are never in the ini: a
+bit for each look and icon set the package holds, from which the page fills its two drop-down lists.
+Skyrim pools strings ignoring case, so a label can come back in the case some other mod or the
+engine used first: "Morrowind" showed as "morrowind". The page's label ends in a space, which no
+other string does.
+
 Keys are virtual-key codes in the ini (as documented there) and DirectInput scan codes in
 SkyUI's key-map option. The DLL converts: mouse buttons map to SkyUI's 256-260 (left, right,
 middle, then the side buttons, `VK_XBUTTON1` = 259); keyboard keys go through
@@ -51,6 +57,7 @@ load and again whenever the MCM writes one, on the Papyrus thread:
 
 | Setting | Applied |
 |---|---|
+| `Menus.Style`, `Menus.Icons` | the look and icon set of the shared menus, when each next opens; with no value in the ini, the converter's choice ([menu variants](morrowind_runtime.md#menu-variants)) |
 | `CharacterSheet.Enabled` | `SetSheetEnabled`; the windows install either way. Off closes an open sheet, hides the perks button and takes no chargen request ([sheet off](morrowind_runtime.md#sheet-off)) |
 | `CharacterSheet.SkillCap` | the cap, still only while the windows and the tick run |
 | `CharacterSheet.Hotkey` | the key the tick polls and the perks button's key cap (next time it shows) |

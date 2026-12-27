@@ -99,7 +99,7 @@ export component SetupView {
                 VerticalLayout {
                     Choice {
                         title: "Look";
-                        detail: "Dialogue, stats and level-up menus, shared by every converted game";
+                        detail: "What the converted games' shared menus start with; change it in game under Mod Configuration";
                         options: Ui.look-options;
                         current: Ui.look;
                         selected(i) => { Ui.set-look(i); }

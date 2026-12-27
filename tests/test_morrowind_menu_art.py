@@ -31,6 +31,7 @@ from tools.generators import menu_preview
 from tools.generators.gen_morrowind_menu_swf import (
     SPRITE_MODAL, STYLE_MARKERS, dialogue_window, persuasion_window)
 from tools.release import package_runtime_dll as pkg
+from tools.release.runtime_files import variant
 
 #: Where the pipeline keeps its exports, and so the source registry.
 EXPORT_ROOT = 'export'
@@ -100,9 +101,14 @@ def test_the_built_menu_is_never_tracked():
         f'player\'s own install when TESRuntime is packaged')
 
 
+def _icon_menus() -> list:
+    """The menus shipped once per look and icon set."""
+    return [arc for arc, _build in pkg.ICON_MENUS] + [pkg.BIRTH_MENU]
+
+
 def _menu_paths() -> list:
-    """Every movie the package composes, the birthsign menu's included."""
-    return [arc for arc, _build in pkg.MENUS] + [pkg.BIRTH_MENU]
+    """Every shared menu by its own name, without a look."""
+    return [arc for arc, _build in pkg.LOOK_MENUS] + _icon_menus() + [pkg.BUTTON_MENU]
 
 
 def test_the_build_folder_holds_only_the_movies():
@@ -124,31 +130,44 @@ def _packaged(tmp_path, choice: tuple = (None, None)) -> list:
     return [p.relative_to(folder).as_posix() for p in folder.rglob('*') if p.is_file()]
 
 
-def test_packaging_without_an_install_ships_the_skyrim_style(tmp_path):
-    """No registered Morrowind install: auto packages the drawn Skyrim-style menus.
+DRAWN = ('skyrim', 'fallout_green', 'fallout_amber', 'fallout_white')
 
-    See: docs/commentary/morrowind_runtime.md#menu-styles
+
+def _menu_default(tmp_path) -> list:
+    """The packaged default look and icons, as its lines."""
+    return (tmp_path / 'TESRuntime' / pkg.MENU_DEFAULT).read_text(encoding='ascii').splitlines()
+
+
+@pytest.mark.parametrize('style', [None, STYLE_MORROWIND])
+def test_packaging_without_an_install_ships_the_drawn_looks(tmp_path, style):
+    """No game registered, whatever look is asked for: every drawn look, Skyrim's by default, and no game's.
+
+    See: docs/commentary/morrowind_runtime.md#menu-variants
     """
-    names = _packaged(tmp_path)
-    assert 'SKSE/Plugins/LegacyRuntime.dll' in names
-    assert all(arc.as_posix() in names for arc in _menu_paths())
+    names = _packaged(tmp_path, (style, None))
+    assert 'SKSE/Plugins/LegacyRuntime.dll' in names and pkg.BUTTON_MENU.as_posix() in names
+    menus = [arc for arc in _menu_paths() if arc != pkg.BUTTON_MENU]
+    assert all(variant(arc, look).as_posix() in names for arc in menus for look in DRAWN)
+    assert not any('-morrowind' in name or '-oblivion' in name for name in names)
+    assert _menu_default(tmp_path) == ['[Menus]', 'Style=2', 'Icons=0']
 
 
-def test_a_forced_morrowind_style_without_an_install_skips_the_menus(tmp_path):
-    """Morrowind's look asked for with no install: everything else still packages."""
-    names = _packaged(tmp_path, (STYLE_MORROWIND, None))
-    assert 'SKSE/Plugins/LegacyRuntime.dll' in names
-    assert not any(arc.as_posix() in names for arc in _menu_paths())
+@needs_install
+def test_every_look_and_icon_set_is_shipped_with_the_chosen_default():
+    """Each look the installs supply is there, its icon menus once per icon set, and the config's pair is the default."""
+    styles, sets = menu_art.buildable(EXPORT_ROOT)
+    built = dict(pkg.shared_menus(Path(EXPORT_ROOT), ('fallout_amber', sets[-1])))
+    assert {variant(arc, look) for arc, _b in pkg.LOOK_MENUS for look in styles} <= set(built)
+    assert {variant(arc, look, icons) for arc in _icon_menus() for look in styles for icons in sets} <= set(built)
+    assert built[pkg.MENU_DEFAULT].decode() == f'[Menus]\nStyle=4\nIcons={menu_art.ICON_SETS.index(sets[-1])}\n'
 
 
-def test_packaging_adds_every_composed_menu(tmp_path, monkeypatch):
-    """With an install, the dialogue, stats and level-up movies go straight in."""
-    fake = [(arc, arc.name.encode()) for arc in _menu_paths()]
-    monkeypatch.setattr(pkg, 'morrowind_menus', lambda _root, _choice, _chargen=None: fake)
-    monkeypatch.setattr(pkg, 'resolve', lambda _root, *_choice: (STYLE_SKYRIM, None))
-    names = _packaged(tmp_path)
-    for arc, data in fake:
-        assert arc.as_posix() in names and (tmp_path / 'TESRuntime' / arc).read_bytes() == data
+def test_the_runtime_and_the_mcm_number_the_looks_as_the_packager_does():
+    """menu_style.cpp's names are STYLES and ICON_SETS in order: the ini and the default file hold their index."""
+    source = (ROOT / 'tes_runtime/legacy/menu_style.cpp').read_text(encoding='utf-8')
+    for table, names in (('kStyles', menu_art.STYLES), ('kIcons', menu_art.ICON_SETS)):
+        body = source.split(f'{table}[] = {{', 1)[1].split('}', 1)[0]
+        assert tuple(part.strip().strip('"') for part in body.split(',')) == names
 
 
 def test_the_character_sheet_ships_turned_on(tmp_path):

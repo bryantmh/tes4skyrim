@@ -27,14 +27,13 @@ import time
 from pathlib import Path
 
 import version as version_info
-from asset_convert.sources import source_registry
 from core import gauntlet_option, run_log
 from core.python_cmd import names_args, python_cmd
 from core.gui.config import EXPORT_DIR, GLOBAL_ACTIONS, REPO_ROOT, STEPS, load_config, navmesh_pins_dir, run_process
 from core.phase_info import STEP_BY_BANNER
 from core.process_job import RC_CANCELLED
 from output_layout import BODY_SLOTS_PATCH, DATA_ROOT, FINISHED_DIR_NAME, plugin_esm
-from tools.release.runtime_files import DIALOGUE_MENU, MOD_NAME, packaged_state
+from tools.release.runtime_files import MOD_NAME, game_looks_packaged, packaged_state
 
 # ---------------------------------------------------------------------------
 #  Classifying a log line
@@ -584,11 +583,10 @@ def _stamp_enderal_nehrim(session) -> str:
 
 
 def _stamp_runtime_dll(session) -> str:
-    """Whether each built DLL and ini matches its packaged copy, and the Morrowind menus are in when an install is."""
+    """Whether each built DLL and ini matches its packaged copy, and each installed game's menu look is in."""
     folder = Path(session.out_root()) / MOD_NAME
-    morrowind = bool(source_registry.directory_for(EXPORT_DIR, "Morrowind.esm"))
     parts = [f"{arc}:{int(same)}" for arc, same in packaged_state(folder)]
-    return SEP.join(parts + [f"menus:{int(not morrowind or (folder / DIALOGUE_MENU).is_file())}"])
+    return SEP.join(parts + [f"menus:{int(game_looks_packaged(folder, EXPORT_DIR))}"])
 
 
 def _convert_ui_wanted(ui, cur, ob_dir, sk_dir) -> list:

@@ -6,6 +6,7 @@
 
 #pragma once
 
+#include "menu_style.h"
 #include "skse_abi.h"
 
 namespace tesruntime {
@@ -41,6 +42,11 @@ inline constexpr IniSetting kRopeHints{"Redguard", "RopeHints", 1, false};
 inline constexpr IniSetting kConditionEnabled{"Condition", "Enabled", 1, false};
 inline constexpr IniSetting kConditionSkyrim{"Condition", "SkyrimWeapons", 0, false};
 inline constexpr IniSetting kConditionRepairKey{"Condition", "RepairKey", 'X', true};
+inline constexpr IniSetting kMenuStyle{"Menus", "Style", 0, false, DefaultMenuStyle};
+inline constexpr IniSetting kMenuIcons{"Menus", "Icons", 0, false, DefaultMenuIcons};
+// Never in the ini: which looks and icon sets the MCM may offer, a bit each.
+inline constexpr IniSetting kMenuStylesShipped{"Menus", "StylesShipped", 0, false, MenuStylesShipped};
+inline constexpr IniSetting kMenuIconsShipped{"Menus", "IconsShipped", 0, false, MenuIconsShipped};
 
 // The setting's value in the ini, its fallback when unset.
 int SettingValue(const IniSetting& setting);

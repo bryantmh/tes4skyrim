@@ -145,7 +145,7 @@ cl %MWFLAGS% %MWINCLUDES% /I"%MWP%" /I"%RT%\legacy" ^
    "%RT%\legacy\radiation.cpp" "%RT%\legacy\radiation_math.cpp" "%RT%\legacy\radiation_meter.cpp" ^
    "%RT%\legacy\radiation_water.cpp" "%RT%\legacy\radiation_burst.cpp" ^
    "%RT%\legacy\leveling.cpp" "%RT%\legacy\custom_skills.cpp" "%RT%\legacy\chargen_menu.cpp" ^
-   "%RT%\legacy\game_calls_attributes.cpp" "%RT%\legacy\attribute_screen.cpp" "%RT%\legacy\settings.cpp" "%RT%\legacy\redguard_rope.cpp" "%RT%\legacy\redguard_bounce.cpp" "%RT%\legacy\redguard_rope_anim.cpp" "%RT%\legacy\redguard_rope_prompt.cpp" ^
+   "%RT%\legacy\game_calls_attributes.cpp" "%RT%\legacy\attribute_screen.cpp" "%RT%\legacy\settings.cpp" "%RT%\legacy\menu_style.cpp" "%RT%\legacy\redguard_rope.cpp" "%RT%\legacy\redguard_bounce.cpp" "%RT%\legacy\redguard_rope_anim.cpp" "%RT%\legacy\redguard_rope_prompt.cpp" ^
    "%RT%\legacy\redguard_motion.cpp" "%RT%\legacy\redguard_motion_math.cpp" "%RT%\legacy\traps.cpp" ^
    "%RT%\legacy\cell_refs.cpp" "%RT%\legacy\game_calls_detect.cpp" "%RT%\legacy\game_calls_wear.cpp" "%RT%\legacy\used_items.cpp" ^
    /Fo:obj\morrowind\
