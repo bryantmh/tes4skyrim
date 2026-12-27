@@ -1,0 +1,149 @@
+// The limb page: Fallout's Vault Boy, each limb whole or broken with its
+// condition beside it, and the medicine carried. A Stimpak goes to the limb it
+// is clicked on, as on the Pip-Boy; other medicine is used as from the inventory.
+#include <algorithm>
+#include <cmath>
+#include <iterator>
+
+#include "condition.h"
+#include "engine.h"
+#include "game_calls_internal.h"
+#include "ids.h"
+#include "limbs.h"
+#include "main_thread.h"
+#include "menu_widgets.h"
+#include "side_panel.h"
+#include "stats_layout.h"
+
+namespace tesruntime::mw::side_panel {
+
+namespace {
+
+namespace sl = stats_layout;
+using gamecalls::LimbMedicine;
+using gamecalls::PlayerRef;
+
+constexpr int kLimbCount = static_cast<int>(std::size(sl::kLimbBoxes));
+// The first row under the Vault Boy.
+constexpr int kFirstMedicineRow = 14;
+// The share of a Stimpak's Health given beside the limb it is used on (fMagicVACNoPartTargetedMult).
+constexpr float kHealthShare = 0.1f;
+// StatsMenu::GetFaceFileNumber: a fifth of health a face, and the withdrawal's face after them.
+constexpr int kHealthFaces = 5, kWithdrawnFace = 5;
+// Where two pieces overlap, the outer one is meant: limbs, then the head, then the torso.
+constexpr int kClickOrder[] = {2, 3, 4, 5, 0, 1};
+
+using RestoreFn = void (*)(void* vm, std::uint32_t stack, void* actor, const void* name, float value);
+
+// The medicine a click on a limb uses: the one last clicked, else the first that can be aimed.
+void* g_chosen = nullptr;
+
+// The limb medicine carried, those that can be aimed first.
+std::vector<LimbMedicine> MedicineCarried() {
+    std::vector<LimbMedicine> out;
+    for (const LimbMedicine& item : gamecalls::LimbMedicines()) {
+        if (Carried(item.form).count > 0) out.push_back(item);
+    }
+    return out;
+}
+
+const LimbMedicine* Chosen(const std::vector<LimbMedicine>& carried) {
+    const LimbMedicine* first = nullptr;
+    for (const LimbMedicine& item : carried) {
+        if (!item.aimed) continue;
+        if (item.form == g_chosen) return &item;
+        if (!first) first = &item;
+    }
+    return first;
+}
+
+// A Stimpak on a chosen limb: all of its magnitude there, a tenth of it to Health (ValueAndConditionsEffect).
+void UseOn(const LimbMedicine& item, int limb) {
+    static const auto restore = gamecalls::Native<RestoreFn>("Actor.RestoreActorValue", ids::kActorRestoreValue);
+    void* player = PlayerRef();
+    if (!player || limbs::Condition(player, limb) >= 100.0f || condition::CountOf(player, item.form) <= 0) return;
+    condition::Remove(player, item.form, nullptr);
+    limbs::Heal(player, limb, item.points);
+    const tesruntime::FixedString health("Health");
+    if (restore) restore(PapyrusVm(), 0, player, &health, item.points * kHealthShare);
+    gamecalls::NoteUsedItem(FormIdOf(item.form));
+}
+
+int Left(int limb) {
+    void* player = PlayerRef();
+    return player ? std::clamp(static_cast<int>(std::ceil(limbs::Condition(player, limbs::kHead + limb))), 0, 100) : 100;
+}
+
+int Face() {
+    void* player = PlayerRef();
+    if (!player) return 0;
+    if (limbs::Withdrawn(player)) return kWithdrawnFace;
+    return std::clamp(static_cast<int>(limbs::HealthLost(player) * kHealthFaces), 0, kHealthFaces - 1);
+}
+
+std::string Path(const char* name, int index, const char* property) {
+    return "_root.Side." + std::string(name) + std::to_string(index) + property;
+}
+
+void DrawLimb(CustomMenu& menu, int limb, bool shown) {
+    const int left = Left(limb);
+    const int* bar = sl::kLimbBars[limb];
+    const double gone = (bar[2] - 4) * (100 - left) / 100.0;
+    menu.SetNumber(Path("Whole", limb, "._visible").c_str(), shown && left > 0);
+    menu.SetNumber(Path("Broken", limb, "._visible").c_str(), shown && left <= 0);
+    menu.SetNumber(Path("Bar", limb, "._visible").c_str(), shown && left > 0);
+    menu.SetNumber(Path("BarCover", limb, "._visible").c_str(), shown && left > 0);
+    menu.SetNumber(Path("BarCover", limb, "._x").c_str(), bar[0] + bar[2] - 2 - gone);
+    menu.SetNumber(Path("BarCover", limb, "._width").c_str(), gone);
+    menu.SetText(Path("Crippled", limb, ".text").c_str(), shown && left <= 0 ? "CRIPPLED" : "");
+}
+
+}  // namespace
+
+bool LimbsShown() { return PlayerRef() && limbs::Enabled(); }
+
+Page LimbPage() {
+    Page page;
+    page.rows.resize(kFirstMedicineRow);
+    const std::vector<LimbMedicine> carried = MedicineCarried();
+    const LimbMedicine* chosen = Chosen(carried);
+    for (const LimbMedicine& item : carried) {
+        const CarriedItem held = Carried(item.form);
+        const auto click = [item] {
+            if (item.aimed) g_chosen = item.form;
+            else UseItem(item.form);
+        };
+        page.rows.push_back({held.name, std::to_string(held.count), chosen && item.form == chosen->form, click});
+    }
+    return page;
+}
+
+std::string VaultBoyState() {
+    std::string state = std::to_string(Face());
+    for (int limb = 0; limb < kLimbCount; ++limb) state += ' ' + std::to_string(Left(limb));
+    return state;
+}
+
+void DrawVaultBoy(CustomMenu& menu, bool shown) {
+    const int face = Face();
+    for (int limb = 0; limb < kLimbCount; ++limb) DrawLimb(menu, limb, shown);
+    for (int i = 0; i < sl::kFaces; ++i) menu.SetNumber(Path("Face", i, "._visible").c_str(), shown && i == face);
+}
+
+bool ClickVaultBoy(double x, double y) {
+    for (const int limb : kClickOrder) {
+        const int* box = sl::kLimbBoxes[limb];
+        const int* bar = sl::kLimbBars[limb];
+        if (!Rect{box[0], box[1], box[2], box[3]}.Contains(x, y) && !Rect{bar[0], bar[1], bar[2], bar[3]}.Contains(x, y)) {
+            continue;
+        }
+        const std::vector<LimbMedicine> carried = MedicineCarried();
+        if (const LimbMedicine* chosen = Chosen(carried)) {
+            PostToMainThread([item = *chosen, limb] { UseOn(item, limbs::kHead + limb); });
+        }
+        return true;
+    }
+    return false;
+}
+
+}  // namespace tesruntime::mw::side_panel

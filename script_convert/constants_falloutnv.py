@@ -36,10 +36,15 @@ FALLOUT_BLOCK_FILTER_PARAM = {
 }
 
 
+#: The global counting the player's addictions: Fallout's own stat "Times Addicted".
+TIMES_ADDICTED = 'TES4TimesAddicted'
+
 #: FO3/FNV names only commands_falloutnv handles, so the parser reads them AS commands.
 FALLOUT_HANDLED_COMMANDS = frozenset({
     'setobjectivedisplayed', 'setobjectivecompleted', 'setobjectivefailed',
     'setquestdelay', 'getradiationlevel',
+    'addreputation', 'removereputation', 'addreputationexact', 'removereputationexact', 'setreputation',
+    'getreputation', 'getreputationthreshold', 'setbroadcaststate', 'pipboyradio', 'pipboyradiooff',
     'setspecialpoints', 'showlovetestermenuparams', 'showspecialbookmenuparams', 'ssbmp',
 })
 
@@ -169,11 +174,6 @@ FALLOUT_COMMAND_ROWS = {
     'getplayerteammate': dict(emit='{ref}.IsPlayerTeammate()', subj='ACTOR',
                               flags='actor_only zero_arg cmp_bool'),
     'rewardxp': dict(note='{f} {a} - Skyrim has no experience points'),
-    'setreputation': dict(note='{f} {a} - Skyrim has no reputation'),
-    'addreputation': dict(note='{f} {a} - Skyrim has no reputation'),
-    'removereputation': dict(note='{f} {a} - Skyrim has no reputation'),
-    'getreputation': dict(emit='0', note='{f} {a} - Skyrim has no reputation (read as 0)'),
-    'getreputationthreshold': dict(emit='0', note='{f} {a} - Skyrim has no reputation (read as 0)'),
     'isplayerinregion': dict(emit='0', note='{f} {a} - Skyrim has no region query (read as 0)'),
     #: commands_falloutnv.has_perk declines the perks of the trees, which this renders.
     'hasperk': dict(emit='({ref}.HasPerk({a0}) as Int)', subj='ACTOR', types={0: 'Perk'}),

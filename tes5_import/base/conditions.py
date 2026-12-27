@@ -518,13 +518,14 @@ def _player_global(raw: bytes, type_byte: int, func_idx: int, param1: int, offse
 
     Only the run-on-target (player) form of a stat moves: an NPC's own Fame read
     0 in Oblivion and still does, and an NPC's attribute has no global. A
-    GetHasNote, or a FO3/FNV Rad Level or Rad Resistance read, reads its
-    global whoever the subject is.
+    GetHasNote, a reputation or a FO3/FNV Rad Level or Rad Resistance read
+    reads its global whoever the subject is.
     See: docs/plans/character_sheet.md#bug-fame
     See: docs/commentary/morrowind_runtime.md#tes4-tables
     See: docs/commentary/tes5_import_notes_falloutnv.md#design
     """
-    flag = fallout_global(func_idx, param1, _remap_formid(param1, offset), func_idx in _AV_PARAM_FUNCS)
+    flag = fallout_global(func_idx, struct.unpack_from('<II', raw, 12), _remap_formid(param1, offset),
+                          func_idx in _AV_PARAM_FUNCS)
     if flag:
         return type_byte & ~CTDA_RUN_ON_TARGET, FUNC_GET_GLOBAL_VALUE, flag
     edid = _PLAYER_GLOBALS.get(param1)

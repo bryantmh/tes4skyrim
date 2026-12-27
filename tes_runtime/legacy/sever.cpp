@@ -19,6 +19,7 @@
 #include "hook.h"
 #include "ids.h"
 #include "json.h"
+#include "limbs.h"
 #include "log.h"
 #include "paths.h"
 #include "peers.h"
@@ -70,10 +71,13 @@ constexpr int kOnHitDismemberOnly = 1;
 // initializes them; a sidecar carries the value its plugin's GMST sets.
 constexpr int kDefaultDismemberChance = 25;
 constexpr int kDefaultExplodeChance = 5;
-// A limb's condition starts at 100 and the limb is crippled at 0 (FNV's
-// limb condition actor values); its damage is what has been taken off.
+// A limb's condition when whole; at 0 the limb is crippled (limbs.h keeps it).
 constexpr float kLimbCondition = 100.0f;
 constexpr int kTorso = 0;
+constexpr std::uint32_t kPlayerRef = 0x14;
+// HitData's stagger magnitude, and the least a crippling hit has: Skyrim's medium stagger.
+constexpr std::size_t kHitStagger = 0x68;
+constexpr float kFlinch = 0.5f;
 constexpr int kWeaponPart = 14;
 // Explosion::CheckLimbTarget keeps each struck actor's this many nearest parts.
 constexpr int kBlastParts = 2;
@@ -87,6 +91,7 @@ constexpr std::size_t kVtBaseActorValue = 3;
 
 constexpr std::uint32_t kSaveRecord = 'SEVR';
 constexpr std::uint32_t kSaveVersion = 1;
+// DEPRECATED: limb damage as older builds saved it, read once; the conditions are in the save themselves.
 constexpr std::uint32_t kSaveLimbRecord = 'SEVL';
 constexpr std::uint32_t kSaveLimbVersion = 1;
 constexpr int kSidecarVersion = 5;
@@ -198,7 +203,7 @@ std::map<std::uint32_t, std::vector<Part>> g_parts;     // BPTD FormID -> parts
 std::map<std::uint32_t, Weapon> g_weapons;               // WEAP FormID -> its hit data
 std::map<std::uint32_t, std::set<int>> g_severed;       // actor FormID -> types
 std::map<std::uint32_t, LastHit> g_lastHit;              // actor FormID -> last Fallout-weapon hit
-std::map<std::uint32_t, std::map<int, float>> g_limbDamage;  // actor FormID -> condition AV -> damage, kept past death
+std::map<std::uint32_t, std::map<int, float>> g_oldDamage;   // actor FormID -> condition AV -> damage, from an old save
 std::map<std::string, std::vector<PendingDebris>> g_pendingDebris;  // "File:LLLLLL" -> models
 std::map<std::string, std::vector<DebrisModel>> g_debris;
 std::map<std::string, PendingSpray> g_pendingSprays;                // the IPDS ref -> its blood
@@ -272,6 +277,7 @@ void LoadSidecar(const std::string& name, const Json& doc) {
     for (const auto& kv : doc["impacts"].fields()) {
         g_pendingSprays[kv.first] = {kv.second["model"].asString(), kv.second["splatter"].asString()};
     }
+    limbs::ReadSidecar(doc);
     const Json& settings = doc["settings"];
     if (settings.has("dismember_chance")) g_dismemberChance = settings["dismember_chance"].asInt();
     if (settings.has("explode_chance")) g_explodeChance = settings["explode_chance"].asInt();
@@ -645,13 +651,6 @@ float LimbDamage(void* actor, const Part& part, float healthDamage) {
     return share > 0 ? healthDamage / (share * base) * kLimbCondition : 0.0f;
 }
 
-float Condition(std::uint32_t actor, int actorValue) {
-    const auto a = g_limbDamage.find(actor);
-    if (a == g_limbDamage.end()) return kLimbCondition;
-    const auto v = a->second.find(actorValue);
-    return kLimbCondition - (v == a->second.end() ? 0.0f : v->second);
-}
-
 bool AlwaysExplodes(const Part& part) {
     return part.explodable && part.explodeAbsolute && part.explodeChance >= 100;
 }
@@ -722,7 +721,7 @@ void Dismember(void* actor, const HitPlan& plan, int onHit) {
     if (root && plan.blast) DismemberBlast(actor, root, plan, onHit);
     if (!struck || !root || struck->actorValue < 0) return;
     const std::uint32_t id = At<std::uint32_t>(actor, kFormID);
-    const float condition = Condition(id, struck->actorValue);
+    const float condition = limbs::Condition(actor, struck->actorValue);
     if ((struck->type == kTorso && !AlwaysExplodes(*struck)) || condition > 0) return;
     Log("sever: %08X dead, struck %s (type %d), limb condition %.0f", id, struck->node.c_str(), struck->type,
         condition);
@@ -764,13 +763,13 @@ void OnActorDying(void* actor) {
 // Actor::HitMe's limb half: the struck limb loses its condition, dead or
 // alive, and a hit that leaves the body dead (Actor::DamageHealthAndFatigue's
 // IsDead) dismembers it.
-void LandHit(void* actor, const HitPlan& plan, const Weapon* weapon) {
+void LandHit(void* actor, void* attacker, const HitPlan& plan, const Weapon* weapon) {
     const std::uint32_t id = At<std::uint32_t>(actor, kFormID);
-    if (plan.part && plan.part->actorValue >= 0) g_limbDamage[id][plan.part->actorValue] += plan.limbDamage;
+    if (plan.part) limbs::Damage(actor, plan.part->actorValue, plan.limbDamage, attacker);
     for (int i = 0; i < kBlastParts; ++i) {
-        const Part* p = plan.blastParts[i];
-        if (p && p->actorValue >= 0) g_limbDamage[id][p->actorValue] += plan.blastDamage[i];
+        if (plan.blastParts[i]) limbs::Damage(actor, plan.blastParts[i]->actorValue, plan.blastDamage[i], attacker);
     }
+    if (!g_enabled) return;
     if (weapon) {
         LastHit& last = g_lastHit[id];
         last = {weapon->onHit, plan.part ? plan.part->type : -1};
@@ -782,16 +781,37 @@ void LandHit(void* actor, const HitPlan& plan, const Weapon* weapon) {
     if (weapon && dead) Dismember(actor, plan, weapon->onHit);
 }
 
+// A hit that cripples a limb staggers (Actor::HitMe).
+void ApplyFlinch(void* actor, void* hitData, const HitPlan& plan) {
+    bool flinches = plan.part && limbs::Flinches(actor, plan.part->actorValue, plan.limbDamage);
+    for (int i = 0; i < kBlastParts; ++i) {
+        const Part* p = plan.blastParts[i];
+        flinches = flinches || (p && limbs::Flinches(actor, p->actorValue, plan.blastDamage[i]));
+    }
+    float& stagger = At<float>(hitData, kHitStagger);
+    if (flinches) stagger = std::max(stagger, kFlinch);
+}
+
+// The attacker's crippled arms weaken a blow; a blast is none.
+void ApplyArms(void* attacker, void* hitData) {
+    float blast[3];
+    if (!attacker || BlastOrigin(hitData, blast)) return;
+    At<float>(hitData, kHitTotalDamage) *= limbs::BlowShare(attacker, At<void*>(hitData, kHitWeapon));
+}
+
 // Replacement for the hit-apply routine every melee and projectile hit reaches.
 // A call on a thread that must queue 3D work only queues the hit (the queued
 // copy comes back through here), so it is passed straight on.
 void AroundHit(void* actor, void* hitData, ApplyHitFn apply) {
-    const bool body = g_enabled && At<std::uint8_t>(actor, kFormType) == kFormTypeActor;
+    const bool body = (g_enabled || limbs::Enabled()) && At<std::uint8_t>(actor, kFormType) == kFormTypeActor;
     const Weapon* weapon = body ? FalloutWeapon(hitData) : nullptr;
+    void* attacker = body ? RefFromHandle(At<std::uint32_t>(hitData, kHitAggressor)) : nullptr;
     HitPlan plan;
     if (body) {
+        ApplyArms(attacker, hitData);
         std::lock_guard<std::mutex> lk(g_mutex);
         plan = PlanHit(actor, hitData, weapon);
+        ApplyFlinch(actor, hitData, plan);
     }
     t_applying = actor;
     t_diedInHit = false;
@@ -799,8 +819,9 @@ void AroundHit(void* actor, void* hitData, ApplyHitFn apply) {
     t_applying = nullptr;
     if (body) {
         std::lock_guard<std::mutex> lk(g_mutex);
-        LandHit(actor, plan, weapon);
+        LandHit(actor, attacker, plan, weapon);
     }
+    if (attacker) ReleaseRef(attacker);
     t_diedInHit = false;
 }
 
@@ -833,9 +854,21 @@ void ForEachCut(void (*apply)(void* actor)) {
 
 void ReapplyEach() { ForEachCut(Reapply); }
 
+// Takes an old save's limb damage off the limb conditions, once.
+void MoveOldDamage() {
+    std::lock_guard<std::mutex> lk(g_mutex);
+    for (const auto& actor : g_oldDamage) {
+        void* ref = g_api.lookupForm ? g_api.lookupForm(actor.first) : nullptr;
+        if (!ref || At<std::uint8_t>(ref, kFormType) != kFormTypeActor) continue;
+        for (const auto& limb : actor.second) limbs::Damage(ref, limb.first, limb.second, nullptr);
+    }
+    g_oldDamage.clear();
+}
+
 class ReapplyAllTask : public TaskDelegate {
 public:
     void Run() override {
+        MoveOldDamage();
         ReapplyEach();
         ForEachCut(RemoveCutBodies);
     }
@@ -1007,22 +1040,9 @@ void SeverSave(SKSESerializationInterface* intfc) {
     }
     intfc->WriteRecord(kSaveRecord, kSaveVersion, blob.data(),
                        static_cast<UInt32>(blob.size() * sizeof(std::uint32_t)));
-    std::vector<std::uint32_t> limbs;   // actor, count, then (condition AV, damage bits) pairs
-    for (const auto& kv : g_limbDamage) {
-        limbs.push_back(kv.first);
-        limbs.push_back(static_cast<std::uint32_t>(kv.second.size()));
-        for (const auto& av : kv.second) {
-            std::uint32_t bits;
-            std::memcpy(&bits, &av.second, sizeof(bits));
-            limbs.push_back(static_cast<std::uint32_t>(av.first));
-            limbs.push_back(bits);
-        }
-    }
-    intfc->WriteRecord(kSaveLimbRecord, kSaveLimbVersion, limbs.data(),
-                       static_cast<UInt32>(limbs.size() * sizeof(std::uint32_t)));
 }
 
-// The limb damage record: each actor's damage per condition actor value.
+// An older build's limb damage record: actor, count, then (condition actor value, damage) pairs.
 static void LoadLimbDamage(SKSESerializationInterface* intfc, const std::vector<std::uint32_t>& blob) {
     for (std::size_t i = 0; i + 1 < blob.size();) {
         const std::uint32_t fid = blob[i], n = blob[i + 1];
@@ -1032,10 +1052,10 @@ static void LoadLimbDamage(SKSESerializationInterface* intfc, const std::vector<
         for (std::uint32_t k = 0; k < n && i + 1 < blob.size(); ++k, i += 2) {
             float damage;
             std::memcpy(&damage, &blob[i + 1], sizeof(damage));
-            if (ok) g_limbDamage[resolved][static_cast<int>(blob[i])] = damage;
+            if (ok) g_oldDamage[resolved][static_cast<int>(blob[i])] = damage;
         }
     }
-    Log("sever: limb damage of %zu actors loaded", g_limbDamage.size());
+    Log("sever: DEPRECATED limb damage record: %zu actors, moved to their limb conditions", g_oldDamage.size());
 }
 
 bool SeverLoadRecord(SKSESerializationInterface* intfc, std::uint32_t type, std::uint32_t version,
@@ -1066,7 +1086,7 @@ void SeverRevert() {
     std::lock_guard<std::mutex> lk(g_mutex);
     g_severed.clear();
     g_lastHit.clear();
-    g_limbDamage.clear();
+    g_oldDamage.clear();
 }
 
 void SeverReapplyAll() {

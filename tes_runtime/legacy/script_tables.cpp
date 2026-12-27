@@ -151,7 +151,8 @@ LayeredTable<FormRef> g_statFactions{false};
 // `<kind>.<name>=Plugin|FormID` rows (each form that moves one).
 // See: docs/commentary/tes_runtime_custom_skills.md#books-and-effects
 constexpr const char* kSkillFactionPrefix = "skill.";
-constexpr const char* kSkillItemKinds[] = {"weapon", "book", "fortify", "damage", "heal"};
+constexpr const char* kSkillItemKinds[] = {"weapon", "book", "fortify", "damage", "heal", "limb", "radiation",
+                                          "withdrawal"};
 LayeredTable<FormRef> g_skillFactions{false};
 std::vector<SkillItem> g_skillItems;
 // And its `name.<skill>` / `desc.<skill>` rows: the skill's own text; and
@@ -168,6 +169,13 @@ constexpr const char* kKarmaPrefix = "karma.";
 std::vector<FormRef> g_karmaGlobals;
 LayeredTable<FormRef> g_karmaForms{false};
 LayeredTable<std::string> g_karmaText{false};
+// Its `reputation.<key>` rows, and the reputations in the order they came.
+constexpr const char* kReputationPrefix = "reputation.";
+constexpr const char* kRadioPrefix = "radio.";
+std::map<int, Radio> g_radios;
+constexpr const char* kReputationName = "name.";
+LayeredTable<std::string> g_reputationText{false};
+std::vector<std::string> g_reputations;
 
 
 // The SNDR a TES3 sound id names, for PlaySound3D and its kin.
@@ -365,6 +373,61 @@ FormRef ParseFormRef(const std::string& value) {
     out.formId = static_cast<std::uint32_t>(
         std::strtoul(value.c_str() + bar + 1, nullptr, 16));
     return out;
+}
+
+void AddReputationRow(int layer, const std::string& key, const std::string& value) {
+    g_reputationText.Add(layer, key, Unescape(value));
+    if (key.rfind(kReputationName, 0) == 0) g_reputations.push_back(key.substr(std::strlen(kReputationName)));
+}
+
+// `radio.line.<INFO>=<files>|<number>+<number>|<topic>,<topic>`.
+void AddRadioLine(Radio& radio, const std::string& id, const std::string& value) {
+    const std::vector<std::string> fields = Split(value, '|');
+    if (fields.size() < 2) return;
+    RadioLine& line = radio.lines[static_cast<std::uint32_t>(std::strtoul(id.c_str(), nullptr, 16))];
+    line.files = fields[0];
+    for (const std::string& number : Split(fields[1], '+')) {
+        line.responses.push_back({std::atoi(number.c_str()), number.find('s') != std::string::npos});
+    }
+    if (fields.size() < 3 || fields[2].empty()) return;
+    for (const std::string& topic : Split(fields[2], ',')) {
+        line.next.push_back(static_cast<std::uint32_t>(std::strtoul(topic.c_str(), nullptr, 16)));
+    }
+}
+
+// What a station says and which world radios play it.
+void AddRadioTalkRow(RadioStation& station, const std::string& field, const std::string& value) {
+    if (field == "hello") station.hello = ParseFormRef(value);
+    if (field == "endless") station.endless = value == "1";
+    if (field == "hidden") station.hidden = value == "1";
+    if (field == "model") station.speakerModel = ParseFormRef(value);
+    if (field == "sound") std::sscanf(value.c_str(), "%f,%f", &station.speakerReach, &station.speakerVolume);
+    if (field.rfind("speaker.", 0) == 0) station.radios.push_back({ParseFormRef(value), false});
+    if (field.rfind("playing.", 0) == 0) station.radios.push_back({ParseFormRef(value), true});
+}
+
+void AddRadioRow(int layer, const std::string& key, const std::string& value) {
+    Radio& radio = g_radios[layer];
+    if (key.rfind("line.", 0) == 0) return AddRadioLine(radio, key.substr(std::strlen("line.")), value);
+    if (key == "last") radio.last = ParseFormRef(value);
+    if (key == "tuned") radio.tuned = ParseFormRef(value);
+    if (key == "found") radio.foundSound = ParseFormRef(value);
+    const std::size_t dot = key.find('.');
+    const int number = std::atoi(key.c_str());
+    if (number <= 0 || dot == std::string::npos) return;
+    RadioStation& station = radio.stations[number];
+    const std::string field = key.substr(dot + 1);
+    AddRadioTalkRow(station, field, value);
+    if (field == "name") station.name = Unescape(value);
+    if (field == "ref") station.ref = ParseFormRef(value);
+    if (field == "on") station.onAir = ParseFormRef(value);
+    if (field == "world") station.world = ParseFormRef(value);
+    if (field == "everywhere") station.everywhere = true;
+    if (field.rfind("cell.", 0) == 0) station.cells.push_back(ParseFormRef(value));
+    if (field == "place") {
+        std::sscanf(value.c_str(), "%f,%f,%f,%f", &station.place[0], &station.place[1], &station.place[2],
+                    &station.radius);
+    }
 }
 
 void AddKarmaRow(int layer, const std::string& key, const std::string& value) {
@@ -603,6 +666,9 @@ void ClearScriptTables() {
     g_karmaGlobals.clear();
     g_karmaForms.clear();
     g_karmaText.clear();
+    g_reputationText.clear();
+    g_reputations.clear();
+    g_radios.clear();
 }
 
 // The sidecar folder's own name, which is the plugin stem the placements in
@@ -872,6 +938,14 @@ void LoadWorldRows(int layer, const std::string& pluginDir) {
                        AddKarmaRow(layer, key.substr(std::strlen(kKarmaPrefix)), value);
                        return;
                    }
+                   if (key.rfind(kRadioPrefix, 0) == 0) {
+                       AddRadioRow(layer, key.substr(std::strlen(kRadioPrefix)), value);
+                       return;
+                   }
+                   if (key.rfind(kReputationPrefix, 0) == 0) {
+                       AddReputationRow(layer, key.substr(std::strlen(kReputationPrefix)), value);
+                       return;
+                   }
                    if (key.rfind(kSkillFactionPrefix, 0) == 0) {
                        g_skillFactions.Add(layer, key.substr(std::strlen(kSkillFactionPrefix)),
                                            ParseFormRef(value));
@@ -980,6 +1054,23 @@ const std::vector<SkillItem>& SkillItems() { return g_skillItems; }
 const std::vector<FormRef>& KarmaGlobals() { return g_karmaGlobals; }
 
 const FormRef* KarmaForm(const std::string& key) { return g_karmaForms.Find(key); }
+
+const std::map<int, Radio>& Radios() { return g_radios; }
+
+std::string ReputationText(const std::string& key) {
+    const std::string* text = g_reputationText.Find(key);
+    return text ? *text : "";
+}
+
+std::vector<Reputation> Reputations() {
+    std::vector<Reputation> out;
+    for (const std::string& id : g_reputations) {
+        out.push_back({ReputationText(kReputationName + id), ParseFormRef(ReputationText("fame." + id)),
+                       ParseFormRef(ReputationText("infamy." + id)),
+                       static_cast<float>(std::atof(ReputationText("max." + id).c_str()))});
+    }
+    return out;
+}
 
 std::string KarmaText(const std::string& key) {
     const std::string* text = g_karmaText.Find(key);

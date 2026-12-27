@@ -39,6 +39,7 @@
 #include "engine_ids.h"
 #include "hook.h"
 #include "ids.h"
+#include "limbs.h"
 #include "leveling.h"
 #include "log.h"
 #include "main_thread.h"
@@ -243,6 +244,7 @@ void AdvanceSkillHook(void* player, std::uint32_t skill, float points, void* for
 // An actor drinks, eats or injects an item; the player's use is noted.
 bool DrinkPotionHook(void* actor, void* potion, void* extraData) {
     const std::uint32_t item = FormIdOf(potion);
+    if (actor == PlayerRef()) limbs::NoteMedicine(!IsStimpak(item));
     const bool drank = g_drinks(actor, potion, extraData);
     if (drank && actor == PlayerRef()) NoteUsedItem(item);
     return drank;

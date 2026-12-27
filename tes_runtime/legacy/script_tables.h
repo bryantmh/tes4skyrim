@@ -11,6 +11,7 @@
 
 #include <cstdint>
 #include <functional>
+#include <map>
 #include <string>
 #include <unordered_map>
 #include <utility>
@@ -549,6 +550,70 @@ std::string SkillText(const std::string& key);
 const std::vector<FormRef>& KarmaGlobals();
 const FormRef* KarmaForm(const std::string& key);
 std::string KarmaText(const std::string& key);
+
+// The `reputation.<key>` rows of attributes_formid.txt: New Vegas's factions,
+// then their thresholds, titles and descriptions (`threshold.0`, `title.5`).
+// See: docs/commentary/tes5_import_reputation_falloutnv.md
+struct Reputation {
+    std::string name;
+    FormRef fame;
+    FormRef infamy;
+    float max = 0.0f;
+};
+std::vector<Reputation> Reputations();
+std::string ReputationText(const std::string& key);
+
+// The `radio.<key>` rows of attributes_formid.txt: one loaded Fallout's stations.
+// See: docs/commentary/tes5_import_radio_falloutnv.md
+struct WorldRadio {
+    // A radio standing in the world, tuned to one station for good.
+    FormRef ref;
+    bool startsOn = false;
+};
+struct RadioStation {
+    std::string name;
+    FormRef ref;
+    // The global holding whether it broadcasts.
+    FormRef onAir;
+    // Heard everywhere, or in `world` (nearer than `radius` to `place`, when it has one) and in `cells`.
+    bool everywhere = false;
+    FormRef world;
+    float place[3] = {0.0f, 0.0f, 0.0f};
+    float radius = 0.0f;
+    std::vector<FormRef> cells;
+    // The topic it starts from, whether it starts over when its talk ends, and whether the player's radio leaves it out.
+    FormRef hello;
+    bool endless = false;
+    bool hidden = false;
+    // The world radios on it, how their sound fades (an output model), how far it carries and how loud it is.
+    std::vector<WorldRadio> radios;
+    FormRef speakerModel;
+    float speakerReach = 0.0f;
+    float speakerVolume = 1.0f;
+};
+// A song has a second recording, louder and mono, for the radios standing in the world.
+struct RadioRecording {
+    int number = 0;
+    bool song = false;
+};
+// A station's line: its recordings' name, their numbers, and the topics (DIAL ids) that may follow.
+struct RadioLine {
+    std::string files;
+    std::vector<RadioRecording> responses;
+    std::vector<std::uint32_t> next;
+};
+struct Radio {
+    // The global naming the station tuned to: below 0 while it is out of reach.
+    FormRef tuned;
+    // The global naming the station tuned to last.
+    FormRef last;
+    FormRef foundSound;
+    std::map<int, RadioStation> stations;
+    // By INFO id, without its plugin's index.
+    std::map<std::uint32_t, RadioLine> lines;
+};
+// By sidecar.
+const std::map<int, Radio>& Radios();
 
 // The TES3 race a player wearing Skyrim race `skyrimRace` (runtime FormID)
 // starts from, or null.

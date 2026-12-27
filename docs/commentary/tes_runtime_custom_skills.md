@@ -185,7 +185,7 @@ baseball) pays nothing.
   once per book (kept in the co-save). The Comprehension perk makes it two points.
 - **Effects.** 19 FNV ingestibles (the skill magazines), 48 apparel
   enchantments and 60 abilities across both games raise or lower Science,
-  Explosives or a gun skill. The converted MGEF has no actor value (inert in
+  Explosives or a gun skill. The converted MGEF is a script-less Script effect (inert in
   Skyrim). Each copy an item points at is a `fortify.<skill>` row, or
   `damage.<skill>` when its source MGEF is Detrimental (flag 0x4). While one
   is active on the player, the runtime adds (or takes) its magnitude on top

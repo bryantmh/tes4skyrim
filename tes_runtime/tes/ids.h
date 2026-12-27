@@ -473,6 +473,14 @@ constexpr std::uint64_t kBuildSoundFromFile = 67664;
 constexpr std::uint64_t kSoundHandlePlay = 67616;
 constexpr std::uint64_t kSoundHandleStop = 67619;
 constexpr std::uint64_t kSoundHandleCategory = 67623;
+// What a voice with a place in the world sets on its handle (0x67b52c): the output model (0xcaf660, a BGSSoundOutput at
+// +0x20) and the position (0xcaf840); its volume (0xcaf6d0); its length in ms, 0 until the file is open (0xcaf810); and
+// where in it to start, in ms (0xcafac0, message 0x2d, held back until the file is open).
+constexpr std::uint64_t kSoundHandleModel = 67624;
+constexpr std::uint64_t kSoundHandleVolume = 67626;
+constexpr std::uint64_t kSoundHandleDuration = 67630;
+constexpr std::uint64_t kSoundHandlePosition = 67631;
+constexpr std::uint64_t kSoundHandleSeek = 67638;
 constexpr std::uint64_t kMessageBoxButtonPress = 52279;
 constexpr std::size_t kOffFxHandler = 0x18;
 constexpr std::size_t kOffFxArgs = 0x28;

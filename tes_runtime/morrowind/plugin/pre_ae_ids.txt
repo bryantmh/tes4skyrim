@@ -74,6 +74,7 @@ kActorDamageValue
 kActorDispelSpell
 kActorDrawWeapon
 kActorEquipItem
+kImageSpaceModifierApply
 kActorEquippedSpell
 kActorEvaluatePackage
 kActorGetCrimeFaction
@@ -94,6 +95,9 @@ kActorRemoveSpell
 kActorRestoreValue
 kActorAddPerk
 kActorHasPerk
+kHandleOfRef
+kPickTopicLine
+kTopicInfoEvent
 kActorResurrect
 kActorSetRace
 kActorShowBarterMenu
@@ -414,3 +418,14 @@ kEffectShaderStop
 kActorCasterVtable
 kActorCasterSpellCast
 kActorCasterCheckCast
+
+# Crippled limbs (tes_runtime/legacy/limbs.cpp): falls, running, sprinting, healing, god mode. Every value goes through
+# the ActorValueOwner virtuals, the same slots on every build.
+kActorFallDamage
+kActorCanRun
+kIsOverEncumbered
+kActorCanSprint
+kActorRestoreModifier
+kActorDropSpeeds
+kActorWorkOutSpeeds
+kIsGodMode

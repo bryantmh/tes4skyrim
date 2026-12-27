@@ -21,6 +21,7 @@ See: docs/commentary/morrowind_runtime.md#menu-styles
 import argparse
 import os
 import struct
+import sys
 
 from PIL import Image, ImageDraw
 
@@ -39,6 +40,7 @@ from tools.generators.gen_morrowind_menu_swf import (
     CHAR_FONT, CHAR_MW_FONT, STAGE_H, STAGE_W, TAG_END, TAG_FILE_ATTRIBUTES,
     TAG_SET_BACKGROUND_COLOR, TAG_SHOW_FRAME, THUMB_H, THUMB_W, THUMB_X, TWIP,
     define_edit_text, embed_font, import_font, style_marker, text_top)
+from tools.generators.stats_side_panel import panel_lines, panel_tags
 
 #: Where the plugin's copy of both layouts is written.
 HEADER_PATH = 'tes_runtime/legacy/stats_layout.h'
@@ -468,7 +470,8 @@ def stats_window(art) -> Swf:
     sprites, fields, depth = stats_sprites(art), stats_fields(art.colors), 3
     tags += place_all(sprites, fields, depth)
     depth += len(sprites) + len(fields)
-    tags += tip_tags(art, depth)
+    tags += panel_tags(art, depth, sys.modules[__name__])
+    tags += tip_tags(art, depth + 1)
     tags += outline_script(art, ('TipProgress',))
     return movie(tags + style_marker(art), import_font(char_id=CHAR_MW_FONT))
 
@@ -628,7 +631,7 @@ def stats_lines() -> list:
                     f'constexpr int kRowH = {ROW_H};',
                     f'constexpr int kInfoRows = {len(INFO_ROWS)};',
                     f'constexpr int kAttributeRows = {ATTRIBUTE_ROWS};',
-                    f'constexpr int kSkillFields = {SKILL_FIELDS};']
+                    f'constexpr int kSkillFields = {SKILL_FIELDS};'] + panel_lines(rect_lines)
 
 
 def dialog_lines() -> list:

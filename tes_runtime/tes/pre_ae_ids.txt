@@ -192,4 +192,9 @@ kBuildSoundFromFile
 kSoundHandlePlay
 kSoundHandleStop
 kSoundHandleCategory
+kSoundHandleModel
+kSoundHandleVolume
+kSoundHandleDuration
+kSoundHandlePosition
+kSoundHandleSeek
 kActorGetRace

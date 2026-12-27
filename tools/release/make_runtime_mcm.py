@@ -28,6 +28,7 @@ from source_paths import load_config
 from tes5_import.base.writer import (count_records_and_groups, pack_record, pack_string_subrecord,
                                      pack_subrecord, pack_tes4_header, pack_top_group, pack_uint32_subrecord)
 from tools.release.detect_glows import glow_files, glow_records, last_glow
+from tools.release.limb_records import last_limb_form, limb_records
 from tools.release.make_game_select_esp import SGE_FLAGS, build_glob, player_alias, quest_dnam
 from tools.release.more_perks import last_perk, perk_records
 from tools.release.runtime_files import MCM_SCRIPT, MCM_SOURCE
@@ -63,6 +64,7 @@ GLOBALS = (
     ("QuestMarkers", "LegacyRuntime_QuestMarkers", 0x01000814),
     ("PlayerVoice", "LegacyRuntime_PlayerVoice", 0x01000815),
     ("RopeHints", "LegacyRuntime_RopeHints", 0x01000816),
+    ("LimbsEnabled", "LegacyRuntime_LimbsEnabled", 0x01000817),
     ("MenuStyle", "LegacyRuntime_MenuStyle", 0x01000818),
     ("MenuIcons", "LegacyRuntime_MenuIcons", 0x01000819),
     ("BattleMusicByLand", "LegacyRuntime_BattleMusicByLand", 0x0100081A),
@@ -95,12 +97,14 @@ def build_plugin() -> bytes:
     perks = perk_records()
     records['GLOB'] = (b''.join(build_glob(fid, edid) for _p, edid, fid in GLOBALS) + records['GLOB']
                        + perks['GLOB'])
-    records['SPEL'] = slot_records() + perks['SPEL']
+    limbs = limb_records()
+    records.update(MGEF=limbs['MGEF'], IMAD=limbs['IMAD'])
+    records['SPEL'] = slot_records() + perks['SPEL'] + limbs['SPEL']
     records['PERK'] = perks['PERK']
     records['EFSH'] = glow_records()
     groups = [pack_top_group(sig, body) for sig, body in records.items()]
     header = pack_tes4_header(['Skyrim.esm'], num_records=sum(count_records_and_groups(g) for g in groups),
-                              next_object_id=(max(last_formid(), last_slot(), last_glow(), last_perk(),
+                              next_object_id=(max(last_formid(), last_slot(), last_glow(), last_perk(), last_limb_form(),
                                                *(f for _p, _e, f in GLOBALS)) + 1) & 0xFFFFFF,
                               author='TESConversion', description='Legacy Runtime settings (SkyUI MCM)',
                               is_esm=False)

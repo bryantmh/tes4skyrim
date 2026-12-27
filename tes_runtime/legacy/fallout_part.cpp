@@ -16,6 +16,7 @@
 #include "guns.h"
 #include "ids_pre_ae.h"
 #include "json.h"
+#include "limbs.h"
 #include "log.h"
 #include "part.h"
 #include "peers.h"
@@ -64,7 +65,10 @@ void OnMessage(SKSEMessagingInterface::Message* msg) {
         InstallPairAmmo();
     }
     if (g_sleevesInstalled) ResolvePipBoyForms();
-    if (g_severInstalled) ResolveSeverForms();
+    if (g_severInstalled) {
+        ResolveSeverForms();
+        limbs::Install();
+    }
     Log("hooks: terminal screen %s",
         fallout::InstallTerminals(g_messaging) ? "installed" : "NOT installed");
 }
@@ -96,9 +100,13 @@ const Part& FalloutPart() {
                           const std::string& body) {
             return PairAmmoLoadRecord(intfc, type, body) || SeverLoadRecord(intfc, type, version, body);
         };
-        p.loaded = SeverLoaded;
+        p.loaded = [](bool success) {
+            SeverLoaded(success);
+            limbs::Loaded();
+        };
         p.revert = [] {
             SeverRevert();
+            limbs::Forget();
             PairAmmoRevert();
         };
         return p;

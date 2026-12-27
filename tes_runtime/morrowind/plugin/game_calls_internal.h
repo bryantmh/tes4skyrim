@@ -333,6 +333,18 @@ float RefBaseValue(void* ref, const char* valueName);
 void ReadSkillBook(void* book);
 // The player used an item (runtime FormID): a Stimpak pays Medicine.
 void NoteUsedItem(std::uint32_t item);
+// An item that heals limbs: `points` on the limb it is used on when it can be `aimed`, as a Stimpak can.
+struct LimbMedicine {
+    void* form;
+    float points;
+    bool aimed;
+};
+std::vector<LimbMedicine> LimbMedicines();
+// Whether `item` heals with Fallout's Stimpak archetype.
+bool IsStimpak(std::uint32_t item);
+// The items that only fight radiation, and the withdrawal spells of Fallout's drugs.
+std::vector<void*> RadiationMedicines();
+std::vector<void*> Withdrawals();
 // Skyrim's skill-increase notice with `text`.
 void ShowSkillIncreased(const std::string& text);
 // The current game, the player's skill effects, Fallout skill ranks and

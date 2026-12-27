@@ -39,7 +39,7 @@ constexpr const IniSetting* kSettings[] = {&kSheetEnabled, &kSheetSkillCap, &kSh
                                            &kGunsReloadKey, &kGunsZoomKey, &kDismembermentEnabled,
                                            &kDeferredMovement, &kConditionEnabled, &kConditionSkyrim,
                                            &kConditionRepairKey, &kGunsBashKey, &kQuestMarkers,
-                                           &kPlayerVoice, &kRopeHints,
+                                           &kPlayerVoice, &kRopeHints, &kLimbsEnabled,
                                            &kMenuStyle, &kMenuIcons, &kMenuStylesShipped,
                                            &kMenuIconsShipped, &kBattleMusicByLand};
 

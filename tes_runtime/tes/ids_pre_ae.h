@@ -81,6 +81,11 @@ constexpr IdRva kBuild1597[] = {
     {67616, 0xbed530},  // kSoundHandlePlay
     {67619, 0xbed600},  // kSoundHandleStop
     {67623, 0xbed6f0},  // kSoundHandleCategory
+    {67624, 0xbed740},  // kSoundHandleModel
+    {67626, 0xbed7b0},  // kSoundHandleVolume
+    {67630, 0xbed8f0},  // kSoundHandleDuration
+    {67631, 0xbed920},  // kSoundHandlePosition
+    {67638, 0xbedb90},  // kSoundHandleSeek
     {67652, 0xbee580},  // kAudioManager
     {67664, 0xbeef00},  // kBuildSoundFromFile
     {68221, 0xc06570},  // kFixedStringHash
@@ -188,6 +193,11 @@ constexpr IdRva kBuildVR[] = {
     {67616, 0xc283e0},  // kSoundHandlePlay
     {67619, 0xc284b0},  // kSoundHandleStop
     {67623, 0xc285a0},  // kSoundHandleCategory
+    {67624, 0xc285f0},  // kSoundHandleModel
+    {67626, 0xc28660},  // kSoundHandleVolume
+    {67630, 0xc287a0},  // kSoundHandleDuration
+    {67631, 0xc287d0},  // kSoundHandlePosition
+    {67638, 0xc28a40},  // kSoundHandleSeek
     {67652, 0xc29430},  // kAudioManager
     {67664, 0xc29db0},  // kBuildSoundFromFile
     {68221, 0xc413f0},  // kFixedStringHash

@@ -271,7 +271,8 @@ def _emit_relations(lines: list, rec: Record) -> None:
 
 
 def export_FACT(rec: Record) -> list:
-    """FACT as text: relations, DATA flags (TES4 one byte; FO3/FNV add Flags2), crime gold, ranks.
+    """FACT as text: relations, DATA flags (TES4 one byte; FO3/FNV add Flags2), crime gold,
+    reputation (FNV WMI1), ranks.
 
     See: docs/commentary/tes5_import_actors.md#evil-factions
     """
@@ -285,6 +286,7 @@ def export_FACT(rec: Record) -> list:
     if data and len(data.data) >= 2:
         lines.append(f"DATA.Flags2={data.data[1]}")
     emit_float(lines, "CNAM.CrimeGold", get_subrecord(rec, "CNAM"))
+    emit_formid(lines, "WMI1", get_subrecord(rec, "WMI1"))
     rnams = get_all_subrecords(rec, "RNAM")
     if rnams:
         lines.append(f"RankCount={len(rnams)}")

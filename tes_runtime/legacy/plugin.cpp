@@ -26,6 +26,8 @@
 #include "paths.h"
 #include "peers.h"
 #include "radiation.h"
+#include "radio.h"
+#include "radio_talk.h"
 #include "settings.h"
 #include "skse_abi.h"
 
@@ -110,6 +112,7 @@ void OnLoad(SKSESerializationInterface* intfc) {
 }
 
 void OnRevert(SKSESerializationInterface*) {
+    mw::QuietRadios();
     for (const Part* part : Parts()) {
         if (part->revert) part->revert();
     }
@@ -218,6 +221,7 @@ __declspec(dllexport) bool SKSEPlugin_Load(const SKSEInterface* skse) {
         part->load(start);
     }
     mw::StartRadiation(start.messaging);
+    mw::StartRadio();
     InstallMovementQueue();
     Log("settings: MCM events %s", InstallSettingsEvents(start.messaging) ? "installed" : "NOT installed");
     return true;

@@ -5,6 +5,7 @@ game and nothing else. Clips are low-resolution animated GIFs at the instance's 
 
 See: docs/plans/e2e_blast_radius_and_proof.md#4-proof-that-is-easy-to-take
 """
+import math
 import os
 import re
 import time
@@ -12,7 +13,7 @@ import time
 from matplotlib.figure import Figure
 from PIL import Image
 
-from tools.live import look
+from tools.live import look, runtime_input, sound_level
 from tools.live.game_bridge import Bridge, BridgeError
 from tools.live.music_state import MusicReader
 
@@ -20,6 +21,11 @@ from tools.live.music_state import MusicReader
 NUMBER = re.compile(r'(?:>>|state:)\s*(-?[\d.]+)')
 #: The read that is no console line: `music <plugin>`, how many music types play a track of that plugin.
 MUSIC = 'music '
+#: The other read that is no console line: the loudest the game sounds for `SOUND_SECONDS`, in dB below full scale.
+SOUND = 'sound level'
+SOUND_SECONDS = 0.4
+#: What counts as silence, in dB.
+SILENCE = -80.0
 
 
 def frame(bridge: Bridge, path: str) -> str:
@@ -93,8 +99,20 @@ def write_gif(frames: list, stamps: list, path: str) -> None:
         image.close()
 
 
+def game_pid(bridge: Bridge) -> int:
+    """The process id of the game behind `bridge`."""
+    return runtime_input.in_game(bridge, 'kernel32', b'GetCurrentProcessId') & 0xffffffff
+
+
+def decibels(peak: float) -> float:
+    """A peak of 0 to 1 in dB below full scale, no lower than SILENCE."""
+    return max(SILENCE, 20.0 * math.log10(peak)) if peak > 0 else SILENCE
+
+
 def read_value(bridge: Bridge, ref: str, read: str):
     """The number console line `read` answers on `ref` (`player` or a FormID), or None; for MUSIC the types heard."""
+    if read == SOUND:
+        return decibels(sound_level.level(sound_level.meters(game_pid(bridge)), SOUND_SECONDS))
     if read.startswith(MUSIC):
         return MusicReader(bridge).heard(read[len(MUSIC):])
     target = None if ref.lower() == 'player' else int(ref, 16)
@@ -132,6 +150,9 @@ def plot(rows: list, path: str, title: str, seconds: float) -> str:
     if rows and rows[-1]['t'] < 0.8 * seconds:
         axes.axvline(rows[-1]['t'], color='red', linestyle='--', label='the game died')
     axes.set_xlim(0, seconds)
+    if rows and set(rows[0]) == {'t', SOUND}:
+        axes.set_ylim(SILENCE - 5, 0)
+        axes.set_ylabel('dB (%d = silent)' % SILENCE)
     axes.set_xlabel('real seconds')
     axes.set_title(title, fontsize=9)
     axes.legend(fontsize=8)

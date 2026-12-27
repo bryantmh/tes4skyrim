@@ -43,11 +43,24 @@ def emit_radiation(lines: list, rec: Record) -> None:
         lines.append(f"XRAD.Radiation={struct.unpack_from('<f', xrad.data, 0)[0]}")
 
 
+def emit_radio(lines: list, rec: Record) -> None:
+    """A radio station's XRDO: how far, and from which reference, it is heard.
+
+    See: docs/commentary/tes5_import_radio_falloutnv.md#range
+    """
+    xrdo = get_subrecord(rec, "XRDO")
+    if xrdo and len(xrdo.data) >= 16:
+        radius, kind, static, place = struct.unpack_from('<fIfI', xrdo.data, 0)
+        lines += [f"XRDO.Radius={radius}", f"XRDO.Range={kind}", f"XRDO.Static={static}",
+                  f"XRDO.Position={get_formid_str(place)}"]
+
+
 def emit_water_deltas(lines: list, rec: Record) -> None:
     """A water's actor effect (XNAM), the SPEL that irradiates or harms whoever is in it."""
     emit_formid(lines, "XNAM.ActorEffect", get_subrecord(rec, "XNAM"))
 
 
 def emit_activator_deltas(lines: list, rec: Record) -> None:
-    """An activator's water type (WNAM): the activator is a volume of that water."""
+    """An activator's water type (WNAM), of which it is a volume, and the radio station (RNAM) it plays."""
     emit_formid(lines, "WNAM.WaterType", get_subrecord(rec, "WNAM"))
+    emit_formid(lines, "RNAM.RadioStation", get_subrecord(rec, "RNAM"))

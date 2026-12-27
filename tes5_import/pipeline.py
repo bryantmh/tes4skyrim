@@ -66,8 +66,12 @@ from .packages.own_copies import plan_own_copies
 from .actors.misc_stats import create_misc_stat_globals
 from .actors import npc_face_morrowind
 from .actors.karma_falloutnv import create_karma_records
+from .actors.reputation_falloutnv import create_reputation_records
+from .dialogue.radio_falloutnv import build_radio
+from .dialogue.radio_lines_falloutnv import radio_topics
 from .actors.perks_falloutnv import create_perks
 from .actors.radiation_falloutnv import create_radiation_records
+from .record_types.addiction_falloutnv import create_addiction_records
 from .actors.water_source_falloutnv import attach_water_sources
 from .actors.stat_factions import create_stat_factions
 from .actors.special_falloutnv import index_constant_globals
@@ -333,6 +337,8 @@ def _create_fallout_globals(by_type: dict, writer, master_index, master_export) 
     WELL_KNOWN_PROPERTIES.update(create_condition_global(writer, master_index, fallout))
     WELL_KNOWN_PROPERTIES.update(create_radiation_records(writer, master_index, by_type, master_export,
                                                           fallout=fallout))
+    WELL_KNOWN_PROPERTIES.update(create_addiction_records(writer, master_index, by_type, master_export, fallout))
+    WELL_KNOWN_PROPERTIES.update(create_reputation_records(writer, master_index, by_type, master_export))
     create_perks(writer, master_index, by_type, master_export, fallout)
 
 
@@ -422,14 +428,16 @@ def _prescan_npc_voice_map(by_type: dict, ctx, writer, num_new_masters: int, _st
         WELL_KNOWN_PROPERTIES[TALKING_LISTS_PROPERTY] = talking_lists
     print(f"  Talking activators speaking as actors: {len(TALKING_LIST)} actor list(s)")
 
+    from .dialogue.speak_as import build_speaker_activators, reset as _spk_reset
+    _spk_reset()
+    WELL_KNOWN_PROPERTIES.update(build_radio(by_type, writer))
+
     from .dialogue.speak_as import scan_speak_as_topics
     from .base.conditions import set_speak_as_topics
     _speak_as = scan_speak_as_topics(by_type)
-    set_speak_as_topics(_speak_as)
+    set_speak_as_topics(_speak_as | radio_topics())
     print(f"  Speak-as topics: {len(_speak_as)} (spoken by a non-actor)")
 
-    from .dialogue.speak_as import build_speaker_activators, reset as _spk_reset
-    _spk_reset()
     _n_spk = build_speaker_activators(by_type, writer, npc_to_vtyp)
     from .dialogue.speak_as import export_scene_map, scene_property_name
     for (_em, _vo, _to), _fid in export_scene_map().items():

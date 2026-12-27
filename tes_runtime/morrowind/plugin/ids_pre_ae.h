@@ -19,6 +19,7 @@ constexpr IdRva kBuild1597[] = {
     {11717, 0x113e20},  // kExtraListInventoryChanges
     {12002, 0x123a20},  // kExtraListHealthPerc
     {12030, 0x125270},  // kExtraListGetUniqueId
+    {12326, 0x1320f0},  // kHandleOfRef
     {12329, 0x107480},  // kExtraListGetByType
     {13631, 0x1652d0},  // kUIAddMessage
     {13663, 0x132bd0},  // kSpinLock
@@ -67,6 +68,8 @@ constexpr IdRva kBuild1597[] = {
     {25003, 0x370910},  // kQuestEnsureStarted
     {25004, 0x370a30},  // kQuestSetStage
     {25028, 0x3714f0},  // kQuestGetStage
+    {25544, 0x38fb30},  // kPickTopicLine
+    {25616, 0x392e40},  // kTopicInfoEvent
     {26378, 0x3bcc70},  // kFollowSpacing
     {26410, 0x3bdf20},  // kWeaponDamage
     {27284, 0x3e5250},  // kWeaponSkillValue
@@ -76,13 +79,20 @@ constexpr IdRva kBuild1597[] = {
     {34517, 0x5530d0},  // kMagicTargetHasMagicEffect
     {35182, 0x56b600},  // kAddEventSink
     {35293, 0x570660},  // kGetSpeaker
+    {37235, 0x5d1280},  // kActorCanRun
     {37257, 0x5d1f80},  // kActorJump
     {37258, 0x5d2190},  // kActorGetCharController
     {37367, 0x5d9bf0},  // kHelloApproach
     {37427, 0x5df630},  // kTrespassAlarm
+    {37453, 0x5e18b0},  // kIsOverEncumbered
+    {37592, 0x5ed420},  // kActorDropSpeeds
+    {37941, 0x607fa0},  // kActorWorkOutSpeeds
+    {38273, 0x618920},  // kActorFallDamage
+    {38468, 0x621120},  // kActorRestoreModifier
     {38627, 0x628c20},  // kHitArmorXp
     {38746, 0x630e80},  // kActorDrinkPotion
     {38817, 0x6348a0},  // kActorGetSoulSize
+    {39002, 0x63caa0},  // kActorCanSprint
     {39632, 0x65e6a0},  // kHelloEvaluator
     {39639, 0x661be0},  // kActorFollowUpdate
     {39806, 0x67a3e0},  // kProcessEquipped
@@ -92,6 +102,7 @@ constexpr IdRva kBuild1597[] = {
     {40291, 0x694350},  // kActorDamage
     {40443, 0x69d2c0},  // kPlayerCanSleepHere
     {40488, 0x6a2540},  // kPlayerAdvanceSkill
+    {40501, 0x6a2fc0},  // kIsGodMode
     {40621, 0x6b0570},  // kUpdateCrosshairs
     {42892, 0x723320},  // kJumpAnimEvent
     {44100, 0x74a950},  // kProjectileSetup
@@ -183,6 +194,7 @@ constexpr IdRva kBuild1597[] = {
     {55809, 0x982c50},  // kFactionSetCrimeGold
     {55810, 0x982c70},  // kFactionSetCrimeGoldViolent
     {55843, 0x984fb0},  // kFactionSetPlayerExpelled
+    {55936, 0x988af0},  // kImageSpaceModifierApply
     {55987, 0x98adb0},  // kActorBaseDeadCount
     {56055, 0x98ef10},  // kCellIsAttached
     {56056, 0x98ef20},  // kCellIsInterior
@@ -305,6 +317,7 @@ constexpr IdRva kBuildVR[] = {
     {11717, 0x124400},  // kExtraListInventoryChanges
     {12002, 0x134000},  // kExtraListHealthPerc
     {12030, 0x135850},  // kExtraListGetUniqueId
+    {12326, 0x1428a0},  // kHandleOfRef
     {12329, 0x117a70},  // kExtraListGetByType
     {13631, 0x175a10},  // kUIAddMessage
     {13663, 0x143380},  // kSpinLock
@@ -353,6 +366,8 @@ constexpr IdRva kBuildVR[] = {
     {25003, 0x3802b0},  // kQuestEnsureStarted
     {25004, 0x3803d0},  // kQuestSetStage
     {25028, 0x380ea0},  // kQuestGetStage
+    {25544, 0x39f3b0},  // kPickTopicLine
+    {25616, 0x3a26c0},  // kTopicInfoEvent
     {26378, 0x3ccac0},  // kFollowSpacing
     {26410, 0x3cd7a0},  // kWeaponDamage
     {27284, 0x3f4da0},  // kWeaponSkillValue
@@ -362,13 +377,20 @@ constexpr IdRva kBuildVR[] = {
     {34517, 0x557380},  // kMagicTargetHasMagicEffect
     {35182, 0x571c00},  // kAddEventSink
     {35293, 0x576c00},  // kGetSpeaker
+    {37235, 0x5d9860},  // kActorCanRun
     {37257, 0x5da540},  // kActorJump
     {37258, 0x5da750},  // kActorGetCharController
     {37367, 0x5e2270},  // kHelloApproach
     {37427, 0x5e7c80},  // kTrespassAlarm
+    {37453, 0x5e9f30},  // kIsOverEncumbered
+    {37592, 0x5f5b30},  // kActorDropSpeeds
+    {37941, 0x610a20},  // kActorWorkOutSpeeds
+    {38273, 0x6214d0},  // kActorFallDamage
+    {38468, 0x629ed0},  // kActorRestoreModifier
     {38627, 0x631af0},  // kHitArmorXp
     {38746, 0x639d50},  // kActorDrinkPotion
     {38817, 0x63d770},  // kActorGetSoulSize
+    {39002, 0x645b10},  // kActorCanSprint
     {39632, 0x6679f0},  // kHelloEvaluator
     {39639, 0x66af30},  // kActorFollowUpdate
     {39806, 0x683850},  // kProcessEquipped
@@ -378,6 +400,7 @@ constexpr IdRva kBuildVR[] = {
     {40291, 0x69d950},  // kActorDamage
     {40443, 0x6bd770},  // kPlayerCanSleepHere
     {40488, 0x6c30b0},  // kPlayerAdvanceSkill
+    {40501, 0x6c38a0},  // kIsGodMode
     {40621, 0x6d31c0},  // kUpdateCrosshairs
     {42892, 0x74dd30},  // kJumpAnimEvent
     {44100, 0x775c20},  // kProjectileSetup
@@ -469,6 +492,7 @@ constexpr IdRva kBuildVR[] = {
     {55809, 0x9bd9d0},  // kFactionSetCrimeGold
     {55810, 0x9bd9f0},  // kFactionSetCrimeGoldViolent
     {55843, 0x9bfd30},  // kFactionSetPlayerExpelled
+    {55936, 0x9c3c70},  // kImageSpaceModifierApply
     {55987, 0x9c5f30},  // kActorBaseDeadCount
     {56055, 0x9c9d60},  // kCellIsAttached
     {56056, 0x9c9d70},  // kCellIsInterior

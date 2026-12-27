@@ -216,11 +216,17 @@ def show_recipe_menu(ctx, call):
     return f'TES4_Recipes.ShowRecipeMenu({bench})'
 
 
+def _authored_name(ctx, name: str) -> str:
+    """`name` as its record spells it: names of converter-made records are bound letter case and all."""
+    fid = ctx.xref.edid_to_formid.get(name.lower(), '') if ctx.xref else ''
+    return ctx.xref.formid_to_edid.get(fid, name) if fid else name
+
+
 def _note_properties(ctx, call) -> 'tuple | None':
     """(book property, flag property) of the note a call names, typed on this script; None without one."""
     if not len(call):
         return None
-    edid = call.source(0).strip()
+    edid = _authored_name(ctx, call.source(0).strip())
     book, flag = safe_property_name(edid), safe_property_name(has_note_global(edid))
     if not typed_already(ctx.sc.property_refs, book):
         ctx.sc.property_refs[book] = 'Book'
@@ -255,6 +261,42 @@ def get_radiation_level(ctx, call):
         return None
     ctx.sc.property_refs[EXPOSURE_GLOBAL] = 'GlobalVariable'
     return f'{EXPOSURE_GLOBAL}.GetValue()'
+
+
+#: New Vegas's reputation commands -> the call on TES4_Reputation, by type or mode and value.
+_REPUTATION_CALLS = {'addreputation': 'Add({}, {})', 'removereputation': 'Remove({}, {})',
+                     'addreputationexact': 'Change({}, {})', 'removereputationexact': 'Change({}, -({}))',
+                     'setreputation': 'Set({}, {})', 'getreputation': 'Get({})',
+                     'getreputationthreshold': 'Threshold({})'}
+
+
+def reputation(ctx, call):
+    """`<command> <reputation> <type or mode> [<value>]` -- the call on that reputation's TES4_Reputation quest.
+
+    See: docs/commentary/tes5_import_reputation_falloutnv.md#design
+    """
+    form = _REPUTATION_CALLS[call.name]
+    values = form.count('{}')
+    if len(call) <= values:
+        return None
+    quest = safe_property_name(f'TES4{_authored_name(ctx, call.source(0).strip())}')
+    ctx.sc.property_refs[quest] = 'TES4_Reputation'
+    return f'{quest}.' + form.format(*(call.arg(i + 1) for i in range(values)))
+
+
+def radio(ctx, call):
+    """`[<station>.]SetBroadcastState <0|1>`, `PipBoyRadio tune <station>|0|1`, `PipBoyRadioOff` -- the call on
+    TES4Radio, the radio's quest.
+
+    See: docs/commentary/tes5_import_radio_falloutnv.md#commands
+    """
+    ctx.sc.property_refs['TES4Radio'] = 'TES4_Radio'
+    if call.name == 'setbroadcaststate':
+        station = ctx._resolve_self_ref(call.ref, call.extends)
+        return f'TES4Radio.Broadcast({station}, ({call.arg(0)}) != 0)' if len(call) else None
+    if len(call) > 1 and call.source(0).strip().lower() == 'tune':
+        return f'TES4Radio.Tune({call.arg(1)})'
+    return 'TES4Radio.TurnOn()' if len(call) and call.source(0).strip() == '1' else 'TES4Radio.TurnOff()'
 
 
 def use_weapon(ctx, call):
@@ -309,4 +351,6 @@ FALLOUT_HANDLERS = {'getfactionrelation': faction_relation,
                     'swaptexture': swap_texture,
                     'useweapon': use_weapon,
                     **{name: quest_native for name in _QUEST_NATIVES},
+                    **{name: reputation for name in _REPUTATION_CALLS},
+                    **{name: radio for name in ('setbroadcaststate', 'pipboyradio', 'pipboyradiooff')},
                     **{name: attribute_screen for name in _ATTRIBUTE_SCREENS}}

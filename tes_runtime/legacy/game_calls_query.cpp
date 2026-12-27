@@ -16,6 +16,7 @@
 #include "addresses.h"
 #include "hook.h"
 #include "ids.h"
+#include "limbs.h"
 #include "log.h"
 #include "main_thread.h"
 #include "object_script.h"
@@ -285,6 +286,7 @@ int SleepStartHook(void* sink, const void* event, void* source) {
 
 int SleepStopHook(void* sink, const void* event, void* source) {
     PostToMainThread(NoteSleepStopped);
+    PostToMainThread(limbs::Rest);
     return g_sleepStop(sink, event, source);
 }
 

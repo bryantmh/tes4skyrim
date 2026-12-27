@@ -387,6 +387,10 @@ one-off `shot` misses it; a 0.5 s capture loop during the run caught it). CASES:
 - 12-26 (FNV and FO3, FIXED): the player's Agility was always 40 low. `PlayerConcussed`'s Perception penalty is gated on a crippled head, and limb conditions (actor values 25-31) were dropped. They now read Skyrim's own limb values, 100 ([conditions](../commentary/tes5_import_conditions.md#fallout-actor-values)). Agility 0 -> 40 in game (New Vegas), 40 (Fallout 3). FNV: 2 SPEL and 24 dialogue records changed, no case reached. FO3: 2 SPEL and 10 dialogue records, cg00_birth 1/1. Hits (443 health lost) leave every limb at 100.
 
 ## Open
+- 12-26 (FNV items, cause proven, not fixed): `IsHardcore` (586) has no Skyrim function, so a condition on it is dropped
+  and an effect meant for hardcore mode alone also runs. A Stimpak heals 30 at once and 5 a second for 6 s: 60 in all,
+  not 30. The 191 conditions are all on item (179) and spell (12) effects; hardcore mode is never on here, so an effect
+  that asks for `IsHardcore == 1` should not be written.
 - 12-23 (vcg01_farewell, 1 fail after 12-22's clean pass; not fixed): Doc Mitchell greeted the player again 3 ticks
   after his farewell conversation closed, so stage 200 never came. Measured on the kept game: his package's rest
   global (`TES4GreetRest_105BD2`) was set (1.36 days), so its OnEnd ran, but after the package was picked again; and

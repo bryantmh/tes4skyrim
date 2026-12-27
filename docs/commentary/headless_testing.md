@@ -281,6 +281,14 @@ the text alone. Measured 2026-11-20 at real speed on the Emperor's greeting
 ran at volume 0 from 2026-10-26 until then, so every line-timing reading in
 between (`quiet`, `hear` waits, gaps) came from text-timed lines.
 
+## <a id="sound-level"></a>Hearing a muted game: its peak meter
+
+Windows' session meter (`IAudioMeterInformation`) reads what a program sends before its mute. Four running
+instances, all muted, read 0.51, 0.04, 0.56 and 0.00 (2026-12-27). So whether a sound plays, starts at once or
+fades with distance is measured: `python -m tools.live.sound_level <pid of SkyrimSE.exe> --seconds 5`, or
+`meters(pid)` and `level(meters, seconds)` from a probe. Quiet what else sounds first, or compare on with off.
+`proof sample --read "sound level"` charts it (the loudest of each 0.4 s) as proof.
+
 ## <a id="startup-popups"></a>Startup popups that pause the game
 
 The box is a `MessageBoxMenu` (menu flag bit 0, pauses the game) that opens

@@ -722,7 +722,7 @@ def _without_self_activate(stmts: list) -> list:
 
 
 def _picked_up_once(conv, tree, block) -> list:
-    """The block's body, less the `Activate` that would pick an item up again.
+    """The block's body, less the `Activate` that would pick an item up again or switch a radio back.
 
     See: docs/commentary/script_convert.md#an-item-is-picked-up-once
     """

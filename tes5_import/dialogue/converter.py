@@ -609,7 +609,7 @@ def convert_INFO(rec: dict, *, injected_ctdas: bytes = b'',
         subs += pack_formid_subrecord('PNAM', get_formid(rec, 'Skyrim.PrevInfo'))
     subs += pack_subrecord('CNAM', struct.pack('<B', 0))
     subs += tclt
-    subs += _info_responses(rec)
+    subs += info_responses(rec)
     subs += _info_conditions(rec, injected_ctdas + said_once, script_vars)
     subs += _info_prompt(rec)
     subs += speaker
@@ -652,16 +652,15 @@ def _info_vmad(rec: dict, reveal_props, service_menu: str, xref,
     _reveals = {_fid24: list(reveal_props)} if reveal_props else {}
     _services = ({(get_str(rec, 'ParentDIAL') or ''): service_menu}
                  if service_menu else {})
+    from script_convert.pipeline import build_vmad_info_fragment
     if not (info_fid and info_needs_fragment(rec, _reveals, _services)):
         return b''
-    from script_convert.pipeline import build_vmad_info_fragment
     prop_vals = (_build_info_script_properties(result_script, xref,
                                                well_known_props)
                  if code_lines else {})
     if reveal_props:
         prop_vals.update(reveal_props)
-    return pack_subrecord('VMAD', build_vmad_info_fragment(
-        info_fid, property_values=prop_vals or None))
+    return pack_subrecord('VMAD', build_vmad_info_fragment(info_fid, property_values=prop_vals or None))
 
 
 #: CTDA comparison operator `<` (high bits of the type byte).
@@ -766,7 +765,7 @@ def set_unemitted_topics(by_type: dict, master_index) -> int:
     return len(UNEMITTED_DIAL_FIDS)
 
 
-def _info_responses(rec: dict) -> bytes:
+def info_responses(rec: dict) -> bytes:
     """TRDT [NAM1] NAM2 NAM3 [SNAM] per response, in source order.
 
     TES4's 12-byte TRDT becomes TES5's 24-byte one: EmotionType(U32)

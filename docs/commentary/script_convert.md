@@ -8406,3 +8406,18 @@ never changes and stays bare; `Other.Var.Method()` already reads a copy (`PropGe
 
 Ruled out: clicking the answer too early, the menu's fade, and the test runner's extra Papyrus
 rounds (the lock was lost with them removed too).
+
+## <a id="quest-vmad-alias-scripts"></a>A quest VMAD ends with its alias scripts
+
+`wbVMADFragmentedQUST` is Version, ObjectFormat, Scripts, ScriptFragmentsQuest, Aliases: an S16 count, then that many
+entries. A QUST VMAD is malformed without the count, and the engine parses strictly: running off the end of the buffer
+aborts the record's whole script and alias binding, so every quest alias fills as None and every QF script property
+comes back None. That is why converted quests once showed a journal objective but never a marker. Vanilla QUST VMADs
+with no alias script end with exactly these two bytes (DBSideContract03's 643-byte VMAD parses to 643/643 only with
+the count read).
+
+Each entry (parsed out of JailQuest, TutorialEnchanting and MQSkyHavenSparring in Skyrim.esm):
+
+- ScriptPropertyObject: U16 unused, S16 alias id, U32 FormID of the **quest**, not of the alias's target
+- S16 version 5, S16 object format 2
+- S16 script count, then that many ordinary script entries

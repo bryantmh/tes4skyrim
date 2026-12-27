@@ -33,4 +33,19 @@ bool BindPlayerSound();
 void PlayRecording(SoundHandle* sound, const Recording& line, bool inMenu = false);
 void StopRecording(SoundHandle* sound);
 
+// Where a sound with a place in the world is, how it fades (a BGSSoundOutput form) and how loud it is.
+struct SoundPlace {
+    void* model = nullptr;
+    float at[3] = {};
+    float volume = 1.0f;
+};
+
+// Resolves what placed sounds need besides BindPlayerSound's calls. False, logged, when one is missing.
+bool BindPlacedSound();
+// Plays the file at `path` from `fromMs` on: from `place`, or in the player's ears at the radio's volume without one.
+// Under the Effects slider, in a category no menu holds back.
+void PlayRadioRecording(SoundHandle* sound, const std::string& path, const SoundPlace* place, unsigned fromMs);
+// How long the file lasts, 0 until it is open.
+unsigned SoundLength(const SoundHandle* sound);
+
 }  // namespace tesruntime

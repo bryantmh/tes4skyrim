@@ -20,6 +20,7 @@
 #include "hero_menu.h"
 #include "leveling.h"
 #include "levelup_menu.h"
+#include "side_panel.h"
 #include "log.h"
 #include "main_thread.h"
 #include "main_tick.h"
@@ -236,6 +237,7 @@ void PushAll() {
     BuildRows();
     g_scroll = std::clamp(g_scroll, 0, ListRange());
     PushRows();
+    side_panel::Push(Menu());
 }
 
 void Scroll(int pixels) {
@@ -246,6 +248,7 @@ void Scroll(int pixels) {
 // ------------------------------------------------------------- the input
 
 void OnClick(double x, double y) {
+    if (side_panel::Click(x, y)) return;
     const int range = ListRange();
     if (!kSkillScroll.Contains(x, y) || range <= 0) return;
     const double fraction = static_cast<double>(g_scroll) / range;
@@ -297,6 +300,7 @@ void OnWheel(double x, double y, double delta) {
 
 void OnTick() {
     if (g_captionDirty) PushCaption();
+    side_panel::Tick(Menu());
     Tip().Tick();
 }
 

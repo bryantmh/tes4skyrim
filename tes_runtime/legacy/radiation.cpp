@@ -6,6 +6,7 @@
 #include <cmath>
 #include <cstdio>
 #include <map>
+#include <mutex>
 #include <string>
 #include <vector>
 
@@ -79,6 +80,9 @@ float g_maxHealth = 0.0f, g_radPenalty = 0.0f;
 // Survival's own penalty percent, as its last call to the HUD's setter gave it, and the percent
 // this last put on the meter. UI thread.
 double g_survival = 0.0, g_shown = -1.0;
+// What the last tick found, for the character sheet.
+std::mutex g_viewLock;
+RadiationView g_view;
 
 FormRef Form(const Json& entry) {
     FormRef ref;
@@ -310,6 +314,13 @@ void Tick() {
     Geiger(exposure > 0.0f);
     const float pct = Hooks().statPercent ? Hooks().statPercent("player", "Health") : 0.0f;
     g_maxHealth = pct > 0.0f && Hooks().actorValue ? Hooks().actorValue("player", "Health") / pct : 0.0f;
+    {
+        std::lock_guard<std::mutex> held(g_viewLock);
+        const int stage = static_cast<int>(State().Var(kOwner, kStage));
+        const bool sick = stage >= 0 && stage < static_cast<int>(g_config.stages.size());
+        g_view = {true, rads, std::min(Resistance(), g_config.maxResist), exposure, g_radPenalty,
+                  sick ? g_config.stages[stage].name : std::string()};
+    }
     const std::string label = Text("sHUDRads");
     PostToUiTask([rads, change, exposure, label]() {
         TickRadiationMeter(rads, change, exposure > 0.0f, label.c_str());
@@ -318,6 +329,17 @@ void Tick() {
 }
 
 }  // namespace
+
+// Medicine used in a menu moves the globals at once, and the tick that settles them waits for the menu to close.
+RadiationView CurrentRadiation() {
+    std::lock_guard<std::mutex> held(g_viewLock);
+    RadiationView now = g_view;
+    for (const FormRef& global : g_config.rads) {
+        const float* slot = now.on && Hooks().globalSlot ? Hooks().globalSlot(global.plugin, global.formId) : nullptr;
+        if (slot) now.rads = std::max(0.0f, now.rads + *slot - g_view.rads);
+    }
+    return now;
+}
 
 void StartRadiation(SKSEMessagingInterface* messaging) {
     if (!StartMainThreadTick(kTickMs, Tick)) Log("radiation: no task interface, radiation is off");

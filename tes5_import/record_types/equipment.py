@@ -28,10 +28,11 @@ from ..base.equivalents import (
     WEAPON_ANIM_VNAM,
     weapon_skill_stagger,
 )
+from .addiction_falloutnv import chem_hold, is_withdrawal, withdrawal_effects
 from .magic_command import level_cap
 from .magic_values import slot_magnitude
 from .magic_morrowind import mw_duration
-from .magic_falloutnv import magnitude_scale
+from .magic_falloutnv import effect_duration, magnitude_scale
 from .self_half import to_caster
 from .magic_variants import (DELIVERY_AIMED, DELIVERY_CONTACT, MGEF_CAST_FOR_OWNER,
                              UNCASTABLE_SPELL_TYPES, ability_variant, authored_effect,
@@ -46,7 +47,6 @@ from .touch_reach import at_touch_reach
 from ..actors.custom_skill_items import FALLOUT_SKILL_AV_BASE, book_custom_skill, note_skill_effect
 from ..actors.disease_contact import contact_effect
 from ..actors.perks_falloutnv import weapon_perk_keywords
-from ..actors.radiation_falloutnv import effect_duration
 from ..base.conditions import convert_ctda_list
 from ..base.conditions_falloutnv import FALLOUT_AV_TO_TES5
 from ..actors.vampirism_morrowind import vampire_disease_effects
@@ -1119,7 +1119,7 @@ def _spell_subrecords(rec: dict, edid: str, writer, delivery: int = None,
 
     tes4_flags = get_int(rec, 'SPIT.Flags')
     tes4_type = get_int(rec, 'SPIT.Type')
-    tes5_type = tes4_type if tes4_type <= 4 else 0
+    tes5_type = SPELL_TYPE_ABILITY if is_withdrawal(rec) else tes4_type if tes4_type <= 4 else 0
     cast_type, target_type = SPELL_TYPE_CAST.get(tes5_type, (1, None))
     if target_type is None:
         target_type = owner_delivery(rec) if delivery is None else delivery
@@ -1142,7 +1142,7 @@ def _spell_subrecords(rec: dict, edid: str, writer, delivery: int = None,
     subs += pack_subrecord('SPIT', struct.pack(
         '<IIIfII12x', get_int(rec, 'SPIT.Cost'), tes5_flags, tes5_type, charge_time,
         cast_type, target_type))
-    return subs + effects
+    return subs + withdrawal_effects(rec, effects)
 
 
 def convert_ALCH(rec: dict, writer=None) -> bytes:
@@ -1164,8 +1164,6 @@ def convert_ALCH(rec: dict, writer=None) -> bytes:
     weight = get_float(rec, 'DATA.Weight')
     subs += pack_float_subrecord('DATA', weight)
 
-    # ENIT (Potion) — TES5: Cost(4) + PrimaryFlags(4) + PrimaryEffect(4) +
-    #   UseSound(4) + pad(4) = 20 bytes
     value = get_int(rec, 'ENIT.Value')
     tes5_flags = 0
     if tes4_flags & 0x01:  # No auto-calc → Manual Calc
@@ -1174,10 +1172,9 @@ def convert_ALCH(rec: dict, writer=None) -> bytes:
         tes5_flags |= 0x20000  # Poison (bit 17)
     elif is_food:
         tes5_flags |= 0x02
-    enit = struct.pack('<IIIII', value, tes5_flags, 0, 0, 0)
-    subs += pack_subrecord('ENIT', enit)
+    subs += pack_subrecord('ENIT', struct.pack('<II12x', value, tes5_flags))
 
-    subs += _pack_effects(rec, writer=writer)
+    subs += _pack_effects(rec, writer=writer) + chem_hold(rec)
 
     return pack_record('ALCH', get_formid(rec, 'FormID'), get_int(rec, 'RecordFlags'), subs)
 

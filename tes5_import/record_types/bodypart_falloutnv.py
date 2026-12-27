@@ -23,11 +23,15 @@ from ..base.text_reader import get_float, get_formid, get_int, get_str, remap_fo
 from ..base.writer import pack_obnd, pack_record, pack_string_subrecord, pack_subrecord
 from .common import prefix_path
 from .scope_falloutnv import write_scope_movies
+from .sound import get_sndr_for_soun
 from .world_falloutnv import is_fallout_source
 
 #: Skyrim.esm's DefaultBodyPartData; FNV's is the same id (0x1C is the player's).
 DEFAULT_BODY_PART_DATA = 0x1D
 HUMAN_BODY_PART_DATA = frozenset({0x1C, DEFAULT_BODY_PART_DATA})
+
+#: The SOUN New Vegas plays by name as a concussion strikes.
+_CONCUSSION_SOUND = 'FXCrippleHead'
 
 #: FNV wbBodyLocationEnum values -> their names (-1 is None).
 FNV_PART_TYPES = {
@@ -241,9 +245,16 @@ def chance_settings(gmsts: list) -> dict:
             for r in gmsts if get_str(r, 'EditorID') in _CHANCE_SETTINGS}
 
 
+def concussion_sound(sounds) -> int:
+    """The SNDR of the sound a crippled head makes, 0 when this plugin has none."""
+    return next((get_sndr_for_soun(get_formid(rec, 'FormID')) for rec in sounds
+                 if get_str(rec, 'EditorID') == _CONCUSSION_SOUND), 0)
+
+
 def write_sidecar(records: list, plugin_out_dir: str, plugin_name: str,
                   limb_forms: dict = None, weapons: list = (), debris: list = (), masters=(),
-                  gmsts: list = (), races: list = (), impacts: dict = None) -> str:
+                  gmsts: list = (), races: list = (), impacts: dict = None,
+                  concussion: str = '') -> str:
     """Write every BPTD's gore data, DEBR model, blood spray, WEAP On Hit and cap bodies for the SKSE plugin; the path.
 
     Records carry their plugin-local FormID and owning file; the plugin
@@ -257,7 +268,7 @@ def write_sidecar(records: list, plugin_out_dir: str, plugin_name: str,
             'bodyparts': {s['formid']: s for s in side},
             'weapons': weapon_hits(weapons, plugin_name),
             'debris': debris_sidecar(debris, limb_forms or {}, plugin_name, masters),
-            'impacts': impacts or {}, 'settings': chance_settings(gmsts), 'aliases': [],
+            'impacts': impacts or {}, 'concussion_sound': concussion, 'settings': chance_settings(gmsts), 'aliases': [],
             'cap_bodies': dict(zip(('male', 'female'), (m and prefix_path(m) for m in cap_bodies(races))))}
     with open(path, 'w', encoding='utf-8') as f:
         json.dump(data, f, indent=1)
@@ -317,7 +328,8 @@ def write_falloutnv_sidecars(by_type: dict, writer, output_path: str, export_dir
             limb_forms[model] = fid
         sprays = gore_sprays(by_type, impact_sets(bptd), writer, lambda fid: form_ref(fid, plugin, writer.masters))
         side = write_sidecar(bptd, out_dir, plugin, limb_forms, weapons, debris, writer.masters,
-                             by_type.get('GMST', []), by_type.get('RACE', []), sprays)
+                             by_type.get('GMST', []), by_type.get('RACE', []), sprays,
+                             form_ref(concussion_sound(by_type.get('SOUN', ())), plugin, writer.masters))
         print(f"  Body part sidecar: {len(bptd)} records, {len(weapons)} weapons, {len(debris)} debris, "
               f"{len(limb_forms)} limb and debris statics -> {os.path.relpath(side, out_dir)}")
     from .equipment import unclaimed_addon_slots

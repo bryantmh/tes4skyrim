@@ -1687,7 +1687,7 @@ class TestSoundDescriptorSlotCoverage:
         """A real synthesized TACT must come through byte-identical."""
         from tes5_import.record_types import sound
         from tes5_import.record_types.items import patch_sound_descriptor_slots
-        from tes5_import.dialogue.speak_as import _pack_tact
+        from tes5_import.dialogue.speak_as import pack_tact
 
         class W:
             def __init__(self, groups):
@@ -1695,7 +1695,7 @@ class TestSoundDescriptorSlotCoverage:
 
         sound.reset_sound_descriptors()
         sound.record_sndr_for_soun(0x0105C423, 0x01190F00)
-        tact = _pack_tact(0x01000001, 'TES4Voice_x', 0x0105C423, 'Speaker')
+        tact = pack_tact(0x01000001, 'TES4Voice_x', 0x0105C423, 'Speaker')
         w = W({'TACT': [tact]})
         # TACT is not a patched type at all, so the loop never reaches it.
         for sig in ('ACTI', 'CONT', 'DOOR', 'LIGH'):

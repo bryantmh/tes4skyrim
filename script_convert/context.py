@@ -75,7 +75,7 @@ class ScriptContext:
     on_book: bool = False
     #: The script sits on an inventory item (constants.CARRIED_SIGNATURES), so its poll also runs while carried.
     on_item: bool = False
-    #: Every record the script sits on is an inventory item and none is a BOOK, so its activation is a pick-up.
+    #: The engine's activation does the whole job and must run once: a pick-up (no BOOK), or a Fallout radio's switch.
     picked_up: bool = False
     #: A record the script sits on is a known non-actor, so it binds only as an ObjectReference.
     on_object: bool = False

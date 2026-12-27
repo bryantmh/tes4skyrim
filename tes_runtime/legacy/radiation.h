@@ -10,6 +10,7 @@
 #pragma once
 
 #include <cstddef>
+#include <string>
 
 struct SKSEMessagingInterface;
 
@@ -38,6 +39,14 @@ int StageFor(float rads, const float* thresholds, std::size_t count);
 // permanent, so it is already out), `survivalPercent` the cold penalty Survival
 // Mode put on the meter (0 .. 100), a temporary cut of that same permanent max.
 float CombinedPenaltyPercent(float maxPermanent, float survivalPercent, float radPenalty);
+
+// What the character sheet's radiation page shows. `on` is false until a game with radiation is loaded.
+struct RadiationView {
+    bool on = false;
+    float rads = 0.0f, resistance = 0.0f, exposure = 0.0f, healthCut = 0.0f;
+    std::string sickness;
+};
+RadiationView CurrentRadiation();
 
 // Starts the radiation tick on the game's main thread, and the listener for
 // explosions' radiation; nothing runs until a loaded sidecar defines radiation.

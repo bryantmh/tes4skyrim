@@ -46,6 +46,7 @@ from ..base.conditions import read_getisid_fids
 from ..base.text_reader import info_result_script
 from ..overrides.adoption import generated_formid
 from .goodbye_fallback import goodbye_fallbacks
+from .radio_lines_falloutnv import is_radio_line
 
 _RE_ADDTOPIC = re.compile(r'\baddtopic[\s,]+(\w+)', re.IGNORECASE)
 
@@ -394,7 +395,9 @@ def said_once_global(fid24: int) -> str:
 
 def _kept_choices(rec: dict, infos_by_topic: dict, dial_by_fid24: dict,
                   should_skip_dial, classify_topic) -> set:
-    """The choice topics an INFO offers that are spoken, kept and not barks."""
+    """The choice topics an INFO offers that are spoken, kept and not barks; a radio line offers none."""
+    if is_radio_line(rec):
+        return set()
     return {t for t in _info_choices(rec)
             if infos_by_topic.get(t) and dial_by_fid24.get(t) is not None
             and not should_skip_dial(dial_by_fid24[t])

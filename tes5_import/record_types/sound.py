@@ -243,7 +243,7 @@ def _sndr_record(rec: dict, writer, edid: str, filename: str) -> tuple:
     subs += pack_formid_subrecord('GNAM', _AUDIO_CATEGORY_UI if menu else _sndr_gnam(tes4_flags, is_2d))
     for anam in _sound_anam_paths(filename):
         subs += pack_string_subrecord('ANAM', anam)
-    subs += pack_formid_subrecord('ONAM', _sndr_onam(writer, is_2d, min_dist, max_dist))
+    subs += pack_formid_subrecord('ONAM', sound_output_model(writer, is_2d, min_dist, max_dist))
     looped = bool(tes4_flags & _TES4_SND_LOOP) or (fid & 0x00FFFFFF) in _ATTACK_LOOPS
     lnam_value = 0x00000800 if looped else 0
     subs += pack_subrecord('LNAM', struct.pack('<I', lnam_value))
@@ -265,7 +265,7 @@ def _sndr_gnam(tes4_flags: int, is_2d: bool) -> int:
     return 0x000172A1
 
 
-def _sndr_onam(writer, is_2d: bool, min_dist: float, max_dist: float) -> int:
+def sound_output_model(writer, is_2d: bool, min_dist: float, max_dist: float) -> int:
     """The Sound Output Model FormID; required, or the CK reports it missing.
 
     See: docs/commentary/tes5_import_sound.md#onam-3d-max-zero

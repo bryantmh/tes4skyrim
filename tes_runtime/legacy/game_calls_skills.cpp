@@ -109,6 +109,10 @@ struct SkillForm {
 std::map<std::uint32_t, SkillForm> g_weapons, g_books, g_effects;
 // The items that heal as a Stimpak does, and the Health each restores.
 std::map<std::uint32_t, SkillForm> g_heals;
+// The other medicine for limbs: a Doctor's Bag, Hydra.
+std::map<std::uint32_t, SkillForm> g_limbItems;
+// RadAway and Rad-X, and the effect every withdrawal of a game's drugs carries.
+std::map<std::uint32_t, SkillForm> g_radItems, g_withdrawals;
 
 // When each explosive weapon's blast last paid Explosives: a blast's hits on
 // every actor in range are one use.
@@ -122,6 +126,9 @@ std::map<std::uint32_t, SkillForm>* ItemMap(const std::string& kind, float* sign
     if (kind == "weapon") return &g_weapons;
     if (kind == "book") return &g_books;
     if (kind == "heal") return &g_heals;
+    if (kind == "limb") return &g_limbItems;
+    if (kind == "radiation") return &g_radItems;
+    if (kind == "withdrawal") return &g_withdrawals;
     return &g_effects;
 }
 
@@ -439,6 +446,33 @@ void NoteUsedItem(std::uint32_t item) {
     ResolveItems();
     const auto found = g_heals.find(item);
     if (found != g_heals.end()) PaySkillUse(found->second.skill, found->second.blast);
+}
+
+bool IsStimpak(std::uint32_t item) {
+    ResolveItems();
+    return g_heals.count(item) != 0;
+}
+
+std::vector<LimbMedicine> LimbMedicines() {
+    ResolveItems();
+    std::vector<LimbMedicine> out;
+    for (const auto& heal : g_heals) out.push_back({heal.second.form, heal.second.blast, true});
+    for (const auto& item : g_limbItems) out.push_back({item.second.form, item.second.blast, false});
+    return out;
+}
+
+std::vector<void*> RadiationMedicines() {
+    ResolveItems();
+    std::vector<void*> out;
+    for (const auto& item : g_radItems) out.push_back(item.second.form);
+    return out;
+}
+
+std::vector<void*> Withdrawals() {
+    ResolveItems();
+    std::vector<void*> out;
+    for (const auto& spell : g_withdrawals) out.push_back(spell.second.form);
+    return out;
 }
 
 void ShowSkillIncreased(const std::string& text) {

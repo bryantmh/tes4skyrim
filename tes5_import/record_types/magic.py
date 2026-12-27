@@ -1013,11 +1013,13 @@ def mgef_parts(rec: dict) -> tuple:
     split is what lets a variant clone the record with only its DATA changed.
     """
     from ..base.object_scripts import get_object_vmad
+    from .magic_falloutnv import limb_vmad
 
     code = get_str(rec, 'EditorID')
     radiation = effect_vmad(rec)
     effect = source_effect(rec)
     head = (radiation or magic_command.command_vmad(effect) or magic_shield.shield_vmad(effect)
+            or limb_vmad(rec)
             or get_object_vmad(get_formid(rec, 'FormID')))
     full = get_str(rec, 'FULL')
     if full:

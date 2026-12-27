@@ -35,6 +35,7 @@ inline constexpr IniSetting kGunsReloadKey{"Guns", "ReloadKey", 0x05, true};  //
 inline constexpr IniSetting kGunsZoomKey{"Guns", "ZoomKey", 0x02, true};      // VK_RBUTTON
 inline constexpr IniSetting kGunsBashKey{"Guns", "BashKey", 'V', true};
 inline constexpr IniSetting kDismembermentEnabled{"Dismemberment", "Enabled", 1, false, FalloutInstalled};
+inline constexpr IniSetting kLimbsEnabled{"Limbs", "Enabled", 1, false, FalloutInstalled};
 inline constexpr IniSetting kDeferredMovement{"Stability", "DeferredMovement", 0, false};
 inline constexpr IniSetting kQuestMarkers{"QuestMarkers", "Enabled", 0, false};
 inline constexpr IniSetting kPlayerVoice{"PlayerVoice", "Enabled", 1, false, PlayerIsMale};

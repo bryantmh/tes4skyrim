@@ -40,12 +40,13 @@ from .base.tes5_reader import subrecords, zstr
 from .base.object_scripts import write_udf_host_quests
 from .base.writer import RECORD_HEADER_SIZE
 from .overrides.manifest import write_manifest
-from output_layout import LIPTEXT_SUFFIX, VOICEMAP_SUFFIX, plugin_ledger_file
+from output_layout import LIPTEXT_SUFFIX, RADIOSONGS_SUFFIX, VOICEMAP_SUFFIX, plugin_ledger_file
 from .overrides.nested import (build_nested_overrides)
 from .dialogue.arrest import morrowind_arrest_topic
 from .dialogue.persuasion_topic import persuasion_topic
 from .dialogue.groups import build_dialog_groups, record_voice_entry, register_unemitted_topics, run_vtyp_edids
 from .dialogue.converter import GREET_TOPIC_BY_QUEST
+from .dialogue.radio_lines_falloutnv import RADIO_SONGS
 from .dialogue.scripted_greetings import patch_scripted_greetings
 from .dialogue.voice_gate import load_recordings
 from .packages.held_list import write_held_list
@@ -356,6 +357,7 @@ def _write_voice_map(output_path: str, voice_map: dict):
     built from the CONVERTED records' owning-quest + topic EditorIDs, so the
     Oblivion filename prefix cannot be trusted.
     """
+    _write_radio_songs(output_path)
     if not voice_map:
         return
     map_path = _ledger_path(output_path, VOICEMAP_SUFFIX)
@@ -367,6 +369,19 @@ def _write_voice_map(output_path: str, voice_map: dict):
         for fid in sorted(voice_map):
             f.write(f'{fid:06X}={voice_map[fid]}\n')
     print(f"  Wrote {map_path} ({len(voice_map)} voice filename prefixes)")
+
+
+def _write_radio_songs(output_path: str) -> None:
+    """Write `<voice file>=<song under sound/>` of every radio song to the ESM's ledger, for the audio stage.
+
+    See: docs/commentary/tes5_import_radio_falloutnv.md#songs
+    """
+    path = _ledger_path(output_path, RADIOSONGS_SUFFIX)
+    if not RADIO_SONGS:
+        path.unlink(missing_ok=True)
+        return
+    path.write_text(''.join(f'{name}={song}\n' for name, song in sorted(RADIO_SONGS.items())), encoding='utf-8')
+    print(f"  Wrote {path} ({len(RADIO_SONGS)} radio songs)")
 
 
 def _write_lip_text(output_path: str, lip_texts: dict):

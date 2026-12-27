@@ -60,6 +60,7 @@ from .conversation_routes import reachable_topics
 from .goodbye_fallback import goodbye_topics
 from .say_topics import (FORCE_GREET_SLOTS, SAY_TOPIC_DISPOSITIONS,
                          build_say_topic_dispositions)
+from .radio_lines_falloutnv import RADIO_QUEST, is_station_line, note_radio_line, radio_quest, radio_state
 from .speak_as import SCENE_QUEST_EDID, scene_quest_fid, speaker_subrecords
 from .conversation_scenes_falloutnv import (build_conversation_scenes, capture_line, conversation_held,
                                             copied_by_scene, held_live_topic, scene_held)
@@ -135,6 +136,8 @@ def _quest_lookup_tables(by_type, dials, fid_to_edid, generic_quest_fid,
     quest_edid_by_fid[generic_quest_fid] = 'TES4DialogueGeneric'
     if scene_quest_fid():
         quest_edid_by_fid[scene_quest_fid()] = SCENE_QUEST_EDID
+    if radio_state['quest']:
+        quest_edid_by_fid[radio_state['quest']] = RADIO_QUEST
     quest_fid_by_edid = {e.lower(): f
                          for f, e in quest_edid_by_fid.items() if e}
 
@@ -723,7 +726,7 @@ def record_voice_entry(info_rec, owner_qfid, ctx) -> None:
         rtext = get_str(info_rec, f'Response[{ri}].ResponseText')
         rnum = (get_int(info_rec, f'Response[{ri}].ResponseNumber')
                 or (ri + 1))
-        if rtext:
+        if rtext and not is_station_line(info_rec):
             lip_texts[(info_fid & 0xFFFFFF, rnum)] = rtext
     own_npcs = read_getisid_fids(info_rec, offset=ctx['offset'],
                                  positive_only=True)
@@ -732,7 +735,7 @@ def record_voice_entry(info_rec, owner_qfid, ctx) -> None:
         for n in own_npcs if n in ctx['npc_to_vtyp']}.union(*(TEMPLATE_VOICES.get(n, ()) for n in own_npcs)) - {''})
     if vt_edids:
         prefix = prefix + '\t' + ','.join(vt_edids)
-    ctx['voice_map'][info_fid & 0xFFFFFF] = prefix
+    ctx['voice_map'][info_fid & 0xFFFFFF] = note_radio_line(info_rec, prefix)
 
 
 def _topic_shape(edid: str, dtype: int, dial_fid: int) -> tuple:
@@ -762,6 +765,8 @@ def _topic_owner(dial_rec, generic_quest_fid: int, is_scene: bool, child_infos=(
     named = {get_formid(info, 'QSTI.Quest') for info in child_infos} - {0}
     if len(named) == 1 and orig not in named and get_int(dial_rec, 'QuestCount') <= 1:
         orig = next(iter(named))
+    if radio_quest(get_formid(dial_rec, 'FormID')):
+        return orig, radio_quest(get_formid(dial_rec, 'FormID'))
     if is_scene and scene_quest_fid():
         return orig, scene_quest_fid()
     if (orig and get_int(dial_rec, 'QuestCount') <= 1
@@ -878,7 +883,7 @@ def _build_one_topic(dial_rec, info_by_dial, writer, offset,
         topic_gate_bytes=service_gate_bytes + no_rumors_gate(dial_rec),
         unlock_gate_bytes=_unlock_gate(dial_fid, unlock_plan, unlock_globals),
         shared_state_bytes=(_shared_state_gate(child_infos, offset)
-                            if conversation else b''),
+                            if conversation and not radio_quest(dial_fid) else b''),
         bark_choice_gate_bytes=bark_choice_gate_bytes(
             bark_choice_gate.get(dial_fid, [])),
         service_kind=service_kind,

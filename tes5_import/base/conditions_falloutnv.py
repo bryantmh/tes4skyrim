@@ -87,16 +87,39 @@ def note_flag(note_fid: int) -> int:
 _FALLOUT_GET_RADIATION_LEVEL, GET_RADIATION_LEVEL = 503, 0x10000 + 503
 
 
-def fallout_global(func_idx: int, param1: int, note_fid: int, reads_av: bool) -> int:
-    """The global a GetHasNote, GetRadiationLevel or Rad Level / Rad Resistance read becomes, whoever the
-    subject is, or 0.
+#: FNV GetReputation and GetReputationThreshold -> past the remap: where in a reputation's globals its answers start.
+_REPUTATION_READS = {573: 0, 575: 2}
+_PAST_REMAP = 0x10000
+
+#: This run's {REPU FormID: its infamy, fame, mixed, good and bad globals}.
+_REPUTATIONS: dict = {}
+
+
+def set_reputation_globals(answers: dict) -> None:
+    """Install this run's {REPU FormID: (infamy, fame, mixed, good, bad) globals}."""
+    _REPUTATIONS.clear()
+    _REPUTATIONS.update(answers)
+
+
+def _reputation_global(func_idx: int, reputation: int, which: int) -> int:
+    """The global answering a reputation read's second parameter, or 0."""
+    held, first = _REPUTATIONS.get(reputation, ()), _REPUTATION_READS[func_idx - _PAST_REMAP]
+    return held[first + which] if first + which < len(held) else 0
+
+
+def fallout_global(func_idx: int, params: tuple, form: int, reads_av: bool) -> int:
+    """The global a GetHasNote, GetRadiationLevel, reputation or Rad Level / Rad Resistance read becomes,
+    whoever the subject is, or 0; `form` is the first parameter as a FormID of ours.
     See: docs/commentary/tes_runtime_radiation.md#scripts-and-conditions
+    See: docs/commentary/tes5_import_reputation_falloutnv.md#design
     """
+    if func_idx - _PAST_REMAP in _REPUTATION_READS:
+        return _reputation_global(func_idx, form, params[1])
     if func_idx == GET_HAS_NOTE:
-        return note_flag(note_fid)
+        return note_flag(form)
     if func_idx == GET_RADIATION_LEVEL:
         return exposure_global()
-    return radiation_global(param1) if reads_av and is_fallout_source() else 0
+    return radiation_global(params[0]) if reads_av and is_fallout_source() else 0
 
 
 #: Fallout Run On values: Subject, Target, Reference, Combat Target, Linked Ref.
@@ -137,6 +160,8 @@ def fallout_function(func_idx: int) -> 'int | None':
     """The Skyrim index for a Fallout condition function, or None if it has none."""
     if func_idx == _FALLOUT_GET_RADIATION_LEVEL:
         return GET_RADIATION_LEVEL if exposure_global() else None
+    if func_idx in _REPUTATION_READS:
+        return _PAST_REMAP + func_idx if _REPUTATIONS else None
     if func_idx in FNV_FUNC_ABSENT and func_idx != _GET_DISPOSITION:
         return None
     return FNV_FUNC_REMAP.get(func_idx, func_idx)

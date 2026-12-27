@@ -39,7 +39,8 @@ from script_convert.say_to_done import waits_on
 from script_convert.say_greeting import say_greeting
 from script_convert.emit import expr as _expr
 from script_convert.constants import ACTOR_SIGS, LAST_ACTIVATOR_VAR, SEQUENCE_OBJECT_SIGS, typed_already
-from script_convert.constants_falloutnv import FALLOUT_COMMAND_ALIASES, FALLOUT_UNMAPPED_ACTOR_VALUES
+from script_convert.constants_falloutnv import (FALLOUT_COMMAND_ALIASES, FALLOUT_UNMAPPED_ACTOR_VALUES,
+                                                TIMES_ADDICTED)
 from tes5_import.base.constants import mgef_family_keyword_name
 from tes5_import.dialogue.say_topics import PLAYER_TOKENS
 from tes5_import.actors.confidence import (
@@ -262,6 +263,9 @@ def pc_misc_stat(ctx, call) -> str:
     See: docs/commentary/morrowind_runtime.md#statistics-tab
     """
     src = call.source(0).strip()
+    if src.strip('"').lower() == 'times addicted':
+        ctx.sc.property_refs[TIMES_ADDICTED] = 'GlobalVariable'
+        return f'{TIMES_ADDICTED}.GetValueInt()'
     idx = int(src) if src.isdigit() else -1
     name = TES4_MISC_STAT_NAMES[idx] if 0 <= idx < len(TES4_MISC_STAT_NAMES) else ''
     if not is_script_kept(idx):

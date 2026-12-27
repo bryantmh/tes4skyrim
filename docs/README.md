@@ -114,6 +114,9 @@ Why the SHIPPED code is the way it is. Named after the code it explains; opens w
 | [tes5_import_navmesh.md](commentary/tes5_import_navmesh.md) | tes5_import/navmesh/ - PGRD to NAVM, LAND and worldspace |
 | [tes5_import_override.md](commentary/tes5_import_override.md) | tes5_import/overrides/nested.py - plugins with masters |
 | [tes5_import_pipeline.md](commentary/tes5_import_pipeline.md) | tes5_import/pipeline*.py - phase ordering and the finalize pass |
+| [tes5_import_addiction_falloutnv.md](commentary/tes5_import_addiction_falloutnv.md) | tes5_import/record_types/addiction_falloutnv.py - Fallout's addictions: chance, withdrawal, the notice |
+| [tes5_import_radio_falloutnv.md](commentary/tes5_import_radio_falloutnv.md) | tes5_import/dialogue/radio_falloutnv.py - Fallout's radio stations: what they play, who hears them |
+| [tes5_import_reputation_falloutnv.md](commentary/tes5_import_reputation_falloutnv.md) | tes5_import/actors/reputation_falloutnv.py - New Vegas reputations: fame, infamy, titles, conditions, crimes |
 | [tes5_import_notes_falloutnv.md](commentary/tes5_import_notes_falloutnv.md) | tes5_import/record_types/note_falloutnv.py - FO3/FNV notes as books, their has-note flags, holotape playback |
 | [tes5_import_recipes_falloutnv.md](commentary/tes5_import_recipes_falloutnv.md) | tes5_import/record_types/recipe_falloutnv.py - FNV crafting recipes and benches |
 | [tes5_import_package.md](commentary/tes5_import_package.md) | tes5_import/packages/converter.py - AI packages |
@@ -134,6 +137,8 @@ Why the SHIPPED code is the way it is. Named after the code it explains; opens w
 | [tes_runtime_radiation.md](commentary/tes_runtime_radiation.md) | tes_runtime/legacy/radiation.cpp, tes5_import/actors/radiation_falloutnv.py - Fallout radiation: rads and resistance globals, sickness-stage abilities, rad effects, placed radiation, rad meter, health-bar penalty beside Survival |
 | [tes_runtime_karma.md](commentary/tes_runtime_karma.md) | tes_runtime/morrowind/plugin/karma.cpp, tes5_import/actors/karma_falloutnv.py - Fallout karma: the player's global, actors' faction ranks, conditions, RewardKarma, notices, sheet row |
 | [tes_runtime_custom_skills.md](commentary/tes_runtime_custom_skills.md) | tes_runtime/legacy/custom_skills.cpp, game_calls_skills.cpp - Guns, Energy Weapons, Explosives, Science, Medicine and Unarmored as real skills: use experience, Skyrim's notice, level progress, conditions, gun damage |
+| [tes_runtime_side_panel.md](commentary/tes_runtime_side_panel.md) | tes_runtime/legacy/side_panel.cpp - Fallout's panel beside the character sheet: the Vault Boy, radiation, factions |
+| [tes_runtime_limbs.md](commentary/tes_runtime_limbs.md) | tes_runtime/legacy/limbs.cpp - crippled limbs: the store, Fallout's numbers, penalties, healing, the panel on the character sheet |
 | [tes_runtime_guns.md](commentary/tes_runtime_guns.md) | tes_runtime/legacy/fire.cpp - the gun shot, reload key and ammo restriction in FalloutRuntime |
 | [tes_runtime_movement_queue.md](commentary/tes_runtime_movement_queue.md) | tes_runtime/legacy/movement_queue.cpp - the freeze when more far-away actors move at once than the engine's 1024-node movement pool holds, and the deferred drain that fixes it |
 | [tes_runtime_player_voice.md](commentary/tes_runtime_player_voice.md) | tes4_export/redguard_player_voice.py, redguard_remarks.py, tes_runtime/legacy/player_voice.cpp, player_remarks.cpp - Cyrus says the line the player picks and his remarks, in his recorded voice; the skip key, the setting |
@@ -151,7 +156,7 @@ Designed, NOT yet built. Opens with `Status: PLAN`. Becomes commentary when buil
 | Doc | Covers |
 |---|---|
 | [character_sheet.md](plans/character_sheet.md) | Character sheet in TESRuntime: attributes, legacy skills, Nehrim leveling takeover; converter bugs found on the way |
-| [crippled_limbs.md](plans/crippled_limbs.md) | Crippled limbs for every game: Skyrim's own limb values as the store, penalties, healing, status screen |
+| [crippled_limbs.md](plans/crippled_limbs.md) | Crippled limbs: built; what the space beside the character sheet can hold next, risks to watch in play |
 | [e2e_blast_radius_and_proof.md](plans/e2e_blast_radius_and_proof.md) | Map each change to the E2E cases it reaches (tool + gate); proof as a real in-game check |
 | [fallout_skill_experience.md](plans/fallout_skill_experience.md) | Guns/Explosives/Science experience from Fallout's own experience awards instead of borrowed Skyrim rates (on hold) |
 | [fnv_gun_parity.md](plans/fnv_gun_parity.md) | What converted FO3/FNV guns still do differently: critical data, pairs, combat styles, NPC bursts |

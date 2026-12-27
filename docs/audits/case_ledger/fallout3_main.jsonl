@@ -6,3 +6,10 @@
 {"run": true, "from": "mq01_behemoth", "to": "mq01_behemoth", "finished": true, "cases": [["mq01_behemoth", true, "97b2c2c700f3"]], "build": "4c49c09f3eff782ca2a370a60b267acdb63d28c0", "at": "2026-12-24T05:39:23"}
 {"run": true, "from": "mq05_garza", "to": "mq05_garza", "finished": true, "cases": [["mq05_garza", true, "8279c47ec0a0"]], "build": "4c49c09f3eff782ca2a370a60b267acdb63d28c0", "at": "2026-12-24T05:40:20"}
 {"run": true, "from": "mq11_prime", "to": "mq11_prime", "finished": true, "cases": [["mq11_prime", true, "bdf1b0eb9a87"]], "build": "4c49c09f3eff782ca2a370a60b267acdb63d28c0", "at": "2026-12-24T05:42:54"}
+{"run": true, "from": "cg02_party", "to": "cg02_party", "finished": true, "cases": [["cg02_party", true, "23bf271970d6"]], "build": "78f0c3b5cb7995dda857207341e7784829f738f3", "at": "2026-12-27T04:28:44"}
+{"run": true, "from": "cg03_dad", "to": "cg03_dad", "finished": true, "cases": [["cg03_dad", true, "bf5b7ca4ab94"]], "build": "78f0c3b5cb7995dda857207341e7784829f738f3", "at": "2026-12-27T04:30:48"}
+{"run": true, "from": "cg04_amata", "to": "cg04_amata", "finished": true, "cases": [["cg04_amata", true, "b266ec0db6ca"]], "build": "78f0c3b5cb7995dda857207341e7784829f738f3", "at": "2026-12-27T04:31:28"}
+{"run": true, "from": "mq02_relay", "to": "mq02_relay", "finished": true, "cases": [["mq02_relay", true, "c990ff68f4cf"]], "build": "78f0c3b5cb7995dda857207341e7784829f738f3", "at": "2026-12-27T04:32:06"}
+{"run": true, "from": "mq04_enter", "to": "mq04_enter", "finished": true, "cases": [["mq04_enter", true, "843d0394244f"]], "build": "78f0c3b5cb7995dda857207341e7784829f738f3", "at": "2026-12-27T04:32:47"}
+{"run": true, "from": "mq08_captured", "to": "mq08_captured", "finished": true, "cases": [["mq08_captured", true, "e8817d934940"]], "build": "78f0c3b5cb7995dda857207341e7784829f738f3", "at": "2026-12-27T04:33:28"}
+{"run": true, "from": "mq11_purifier", "to": "mq11_purifier", "finished": true, "cases": [["mq11_purifier", true, "1ed99e9921e4"]], "build": "78f0c3b5cb7995dda857207341e7784829f738f3", "at": "2026-12-27T04:34:07"}

@@ -17,6 +17,7 @@ GlobalVariable Property GunsBashKey Auto
 GlobalVariable Property QuestMarkers Auto
 GlobalVariable Property PlayerVoice Auto
 GlobalVariable Property RopeHints Auto
+GlobalVariable Property LimbsEnabled Auto
 GlobalVariable Property MenuStyle Auto
 GlobalVariable Property MenuIcons Auto
 GlobalVariable Property BattleMusicByLand Auto
@@ -48,8 +49,9 @@ Event OnPageReset(string a_page)
 	AddSetting(3)
 	AddSetting(4)
 	AddSetting(10)
-	AddHeaderOption("Fallout dismemberment")
+	AddHeaderOption("Fallout limbs")
 	AddSetting(5)
+	AddSetting(14)
 	AddHeaderOption("Weapon and armor condition")
 	AddSetting(7)
 	AddSetting(8)
@@ -228,6 +230,8 @@ GlobalVariable Function SettingGlobal(int i)
 		return PlayerVoice
 	elseif i == 13
 		return RopeHints
+	elseif i == 14
+		return LimbsEnabled
 	elseif i == 15
 		return MenuStyle
 	elseif i == 16
@@ -265,6 +269,8 @@ string Function SettingName(int i)
 		return "PlayerVoice.Enabled"
 	elseif i == 13
 		return "Redguard.RopeHints"
+	elseif i == 14
+		return "Limbs.Enabled"
 	elseif i == 15
 		return "Menus.Style"
 	elseif i == 16
@@ -302,6 +308,8 @@ string Function SettingLabel(int i)
 		return "Cyrus speaks"
 	elseif i == 13
 		return "Rope control hints"
+	elseif i == 14
+		return "Crippled limbs"
 	elseif i == 15
 		return "Look"
 	elseif i == 16
@@ -339,6 +347,8 @@ string Function SettingInfo(int i)
 		return "The line you pick is said aloud in Cyrus's own voice before the answer. Skipping ends your line first, then the answer. On from the start for a male character, off for a female one."
 	elseif i == 13
 		return "Shows which keys or controller buttons take hold of a rope, swing, climb, leap off and let go. They are the ones you have bound in Skyrim's own controls."
+	elseif i == 14
+		return "Hits and falls wear your limbs down, and everyone else's. A crippled leg slows, an arm weakens blows and spoils aim, a head brings concussions. Sleep, limb medicine, or healing at full health mends them."
 	elseif i == 15
 		return "The look of the menus every converted game shares: dialogue, level-up, class and birthsign, repairs and spellmaking. The next menu you open has it."
 	elseif i == 16

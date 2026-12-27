@@ -331,6 +331,8 @@ constexpr std::uint64_t kActorModValue = 54721;
 constexpr std::uint64_t kActorRestoreValue = 54737;
 constexpr std::uint64_t kActorDamageValue = 54660;
 constexpr std::uint64_t kActorEquipItem = 54661;
+// ImageSpaceModifier.Apply (0xa21a90): (VM*, stack, TESImageSpaceModifier*, float strength)
+constexpr std::uint64_t kImageSpaceModifierApply = 55936;
 
 // Actor::DrinkPotion(AlchemyItem*, ExtraDataList*) -> bool (0x6c2dd0 on
 // 1.6.1170): casts the potion on the actor through its instant caster, then
@@ -1287,5 +1289,29 @@ constexpr std::size_t kOffCasterActor = 0xb8;
 // EffectShader.Play(ref, seconds) (0xa1b520) and Stop(ref) (0xa1b650), members.
 constexpr std::uint64_t kEffectShaderPlay = 55778;
 constexpr std::uint64_t kEffectShaderStop = 55779;
+// Limbs (legacy/limbs.cpp): float FallDamage(actor, distance, mult) (0x6aaab0); whether an actor can run
+// (0x661970; no: the movement data at 0x69b860 takes the walking speeds); Actor::IsOverEncumbered (0x673500) and
+// the sprint check that asks it (call at 0x6cf3a6).
+// See: docs/commentary/tes_runtime_limbs.md#engine
+constexpr std::uint64_t kActorFallDamage = 38273;
+constexpr std::uint64_t kIsOverEncumbered = 37453;
+constexpr std::uint64_t kActorCanRun = 37235;
+constexpr std::uint64_t kActorCanSprint = 39002;
+// An actor's kept speeds dropped (0x67fac0) and worked out again (0x69b6b0), as the change of a carry weight does
+// (0x6b3c90).
+constexpr std::uint64_t kActorDropSpeeds = 37592;
+constexpr std::uint64_t kActorWorkOutSpeeds = 37941;
+// Actor::RestoreActorValue(modifier, av, by, source) (0x6b27a0), under the virtual one (0x6b2770).
+constexpr std::uint64_t kActorRestoreModifier = 38468;
+// bool IsGodMode() (0x737910): the byte `tgm` sets.
+constexpr std::uint64_t kIsGodMode = 40501;
+// A reference's handle, written to what the first argument points at (0x179050); null writes the empty one. The
+// explosion constructor (0x7cf150) calls it for who caused the blast.
+constexpr std::uint64_t kHandleOfRef = 12326;
+// Picks a topic's line (0x3e82f0): (TESTopic*, bool* unsettled, speaker, target, random, player, said list). Sends a
+// line's begin or end event (0x3ebac0): (TESTopicInfo*, 0 begin / 1 end, const RefHandle* speaker, at once), which
+// marks a Say Once line said and runs its script.
+constexpr std::uint64_t kPickTopicLine = 25544;
+constexpr std::uint64_t kTopicInfoEvent = 25616;
 
 }  // namespace tesruntime::mw::ids

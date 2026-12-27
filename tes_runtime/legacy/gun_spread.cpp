@@ -10,6 +10,7 @@
 #include "gun_npc_aim.h"
 #include "hook.h"
 #include "ids.h"
+#include "limbs.h"
 #include "log.h"
 #include "peers.h"
 #include "zoom.h"
@@ -112,7 +113,9 @@ float GunSpreadRadians(void* actor, void* weapon, bool player) {
     const float condition = conditionOf ? conditionOf(actor, weapon) : 1.0f;
     const bool steadyRun = player && !cone.twoHanded && PerkHeld("runngun");
     t_skill = cone.skill.empty() ? nullptr : cone.skill.c_str();
-    const float accuracy = g_formula(static_cast<char*>(actor) + ActorField(kActorValueOwner), weapon,
+    void* const owner = static_cast<char*>(actor) + ActorField(kActorValueOwner);
+    const float arms = limbs::ArmSpread(actor, cone.twoHanded, t_skill ? SkillHook(owner, 0) : 0.0f);
+    const float accuracy = arms + g_formula(owner, weapon,
                                      condition, kNoDrift, aimed, Test(g_isSneaking, actor), kWalking,
                                      !steadyRun && Test(g_isRunning, actor));
     t_skill = nullptr;

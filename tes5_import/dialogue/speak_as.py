@@ -333,6 +333,11 @@ def speaker_subrecords(info_rec: dict, offset: int) -> bytes:
     return out
 
 
+def voice_topic(dial_fid: int, npc_fid: int) -> None:
+    """Have every line of topic `dial_fid` said by `npc_fid`, heard at the player."""
+    _TOPIC_VOICES[dial_fid & 0x00FFFFFF] = ({npc_fid}, True)
+
+
 def _record_topic_voices(calls: list, npc_by_edid: dict, dial_fids: dict) -> None:
     """Fill `_TOPIC_VOICES` from the call sites whose topic and voice both resolve."""
     for _e, voice, topic, at_player in calls:
@@ -350,7 +355,7 @@ def _dial_fids(by_type: dict) -> dict:
             for d in by_type.get('DIAL', [])}
 
 
-def _pack_tact(fid: int, edid: str, vtyp_fid: int, name: str) -> bytes:
+def pack_tact(fid: int, edid: str, vtyp_fid: int, name: str) -> bytes:
     """One TACT, in the vanilla subrecord order."""
     subs = pack_string_subrecord('EDID', edid)
     subs += pack_obnd(0, 0, 0, 0, 0, 0)
@@ -449,7 +454,7 @@ def _build_holotapes(writer, tapes: list, quest_fid: int, alias_id: int) -> None
         scene = writer.derive_formid('HOLOTAPE_SCEN', edid)
         tact = writer.derive_formid('HOLOTAPE_TACT', edid)
         if not any(entry[0] == scene for entry in _HOLOTAPES.values()):
-            writer.add_record('TACT', _pack_tact(tact, f'TES4HolotapeVoice_{edid}', vtyp, ''))
+            writer.add_record('TACT', pack_tact(tact, f'TES4HolotapeVoice_{edid}', vtyp, ''))
             writer.add_record('SCEN', _pack_scene(scene, f'TES4Holotape_{edid}', quest_fid, alias_id, topic))
         _HOLOTAPES[note] = (scene, alias_id, tact)
 
@@ -486,7 +491,7 @@ def _mint_speaker(writer, emitter: str, voice: str, src: dict, npc: dict,
     """
     key = f'{emitter}|{voice}'
     tact_fid = writer.derive_formid('SPEAKER_TACT', key)
-    writer.add_record('TACT', _pack_tact(
+    writer.add_record('TACT', pack_tact(
         tact_fid, f'TES4Voice_{voice}', vtyp, get_str(npc, 'FULL') or ''))
 
     refr_fid = writer.derive_formid('SPEAKER_REFR', key)

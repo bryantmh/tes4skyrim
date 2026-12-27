@@ -27,10 +27,13 @@ from ..dialogue.morrowind_sidecar import (ACTORS_TABLE, GMST_TABLE, PERSUADE_IND
 from ..dialogue.morrowind_teleport import EFFECT_FORMS_TABLE, TELEPORTS_TABLE, copy_rows
 from ..record_types.crime import bounty_rows
 from ..record_types.projectile_falloutnv import blast_damage
-from .custom_skill_items import custom_skill_item_rows, heal_rows, reset_skill_effects
+from .custom_skill_items import (custom_skill_item_rows, heal_rows, limb_rows, reset_skill_effects,
+                                 withdrawal_rows)
 from .disposition import disposition_rows
 from .karma_falloutnv import karma_rows
 from .misc_stats import stat_lines
+from .reputation_falloutnv import reputation_rows
+from ..dialogue.radio_range_falloutnv import radio_rows
 from .special_falloutnv import START_ATTRIBUTE, custom_governing_rows, skill_rows
 from .perks_falloutnv import perk_rows
 from .stat_factions import FALLOUT_SKILL_AVS, faction_rows
@@ -289,9 +292,12 @@ def write_skill_table(by_type: dict, writer, output_path: str, fallout: bool, ma
     lines = (faction_rows(plugin, writer.masters)
              + weapon_skill_rows(by_type.get('WEAP', []), plugin, writer.masters)
              + heal_rows(by_type.get('ALCH', []), plugin, writer.masters)
-             + perk_rows(plugin, writer.masters)
+             + limb_rows(by_type.get('ALCH', []), plugin, writer.masters)
+             + withdrawal_rows(plugin, writer.masters) + perk_rows(plugin, writer.masters)
              + skill_text_rows(by_type.get('AVIF', []))
              + karma_rows(by_type, master_export, plugin, writer.masters, table_field)
+             + reputation_rows(plugin, writer.masters, table_field)
+             + radio_rows(by_type, plugin, writer, table_field)
              + global_lines(plugin, writer.masters) + custom_governing_rows() if fallout else [])
     lines += custom_skill_item_rows(by_type.get('BOOK', []), plugin, writer.masters)
     reset_skill_effects()

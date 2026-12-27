@@ -48,6 +48,10 @@ def export_DIAL(rec: Record) -> list:
     return lines
 
 
+#: Where a FO3/FNV response names its sound: a radio's song.
+_TRDT_SOUND = 16
+
+
 def _emit_info_responses(lines: list, rec: Record):
     """`Response[i].*` from the parallel TRDT / NAM1 / NAM2 lists."""
     trdts = get_all_subrecords(rec, "TRDT")
@@ -62,6 +66,8 @@ def _emit_info_responses(lines: list, rec: Record):
             lines.append(f"{pfx}.EmotionType={struct.unpack_from('<I', trdt.data, 0)[0]}")
             lines.append(f"{pfx}.EmotionValue={struct.unpack_from('<i', trdt.data, 4)[0]}")
             lines.append(f"{pfx}.ResponseNumber={trdt.data[12]}")
+        if len(trdt.data) >= _TRDT_SOUND + 4 and (sound := struct.unpack_from('<I', trdt.data, _TRDT_SOUND)[0]):
+            lines.append(f"{pfx}.Sound={get_formid_str(sound)}")
         if i < len(nam1s):
             lines.append(f"{pfx}.ResponseText={escape_value(get_string(nam1s[i]))}")
         if i < len(nam2s):

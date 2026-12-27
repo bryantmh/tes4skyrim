@@ -268,6 +268,10 @@ MANIFEST_SUFFIX = ".manifest.json"
 VOICEMAP_SUFFIX = ".voicemap.txt"
 #: After a converted plugin's name: the importer's lip transcripts, kept in the ledger.
 LIPTEXT_SUFFIX = ".liptext.txt"
+#: After a converted plugin's name: the songs that are radio lines' voice files, kept in the ledger.
+RADIOSONGS_SUFFIX = ".radiosongs.txt"
+#: The voice type of every radio line, whichever folder Fallout kept its recording in.
+RADIO_VOICE = "TES4RadioVoice"
 #: The music stage's track list for the importer and the script stage, kept in the ledger.
 MUSIC_MANIFEST = "music_tracks.json"
 

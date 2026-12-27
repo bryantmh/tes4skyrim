@@ -630,7 +630,8 @@ def primed_converter(rec: dict, xref: CrossRefGraph, source: str) -> ScriptConve
     attached = xref.attached_signatures(formid)
     conv.sc.on_book = attached == {'BOOK'}
     conv.sc.on_item = bool(attached & CARRIED_SIGNATURES)
-    conv.sc.picked_up = bool(attached) and attached <= CARRIED_SIGNATURES - {'BOOK'}
+    conv.sc.picked_up = (bool(attached) and attached <= CARRIED_SIGNATURES - {'BOOK'}
+                         or attached == {'ACTI'} and formid.upper() in xref.radio_scripts)
     conv.sc.on_object = bool(attached - {'', 'NPC_', 'CREA'})
     return conv
 
@@ -1078,38 +1079,19 @@ def build_vmad_quest_fragments(quest_edid: str, stage_fragments: list[tuple[int,
         buf += _pack_wstring(script_name)
         buf += _pack_wstring(frag_name)
 
-    # Alias-script array (wbVMADFragmentedQUST: Version, ObjectFormat, Scripts,
-    # ScriptFragmentsQuest, **Aliases**) — an S16 count followed by that many
-    # alias-script entries.  A QUST VMAD is malformed without it, and the engine
-    # parses VMAD strictly: running off the end of the buffer where it expects
-    # this count aborts the record's whole script/alias binding, so EVERY quest
-    # alias fills as NONE *and* every QF script property comes back None.  That
-    # is the real reason converted quests showed a journal objective but never a
-    # marker.  Verified against Skyrim.esm: vanilla QUST VMADs end with exactly
-    # these two bytes (e.g. DBSideContract03's 643-byte VMAD parses to 643/643
-    # only once the trailing count is read).
-    #
-    # Each entry (xEdit wbArrayS('Aliases', ...), byte layout confirmed by
-    # parsing JailQuest / TutorialEnchanting / MQSkyHavenSparring out of
-    # Skyrim.esm):
-    #   ScriptPropertyObject  U16 unused, S16 aliasID, U32 formID (the QUEST's)
-    #   S16 Version, S16 ObjectFormat
-    #   S16 script count, then that many ordinary script entries
-    alias_scripts = alias_scripts or []
-    buf += struct.pack('<h', len(alias_scripts))
-    for alias_id, scripts in alias_scripts:
-        buf += struct.pack('<HhI', 0, alias_id, quest_fid)
-        buf += struct.pack('<hh', 5, 2)          # version=5, objectFormat=2
-        buf += struct.pack('<h', len(scripts))
-        for sname, props in scripts:
-            buf += _pack_wstring(sname)
-            buf += struct.pack('<B', 0)          # flags=0
-            buf += struct.pack('<H', len(props))
-            for pname, fid in props.items():
-                buf += _pack_wstring(pname)
-                buf += struct.pack('<BB', 1, 1)  # type=Object, status=Edited
-                buf += struct.pack('<HhI', 0, -1, fid)
+    return bytes(buf) + _alias_scripts(alias_scripts or [], quest_fid)
 
+
+def _alias_scripts(alias_scripts: list, quest_fid: int) -> bytes:
+    """A QUST VMAD's closing alias-script array, its count written even when there is none.
+
+    See: docs/commentary/script_convert.md#quest-vmad-alias-scripts
+    """
+    buf = bytearray(struct.pack('<h', len(alias_scripts)))
+    for alias_id, scripts in alias_scripts:
+        buf += struct.pack('<HhIhhh', 0, alias_id, quest_fid, 5, 2, len(scripts))
+        for sname, props in scripts:
+            buf += _script_entry(sname, props)
     return bytes(buf)
 
 
@@ -1214,43 +1196,15 @@ def info_needs_fragment(rec: dict, info_reveals: dict = None,
 
 
 def build_vmad_info_fragment(info_formid: str, property_values: dict = None,
-                             script_name: str = None) -> bytes:
-    """Build VMAD binary for an INFO record's fragment script.
+                             script_name: str = None, value_props: dict = None) -> bytes:
+    """The VMAD of INFO `info_formid`'s fragment script (`script_name` names a shared static one instead).
 
-    Every INFO carries BOTH fragments (flags 0x03): `Fragment_1` (OnBegin) and
-    `Fragment_0` (OnEnd) — the line hooks TES4Polyfill.SayLine relies on, see
-    _info_batch.  A flag bit with no matching function in the .pex makes the
-    engine bind a missing function, so the emitter and this builder must never
-    disagree: both are unconditional.
-
-    Args:
-        info_formid: INFO FormID string (e.g. "00012345")
-        property_values: optional dict {property_name: formid} for script properties
-        script_name: override the per-INFO TES4_TIF__ name with a shared static
-            fragment script (e.g. TES4_ShowBarterMenu for the service-menu
-            fallback INFO); the static scripts define both fragments too.
-
-    Returns VMAD binary data.
+    Every INFO carries BOTH fragments (flags 0x03): `Fragment_1` (OnBegin) and `Fragment_0` (OnEnd), the hooks
+    SayLine relies on, see _info_batch. The engine binds a missing function for a flag with none in the .pex.
+    `property_values` are {name: FormID}, `value_props` typed ones as build_vmad_object_script's.
     """
     script_name = script_name or f'{script_prefix("_TIF__")}{info_formid}'
-    buf = bytearray()
-
-    # VMAD header
-    buf += struct.pack('<HH', 5, 2)   # version=5, objectFormat=2
-
-    # Attached scripts: 1 script with properties
-    buf += struct.pack('<H', 1)       # 1 attached script
-    buf += _pack_wstring(script_name)
-    buf += struct.pack('<B', 0)       # flags=0
-    # Properties
-    if property_values:
-        buf += struct.pack('<H', len(property_values))
-        for pname, fid in property_values.items():
-            buf += _pack_wstring(pname)
-            buf += struct.pack('<BB', 1, 1)       # type=Object, status=Edited
-            buf += struct.pack('<HhI', 0, -1, fid) # unused=0, alias=-1, FormID
-    else:
-        buf += struct.pack('<H', 0)   # propertyCount=0
+    buf = bytearray(build_vmad_object_script(script_name, property_values, value_props))
 
     # Script fragments for INFO (wbScriptFragmentsInfo):
     #   S8  Extra bind data version = 2
@@ -1346,10 +1300,10 @@ def append_vmad_object_script(existing: bytes, script_name: str,
             + _script_entry(script_name, object_props, value_props))
 
 
-def build_vmad_quest_script(script_name: str, value_props: dict) -> bytes:
-    """Quest VMAD: one attached script with typed `value_props`, no fragments, no alias scripts."""
+def build_vmad_quest_script(script_name: str, value_props: dict, alias_scripts: list = (), quest_fid: int = 0) -> bytes:
+    """Quest VMAD: one attached script with typed `value_props`, no fragments, and the scripts of its aliases."""
     return (struct.pack('<HHH', 5, 2, 1) + _script_entry(script_name, None, value_props)
-            + struct.pack('<bH', 2, 0) + _pack_wstring('') + struct.pack('<h', 0))
+            + struct.pack('<bH', 2, 0) + _pack_wstring('') + _alias_scripts(alias_scripts, quest_fid))
 
 
 def _script_entry(script_name: str, object_props: dict = None,

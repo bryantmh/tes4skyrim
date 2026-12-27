@@ -18,8 +18,8 @@ from .effect_shader_falloutnv import emit_effect_shader_deltas
 from .face_falloutnv import emit_npc_head_parts, export_HEADPART
 from .package_falloutnv import emit_package_deltas
 from .quest_falloutnv import emit_quest_deltas
-from .radiation_falloutnv import (emit_activator_deltas, emit_mgef_deltas, emit_radiation, emit_water_deltas,
-                                  export_RADIATION_STAGE)
+from .radiation_falloutnv import (emit_activator_deltas, emit_mgef_deltas, emit_radiation, emit_radio,
+                                  emit_water_deltas, export_RADIATION_STAGE)
 from .recipe_falloutnv import export_RCCT, export_RCPE
 from .terminal_falloutnv import emit_terminal
 from .combat_style_falloutnv import emit_combat_style_deltas
@@ -113,6 +113,7 @@ def _emit_refr_deltas(lines: list, rec: Record):
 
     _emit_linked_ref(lines, rec)
     emit_radiation(lines, rec)
+    emit_radio(lines, rec)
     _emit_activate_parents(lines, rec)
 
 
@@ -539,7 +540,7 @@ def _emit_effect_deltas(lines: list, rec: Record):
     lines.append(f"EffectCount={len(groups)}")
     for i, (fid, efit, ctdas) in enumerate(groups):
         pfx = f"Effect[{i}]"
-        lines.append(f"{pfx}.EFID={MGEF_EDITOR_IDS.get(fid, '')}")
+        lines.append(f"{pfx}.EFID={_effect_editor_id(fid)}")
         if len(efit) >= _FALLOUT_EFIT_SIZE:
             mag, area, dur, etype, av = struct.unpack_from("<IIIIi", efit, 0)
             lines.append(f"{pfx}.Magnitude={mag}")
@@ -550,6 +551,28 @@ def _emit_effect_deltas(lines: list, rec: Record):
         lines.append(f"{pfx}.ConditionCount={len(ctdas)}")
         for j, raw in enumerate(ctdas):
             lines.append(f"{pfx}.Condition[{j}].Raw={raw.hex().upper()}")
+
+
+#: The engine's own Usage Monitor effect, which Skyrim's engine still has, under another FormID.
+_USAGE_MONITOR, _SKYRIM_USAGE_MONITOR = 0x14F, "Skyrim:0000014B"
+
+
+def _effect_editor_id(fid: int) -> str:
+    """The name the import finds an effect by: its MGEF's EditorID, or Skyrim's form for the Usage Monitor."""
+    return _SKYRIM_USAGE_MONITOR if fid == _USAGE_MONITOR else MGEF_EDITOR_IDS.get(fid, "")
+
+
+def _emit_alch_deltas(lines: list, rec: Record):
+    """ALCH effects, and ENIT's withdrawal and addiction chance.
+
+    See: docs/commentary/tes5_import_addiction_falloutnv.md#records
+    """
+    _emit_effect_deltas(lines, rec)
+    enit = get_subrecord(rec, "ENIT")
+    if enit and len(enit.data) >= 16:
+        withdrawal, chance = struct.unpack_from("<If", enit.data, 8)
+        if withdrawal:
+            lines += [f"ENIT.Withdrawal={get_formid_str(withdrawal)}", f"ENIT.AddictionChance={chance:g}"]
 
 
 #: IDLE lines the TES4 export_IDLE reads with Oblivion's layout; FO3/FNV swap ANAM and DATA.
@@ -621,7 +644,7 @@ _DELTA_DISPATCH = {
     "CREA": _emit_crea_deltas,
     "NPC_": _emit_npc_deltas,
     "SPEL": _emit_effect_deltas,
-    "ALCH": _emit_effect_deltas,
+    "ALCH": _emit_alch_deltas,
     "ENCH": _emit_effect_deltas,
     "INGR": _emit_effect_deltas,
     "QUST": emit_quest_deltas,
@@ -1035,6 +1058,16 @@ def export_ACTOR_VALUE(rec: Record) -> list:
     return lines
 
 
+
+def export_REPUTATION(rec: Record) -> list:
+    """A New Vegas REPU: a faction's name and the most fame or infamy it holds."""
+    lines = []
+    emit_string(lines, "EditorID", get_subrecord(rec, "EDID"))
+    emit_string(lines, "FULL", get_subrecord(rec, "FULL"))
+    emit_float(lines, "DATA.Max", get_subrecord(rec, "DATA"))
+    return lines
+
+
 FALLOUT_BASE_EXPORTERS = {
     "ARMA": export_ARMO,
     "AVIF": export_ACTOR_VALUE,
@@ -1063,6 +1096,7 @@ FALLOUT_BASE_EXPORTERS = {
     "ASPC": export_STATIC_BASE,
     "TERM": export_TERMINAL,
     "NOTE": export_NOTE,
+    "REPU": export_REPUTATION,
     "TACT": export_TALKING_ACTIVATOR,
     **dict.fromkeys(ITEM_ALIASES, export_CARRIED_ITEM),
     "RCCT": export_RCCT,

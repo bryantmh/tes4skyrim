@@ -42,8 +42,8 @@ from core.tool_paths import tool_temp
 from core.worker_budget import worker_count
 
 
-from output_layout import (LIPTEXT_SUFFIX, VOICEMAP_SUFFIX, asset_root as _asset_root, ledger_file,
-                           plugin_ledger_file, plugin_out_root, record_dir)
+from output_layout import (LIPTEXT_SUFFIX, RADIO_VOICE, VOICEMAP_SUFFIX,
+                           asset_root as _asset_root, ledger_file, plugin_ledger_file, plugin_out_root, record_dir)
 from asset_convert.game_paths import find_nocase, namespace_for
 from asset_convert import paths
 from asset_convert.sources import output_files, source_files
@@ -571,6 +571,7 @@ from asset_convert.audio.audio_falloutnv import (folder_gender,
                                                   is_fallout_voice_root,
                                                   load_voice_type_edids,
                                                   voice_type_edid)
+from asset_convert.audio.radio_songs_falloutnv import radio_songs
 from asset_convert.audio.voice_races import (load_race_voices,
                                              voice_key,
                                              vtyp_edid as _vtyp_edid)
@@ -614,13 +615,13 @@ def _resolve_voice_type(race: str, gender: str, fallout: bool,
     return _vtyp_edid(voice_key(race), gender)
 
 
-def _voice_destination(m, voice_map, voice_type, lip_text, ffmpeg,
+def voice_destination(m, voice_map, voice_type, lip_text, ffmpeg,
                        lipgenerator, lip_src=None):
     """(dst_name, destination VTYPs, transcript, source lip) for one source filename.
 
     The prefix comes from the CONVERTED records via *voice_map*, keyed on the
     24-bit InfoFormID; the source's own .lip `lip_src`, else a transcript,
-    yields lip-synced .fuz, otherwise .xwm.
+    yields lip-synced .fuz, otherwise .xwm. A radio's line has no lips.
     Oblivion holds ONE take per VOICE, so a multi-speaker line emits only into
     the VTYP this source folder speaks for -- all of them when none is its own.
 
@@ -631,6 +632,8 @@ def _voice_destination(m, voice_map, voice_type, lip_text, ffmpeg,
     targets = []
     if voice_map and voice_map.get(fid24) is not None:
         prefix, targets = voice_map[fid24]
+    if RADIO_VOICE in targets:
+        lip_src = lip_text = None
     text = None
     dst_ext = src_ext
     if ffmpeg and src_ext in ('mp3', 'ogg', 'wav'):
@@ -990,7 +993,7 @@ def _plan_voice_folder(folder: Path, out_dir: Path, voice_type: str,
         if not m:
             plan['stats']['no_match'] += 1
             continue
-        dst_name, owned, text, lip_src = _voice_destination(
+        dst_name, owned, text, lip_src = voice_destination(
             m, voice_map, voice_type, lip_text, ffmpeg, lipgenerator, lips.get(audio_file.stem.lower()))
         fid24 = int(m.group(2), 16) & 0xFFFFFF
         for od in ([out_dir.parent / vt for vt in owned] if owned
@@ -1069,6 +1072,8 @@ def organize_voice_files(
         out_dir.mkdir(parents=True, exist_ok=True)
         plan['roots'].add(out_dir.parent)
         _plan_voice_folder(folder, out_dir, voice_type, plan, maps, tools)
+    for song, line in radio_songs(source_dir, dest_dir, plugin_name or ''):
+        _queue_voice_file(song, line, (None, None), plan, (0,))
     jobs = _pick_takes(plan)
     if jobs:
         _run_conversion_jobs(jobs, plan['stats'], tools, copy)

@@ -134,6 +134,9 @@ def test_only_a_stimpak_trains_medicine(monkeypatch):
     apple = {'FormID': '00015196', 'EffectCount': '1', 'Effect[0].EFID': 'RestoreHealth', 'Effect[0].Magnitude': '5'}
     assert custom_skill_items.heal_rows([stimpak, apple], 'FalloutNV.esm', []) == [
         'heal.medicine=FalloutNV.esm|00015169|30']
+    sources[1]['DATA.Archetype'] = '35'
+    assert custom_skill_items.limb_rows([stimpak, apple], 'FalloutNV.esm', []) == [
+        'limb.medicine=FalloutNV.esm|00015169']
 
 
 def test_a_perk_of_an_absent_dlc_leaves_no_gap():

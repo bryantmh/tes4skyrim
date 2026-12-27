@@ -69,7 +69,7 @@ def _new_scan_out() -> dict:
         'record_scri': {}, 'record_base': {}, 'record_type': {},
         'record_parent': {},
         'quest_edids': set(), 'repeat_stage_quests': set(), 'npc_formids': set(), 'fragment_stages': {},
-        'gate_scripts': set(),
+        'gate_scripts': set(), 'radio_scripts': set(),
         'mgef_shaders': {}, 'spell_effects': {},
         'global_types': {}, 'global_values': {},
         'pack_type': {}, 'once_per_day_packs': set(), 'holding_packs': set(), 'actor_packages': {},
@@ -265,9 +265,16 @@ def _scan_door(rec: dict, _formid: str, _edid: str, out: dict) -> None:
         out['gate_scripts'].add(rec['SCRI'].upper())
 
 
+def _scan_activator(rec: dict, _formid: str, _edid: str, out: dict) -> None:
+    """The script of an activator that is a Fallout radio (RNAM)."""
+    if rec.get('RNAM.RadioStation') and rec.get('SCRI'):
+        out['radio_scripts'].add(rec['SCRI'].upper())
+
+
 #: Signature -> the indexer for the fields only that record type carries.
 _SIG_SCANNERS = {'SCPT': _scan_scpt, 'CELL': _scan_cell, 'NPC_': _scan_actor,
-                 'CREA': _scan_actor, 'PACK': scan_pack, 'QUST': _scan_qust, 'DOOR': _scan_door}
+                 'CREA': _scan_actor, 'PACK': scan_pack, 'QUST': _scan_qust, 'DOOR': _scan_door,
+                 'ACTI': _scan_activator}
 
 
 #: The fields of a record that hold a FormID, beside its own and every `AIPackage[n]`.
@@ -435,6 +442,8 @@ class CrossRefGraph:
         self.fragment_stages: dict[str, set] = {}
         #: FormIDs of scripts attached to a DOOR flagged Oblivion Gate.
         self.gate_scripts: set[str] = set()
+        #: The scripts of activators that are Fallout radios.
+        self.radio_scripts: set[str] = set()
         self.npc_formids: set[str] = set()
 
     def _init_scripts(self):
@@ -569,6 +578,7 @@ class CrossRefGraph:
         self.repeat_stage_quests.update(out['repeat_stage_quests'])
         self.fragment_stages.update(out['fragment_stages'])
         self.gate_scripts.update(out['gate_scripts'])
+        self.radio_scripts.update(out['radio_scripts'])
         self.npc_formids.update(out['npc_formids'])
         self.mgef_shaders.update(out['mgef_shaders'])
         self.spell_effects.update(out['spell_effects'])
