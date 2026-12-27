@@ -690,9 +690,11 @@ constexpr float kStayedPut = 64.0f;
 constexpr float kInsideIt = 40.0f;
 std::string g_onto;
 
-// Whether the player can talk to `npc` (`id`) from where it stands: in reach and not inside it.
+// Whether the player can talk to `npc` (`id`) from where it stands: in reach and not inside it. Only a person can be
+// stood inside: the engine seats a player moved to a chair in it, 0 away (tg04_hlidara_alessia).
 bool CanTalkFrom(void* npc, void* player, const std::string& id) {
-    return InTalkReach(npc, player) && (Apart(player, npc) >= kInsideIt || g_onto == id);
+    const bool person = At<std::uint8_t>(npc, kFormType) == kFormTypeActor;
+    return InTalkReach(npc, player) && (!person || Apart(player, npc) >= kInsideIt || g_onto == id);
 }
 
 // How far `npc`, last found at g_frontAt, has moved to `at`.

@@ -1087,6 +1087,16 @@ house behind; with the console's pitch from the player's feet to his, it hit him
 turns the player both ways on the bridge call before the cast. Only an actor is aimed at: a shooting target's
 origin says nothing about its height, and those casts (`fallout3_main`, cg02) stay as the case faces them.
 
+### <a id="approach-a-chair"></a>Approaching a chair
+
+**Code:** `CanTalkFrom` in `tes_runtime/legacy/test_game.cpp`, `save_to_load` in `tools/live/test_instance.py`
+
+The engine seats a player moved to a chair in it, 0 units away. `approach` waits until the player is in talking reach
+and at least 40 from the target, so as not to stand inside an NPC, and so never ended at a chair
+(`tg04_hlidara_alessia`). The distance rule applies to actors only.
+
+`--from` a folder's first case starts a new game, so `proof run` and `repeat_case` work on it.
+
 ### <a id="stepping-out-of-the-line-of-fire"></a>Stepping out of the line of fire
 
 **Code:** `tes4_cases.step_aside`
