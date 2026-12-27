@@ -12,6 +12,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+from script_convert.context_setup import build_xref
 from script_convert.cross_ref import CrossRefGraph, _index_remaps, _rekey
 
 
@@ -247,3 +248,11 @@ def test_rekey_keeps_the_text_after_an_id_and_non_ids():
     assert _rekey('00000000', remap) == '00000000'
     assert _rekey('', remap) == '' and _rekey('none', remap) == 'none'
     assert _rekey('05000001', remap) == ''
+
+def test_a_plugin_without_scripts_still_indexes_its_masters_variables(tmp_path):
+    """Issue 105: a restated quest whose script stays the master's is checked against that script."""
+    _export(tmp_path, 'Oblivion.esm', [], {
+        'SCPT': _record('SCPT', '00022E93', 'GuildScript', SCTX=r'ScriptName GuildScript\r\nshort talk')})
+    plugin = _export(tmp_path, 'City.esp', ['Oblivion.esm'], {
+        'QUST': _record('QUST', '00022E92', 'Guild', SCRI='00022E93')})
+    assert build_xref(str(plugin)).script_all_vars == {'guildscript': {'talk': 'Int'}}

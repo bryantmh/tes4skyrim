@@ -1226,10 +1226,15 @@ class CrossRefGraph:
                     self.ref_as_base_form.add(dest)
                     changed = True
 
-    def build_script_indexes(self, scpt_path: str) -> None:
-        """Every index read off script SOURCE; the one entry both graph builders call."""
+    def build_script_indexes(self, export_dir: str) -> None:
+        """Every index read off script SOURCE, the masters' too; the one entry both graph builders call.
+
+        A plugin with no scripts of its own needs them as much: its quests write its masters' variables.
+        See: docs/commentary/script_convert.md#plugin-without-scripts
+        """
+        scpt_path = os.path.join(export_dir, 'SCPT.txt')
         self.build_ref_as_int_map(scpt_path)
-        texts = _script_texts(os.path.dirname(scpt_path))
+        texts = _script_texts(export_dir)
         self.index_remote_writes(texts)
         own = _own_script_edids(scpt_path)
         self.own_scripts = {papyrus_script_name(edid).lower() for edid in own}

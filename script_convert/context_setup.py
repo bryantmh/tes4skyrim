@@ -135,12 +135,10 @@ def build_xref(export_dir: str) -> CrossRefGraph:
     print(f'    {len(xref.formid_to_edid)} FormID->EditorID mappings')
     print(f'    {len(xref.script_formid_to_edid)} scripts, '
           f'{len(xref.quest_edids)} quests')
-    scpt_path = os.path.join(export_dir, 'SCPT.txt')
-    if os.path.exists(scpt_path):
-        xref.build_script_indexes(scpt_path)
-        if xref.ref_as_int:
-            print(f'    {len(xref.ref_as_int)} ref variables detected as '
-                  f'integer-only (cross-script)')
+    xref.build_script_indexes(export_dir)
+    if xref.ref_as_int:
+        print(f'    {len(xref.ref_as_int)} ref variables detected as '
+              f'integer-only (cross-script)')
     return xref
 
 

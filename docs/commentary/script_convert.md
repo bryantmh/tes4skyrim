@@ -5667,6 +5667,15 @@ prefixed name, so it is case-sensitive:
 wrong hash and never matches. `script_formid_to_edid` carries the authored
 spelling and is the right source.
 
+### <a id="plugin-without-scripts"></a>A plugin with no scripts of its own still needs its masters' script indexes
+
+**Code:** `CrossRefGraph.build_script_indexes`, called by `context_setup.build_xref` and the importer's graph.
+
+Both callers built the script indexes only when the plugin's own export held `SCPT.txt`. A plugin that restates a
+master's quest and leaves the script to the master then had no variable declarations to check against, so
+`set MGExpulsion01.UOPEatMyDust to 0` (a variable only the Unofficial Patch's script has) was written as code and
+failed to compile (issue #105, Open Imperial City). The scan already read every master; only the gate stopped it.
+
 ### A cross-script READ was never checked for danglingness
 <a id="dangling-cross-script-read"></a>
 
