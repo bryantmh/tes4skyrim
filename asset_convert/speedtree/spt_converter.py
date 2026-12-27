@@ -141,6 +141,9 @@ def tex_index(tex_root: Path) -> dict:
 # NIF building
 # ---------------------------------------------------------------------------
 
+#: The most vertices or triangles one shape holds: both counts are 16-bit.
+_SHAPE_LIMIT = 0xFFFF
+
 def _fill_shape_data(tsd, verts, norms, uvs, colors, tris):
     tsd.has_vertices = True
     tsd.has_normals = True
@@ -214,6 +217,33 @@ def _make_shader(tex0: str, tex1: str, leaves: bool):
         f2.slsf_2_double_sided = 1
         f2.slsf_2_tree_anim = 1
     return sh
+
+
+def split_shape(tris, limit: int = _SHAPE_LIMIT) -> list:
+    """`tris` as [(vertex indices kept, triangles over them)], each within the format's 16-bit counts.
+
+    See: docs/commentary/asset_convert_speedtree.md#shape-limit
+    """
+    tris = np.asarray(tris, dtype=np.int64).reshape(-1, 3)
+    pieces, start = [], 0
+    while start < len(tris):
+        part = tris[start:start + limit]
+        first_use = np.unique(part, return_index=True)[1]
+        if len(first_use) > limit:
+            part = part[:np.sort(first_use)[limit] // 3]
+        used, inverse = np.unique(part, return_inverse=True)
+        pieces.append((used, inverse.reshape(-1, 3)))
+        start += len(part)
+    return pieces
+
+
+def make_shapes(name: bytes, verts, norms, uvs, colors, tris, *textures, leaves: bool = False) -> list:
+    """The geometry as one shape, or as several when it is over the format's limit."""
+    if max(len(verts), len(tris)) <= _SHAPE_LIMIT:
+        return [make_shape(name, verts, norms, uvs, colors, tris, *textures, leaves=leaves)]
+    parts = [np.asarray(part) for part in (verts, norms, uvs, colors)]
+    return [make_shape(name + b'_%d' % i, *(part[used] for part in parts), faces, *textures, leaves=leaves)
+            for i, (used, faces) in enumerate(split_shape(tris))]
 
 
 def make_shape(name: bytes, verts, norms, uvs, colors, tris,
@@ -308,10 +338,10 @@ def build_tree_nif(geo: TreeGeometry, name: str,
         root.collision_object = co
         _add_static_bsx(root)
 
-    shapes = [make_shape((name + ':Bark').encode(),
+    shapes = make_shapes((name + ':Bark').encode(),
                           geo.bark_verts, geo.bark_normals, geo.bark_uvs,
                           geo.bark_colors, geo.bark_tris,
-                          bark_tex, bark_norm)]
+                          bark_tex, bark_norm)
     for gi, g in enumerate(geo.leaf_groups):
         if g['texture'] == COMPOSITE:
             tex = leaf_tex
@@ -325,7 +355,7 @@ def build_tree_nif(geo: TreeGeometry, name: str,
             tex = _leaf_tex_path(stem, tex_idx) if stem is not None else leaf_tex
         if not tex:
             continue
-        shapes.append(make_shape(
+        shapes.extend(make_shapes(
             (name + f':Leaves{gi}').encode(),
             g['verts'], g['normals'], g['uvs'], g['colors'], g['tris'],
             tex, '', leaves=True))

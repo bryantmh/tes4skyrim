@@ -11,7 +11,7 @@ import pytest
 
 from asset_convert.nif.nifcore import NifFormat
 from asset_convert.sources import source_files
-from asset_convert.speedtree import spt_geometry, spt_solid
+from asset_convert.speedtree import spt_converter, spt_geometry, spt_solid
 from asset_convert.speedtree.spt_converter import convert_one, load_tree_manifest, tex_index
 from asset_convert.speedtree.spt_native import SPLINES, EngineTree, generate
 from asset_convert.speedtree.spt_parser import BezierSpline, LeafMap, LevelParams, SptParseError, SptTree, parse_spt
@@ -322,3 +322,14 @@ def test_an_unseeded_record_converts_with_the_spt_seed(tmp_path):
     (tmp_path / 'TREE.txt').write_text(rec % ('Bare', '') + rec % ('Zero', 'Seed[0]=0\n')
                                        + rec % ('Set', 'Seed[0]=77\n'), encoding='utf-8')
     assert load_tree_manifest(tmp_path)['tree'] == [('Bare', '', None), ('Zero', '', None), ('Set', '', 77)]
+
+
+@pytest.mark.parametrize('count, tris', [(79296, np.arange(79296).reshape(-1, 3)),
+                                         (100, np.arange(210000).reshape(-1, 3) % 100)])
+def test_a_shape_over_the_16_bit_limit_is_cut_and_loses_nothing(count, tris):
+    """TamRes' valenwoodtree01 failed at 79,296: too many corners, or too many triangles, make two whole shapes."""
+    verts = np.random.default_rng(1).random((count, 3))
+    shapes = spt_converter.make_shapes(b'T', verts, verts, verts[:, :2], np.ones((count, 4)), tris, 'a.dds')
+    assert len(shapes) == 2 and all(max(s.data.num_vertices, s.data.num_triangles) <= 0xFFFF for s in shapes)
+    pieces = spt_converter.split_shape(tris)
+    assert np.array_equal(np.concatenate([used[faces] for used, faces in pieces]), tris)

@@ -182,6 +182,10 @@ structure is vanilla's (`florasnowberry01.nif`, `wrtempletree01.nif`): a `BSLeaf
 solid, `BSXFlags` 130; one bark shape; leaf shapes with alpha flags 0x92EC, threshold 128, tree animation, two sides and
 vertex alpha as wind weight. SpeedTree units times 10 are game units, as in ck-cmd's `SetTreeSize(fSize * 10)`.
 
+<a id="shape-limit"></a>**A shape holds 65,535 vertices and as many triangles**: both counts are 16-bit. TamRes' `valenwoodtree01.spt` has a
+shape of 79,296, and the whole tree failed with `value out of range (79296)` (reported 2026-12-16). `make_shapes` cuts such
+geometry along its triangle list into several shapes with the same look; a tree within the limit is written as before.
+
 ## <a id="master-shipped-spt"></a>Master-shipped .spt files
 
 **Code:** `_borrow_master_spts` in `asset_convert/speedtree/spt_converter.py`
