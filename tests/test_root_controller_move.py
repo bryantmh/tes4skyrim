@@ -6,7 +6,7 @@ import pytest
 
 from asset_convert.nif import grass_profile, nif_converter
 from asset_convert.nif.nif_passes import ROOT_MOVER_SUFFIX, move_root_controller
-from pyffi.formats.nif import NifFormat
+from asset_convert.nif.nifcore import NifFormat
 
 #: NiTimeController.flags of the cases below: Active + clamp, clamp alone, and the manager bit.
 ACTIVE, INACTIVE, MANAGED = 0x0C, 0x04, 0x20
