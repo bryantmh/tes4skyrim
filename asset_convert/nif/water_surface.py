@@ -23,13 +23,13 @@ WATER_MATERIAL, WATER_LAYER, BOX_RADIUS = 1024582599, 11, 0.1
 #: Collision object flags of a phantom that reports what enters it.
 PHANTOM_FLAGS = 129
 STATIC_MESH = 0x4000
-#: BSWaterShaderProperty water_direction: along the mesh's V coordinate, or still.
-FLOWING, STILL = 1, 0
+#: BSWaterShaderProperty water_direction: along the mesh's V coordinate with its depth in the vertices' alpha, or still.
+FLOWING, STILL = 3, 0
 
 
 @dataclass
 class Surface:
-    """A water surface: vertex arrays (n x 3 points, n x 2 UVs, n opacities), triangles facing up, and the water's
+    """A water surface: vertex arrays (n x 3 points, n x 2 UVs, n opacities, flowing water's depth), triangles facing up, and the water's
     volume as (center x, y, top z, half width, half length, depth) boxes."""
     points: np.ndarray
     uvs: np.ndarray

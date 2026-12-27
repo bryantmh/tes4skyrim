@@ -11,14 +11,16 @@ import numpy as np
 from scipy import ndimage
 
 from asset_convert.nif.water_surface import Surface, water_nif
-from asset_convert.nif.waterfall import grid_quads, waterfall_nif
+from asset_convert.nif.waterfall import grid_quads, waterfall_nif, whitewater_nif
 
 from .record_types.common import escape_value
-from .redguard_falls import Effect, Fall, Rows, facing, fall_effects, falling_rows, foam_ribbon, model_fall
+from .redguard_falls import Fall, Rows, fall_effects, falling_rows, foam_ribbon, model_fall
+from .redguard_foam import Rock, stream_foam
 from .redguard_formats import WLD_CELL
 from .redguard_ground import WATER_KEY
 from .redguard_scene import HALF, to_skyrim_dir, to_skyrim_point, transform
-from .redguard_streams import ACROSS, ALONG, BED, LIFT, falling_uvs, finer_land
+from .redguard_springs import spring
+from .redguard_streams import ACROSS, ALONG, BED, DEEP, LIFT, falling_uvs, finer_land
 
 #: Model pictures (bank, image) of falling water, and of standing water.
 FALLING = frozenset(((3, 0), (3, 1)))
@@ -30,14 +32,10 @@ BASIN = 32.0
 #: Skyrim's CreekWaterFlow and DefaultIntWaterWaistHeightStill, and the sound its tundra streams make.
 RUNNING_WATER, STILL_WATER, STREAM_SOUND = '00015429', '000CC7B4', '0003D0A7'
 CELL_UNITS = 4096
-#: FXRapids: its width, the least slope that breaks into them, and how far apart they lie.
-RAPIDS, RAPIDS_WIDTH, RAPIDS_SLOPE, RAPIDS_APART = '0001B37D', 448.0, 0.1, 380.0
 #: Water this level is one surface to the game however many pieces it comes in; a slope in pieces shows its joints.
 LEVEL = 2.0
 #: A stream's fall this near a waterfall model is the one the model draws.
 SAME_FALL = 1024.0
-#: Rapids this near a fall's edge would lie in its foam.
-NEAR_FALL = 400.0
 
 
 # ----------------------------------------------------------------------------
@@ -120,15 +118,14 @@ def lay_bed(shares: np.ndarray, grassy, under: np.ndarray) -> None:
 # Placing
 # ----------------------------------------------------------------------------
 
-def rapids(reach) -> list:
-    """White water down the steeper squares of a reach, but for its falls' own."""
-    out, lips = [], [point for fall, _ in reach.falls for point in fall.edge]
-    for _, _, node in reach.squares:
-        point, slope = reach.points[node], reach.slope[node]
-        falling = any(math.dist(point[:2], lip[:2]) < NEAR_FALL for lip in lips)
-        if slope >= RAPIDS_SLOPE and not falling and all(math.dist(point, e.point) >= RAPIDS_APART for e in out):
-            angles = (-math.atan(slope) % math.tau, 0.0, facing(reach.flow[node]))
-            out.append(Effect(RAPIDS, tuple(point.tolist()), angles, WLD_CELL / RAPIDS_WIDTH))
+def stream_rocks(library, scene: str, placed: list) -> list:
+    """The Rocks among `placed` things: those with FOAM painted round their foot."""
+    out = []
+    for item in placed:
+        model = item.model and library.model(scene, item.model.split('.')[0])
+        if model and _rooted(model) is not model:
+            foot = np.array([model.vertices[v] for face in model.faces if _picture(face) not in FOAM for v in face.vertices])
+            out.append(Rock(np.array(to_skyrim_point(item.position)[:2]), float(np.ptp(foot[:, [0, 2]], axis=0).mean() / 2)))
     return out
 
 
@@ -147,8 +144,8 @@ def _pieces(reach, nodes: np.ndarray) -> np.ndarray:
 
 def _run_over(surface: Surface, rows: Rows, uvs: np.ndarray, middle: np.ndarray) -> None:
     """Run a pool's `surface`, whose points are about `middle`, on down the `rows` of its fall."""
-    alpha = np.ones(rows.across.shape)
-    alpha[1:, [0, -1]] = rows.met[1:]
+    alpha = np.full(rows.across.shape, DEEP)
+    alpha[1:, [0, -1]] *= rows.met[1:]
     quads = grid_quads(*rows.across.shape) + len(surface.points)
     surface.points = np.vstack([surface.points, rows.points.reshape(-1, 3) - middle])
     surface.uvs, surface.alpha = np.vstack([surface.uvs, uvs.reshape(-1, 2)]), np.r_[surface.alpha, alpha.ravel()]
@@ -179,10 +176,11 @@ class WaterExport:
         for key, polygons in pools:
             self._pool(key, polygons, falls)
         reaches = self.streams.reaches(self.site.land)
+        rocks = stream_rocks(self.run.library, self.scene, [*data.statics, *data.objects])
         for reach in reaches:
             self._stream(reach)
-            z, x, _ = reach.squares[0]
-            self._effects(f'rapids:{x}:{z}', rapids(reach))
+            self._whiten(reach, rocks)
+            self._spring(reach)
         falls += [(f, rows) for reach in reaches for f, rows in reach.falls
                   if all(math.dist(f.lip[:2], m.lip[:2]) > SAME_FALL for m, _ in falls)]
         for i, (fall, rows) in enumerate(falls):
@@ -194,6 +192,33 @@ class WaterExport:
         ribbon.points = ribbon.points - fall.lip
         self._place(f'{key}:foam', self._activator(key, waterfall_nif(ribbon), []), tuple(fall.lip.tolist()))
         self._effects(key, fall_effects(fall, rows))
+
+    def _whiten(self, reach, rocks: list) -> None:
+        """A reach's white water, an activator an exterior cell."""
+        foam = stream_foam(reach, rocks)
+        if foam is None:
+            return
+        cells = np.floor(foam.points[foam.quads[:, 0], :2] / CELL_UNITS).astype(int)
+        z, x, _ = reach.squares[0]
+        for cell in np.unique(cells, axis=0):
+            used, quads = np.unique(foam.quads[(cells == cell).all(1)], return_inverse=True)
+            points = foam.points[used]
+            at = (points.min(0) + points.max(0)) / 2
+            key = 'foam:{}:{}:{}:{}'.format(x, z, *cell)
+            nif = whitewater_nif(points - at, foam.uvs[used] * (ACROSS, ALONG), foam.white[used], quads.reshape(-1, 4))
+            self._place(key, self._activator(key, nif, []), tuple(at.tolist()))
+
+    def _spring(self, reach) -> None:
+        """The rocks a reach's spring runs out of, and its water."""
+        if not reach.spring:
+            return
+        rocks, fall = spring(reach, self.ground)
+        z, x = reach.spring
+        palette = self.run.library.scene_palette(self.scene)
+        for i, rock in enumerate(rocks):
+            self._place(f'spring:{x}:{z}:rock:{i}', self.run.static_for(self.scene, palette, rock.model), rock.point,
+                        rock.angles, rock.scale)
+        self._fall(f'spring:{x}:{z}', fall, falling_rows(fall, self.ground))
 
     def _activator(self, key: str, nif: bytes, lines: list) -> str:
         """The form id of an activator with the mesh `nif` and `lines`."""
@@ -238,7 +263,7 @@ class WaterExport:
         across = np.array([-heading[1], heading[0]])
         uvs = np.stack([points[:, :2] @ across / ACROSS, points[:, :2] @ heading / ALONG], 1)
         half = np.ptp(points, axis=0) / 2
-        surface = Surface(local, uvs, np.ones(len(local)), np.array(triangles),
+        surface = Surface(local, uvs, np.full(len(local), DEEP), np.array(triangles),
                           [(0.0, 0.0, 0.0, half[0], half[1], BASIN)], fall is not None)
         for each, rows in falls:
             if each is fall:

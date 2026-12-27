@@ -436,20 +436,37 @@ moving-water faces, a pool a flat face of one. In a terrain scene each becomes S
 - **Reaches.** Joined stream squares are a reach; a square dropping 200 or more parts two (on ISLAND the one under the
   mill's fall). The surface is Redguard's ground smoothed along the reach plus 8, since the stream's rocks (`WATROCK1`)
   have their feet 2 over that ground. The bed is cut 52 under it and the banks' steps are rounded.
-- **Which way it flows.** Water is taken to rise evenly over a reach and to leave at the sea, over a brink, or at the
-  foot of a fall with no lower water beside it. The squares level with a brink feed it and are parted from the rest, so
-  nothing climbs. ISLAND's moat (440) divides at its northwest and leaves east to the sea and west to the mill's pool;
-  the hill stream starts at the mill (800) and runs to the northwest coast.
-- **How it moves.** The mesh carries `BSWaterShaderProperty` with `water_direction` 1, as Skyrim's tundra streams do,
+- **Which way it flows** (2026-12-27). A reach has one source and its outlets: the sea, a brink, or the foot of a fall
+  below its highest water. The water rises at the source and each outlet takes its width's share, so it parts only at the
+  source and round an island. The source is the fall that lands on the reach's highest water (N'Gasta's lower pool);
+  else the blind end of a channel at that level; else the highest square farthest from the outlets.
+  - ISLAND's moat (440) comes in from the blind channel under the palace, runs both ways round and leaves east to the
+    sea and west, down the canal, to the mill's pool. That pool drains through the tunnel Redguard's own mill model has
+    under it, behind the fall (x 2434 to 2690).
+  - The hill stream (800) has no blind end and runs both to the mill's fall and to the northwest coast: it gets a spring.
+  - Until then water rose evenly everywhere, so channels parted in open water (the moat's northwest corner, the crest at
+    the mill) and N'Gasta's lower pool ran back to the fall that fed it.
+- <a id="springs"></a>**Springs** (`redguard_springs.py`). Where a reach parts at a source that is no blind end, water runs out between six of
+  Redguard's own rocks on the higher bank and falls 92 into the stream. An addition, in the base game too (the user's
+  choice). Only the hill stream has one, just west of the mill.
+- **How it moves.** The mesh carries `BSWaterShaderProperty` with `water_direction` 3, as Whiterun's streams do,
   and an activator with their water type (CreekWaterFlow): the waves run along the mesh's V. V follows the flow and U
   crosses it, both fitted to the flow field, and V stretches up to 2.2 times on a slope, which runs faster.
 - **Never mirrored.** U always lies a quarter turn left of V, the handedness of every water mesh of Skyrim's measured
-  (7). So a reach is parted into the basins its outlets drain, each with
-  nodes and texture of its own, meeting where the water divides.
+  (7). So at a spring the reach is parted into the basins its outlets drain, each with nodes and texture of its own. Round
+  an island one texture is fitted all the way, and the arms' difference in length spreads over the ring (measured on
+  ISLAND: 6 of 4,894 quads mirrored, the median stretched 1.03 by 0.79).
+- <a id="stream-depth"></a>**Depth is in the vertices.** Bit 2 of `water_direction` is VERTEX_ALPHA_DEPTH: the shader takes the water's depth from
+  the vertex alpha, 0 at the banks to 0.35 (`DEEP`; Skyrim's sloping streams use 0.05 to 0.4). Without it depth is
+  measured from a level plane at the mesh's origin, and the hill stream, 620 lower at its foot, was black there.
+- <a id="white-water"></a>**White water** (`redguard_foam.py`). A mesh of 16-unit cells lies on the stream, its vertex alpha the foam: a pile-up
+  and a trailing wake at each stream rock, riffles from a slope of 0.04 on, a line along the banks. It scrolls with the
+  stream's own texture coordinates, so it runs the way the water does. Both layers are FXWhiteWater01 through
+  GradWhiteWater, as in Skyrim's creeks: that ramp breaks the texture into threads as the alpha falls. FXWhiteWater02
+  through it is a gray film with dark holes. FXRapids, placed there before, showed the cut edges of its planes.
 - **Pieces.** Level water is an activator an exterior cell; a run of sloping squares is one mesh. In pieces its joints
-  showed as a change of brightness straight across the canal. The game measures the depth it tints water by from the
-  mesh's origin height (`BSWaterShaderProperty`'s plane, +0xA0), so each mesh's origin is at its highest water. With
-  the canal's at its middle (324) its upper end (448) counted as no depth: a clear slab with a hard edge at the moat.
+  showed as a change of brightness straight across the canal. Each mesh's origin is at its highest water
+  (`BSWaterShaderProperty`'s plane, +0xA0, which a pool's depth is measured from).
 - **Measuring the flow.** Judge it from the player's own eyes on the bank. With the camera freed while the player swims,
   the engine's camera-under-water state (1.6.1170 RVA 0x338CA68) goes stale, and level water was seen drifting north
   whatever its channel, or as flat blue; from the bank all 12 readings over 6 loads ran downstream.
@@ -468,8 +485,8 @@ moving-water faces, a pool a flat face of one. In a terrain scene each becomes S
   The surface ends in a straight line at a brink, at one level, both ways into the banks: the cells nearer the drop than
   the stream are left out. A stream two squares wide often has the drop ahead of one alone (the moat, N'Gasta's isle): the
   dry square ahead of the other is taken into the fall.
-  Splashes overlap along the landing, with mist over a drop of 150 or more. The scripted sheet's object becomes a marker,
-  which keeps its sound. Slopes of 0.1 or more carry FXRapids. The sea square past a lip, and the first vertex ahead of
+  Splashes (FXLargeSplashChurn, the one with no sheet of rapids) overlap along the landing, with mist over a drop of 150 or more. The scripted sheet's object becomes a marker,
+  which keeps its sound. The sea square past a lip, and the first vertex ahead of
   every point of the edge that shows, is cut 160 under the sea: Redguard's painted sea sloped up to the lip, and the
   moat's fall landed on 240 units of gravel. Inland, the water below a fall runs in under all its steep squares up to a
   cliff at the lip: on N'Gasta's isle the painted water drops over two (680 to 40), and a fall down the first alone ended
@@ -1242,7 +1259,12 @@ colors but take Skyrim's effects. Every other scene keeps the plain conversion a
 - **Flames:** Redguard draws every fire as an MPSF sprite (352/0 torch and lamp, 352/1 candle, 494/0 the tavern
   hearth, 72/0 a pyre). A sprite is half a unit per pixel and centered on its position: the island torch's 89-pixel
   flame then starts at the torch's tip, and a candle's 26 pixels on its wick. The hearth's is a unit per pixel,
-  which stands its foot in the logs. Each becomes a Skyrim fire effect.
+  which stands its foot in the logs. Each becomes Skyrim's flame alone: `effects\flame.nif` is FXfireWithEmbers01_lite
+  without its bed of coals (`bare_flame`), as Redguard's fires stand on wood, coals and bowls of their own. Until
+  2026-12-27 the whole effect was placed, and a black disc of coals lay over every torch and brazier.
+  The lite flame is thin, so the hearth (494/0) burns with three along its logs, as wide as its 95-pixel sprite.
+  The harbor's great bowl (72/0) burns with four flames over its whole coal bed: its sprite, 61 units tall in a bowl 380
+  wide, was far too small (the user).
   A candle (CANDTOP1) with no sprite burns when a light stands within 64 units.
 - **A candle's flame is a node of its own mesh.** `write_lit_candles` writes `candtop1_lit.nif` beside each `candtop1.nif`
   (Redguard's and the overhaul's): the same mesh with `AddOnNode49`, where Skyrim burns `MPSCandleFlame01`, on its wick.

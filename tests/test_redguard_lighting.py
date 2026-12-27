@@ -6,7 +6,7 @@ from tes4_export.redguard_lighting import CANDLE, HEARTH, INDOORS, flame_points,
 from asset_convert.nif.nifcore import NifFormat
 from asset_convert.nif.render_shapes import nif_bytes
 from asset_convert.nif.sse_nif import read_nif
-from tes4_export.redguard_lighting import CANDLE_TOP, FLAME_ADDON, HAS_ADDON, with_flame
+from tes4_export.redguard_lighting import CANDLE_TOP, FLAME_ADDON, HAS_ADDON, bare_flame, with_flame
 from tes4_export.redguard_weather import PARTS, WEATHERS, look_lines
 from tes5_import.record_types.weather_template import recolor
 
@@ -52,6 +52,18 @@ def test_candle_by_a_flame_sprite_burns_once():
     """A sprite on a candle's wick lights it, and its flame is the mesh's alone."""
     candle = _thing('CANDTOP1.', (2189, -72, 2334))
     assert flame_points(_scene(flats=[((2189, -88, 2334), *CANDLE)], objects=[candle])) == [(CANDLE, (2189, -81.0, 2334))]
+
+
+def test_a_flame_leaves_skyrims_coals_behind():
+    """Only the coal bed goes from Skyrim's fire; its flames stay."""
+    root = NifFormat.BSFadeNode()
+    flames, coals = NifFormat.NiNode(), NifFormat.NiNode()
+    flames.name, coals.name = b'OrderedRenderingNode', b'L2_CoalsBase03'
+    root.set_children([flames, coals])
+    data = NifFormat.Data(version=0x14020007, user_version=12, user_version_2=83)
+    data.roots = [root]
+    left = read_nif(bare_flame(nif_bytes(data))).roots[0].children
+    assert [child.name for child in left] == [b'OrderedRenderingNode']
 
 
 def test_with_flame_adds_only_the_flame_node():

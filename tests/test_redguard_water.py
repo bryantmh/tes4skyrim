@@ -9,11 +9,13 @@ from asset_convert.nif.nifcore import NifFormat
 from asset_convert.nif.water_surface import Surface, water_nif
 from asset_convert.nif.waterfall import waterfall_nif
 from tes4_export.redguard_falls import CHURN, CHURN_WIDTH, fall_effects, falling_rows, foam_ribbon, ground_at, model_fall
+from tes4_export.redguard_foam import Rock, stream_foam
 from tes4_export.redguard_formats import HEIGHT_TABLE, WLD_SIZE
 from tes4_export.redguard_ground import WATER_KEY, whole_shares
 from tes4_export.redguard_model import Face, Model
 from tes4_export.redguard_shore import SEA_FLOOR, sea_share, shape_shore, vertex_heights
-from tes4_export.redguard_streams import Streams, finer_land, ground_grid
+from tes4_export.redguard_springs import LIP, spring
+from tes4_export.redguard_streams import DEEP, Streams, finer_land, ground_grid
 from tes4_export.redguard_water import BASIN, WaterExport, dry_model, lay_bed
 
 ROCK, WATER = 4, 0
@@ -44,6 +46,58 @@ def test_a_stream_runs_downhill_along_its_texture():
     assert (reach.flow[middle, 0] < -0.95).all()
     assert (np.diff(reach.uvs[middle, 1]) < 0).all()
     assert (np.diff(reach.points[middle, 2]) > -0.5).all()
+
+
+def _crest():
+    """A stream level at 400 that falls to the sea at its east end and runs down to it in the west."""
+    levels = {**{(50, x): 400 for x in range(66, 71)}, **{(50, x): 400 - 40 * (66 - x) for x in range(57, 66)}}
+    return Streams(_world({(50, 71): 0, (50, 72): 0, (50, 56): 0, (50, 55): 0, **levels}))
+
+
+def test_water_parts_only_at_a_spring():
+    """On a crest between two outlets every square runs away from the spring, whose rocks and water stand beside it."""
+    streams = _crest()
+    land = streams.cut_bed(np.full((513, 513), 1000.0))
+    reach, = streams.reaches(land)
+    at = reach.spring[1]
+    ways = {x: reach.flow[node, 0] for _, x, node in reach.squares if x != at}
+    assert all(way > 0.9 if x > at else way < -0.9 for x, way in ways.items())
+    rocks, fall = spring(reach, finer_land(land[::-1]))
+    assert len(rocks) > 3 and np.isclose(fall.lip[2] - fall.foot, LIP)
+
+
+def test_a_blind_channel_is_the_source():
+    """Water comes in at the blind end of a channel and needs no spring, whichever ways it then parts."""
+    level = {**{(50, x): 400 for x in range(56, 71)}, **{(z, 63): 400 for z in range(45, 50)}}
+    streams = Streams(_world({(50, 71): 0, (50, 72): 0, (50, 55): 0, (50, 54): 0, **level}))
+    reach, = streams.reaches(streams.cut_bed(np.full((513, 513), 1000.0)))
+    assert reach.spring is None
+    assert all(reach.flow[node, 1] < -0.9 for z, x, node in reach.squares if z < 49)
+
+
+def test_a_streams_depth_is_in_its_alpha():
+    """The shader takes depth from the vertices: none at the banks and never over Skyrim's own deepest."""
+    streams = _stream()
+    reach, = streams.reaches(streams.cut_bed(np.full((513, 513), 1000.0)))
+    middle = [node for _, x, node in reach.squares if 62 <= x <= 77]
+    assert np.allclose(reach.alpha[middle], DEEP, atol=0.02) and reach.alpha.min() == 0
+
+
+def test_a_rock_leaves_a_wake_downstream():
+    """The water is white round a rock and behind it, and not as far before it; the foam ends at nothing on every side."""
+    streams = _stream()
+    reach, = streams.reaches(streams.cut_bed(np.full((513, 513), 1000.0)))
+    node = next(node for _, x, node in reach.squares if x == 70)
+    x, y = reach.points[node, :2]
+    foam = stream_foam(reach, [Rock(np.array([x, y]), 40.0)])
+
+    def white(dx):
+        """The whitest foam near a point `dx` east of the rock."""
+        return foam.white[np.abs(foam.points[:, :2] - (x + dx, y)).max(1) < 20].max(initial=0)
+    assert white(-90) > 0.2 and white(-90) > 5 * white(110)
+    sides = np.sort(np.concatenate([foam.quads[:, [k, (k + 1) % 4]] for k in range(4)]), 1)
+    pairs, count = np.unique(sides, axis=0, return_counts=True)
+    assert foam.white[pairs[count == 1]].max() < 0.1
 
 
 def test_the_texture_is_never_mirrored():
@@ -125,6 +179,7 @@ def test_a_waterfalls_foam_comes_and_goes():
     fall = model_fall([np.array([(0, 0, 100), (0, 128, 100), (90, 128, 0), (90, 0, 0.0)])])
     ground = np.full((1025, 1025), -50.0)
     ribbon = foam_ribbon(fall, falling_rows(fall, ground), ground)
+    assert ribbon.foam[:, [0, -1]].max() == 0
     assert ribbon.foam[[0, -1]].max() == 0 and 6 <= ribbon.foam[:, 2].argmax() <= 13
     assert (np.diff(ribbon.along, axis=0) > 0).all()
     data = NifFormat.Data()

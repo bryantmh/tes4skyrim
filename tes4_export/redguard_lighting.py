@@ -11,16 +11,20 @@ from pathlib import Path
 from asset_convert.nif.render_shapes import nif_bytes
 from asset_convert.nif.sse_nif import NifFormat, read_nif
 from asset_convert.sources import output_files
+from asset_convert.sources.skyrim_assets import get_asset_bytes
 
+from .record_types.common import escape_value
 from .redguard_world import ref_lines
 
 #: Scenes lit this way; every other scene keeps the plain signed-light conversion.
 RELIT = frozenset(('TAVERN', 'ISLAND'))
-#: MPSF (bank, image) of a flame sprite: (Skyrim.esm effect, its scale, the sprite's height in units).
+#: Skyrim's FXfireWithEmbers01_lite, whose flame and glow are used, and its bed of coals, which is not.
+FIRE_MESH, FIRE_COALS = 'meshes/effects/fxfirewithembers01_lite.nif', b'Coals'
+#: MPSF (bank, image) of a flame sprite: (the sprite's height in units, its flames' (x, y, z from its foot, scale)).
 FLAMES = (
-    ((352, 0), ('000CD823', 0.43, 44.5)),
-    ((494, 0), ('00033DA4', 0.9, 96.0)),
-    ((72, 0), ('00033DA4', 0.46, 61.5)),
+    ((352, 0), (44.5, ((0.0, 0.0, -4.0, 0.43),))),
+    ((494, 0), (96.0, ((0.0, 0.0, 2.0, 1.3), (34.0, 0.0, 0.0, 1.0), (-36.0, 0.0, 0.0, 1.05)))),
+    ((72, 0), (61.5, ((-4.0, 12.0, -6.0, 1.9), (46.0, 34.0, -10.0, 1.3), (-48.0, 40.0, -10.0, 1.3), (0.0, 62.0, -10.0, 1.2)))),
 )
 HEARTH = (494, 0)
 CANDLE = (352, 1)
@@ -111,7 +115,7 @@ def with_flame(raw: bytes) -> bytes:
 
 def flame_points(data) -> list:
     """[((bank, image), where the flame's foot stands)] of a scene's fires, scene coordinates (y down)."""
-    height = {kind: look[2] for kind, look in FLAMES}
+    height = {kind: tall for kind, (tall, _) in FLAMES}
     sprites = [((bank, image), p) for p, bank, image in data.flats if (bank, image) in height]
     hearths = [p for kind, p in sprites if kind == HEARTH]
     out = [(kind, (p[0], p[1] + height[kind] / 2, p[2])) for kind, p in sprites
@@ -121,14 +125,32 @@ def flame_points(data) -> list:
 
 
 def place_flames(run, scene: str, site) -> None:
-    """Skyrim's fire effect at every flame of the scene but a candle's, which is part of its mesh."""
+    """Skyrim's flames at every fire of the scene but a candle's, which is part of its mesh."""
     looks = dict(FLAMES)
     for index, (kind, position) in enumerate(flame_points(run.library.scene(scene))):
         if kind == CANDLE:
             continue
-        effect, scale, _ = looks[kind]
-        run.out['REFR'].append((run.form_id(f'{scene}:flame:{index}'),
-                                ref_lines(f'Skyrim:{effect}', site, position) + [f'XSCL.Scale={scale}']))
+        for part, (x, y, z, scale) in enumerate(looks[kind][1]):
+            at = (position[0] + x, position[1] - z, position[2] + y)
+            key = f'{scene}:flame:{index}' + (f':{part}' if part else '')
+            run.out['REFR'].append((run.form_id(key), ref_lines(flame_base(run), site, at) + [f'XSCL.Scale={scale}']))
+
+
+def flame_base(run) -> str:
+    """The ACTI of a flame alone, made once."""
+    base = run.form_id('acti:flame')
+    if not any(form == base for form, _ in run.out['ACTI']):
+        rel = run.write_mesh('effects' + chr(92) + 'flame.nif', bare_flame(get_asset_bytes(FIRE_MESH)))
+        run.out['ACTI'].append((base, ['EditorID=RGFlame', f'Model.MODL={escape_value(rel)}']))
+    return base
+
+
+def bare_flame(raw: bytes) -> bytes:
+    """Skyrim's fire without the coals it burns on: Redguard's fires stand on wood, coals and bowls of their own."""
+    data = read_nif(raw)
+    root = data.roots[0]
+    root.set_children([child for child in root.children if child and FIRE_COALS not in child.name])
+    return nif_bytes(data)
 
 
 # ----------------------------------------------------------------------------

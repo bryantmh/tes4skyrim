@@ -1,6 +1,7 @@
-"""The white water of a waterfall and its body, laid over its running water from the stream above to the pool below.
+"""The white water of a waterfall and its body, laid over its running water from the stream above to the pool below, and
+the white water on a stream.
 
-The three layers are FXWaterfallBodyTall.nif's water, white water and cross stream: their textures, sizes and speeds.
+A waterfall's three layers are FXWaterfallBodyTall.nif's water, white water and cross stream: their textures, sizes and speeds.
 The water under them is the stream's own surface (`water_surface`), which from below is clear: the body hides the sky.
 See: docs/commentary/tes4_export_redguard.md#falls
 """
@@ -20,9 +21,10 @@ BSX_FLAGS = 129
 ACROSS, DOWN = 320.0, 3180.0
 #: The controlled variable that is an effect shader's V offset.
 V_OFFSET = 8
-#: Vertex colors of the thinnest foam and the whitest, and of the body at the lip and at the foot.
-FOAM_COLORS, BODY_COLORS = ((0.6, 0.6, 0.6), (1.0, 1.0, 1.0)), ((0.12, 0.19, 0.20), (0.30, 0.42, 0.42))
-FOAM_RAMP = rb'textures\effects\gradients\GradWhiteWaterMedSoft.dds'
+#: Vertex colors of a fall's body at the lip and at the foot.
+BODY_COLORS = ((0.12, 0.19, 0.20), (0.30, 0.42, 0.42))
+FALL_RAMP = rb'textures\effects\gradients\GradWhiteWaterMedSoft.dds'
+CREEK_RAMP = rb'textures\effects\gradients\GradWhiteWater.dds'
 BLEND_FLAGS, BLEND_THRESHOLD = 4333, 128
 CLAMP_MODE = 48899
 
@@ -41,7 +43,8 @@ class Ribbon:
 @dataclass
 class Layer:
     """One of the foam's textures: its repeats a texture coordinate, seconds a repeat takes, opacity, and how far it lies
-    over the water. White water takes its color and opacity from the foam ramp."""
+    over the water. White water takes its color and
+    opacity from a foam `ramp`; its thinnest is `dull`, its thickest white."""
     name: bytes
     texture: bytes
     repeats: tuple
@@ -50,11 +53,21 @@ class Layer:
     over: float
     soft: float
     white: bool = True
+    ramp: bytes = FALL_RAMP
+    dull: float = 0.6
 
 
 LAYERS = (Layer(b'RGWaterfallBody', rb'textures\effects\FXwaterTile01.dds', (1.0, 1.0), 8.333333, 1.0, 1.5, 5.0, False),
           Layer(b'RGWaterfallFoam', rb'textures\effects\FXWhiteWater01.dds', (2.0, 3.0), 3.2, 1.0, 3.0, 5.0),
           Layer(b'RGWaterfallStrands', rb'textures\effects\FXfluidTile01.dds', (1.1, 3.2), 3.0, 0.75, 7.0, 10.0))
+
+
+#: A stream's white water: units one texture coordinate covers, and its layers, which run with the water's own waves.
+STREAM_TILE = 200.0
+STREAM_LAYERS = (Layer(b'RGStreamFoam', rb'textures\effects\FXWhiteWater01.dds', (1.0, 0.75), 2.7, 1.0, 1.5, 5.0,
+                       ramp=CREEK_RAMP, dull=1.0),
+                 Layer(b'RGStreamFroth', rb'textures\effects\FXWhiteWater01.dds', (0.45, 0.35), 5.2, 0.85, 2.5, 5.0,
+                       ramp=CREEK_RAMP, dull=1.0))
 
 
 def grid_quads(rows: int, columns: int) -> np.ndarray:
@@ -65,18 +78,27 @@ def grid_quads(rows: int, columns: int) -> np.ndarray:
 
 def waterfall_nif(ribbon: Ribbon) -> bytes:
     """Skyrim NIF bytes of the foam of `ribbon`, its layers drawn in order."""
-    root = skyrim_root(b'RGWaterfall', BSX_FLAGS)
-    quads = grid_quads(*ribbon.foam.shape)
-    triangles = np.concatenate([quads[:, [0, 1, 2]], quads[:, [0, 2, 3]]])
-    points = ribbon.points.reshape(-1, 3)
     uvs = np.stack([ribbon.across / ACROSS, ribbon.along / DOWN], 2).reshape(-1, 2)
+    return _layered(LAYERS, ribbon.points.reshape(-1, 3), uvs, (ribbon.foam, ribbon.body),
+                    grid_quads(*ribbon.foam.shape))
+
+
+def whitewater_nif(points: np.ndarray, units: np.ndarray, white: np.ndarray, quads: np.ndarray) -> bytes:
+    """A stream's white water as a Skyrim NIF; `units`: how far across and along it each point lies."""
+    return _layered(STREAM_LAYERS, points, units / STREAM_TILE, (white, white), quads)
+
+
+def _layered(layers: tuple, points: np.ndarray, uvs: np.ndarray, shares: tuple, quads: np.ndarray) -> bytes:
+    """The NIF of `layers` drawn in order over `points`, `shares` the foam and the body at each."""
+    root = skyrim_root(b'RGWhiteWater', BSX_FLAGS)
+    triangles = np.concatenate([quads[:, [0, 1, 2]], quads[:, [0, 2, 3]]])
     ordered = NifFormat.BSOrderedNode()
     ordered.name, ordered.flags = b'OrderedRenderingNode', NODE_FLAGS
     root.add_child(ordered)
-    for layer in LAYERS:
-        low, high = np.array(FOAM_COLORS if layer.white else BODY_COLORS)
-        opacity = layer.opacity * (ribbon.foam if layer.white else ribbon.body).reshape(-1, 1)
-        colors = np.hstack([low + (high - low) * ribbon.foam.reshape(-1, 1), opacity])
+    foam, body = (share.reshape(-1, 1) for share in shares)
+    for layer in layers:
+        low, high = np.array(((layer.dull,) * 3, (1.0,) * 3) if layer.white else BODY_COLORS)
+        colors = np.hstack([low + (high - low) * foam, layer.opacity * (foam if layer.white else body)])
         ordered.add_child(_shape(layer, points, uvs, colors, triangles))
     return nif_bytes(root)
 
@@ -103,7 +125,7 @@ def _shader(layer: Layer):
     one.slsf_1_external_emittance = one.slsf_1_soft_effect = one.slsf_1_z_buffer_test = 1
     two.slsf_2_double_sided = two.slsf_2_vertex_colors = two.slsf_2_effect_lighting = 1
     shader.uv_scale.u, shader.uv_scale.v = layer.repeats
-    shader.source_texture, shader.greyscale_texture = layer.texture, FOAM_RAMP if layer.white else b''
+    shader.source_texture, shader.greyscale_texture = layer.texture, layer.ramp if layer.white else b''
     shader.texture_clamp_mode, shader.emissive_multiple, shader.soft_falloff_depth = CLAMP_MODE, 1.0, layer.soft
     shader.falloff_start_angle = shader.falloff_stop_angle = 1.0
     shader.falloff_start_opacity = shader.falloff_stop_opacity = 1.0

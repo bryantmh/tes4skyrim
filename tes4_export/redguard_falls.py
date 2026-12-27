@@ -29,16 +29,16 @@ NODE, BANK_RISE = 64.0, 14.0
 BEHIND, BEYOND = (192.0, 128.0, 64.0), (40.0, 100.0, 180.0)
 #: How white the foam's rows are: behind the lip, at the lip and at the foot of the fall, and past it.
 RISING, LIP_FOAM, FOOT_FOAM, SPENT = (0.0, 0.1, 0.22), 0.36, 1.0, (0.75, 0.35, 0.0)
-#: The drop water is white after, however far it still falls; and how much foam a fall's side in the open has.
-WHITENS, OPEN_SIDE = 280.0, 0.4
+#: The drop water is white after, however far it still falls; and how far aside foam spreads on open water below.
+WHITENS, OPEN_WATER = 280.0, 90.0
 #: How solid a fall's body is: behind the lip, at the lip and THICKENS further down, and past its foot.
 GATHERING, LIP_BODY, FULL_BODY, SPENDING, THICKENS = (0.0, 0.05, 0.2), 0.4, 0.8, (0.3, 0.0, 0.0), 45.0
 #: The foam's speed in still water against a fall's, and the drop it takes to get there.
 SLOW, FULL_SPEED_DROP = 0.35, 250.0
 #: How far apart the points along a model's edge lie.
 EDGE_STEP = 64.0
-#: FXLargeSplashChurnWater, the width it covers, the drop it is full size at, its sizes and how close it is laid.
-CHURN, CHURN_WIDTH, CHURN_DROP, CHURN_SIZES, CHURN_OVERLAP = '000D11EE', 600.0, 700.0, (0.3, 0.8), 0.55
+#: FXLargeSplashChurn (no sheet of rapids), its width, the drop it is full size at, its sizes and how close it is laid.
+CHURN, CHURN_WIDTH, CHURN_DROP, CHURN_SIZES, CHURN_OVERLAP = '00103966', 600.0, 700.0, (0.2, 0.8), 0.55
 #: FXWaterfallMistBlastLite, over drops of at least MIST_DROP, full size over MIST_FULL, one to so much width.
 MIST, MIST_DROP, MIST_FULL, MIST_WIDTH = '0001ACAD', 150.0, 1049.0, 600.0
 #: How far over a fall's foot its splash lies, clear of the water there.
@@ -250,7 +250,7 @@ def foam_ribbon(fall: Fall, falling: Rows, fine: np.ndarray) -> Ribbon:
     before = _rows(fall, -np.array(BEHIND), fall.behind, fine, np.full(len(BEHIND), BESIDE if fall.banked else 1.0))
     curve = fall.path[:-1]
     after = _rows(fall, curve[-1, 0] + np.array(BEYOND), np.full((len(BEYOND), len(fall.edge)), fall.foot), fine,
-                  np.full(len(BEYOND), BESIDE))
+                  np.full(len(BEYOND), BESIDE if fall.banked else OPEN_WATER))
     down = len(curve)
     points = np.concatenate([before.points, falling.points[:down], after.points])
     across = np.concatenate([before.across, falling.across[:down], after.across])
@@ -266,7 +266,7 @@ def foam_ribbon(fall: Fall, falling: Rows, fine: np.ndarray) -> Ribbon:
     clump = 0.8 + 0.2 * np.sin(points[..., 0] / 37.0 + points[..., 1] / 53.0) * np.sin(points[..., 1] / 29.0 + 1)
     foam, body = white[:, None] * clump, np.repeat(body[:, None], across.shape[1], 1)
     for part in (foam, body):
-        part[:, [0, -1]] *= np.where(met, 1.0, OPEN_SIDE)
+        part[:, [0, -1]] *= met
     return Ribbon(points, across, np.broadcast_to(path[:, None], across.shape), foam, body)
 
 

@@ -11,7 +11,7 @@ from dataclasses import dataclass
 import numpy as np
 from scipy import ndimage
 from scipy.sparse import coo_matrix, diags, identity
-from scipy.sparse.csgraph import connected_components
+from scipy.sparse.csgraph import connected_components, dijkstra
 from scipy.sparse.linalg import spsolve
 from scipy.spatial.distance import cdist
 
@@ -42,8 +42,10 @@ SMOOTH = 4.0
 PINNED = 200.0
 #: Units one texture repeat covers across and along still water, how much faster a slope runs, and the fastest.
 ACROSS, ALONG, HASTE, FASTEST = 620.0, 1030.0, 6.0, 2.2
-#: Squares within this of a waterfall's brink, upstream of it, feed the fall.
-BRINK_STEP = 30.0
+#: Squares within this of a reach's highest are its highest water, and the share of its water that rises along its way.
+LEVEL, SEEPAGE = 2.0, 0.05
+#: The opacity Skyrim's sloping streams give their deepest water; the shader reads a vertex's as its depth.
+DEEP = 0.35
 #: How far under the sea the ground lies past a stream's lip there, so the falling water lands beyond the waterline.
 PLUNGE = 160.0
 #: How many land vertices that depth rises back to the sea's own bed over.
@@ -60,8 +62,9 @@ ENDS = (((1, 1), (0, 1)), ((0, 0), (1, 0)), ((1, 0), (1, 1)), ((0, 1), (0, 0)))
 
 @dataclass
 class Reach:
-    """One surface: its nodes' points, UVs, opacities, downstream directions and slopes, quads of node
-    indices, (row, column, middle node) of its squares, and the (Fall, its Rows) it leaves by. Its quads go on down the falls."""
+    """One surface: its nodes' points, UVs, opacities (their depth), downstream directions and slopes, quads of node
+    indices, (row, column, middle node) of its squares, and the (Fall, its Rows) it leaves by. Its quads go on down the
+    falls after the first `level`; `spring` is the square its water wells up in, if it does."""
     points: np.ndarray
     uvs: np.ndarray
     alpha: np.ndarray
@@ -70,6 +73,8 @@ class Reach:
     quads: np.ndarray
     squares: list
     falls: list
+    level: int
+    spring: tuple
 
 
 def ground_grid(world) -> tuple:
@@ -225,7 +230,7 @@ class ReachSolver:
         self.height = self._heights()
         self.surface = np.zeros(nodes.shape)
         self.surface[nodes] = self.height
-        self.outlets, self.fed, self.brinks = self._leave()
+        self.outlets, self.brinks = self._leave()
         self.flow = self._flow()
 
     def _foot(self) -> np.ndarray:
@@ -333,8 +338,8 @@ class ReachSolver:
     # ------------------------------------------------------------------------
 
     def _leave(self) -> tuple:
-        """(nodes the water leaves by, squares that feed a waterfall, the level each node of a brink falls to)."""
-        out, fed, brinks = set(), np.zeros_like(self.squares), {}
+        """(nodes the water leaves by, the level each node of a brink falls to)."""
+        out, brinks = set(), {}
         for beyond, sea in ((self.mouths, True), (self.streams.steep, False)):
             for lip in self._lips(beyond):
                 below = 0.0 if sea else min(self.streams.bottom[over] for _, over in lip) + LIFT
@@ -342,11 +347,9 @@ class ReachSolver:
                 brink = sea or self.height[nodes].mean() - below >= FALL_DROP / 2
                 if brink:
                     brinks.update(dict.fromkeys(nodes, float(below)))
-                if brink and not sea:
-                    fed |= self._upstream(squares)
-                if brink or self._is_low(squares):
+                if brink or self._falls_low() and self._is_low(squares):
                     out.update(nodes)
-        return np.array(sorted(out) or [int(self.height.argmin())]), fed, brinks
+        return np.array(sorted(out) or [int(self.height.argmin())]), brinks
 
     def _lips(self, beyond: np.ndarray) -> list:
         """The sides the reach shares with squares of `beyond`, as groups of (square, square beyond) that touch."""
@@ -367,12 +370,11 @@ class ReachSolver:
             found.update(int(self.ids[r, c]) for r in rows for c in cols)
         return sorted(found)
 
-    def _upstream(self, brink: list) -> np.ndarray:
-        """The squares joined to `brink` that stand no lower than it."""
+    def _falls_low(self) -> bool:
+        """Whether the fall that lands in this reach lands below its highest water."""
         level = self.streams.level
-        high = self.squares & (level >= min(level[s] for s in brink) - BRINK_STEP)
-        labels, _ = ndimage.label(high, AROUND)
-        return np.isin(labels, [labels[s] for s in brink])
+        beside = ndimage.binary_dilation(self.foot) & self.squares
+        return bool(beside.any()) and level[beside].min() < level[self.squares].max() - LEVEL
 
     def _is_low(self, foot: list) -> bool:
         """Whether the level ground at a fall's `foot` has no lower water beside it."""
@@ -386,33 +388,46 @@ class ReachSolver:
     # Flow
     # ------------------------------------------------------------------------
 
-    def _flow(self) -> np.ndarray:
-        """Each node's unit downstream direction: water rising evenly over the reach and leaving by its outlets.
+    def _source(self) -> tuple:
+        """(the nodes the reach's water rises at, the square of the spring that takes, None when it comes from elsewhere).
 
-        What feeds a waterfall is parted from the rest, so nothing climbs to a brink.
+        It comes off the fall that lands on the reach's highest water; else in at the blind end of the channel there; else
+        out of a spring, at the highest square farthest from where it leaves.
         """
-        fed = touched(finer(self.fed, FINE))[self.rows, self.cols]
-        keep = fed[self.edges[0]] == fed[self.edges[1]]
-        matrix = self._laplacian(keep)
-        _, parts = connected_components(matrix)
-        held = np.zeros(len(self.rows), bool)
+        level, (z, x) = self.streams.level, np.nonzero(self.squares)
+        if self.foot.any() and not self._falls_low():
+            return np.flatnonzero(touched(finer(self.foot, FINE))[self.rows, self.cols]), None
+        top = [s for s in zip(z.tolist(), x.tolist()) if level[s] >= level[self.squares].max() - LEVEL]
+        joined = self.squares | self.streams.steep | self.mouths
+        blind = [(z, x) for z, x in top if sum(joined[z + dz, x + dx] for dz, dx in SIDES) == 1]
+        a, b = self.edges[:2]
+        near = coo_matrix((np.ones(len(a)), (a, b)), (len(self.rows),) * 2).tocsr()
+        away = dijkstra(near, directed=False, indices=self.outlets, unweighted=True, min_only=True)
+        z, x = max(blind or top, key=lambda s: away[self.ids[s[0] * FINE + FINE // 2, s[1] * FINE + FINE // 2]])
+        nodes = self.ids[z * FINE:(z + 1) * FINE + 1, x * FINE:(x + 1) * FINE + 1].ravel()
+        return nodes, None if blind else (z, x)
+
+    def _flow(self) -> np.ndarray:
+        """Each node's unit downstream direction: water that rises at the source, and a little everywhere, leaving by the
+        outlets, each taking its width's share. It parts nowhere but at the source and round an island."""
+        source, self.spring = self._source()
+        push = np.full(len(self.rows), SEEPAGE / len(self.rows))
+        push[source] += 1 / len(source)
+        push[self.outlets] -= push.sum() / len(self.outlets)
+        matrix, still = self._laplacian(), identity(len(push))
+        head = spsolve((matrix + 1e-9 * still).tocsc(), push)
+        held = np.zeros(len(push), bool)
         held[self.outlets] = True
-        for part in np.unique(parts):
-            members = np.flatnonzero(parts == part)
-            if not held[members].any():
-                held[members[self.height[members].argmin()]] = True
-        depth, free = np.zeros(len(held)), np.flatnonzero(~held)
-        depth[free] = spsolve(matrix[free][:, free].tocsc(), np.ones(len(free)))
-        self.basin = self._basins(depth, held, keep)
-        keep = keep & (self.basin[self.edges[0]] == self.basin[self.edges[1]])
-        rough = _unit(self._basis(-depth, keep))
-        smooth = (identity(len(held)) + self._laplacian(keep)).tocsc()
+        self.basin = self._basins(head, held) if self.spring else np.zeros(len(push), int)
+        self.spring = self.spring if np.ptp(self.basin) else None
+        keep = self.basin[self.edges[0]] == self.basin[self.edges[1]]
+        rough = _unit(self._basis(-head, keep))
+        smooth = (still + self._laplacian(keep)).tocsc()
         return _unit(np.stack([spsolve(smooth, rough[:, k]) for k in range(2)], 1))
 
-    def _basins(self, depth: np.ndarray, held: np.ndarray, keep: np.ndarray) -> np.ndarray:
+    def _basins(self, depth: np.ndarray, held: np.ndarray) -> np.ndarray:
         """Which outlet, numbered, each node's water runs to, going always to the lowest `depth` beside it."""
-        a, b = (np.r_[v, w] for v, w in ((self.edges[0][keep], self.edges[1][keep]),
-                                         (self.edges[1][keep], self.edges[0][keep])))
+        a, b = np.r_[self.edges[0], self.edges[1]], np.r_[self.edges[1], self.edges[0]]
         order = np.lexsort((depth[b], a))
         first = np.unique(a[order], return_index=True)
         down = np.arange(len(depth))
@@ -459,7 +474,7 @@ class ReachSolver:
     def finish(self, fine: np.ndarray) -> Reach:
         """The surface over the land's `fine` heights, without the quads the land wholly covers.
 
-        Each basin has nodes and texture of its own: Skyrim's water textures are never mirrored, so one cannot
+        Each basin of a spring has nodes and texture of its own: Skyrim's water textures are never mirrored, so one cannot
         turn round where the flow divides. See: docs/commentary/tes4_export_redguard.md#streams
         """
         slope = -(self._basis(self.height) * self.flow).sum(1)
@@ -471,6 +486,7 @@ class ReachSolver:
         quads = np.stack([self.ids[z + 1, x], self.ids[z + 1, x + 1], self.ids[z, x + 1], self.ids[z, x]], 1)
         seen = shown[quads].any(1)
         rim = shown & (np.bincount(quads[seen].ravel(), minlength=len(shown)) < 4)
+        depth = DEEP * np.clip((self.height - fine[self.rows, self.cols]) / (LIFT + BED), 0, 1)
         drops, points = self._drops(shown), np.column_stack([self.places, self.height])
         rim[[node for chain, _ in drops for side in chain for node in side[:2]]] = False
         nodes, uvs, faces, middle = [], [], [], np.zeros(len(shown), int)
@@ -486,8 +502,9 @@ class ReachSolver:
         every = np.concatenate(nodes)
         squares = [(gz, gx, int(middle[self.ids[gz * FINE + FINE // 2, gx * FINE + FINE // 2]]))
                    for gz, gx in np.argwhere(self.squares | self.foot).tolist()]
-        reach = Reach(points[every], np.concatenate(uvs), np.where(rim, 0.0, 1.0)[every], self.flow[every],
-                      slope[every], np.concatenate(faces), squares, [])
+        faces = np.concatenate(faces)
+        reach = Reach(points[every], np.concatenate(uvs), np.where(rim, 0.0, depth)[every], self.flow[every],
+                      slope[every], faces, squares, [], len(faces), self.spring)
         for chain, foot in drops:
             fall = fall_over(chain, points, foot)
             fall.behind = self._water_behind(fall)
@@ -518,8 +535,8 @@ def falling_uvs(rows: Rows, first: np.ndarray) -> np.ndarray:
 def _run_down(reach: Reach, fall, rows: Rows, lip: np.ndarray) -> None:
     """Run the surface of `reach` on from its points `lip` down the `rows` of `fall`, and note the fall."""
     high, wide = rows.across.shape
-    alpha = np.ones((high, wide))
-    alpha[:, [0, -1]] = rows.met
+    alpha = np.full((high, wide), DEEP)
+    alpha[:, [0, -1]] *= rows.met
     new, count = (high - 1) * wide, len(reach.points)
     index = np.r_[lip, count + np.arange(new)]
     reach.uvs = np.vstack([reach.uvs, falling_uvs(rows, reach.uvs[lip])[1:].reshape(-1, 2)])
