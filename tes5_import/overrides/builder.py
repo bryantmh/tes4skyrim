@@ -47,6 +47,7 @@ from ..dialogue.quest import quest_objectives, quest_targets
 from ..actors.combat_style import actor_combat_style
 from ..actors.outfits import split_inventory
 from ..base.item_entries import coed
+from ..record_types.spell_tomes import tome_items, without_tomes
 from ..packages.actor_wiring import CSTY_DEFAULT
 from .vmad_swap import SCRIPT_SWAP_KEY, SCRIPTED_TYPES, swap_vmad_script
 
@@ -766,6 +767,17 @@ def _rebuild_spells(plugin_rec, master_rec, old_subs):
             + [(b'SPLO', p) for p in entries])
 
 
+def _rebuild_tomes(plugin_rec, _master_rec, old_subs):
+    """The COCT+CNTO run with the tomes of the merchant's own spell list in place of the master's.
+
+    See: docs/commentary/tes5_import_actors.md#spell-tomes
+    """
+    run = without_tomes([entry for entry in old_subs if entry[0] != b'COCT'])
+    run += [(b'CNTO', struct.pack('<Ii', *item)) for item in tome_items(get_formid(plugin_rec, 'FormID'))]
+    count = sum(sig == b'CNTO' for sig, _payload in run)
+    return [(b'COCT', struct.pack('<I', count))] + run if run else []
+
+
 def _rebuild_packages(plugin_rec, master_rec, old_subs):
     """New PKID run for an authored AIPackage[] change.
 
@@ -885,6 +897,7 @@ _RUN_INVENTORY = _RunRebuild((b'COCT', b'CNTO', b'COED'), _rebuild_inventory,
                               ('after', b'SNAM'), ('after', b'DATA')))
 _RUN_SPELLS = _RunRebuild((b'SPCT', b'SPLO'), _rebuild_spells,
                           (('after', b'RNAM'),))
+_RUN_TOMES = _RunRebuild(_RUN_INVENTORY.family, _rebuild_tomes, _RUN_INVENTORY.anchors)
 _RUN_PACKAGES = _RunRebuild((b'PKID',), _rebuild_packages,
                             (('after', b'AIDT'),))
 
@@ -925,20 +938,20 @@ _RUN_QUST_TARGETS = _RunRebuild(
     (('after', b'CNAM'), ('after', b'DNAM')), _objective_run_span)
 
 _RUN_REBUILDERS = {
-    ('QUST', 'Target[]'): _RUN_QUST_TARGETS,
-    ('NPC_', 'Item[]'): _RUN_INVENTORY,
-    ('CREA', 'Item[]'): _RUN_INVENTORY,
-    ('CONT', 'Item[]'): _RUN_INVENTORY,
-    ('NPC_', 'Spell[]'): _RUN_SPELLS,
-    ('CREA', 'Spell[]'): _RUN_SPELLS,
-    ('NPC_', 'AIPackage[]'): _RUN_PACKAGES,
-    ('CREA', 'AIPackage[]'): _RUN_PACKAGES,
-    ('NPC_', 'ACBS.BarterGold'): _RUN_BARTER_GOLD,
-    ('CREA', 'ACBS.BarterGold'): _RUN_BARTER_GOLD,
-    ('LTEX', 'Grass[]'): _RUN_LTEX_GRASSES,
-    ('LTEX', 'GrassCount'): _RUN_LTEX_GRASSES,
-    ('LAND', 'Layer[]'): _RUN_LAND_LAYERS,
-    ('LAND', 'LayerCount'): _RUN_LAND_LAYERS,
+    ('QUST', 'Target[]'): (_RUN_QUST_TARGETS,),
+    ('NPC_', 'Item[]'): (_RUN_INVENTORY,),
+    ('CREA', 'Item[]'): (_RUN_INVENTORY,),
+    ('CONT', 'Item[]'): (_RUN_INVENTORY,),
+    ('NPC_', 'Spell[]'): (_RUN_SPELLS, _RUN_TOMES),
+    ('CREA', 'Spell[]'): (_RUN_SPELLS, _RUN_TOMES),
+    ('NPC_', 'AIPackage[]'): (_RUN_PACKAGES,),
+    ('CREA', 'AIPackage[]'): (_RUN_PACKAGES,),
+    ('NPC_', 'ACBS.BarterGold'): (_RUN_BARTER_GOLD,),
+    ('CREA', 'ACBS.BarterGold'): (_RUN_BARTER_GOLD,),
+    ('LTEX', 'Grass[]'): (_RUN_LTEX_GRASSES,),
+    ('LTEX', 'GrassCount'): (_RUN_LTEX_GRASSES,),
+    ('LAND', 'Layer[]'): (_RUN_LAND_LAYERS,),
+    ('LAND', 'LayerCount'): (_RUN_LAND_LAYERS,),
 }
 
 
@@ -947,7 +960,7 @@ def _run_families(sig_name: str) -> set:
 
     See: docs/commentary/tes5_import_override.md#run-families
     """
-    return {s for (sig, _key), run in _RUN_REBUILDERS.items()
+    return {s for (sig, _key), runs in _RUN_REBUILDERS.items() for run in runs
             if sig == sig_name and run.span is None for s in run.family}
 
 
@@ -1074,10 +1087,9 @@ def _classify_spec(key, sig_name, buckets, applied: set) -> bool:
     if patch is not None:
         buckets.patchers.append((patch[0], patch[1], key))
         return True
-    run = _RUN_REBUILDERS.get((sig_name, key))
-    if run is not None:
-        if run not in buckets.runs:
-            buckets.runs.append(run)
+    runs = _RUN_REBUILDERS.get((sig_name, key))
+    if runs is not None:
+        buckets.runs += [run for run in runs if run not in buckets.runs]
         applied.add(key)
         return True
     return False

@@ -770,6 +770,11 @@ GMST in the executable tying spells to gold. Measured: Oblivion.esm 36 spell
 merchants, 588 list entries, all SPEL (one ability); Nehrim has 2 LVSP entries,
 which are not sold.
 
+**A dependent's `Spell[]` edit of a master's merchant** is an override of the master's
+converted record, so the tomes are a rebuilt run of their own (`_RUN_TOMES` in
+`overrides/builder.py`): the master's tomes, told by their BOOK EditorID, leave the
+CNTO run and the merchant's own come in; every other item stays.
+
 **Morrowind rule:** OpenMW `SpellBuyingWindow::setPtr` -- the merchant's known
 spells of type Spell, minus its race's powers, at
 `calcSpellCost x fSpellValueMult`. An NPC whose NPDT is the 12-byte form also

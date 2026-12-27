@@ -11,7 +11,6 @@ Later Issues:
 	4 - Magic and spell conversion
 		Will-o'-the-wisp and land dreugh skeletons get no magic nodes, so casting art cannot attach (40 of 45 Oblivion creature skeletons have them)
 		Fallout's crippled limbs: nothing here cripples a limb, so limb damage and what heals it (Doctor's Bag, Hydra, Morphine, the dart gun, a stimpak on a limb) do nothing. Needs the whole system: limb condition per actor, its penalties, and a place to see it
-		Spell tomes: a dependent plugin's Spell[] override of a master's merchant does not update that merchant's tomes
 
 	6 - Optional Skyrim creature remapping
 
