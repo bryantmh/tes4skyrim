@@ -4,8 +4,6 @@ Major Issues for V1:
 	2 - Havok feels off: small items (a cup) drag with too much inertia, like heavy objects; animated signs stick in one position after swinging a bit, defying gravity
 
 Later Issues:
-	2 - Arrows are held at an invisible spot behind the arrow while nocking, and can't be picked up after shooting (maybe just scale them?)
-
 	3 - Oblivion's NPC-to-NPC flavor chatter: the ~240 pure-flavor families are still dropped and need SCEN synthesis with invented actor pairing (the 15 quest-advancing chains are done; see docs/commentary/tes5_import_dialogue.md)
 
 	4 - Magic and spell conversion

@@ -46,7 +46,7 @@ def is_trap_script(text: str) -> bool:
     return any(map(_TRAP_VARIABLE_RE.match, code_lines(text or '')))
 
 
-def _mesh_is(test, model: str, roots: list) -> bool:
+def mesh_is(test, model: str, roots: list) -> bool:
     """`test` of the bytes of `model` in the first mesh tree holding it."""
     for root in roots:
         path = os.path.join(root, *model.lower().replace('\\', '/').split('/'))
@@ -67,10 +67,10 @@ def index_actor_triggers(by_type: dict, master_export, mesh_roots: list) -> int:
     known = {}
 
     def is_a(test, model: str) -> bool:
-        """`_mesh_is`, answered once per test and mesh."""
+        """`mesh_is`, answered once per test and mesh."""
         key = test, model.lower()
         if key not in known:
-            known[key] = _mesh_is(test, model, mesh_roots)
+            known[key] = mesh_is(test, model, mesh_roots)
         return known[key]
 
     for rec in by_type.get('ACTI', []):

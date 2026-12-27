@@ -52,6 +52,7 @@ from asset_convert.nif.trigger_volume import (LIVING_ONLY_EXTRA, write_actor_twi
                                               write_living_only_twin)
 from asset_convert.nif.tex_paths import path_bytes, path_text, rewrite_tex_path, texture_rel_path
 from asset_convert.nif.shaders import CREATURE_MESH, master_texture_roots, resolve_source_texture
+from asset_convert.character.arrow_meshes import fit_arrow_to_draw, write_flight_mesh
 from asset_convert.character.child_skin_falloutnv import wear_child_skin
 from asset_convert.character.neck_fill import with_neck
 from asset_convert.character.skin_replacement import (apply_armor_offset,
@@ -768,6 +769,8 @@ def _run_source_fixups(data, stats=None):
     resolve_palette_strings(data)
     fix_controller_flags(data)
     sanitize_geometry_data(data)
+    if stats is not None:
+        stats['arrow_fit'] = fit_arrow_to_draw(data)
     if is_morrowind(data):
         run_morrowind_fixups(data, stats)
     elif is_fallout_source():
@@ -1237,6 +1240,17 @@ def _authored_wear(src_path, src_meshes_dir, wearable_plan, creature, hair):
             wp.biped_flags_for(plan, src_path, src_meshes_dir))
 
 
+def _write_twins(data, blob: bytes, dst_path, is_arrow: bool) -> None:
+    """Write every twin the converted mesh calls for beside `dst_path`."""
+    write_actor_twin(data, dst_path)
+    write_idle_trap_twin(data, dst_path)
+    write_moved_twin(blob, dst_path)
+    if is_arrow:
+        write_flight_mesh(blob, dst_path)
+    if LIVING_ONLY_EXTRA in source_root_flags():
+        write_living_only_twin(data, dst_path)
+
+
 def convert_nif(src_path, dst_path, *, fix_textures=True, remap_skeleton=None,
                 src_meshes_dir=None, creature=False, wearable_plan=None,
                 parallax=False, textures_only=False, tex_fallback=(),
@@ -1320,11 +1334,7 @@ def convert_nif(src_path, dst_path, *, fix_textures=True, remap_skeleton=None,
     with open(dst_path, 'wb') as f:
         f.write(buf.getvalue())
     record_scan_entry(data, output_root(dst_path)[2])
-    write_actor_twin(data, dst_path)
-    write_idle_trap_twin(data, dst_path)
-    write_moved_twin(buf.getvalue(), dst_path)
-    if LIVING_ONLY_EXTRA in source_root_flags():
-        write_living_only_twin(data, dst_path)
+    _write_twins(data, buf.getvalue(), dst_path, bool(stats['arrow_fit']))
 
     write_weight_variants(data, buf, src_path, dst_path, src_meshes_dir,
                           wearable_plan, creature, race)

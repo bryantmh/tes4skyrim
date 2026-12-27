@@ -64,6 +64,7 @@ Why the SHIPPED code is the way it is. Named after the code it explains; opens w
 | [assets_redguard_visual_overhaul.md](commentary/assets_redguard_visual_overhaul.md) | assets/redguard/visual_overhaul/ — the optional Redguard Visual Overhaul: remodels over the converted meshes, original collision, paths found by model name |
 | [asset_convert_animation.md](commentary/asset_convert_animation.md) | asset_convert/havok/hkx_anim.py — animation and behaviour graphs |
 | [asset_convert_armor.md](commentary/asset_convert_armor.md) | asset_convert/character/body_wrap.py — worn armor, skin and fitting |
+| [asset_convert_arrows.md](commentary/asset_convert_arrows.md) | asset_convert/character/arrow_meshes.py - arrow length and the flight mesh |
 | [asset_convert_audio.md](commentary/asset_convert_audio.md) | asset_convert/audio/audio_converter.py - sound and music |
 | [asset_convert_bsa.md](commentary/asset_convert_bsa.md) | asset_convert/sources/bsa_pack.py — BSA packing, and archive-only output: dropping loose copies and reading packed output |
 | [asset_convert_collision.md](commentary/asset_convert_collision.md) | asset_convert/collision/collision.py — Havok collision |

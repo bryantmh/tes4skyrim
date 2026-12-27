@@ -1,7 +1,7 @@
 """Find the twin meshes a built plugin names but does not ship, and convert just those.
 
-An import can name a twin (`_actorzone`, `_idletrap`, `_moved`) that only the meshes stage writes; without its mesh
-a trigger box is dead. The import stage calls `build_new_twins`; `--build` does the same by hand. Pack the loose
+An import can name a twin (`_actorzone`, `_idletrap`, `_moved`, `_flight`) that only the meshes stage writes; without its mesh
+a trigger box is dead, a shot arrow invisible. The import stage calls `build_new_twins`; `--build` does the same by hand. Pack the loose
 result with `python -m asset_convert.sources.bsa_pack <plugin>`.
 
 Usage:
@@ -26,9 +26,9 @@ from asset_convert.sources import output_files, source_files
 from output_layout import assets_for, plugin_out_root, record_dir
 
 #: A MODL subrecord naming a twin.
-_NAMED = re.compile(rb'MODL..([ -~]{4,200}?_(?:actorzone|idletrap|moved)[.]nif)\x00', re.I | re.S)
+_NAMED = re.compile(rb'MODL..([ -~]{4,200}?_(?:actorzone|idletrap|moved|flight)[.]nif)\x00', re.I | re.S)
 
-_SUFFIX = re.compile(r'_(?:actorzone|idletrap|moved)(?=[.]nif$)', re.I)
+_SUFFIX = re.compile(r'_(?:actorzone|idletrap|moved|flight)(?=[.]nif$)', re.I)
 
 _CHUNK = 1 << 26
 

@@ -27,12 +27,15 @@ THROWN_FLAGS = 0x0080
 _PROJ_SITE = 'THROWN_PROJ'
 
 
-def arrow_projectile(edid: str, model_path: str, speed: float, proj_fid: int, flags: int = ARROW_FLAGS) -> bytes:
+def arrow_projectile(edid: str, model_path: str, speed: float, proj_fid: int, flags: int = ARROW_FLAGS,
+                     name: str = '') -> bytes:
     """A PROJ of type Arrow for a converted arrow or thrown weapon.
 
-    Order EDID OBND MODL DATA NAM1 VNAM; DATA is 92 bytes whose offsets,
-    Arrow's type 0x40 and the speed scaling are all in the offset map.
+    Order EDID OBND FULL MODL DATA NAM1 VNAM. Only a named arrow can be taken
+    where it lands. DATA is 92 bytes whose offsets, Arrow's type 0x40 and the
+    speed scaling are all in the offset map.
     See: docs/reference/record_mapping.md#proj-data-layout
+    See: docs/commentary/asset_convert_arrows.md#pickup-name
     """
     data = bytearray(92)
     struct.pack_into('<HHfff', data, 0, flags, 0x40, 0.35, max(500.0, speed * 3600.0), 60000.0)
@@ -41,6 +44,8 @@ def arrow_projectile(edid: str, model_path: str, speed: float, proj_fid: int, fl
     struct.pack_into('<f', data, 72, 0.5)
     struct.pack_into('<f', data, 80, 0.25)
     subs = pack_string_subrecord('EDID', edid + 'Projectile') + pack_obnd()
+    if name:
+        subs += pack_string_subrecord('FULL', name)
     subs += pack_string_subrecord('MODL', model_path)
     subs += pack_subrecord('DATA', bytes(data))
     subs += pack_string_subrecord('NAM1', '')

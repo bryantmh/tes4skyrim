@@ -77,7 +77,7 @@ def test_fires_for_actors_only(script, expected):
 
 def test_index_points_the_activator_at_the_twin(monkeypatch):
     """The base with the player's script takes the twin, one that reacts to anything keeps its mesh."""
-    monkeypatch.setattr(actor_triggers, '_mesh_is',
+    monkeypatch.setattr(actor_triggers, 'mesh_is',
                         lambda test, model, roots: test is actor_triggers.is_trigger_volume_nif)
     by_type = {'SCPT': [{'FormID': '0000000A', 'SCTX': 'begin OnTrigger player\nend'},
                         {'FormID': '0000000B', 'SCTX': 'begin OnTrigger\nend'}],
@@ -109,7 +109,7 @@ def test_a_trigger_box_gets_no_idle_twin(tmp_path):
 
 def test_a_trap_volume_without_a_trap_script_takes_the_idle_twin(monkeypatch):
     """No script, or one without fTrapDamage, is idle; a declared trap keeps its mesh."""
-    monkeypatch.setattr(actor_triggers, '_mesh_is',
+    monkeypatch.setattr(actor_triggers, 'mesh_is',
                         lambda test, model, roots: test is actor_triggers.has_trap_volume_nif)
     by_type = {'SCPT': [{'FormID': '0000000A', 'SCTX': 'float fTrapDamage\nbegin OnActivate\nend'},
                         {'FormID': '0000000B', 'SCTX': 'short x\n;float fTrapDamage\nbegin GameMode\nend'}],

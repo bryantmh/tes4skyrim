@@ -41,6 +41,7 @@ from ..packages.aliases import masters_then_own
 from ..record_types.world_falloutnv import is_fallout_source, register_fallout_source, register_terminal_locks
 from ..record_types.world_morrowind import (persist_script_named_refs, register_held_lights,
                                             register_tes3_locks)
+from ..record_types.arrow_flight import index_arrow_models
 from ..record_types.moved_twins import register_moved_twins
 from ..record_types.script_moved import register_script_moved_statics
 from ..registry import IMPORT_DISPATCH, SKIP_TYPES, SPECIAL_TYPES
@@ -57,11 +58,14 @@ def _mesh_roots(export_dir: str) -> list:
             + [str(r) for r in borrowed_roots('meshes')])
 
 
-def _index_actor_triggers(by_type: dict, export_dir: str, master_export: dict) -> None:
-    """Find the activators that take a mesh twin; their meshes may be a master's."""
+def _index_mesh_twins(by_type: dict, export_dir: str, master_export: dict) -> None:
+    """Find the activators and arrows that take a mesh twin; their meshes may be a master's."""
     n_triggers = index_actor_triggers(by_type, master_export, _mesh_roots(export_dir))
     if n_triggers:
         print(f'  Mesh twins: {n_triggers} trigger box(es) only an actor sets off or idle trap volume(s)')
+    n_arrows = index_arrow_models(by_type.get('AMMO', []), _mesh_roots(export_dir))
+    if n_arrows:
+        print(f'  Mesh twins: {n_arrows} arrow(s) with a flight mesh')
 
 
 def _load_sound_identity(by_type: dict, master_export: dict) -> None:
@@ -121,7 +125,7 @@ def build_actor_indexes(by_type: dict, writer, export_dir: str, ctx,
 
     _load_door_sounds(by_type, export_dir)
     step_done('door mesh sounds')
-    _index_actor_triggers(by_type, export_dir, master_export)
+    _index_mesh_twins(by_type, export_dir, master_export)
 
     _load_sound_identity(by_type, master_export)
     reset_emitted_regions()

@@ -29,6 +29,7 @@ from ..base.equivalents import (
     weapon_skill_stagger,
 )
 from .addiction_falloutnv import chem_hold, is_withdrawal, withdrawal_effects
+from .arrow_flight import projectile_model
 from .magic_command import level_cap
 from .magic_values import slot_magnitude
 from .magic_morrowind import mw_duration
@@ -922,8 +923,8 @@ def convert_AMMO(rec: dict, writer=None) -> bytes:
     if proj_fid == DEFAULT_ARROW_PROJECTILE and writer is not None:
         edid = get_str(rec, 'EditorID', '')
         proj_fid = writer.derive_formid('PROJ', get_formid(rec, 'FormID'))
-        proj_model = prefix_path(model) if model else prefix_path('Weapons\\Iron\\Arrow.NIF')
-        proj_bytes = arrow_projectile(edid, proj_model, speed, proj_fid)
+        proj_model = projectile_model(rec) if model else prefix_path('Weapons\\Iron\\Arrow.NIF')
+        proj_bytes = arrow_projectile(edid, proj_model, speed, proj_fid, name=get_str(rec, 'FULL'))
         writer.add_record('PROJ', proj_bytes)
 
     # YNAM/ZNAM — pickup/putdown sounds (as vanilla arrows: ITMGenericWeaponUp/Down)
