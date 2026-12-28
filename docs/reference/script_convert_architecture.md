@@ -582,7 +582,8 @@ dir. A `Stop` hook re-gates those files with every rule and exits 2 if a pair is
 still open. The rule is as strict as before, since no half-pair survives a
 turn, but the two halves may land in separate edits. The Stop hook ignores
 `stop_hook_active`, because the fix is always one edit away. `safe_run.py`
-still gates shell writes in full, since they have no turn-end check.
+defers the same rules for a shell write and adds the file to the same list; in
+a person's own terminal, which has no turn end, it judges every rule at once.
 
 `dead-citations` is deferred the same way. A docstring's `See: docs/...#anchor`
 and the doc section it names are a pair in two files, and gating per edit forced
@@ -591,7 +592,22 @@ the doc to be written before the code that cites it.
 Bash cannot be gated before it runs, because a shell command's effect is not
 predictable. `tools/validate/safe_run.py` is the one allowed entry point: it
 hashes tracked `.py` files, runs the command with the streams inherited,
-re-hashes, and gates whatever changed.
+re-hashes, and gates the changed files that are the session's own.
+
+#### A command answers only for its own files
+
+Sessions share the tree, so a file whose hash changed while a command ran may be
+another session's work. In 256 transcripts (2026-11-24 to 2026-12-28) the wrapper
+failed 2,776 commands; in 1,114 of them the session had never named any file it
+was blamed for, and 1,434 broke only the paired rules an Edit may leave open.
+
+`tools/validate/session_writes.py` therefore keeps every `.py` name the
+session's shell commands and Edit/Write calls mention (scripts written to
+`temp/` included). A changed file with such a name is gated; any other is listed
+as "not judged" and leaves the exit code alone. A name matches with
+the folders it was written with, so `boats/build.py` is not `land/build.py`; a bare `build.py` matches both. A file the session writes
+without ever naming it (a formatter over a folder) is listed, not gated. The edit
+gate's `.gate_candidate_*.py` copies are never counted as writes.
 
 #### The wrapper never re-quotes
 
@@ -630,7 +646,9 @@ The hook used to pass any command whose text contained the wrapper's path, so in
 and its writes were never gated. `.claude/hooks/shell_route.py` now splits the
 line on `&&`, `||`, `;`, `|`, `&` and newlines. Every piece must be a wrapper
 call or a `READ_ONLY` helper (`cd`, `echo`, `tail`, `grep`, `Select-Object`
-and a few more) that cannot write code. A line of helpers alone passes: a no-op
+and a few more) that cannot write code. `git` passes for the subcommands in `GIT_READS`, `find`
+without an action, and `sed` only as `sed -n` printing lines or ranges, so such a line costs no
+hashing and no rewrite. A line of helpers alone passes: a no-op
 wrapper call appended to it always passed, so demanding one closed nothing and
 cost about 90 refusals in three days. It also refuses:
 

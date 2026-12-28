@@ -130,6 +130,31 @@ python -m tools.live.test_instance --instance 2 build --mod Morrowind.esm --mod 
 python -m tools.live.test_instance --instance 2 mwtest --cases <folder> --fast --from <case>
 ```
 
+### <a id="cleanup"></a>Cleanup when a session stops
+
+**Code:** `tools/live/cleanup.py`, `.claude/hooks/cleanup.py`.
+
+On 2026-12-27 test runs and sessions had left about 230 GB: 17 GB of saves (35,000
+files; 9.5 GB of them autosaves), 111 GB in `temp/` (37 GB of it crash dumps), 15 GB of
+Skyrim VR archives no instance linked, 12 GB in the system temp folder, and the archive
+copies above. The Stop and SessionEnd hook now deletes, at most once an hour:
+
+| What | Stays |
+|---|---|
+| Saves of the instances | the newest checkpoint of every current case (`.ess`, `.skse`), so any session can start from any case; anything from the last 2 hours |
+| `temp/` | crash dumps for 2 hours; everything else until its kind passes its limit (`LIMITS`: `proof/` folders 30 GB, bulk 25 GB, loose pictures 5 GB, notes and scripts 5 GB), then the oldest go first, never a file from the last 2 hours; `KEPT` always |
+| System temp | everything but folders named as our tools name theirs, a day old |
+| `_other_drive` | files an instance links |
+
+Junctions and links are never entered. `python -m tools.live.cleanup --dry-run` lists
+what would go. Bulk is
+game file copies, arrays, build products, logs (`BULK`) and any other file over 5 MB. With under 50 GB free on the
+drive, bulk keeps only its last 2 hours. The limits are by size because a time limit deleted 149 small files to free
+almost nothing, while a busy day could still fill the drive. Proof grew by about 0.4 GB a day in December 2026,
+so 30 GB holds about ten weeks.
+
+What a tool needs is not kept in `temp/`: Blender, ambientCG scans and Poly Haven models are in `references/`.
+
 ### <a id="repeat-a-case"></a>Repeat a case
 
 One pass proves nothing for a case that has failed intermittently: a fix

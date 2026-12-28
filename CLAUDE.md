@@ -69,7 +69,7 @@ doesn't apply to you, STOP.
   the repo (copy into `temp/<task>/` first), or send the file.
 - Other sessions' transcripts are files on disk; you can read them.
 - 🛑 **Proof is required: load the `proof` skill at the start of every bug or
-  behavior task.** Shoot the bug before any code change, the fix after; report
+  behavior task** (section 0: a window picture proves a GUI change, a render a remodeled mesh, nothing is needed for wording; in doubt, the game). Shoot the bug before any code change, the fix after; report
   only once `tools/live/proof.py check` passes.
 
 ## Approaching a bug
@@ -121,7 +121,7 @@ doesn't apply to you, STOP.
 - While iterating on a repeated in-game failure, write no tests or docs until the
   fix is confirmed in game. Waiting idle for a result is fine.
 - Never blame a mesh bug on LE-vs-SSE format differences.
-- 🛑 **Look before you theorize; reproduce on the headless instance.** Load the
+- 🛑 **Look before you theorize; reproduce a bug that shows in game on the headless instance.** Load the
   `test-instances` skill, check out an instance, reproduce (`questtest --fast` with
   a `.tes4test`/`.mwtest`, `shot`), rerun after the fix, show before/after
   screenshot links, check it back in. Diagnose from pictures first: keep the game,
@@ -201,6 +201,9 @@ solved 46 recent bugs ([diagnosis_sources.md](docs/audits/diagnosis_sources.md))
 - 🛑 **A test instance is held for one turn:** ending the turn checks it in and
   closes its game (`.claude/hooks/lease_release.py`). Watch instance runs in the
   foreground and finish the in-game work before ending the turn.
+- 🛑 **Delete what you made in `temp/` when its task is done**: crash dumps once their stacks are read, plugin and
+  archive copies, sandboxes. A Stop hook sweeps what is left ([what stays](docs/commentary/headless_testing.md#cleanup)):
+  nothing you need next week lives in `temp/`, and only a current case's newest checkpoint is kept.
 - **Builds queue on a machine-wide lock** (`convert.py`, `create_lod.py`;
   [heavy_lock](docs/commentary/performance.md#one-heavy-job-at-a-time)): "Waiting
   for the running heavy job" is queued, not hung; an empty log isn't a dead job; a
@@ -354,7 +357,8 @@ it). Unused imports/undefined names are checked at turn end.
 
 ## Assets and references
 
-- **`references/` is for comparison only, never for runtime assets.** Vanilla
+- **`references/` is for comparison only, never for runtime assets** (Blender and the
+  remaster's downloaded scans live there too; nothing a tool needs lives in `temp/`). Vanilla
   Skyrim files come via `asset_convert/sources/skyrim_assets.py`. Look there before
   assuming a reference project doesn't exist.
 - Vanilla `.psc` sources: `<SSE>\Data\Source\Scripts` (`find_skyrim_source_scripts()`

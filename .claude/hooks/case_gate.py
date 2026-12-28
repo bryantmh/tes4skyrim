@@ -1,7 +1,8 @@
 """PreToolUse: refuses an edit to an existing case file of a proven questline, unless that file is unfrozen.
 
 A questline is proven once two passes in a row were clean (tools/live/case_ledger.py). Edits through
-Edit/Write/MultiEdit are checked by path; a shell command that names a case file and writes files is checked too.
+Edit/Write/MultiEdit are checked by path; a shell command is checked when a case file is what it writes, not when it
+reads one, copies it elsewhere, or unfreezes it in the same command.
 An edit that only adds check or capture steps (CHECK_STEPS) or comments passes.
 
 See: docs/plans/e2e_blast_radius_and_proof.md#2-proven-questlines-are-not-edited-lightly
@@ -12,6 +13,7 @@ import os
 import re
 import sys
 
+import shell_route
 from tools.live import case_ledger
 
 ROOT = os.environ.get('CLAUDE_PROJECT_DIR', os.getcwd())
@@ -19,17 +21,60 @@ ROOT = os.environ.get('CLAUDE_PROJECT_DIR', os.getcwd())
 CASE_PATH = re.compile(r'[\w./\\:-]+\.(?:tes4test|mwtest)\b')
 #: Steps that only check or capture: a proven case may gain these (it gets stricter, never looser).
 CHECK_STEPS = frozenset(('expect', 'unsaid', 'unlisted', 'said', 'shot', 'clip'))
-#: Shell text that writes files.
-WRITES = re.compile(r"sed\s+-i|>\s*[\w\"']|Set-Content|Out-File|Add-Content|write_text|open\([^)]*['\"][wa]|"
-                    r"\bmv\b|\bcp\b|Move-Item|Copy-Item")
+#: `NAME = <case path>` in Python or shell, the path bare, quoted or inside `Path(...)`; or `for NAME in ... <case path>`.
+HOLDS = re.compile(r"\b(\w+)\s*=\s*(?:[\w.]*Path\()?\s*r?[\"']?(%s)|\bfor\s+(\w+)\s+in\b[^\n]*?(%s)"
+                   % (CASE_PATH.pattern, CASE_PATH.pattern))
+#: An unfreeze of a case, which a later step of the same command may then edit.
+UNFREEZES = re.compile(r"case_ledger\s+unfreeze\b[^\n]*?--case\s+[\"']?(%s)" % CASE_PATH.pattern)
+#: Commands whose last operand is written, and those that write (or delete) every file they name.
+TO_LAST = frozenset(('cp', 'mv', 'copy-item', 'move-item'))
+TO_ALL = frozenset(('tee', 'rm', 'remove-item', 'set-content', 'add-content', 'out-file', 'clear-content'))
+
+
+def shell_writes(command: str, names: dict) -> set:
+    """The words that the simple commands of `command` write to, `$NAME` replaced from `names`."""
+    found = set()
+    for words in shell_route.segments(shell_route.strip_heredocs(command)):
+        words = [re.sub(r'\$\{?(\w+)\}?', lambda m: names.get(m.group(1), m.group(0)), w) for w in words]
+        head = os.path.basename(words[0]).lower()
+        found.update(after for word, after in zip(words, words[1:]) if word.startswith('>'))
+        if '-c' in words[:-1]:
+            found |= shell_writes(words[words.index('-c') + 1], names)
+        start = next((i for i, w in enumerate(words) if w == 'sed'), None)
+        if start is not None and any(w.startswith(('-i', '--in-place')) for w in words[start:]):
+            found.update(words[start:])
+        if head in TO_LAST:
+            found.add(words[-1])
+        if head in TO_ALL:
+            found.update(words[1:])
+    return found
+
+
+def python_writes(command: str, path: str, names: dict) -> bool:
+    """Whether Python text in `command` opens `path`, or a name that holds it, for writing."""
+    held = [name for name, value in names.items() if value == path]
+    ref = r"(?:r?[\"']%s[\"']%s)" % (re.escape(path), ''.join(r'|\b%s\b' % name for name in held))
+    return bool(re.search(r"open\(\s*%s\s*,\s*(?:mode\s*=\s*)?[\"'][wax]|%s\s*\)?\.write_(?:text|bytes)\("
+                          r"|(?:copy\w*|move|replace|rename)\([^\n]*,\s*%s\s*\)" % (ref, ref, ref), command))
+
+
+def written_cases(command: str) -> list:
+    """The case paths a shell command writes; every one it names when the command cannot be split."""
+    command = command.replace("'\"'\"'", "'")
+    paths = set(CASE_PATH.findall(command)) - set(UNFREEZES.findall(command))
+    names = {a or c: b or d for a, b, c, d in HOLDS.findall(command)}
+    try:
+        targets_ = shell_writes(command, names)
+    except ValueError:
+        return sorted(paths)
+    return sorted(p for p in paths if p in targets_ or python_writes(command, p, names))
 
 
 def targets(event: dict) -> list:
     """The existing case files the tool call may change."""
     args = event.get('tool_input', {})
     if event.get('tool_name') in ('Bash', 'PowerShell'):
-        command = args.get('command', '')
-        paths = CASE_PATH.findall(command) if WRITES.search(command) else []
+        paths = written_cases(args.get('command', ''))
     else:
         paths = [args.get('file_path') or args.get('notebook_path') or '']
     found = []

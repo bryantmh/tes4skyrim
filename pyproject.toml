@@ -53,4 +53,4 @@ known-first-party = ["tes4_export", "tes5_import", "asset_convert", "core"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-pythonpath = ["."]
+pythonpath = [".", ".claude/hooks"]

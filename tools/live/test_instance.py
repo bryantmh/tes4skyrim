@@ -176,12 +176,16 @@ def steam_dir(game: str = 'skyrimse') -> str:
     return os.path.dirname(data)
 
 
+#: Copies of game files from another drive, which hard links cannot reach; `cleanup` deletes the unused ones.
+OTHER_DRIVE = os.path.join(FIRST_INSTANCE, '_other_drive')
+
+
 def same_drive(src: str) -> str:
     """`src`, or for one on another drive than the instances its copy beside instance 1, made or refreshed once."""
     if os.path.splitdrive(src)[0].lower() == os.path.splitdrive(INSTANCE)[0].lower():
         return src
     drive, rest = os.path.splitdrive(os.path.abspath(src))
-    copy = os.path.join(FIRST_INSTANCE, '_other_drive', drive.rstrip(':'), rest.lstrip(r'\/'))
+    copy = os.path.join(OTHER_DRIVE, drive.rstrip(':'), rest.lstrip(r'\/'))
     if not os.path.isfile(copy) or os.path.getsize(copy) != os.path.getsize(src):
         os.makedirs(os.path.dirname(copy), exist_ok=True)
         shutil.copyfile(src, copy + '.part')

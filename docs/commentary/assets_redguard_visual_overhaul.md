@@ -328,7 +328,7 @@ git: no build reads them.
 
 ## <a id="building"></a>Building
 
-From the repository root (Blender 4.5 is found in `temp/blender-4.5.17-windows-x64`, or pass `--blender`):
+From the repository root (Blender 4.5 is found in `references/blender-4.5.17-windows-x64`, or pass `--blender`):
 
 ```powershell
 python assets/redguard/visual_overhaul/<family>/build.py        # palms, boats, plants, bridge, harbor_wall, hunding, temple, observatory, lighthouse, fountains, barren_trees, town, quarter
@@ -945,7 +945,7 @@ matching vanilla removes every difference rather than one proven cause.
 **Code:** `scans.py` (one material per page), `compose.py` (pages made of pieces), `<family>/pages.py` (what each page shows).
 
 The source's pages are 64 to 256 texels, so fine detail has to come from somewhere. It comes from CC0 scans (ambientCG,
-downloaded to `temp/redguard_remodels/scans` on the first build); color comes from the source page. Which source suits is
+downloaded to `references/ambientcg` on the first build); color comes from the source page. Which source suits is
 decided per surface: a scan for stone, plaster, wood and iron, a generated or redrawn page where the source has a drawing
 of its own (an emblem, a carpet), and a vanilla Skyrim texture may be named by its path but never copied into the pack.
 

@@ -27,7 +27,7 @@ from refine import read_shell
 from asset_convert.nif.rigged import rig_geometry
 from thin import thinned
 
-BLENDER = ROOT / "temp/blender-4.5.17-windows-x64/blender.exe"
+BLENDER = ROOT / "references/blender-4.5.17-windows-x64/blender.exe"
 WORK = ROOT / "temp/redguard_remodels/build"
 MOST_VERTICES = 60000
 BRONZE = "textures" + chr(92) + "cubemaps" + chr(92) + "bronze_e.dds"

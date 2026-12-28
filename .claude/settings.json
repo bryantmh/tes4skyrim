@@ -12,7 +12,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python \"$CLAUDE_PROJECT_DIR/.claude/hooks/session_state.py\"",
+            "command": "python \"$CLAUDE_PROJECT_DIR/.claude/hooks/run_hook.py\" session_state",
             "timeout": 30
           }
         ]
@@ -24,12 +24,12 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python \"$CLAUDE_PROJECT_DIR/.claude/hooks/doc_rules_gate.py\"",
+            "command": "python \"$CLAUDE_PROJECT_DIR/.claude/hooks/run_hook.py\" doc_rules_gate",
             "timeout": 120
           },
           {
             "type": "command",
-            "command": "python \"$CLAUDE_PROJECT_DIR/.claude/hooks/case_gate.py\"",
+            "command": "python \"$CLAUDE_PROJECT_DIR/.claude/hooks/run_hook.py\" case_gate",
             "timeout": 30
           }
         ]
@@ -39,7 +39,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python \"$CLAUDE_PROJECT_DIR/.claude/hooks/proof_gate.py\"",
+            "command": "python \"$CLAUDE_PROJECT_DIR/.claude/hooks/run_hook.py\" proof_gate",
             "timeout": 30
           }
         ]
@@ -49,7 +49,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python \"$CLAUDE_PROJECT_DIR/.claude/hooks/session_state.py\"",
+            "command": "python \"$CLAUDE_PROJECT_DIR/.claude/hooks/run_hook.py\" session_state",
             "timeout": 120
           }
         ]
@@ -61,7 +61,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python \"$CLAUDE_PROJECT_DIR/.claude/hooks/session_state.py\"",
+            "command": "python \"$CLAUDE_PROJECT_DIR/.claude/hooks/run_hook.py\" session_state",
             "timeout": 30
           }
         ]
@@ -71,7 +71,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python \"$CLAUDE_PROJECT_DIR/.claude/hooks/doc_rules_gate.py\"",
+            "command": "python \"$CLAUDE_PROJECT_DIR/.claude/hooks/run_hook.py\" doc_rules_gate",
             "timeout": 120
           }
         ]
@@ -82,17 +82,22 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python \"$CLAUDE_PROJECT_DIR/.claude/hooks/doc_rules_gate.py\"",
+            "command": "python \"$CLAUDE_PROJECT_DIR/.claude/hooks/run_hook.py\" doc_rules_gate",
             "timeout": 120
           },
           {
             "type": "command",
-            "command": "python \"$CLAUDE_PROJECT_DIR/.claude/hooks/proof_gate.py\"",
+            "command": "python \"$CLAUDE_PROJECT_DIR/.claude/hooks/run_hook.py\" proof_gate",
             "timeout": 30
           },
           {
             "type": "command",
-            "command": "python \"$CLAUDE_PROJECT_DIR/.claude/hooks/lease_release.py\"",
+            "command": "python \"$CLAUDE_PROJECT_DIR/.claude/hooks/run_hook.py\" lease_release",
+            "timeout": 180
+          },
+          {
+            "type": "command",
+            "command": "python \"$CLAUDE_PROJECT_DIR/.claude/hooks/run_hook.py\" cleanup",
             "timeout": 180
           }
         ]
@@ -103,7 +108,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python \"$CLAUDE_PROJECT_DIR/.claude/hooks/status_request.py\"",
+            "command": "python \"$CLAUDE_PROJECT_DIR/.claude/hooks/run_hook.py\" status_request",
             "timeout": 60
           }
         ]
@@ -114,7 +119,12 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python \"$CLAUDE_PROJECT_DIR/.claude/hooks/lease_release.py\"",
+            "command": "python \"$CLAUDE_PROJECT_DIR/.claude/hooks/run_hook.py\" lease_release",
+            "timeout": 180
+          },
+          {
+            "type": "command",
+            "command": "python \"$CLAUDE_PROJECT_DIR/.claude/hooks/run_hook.py\" cleanup",
             "timeout": 180
           }
         ]

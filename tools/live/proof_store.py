@@ -23,8 +23,9 @@ TEST_CODE = re.compile(r'(^|/)test_[^/]*$|_test\.cpp$')
 
 
 def is_source(path: str) -> bool:
-    """Whether repository path `path` is converter or runtime source (not cases, not test code)."""
-    return path.startswith(SOURCE) and '/testdata/' not in path and not TEST_CODE.search(path)
+    """Whether repository path `path` is converter or runtime source (not cases, not test code, not a document)."""
+    return (path.startswith(SOURCE) and '/testdata/' not in path and not path.lower().endswith('.md')
+            and not TEST_CODE.search(path))
 
 
 def proof_dir(task: str) -> str:

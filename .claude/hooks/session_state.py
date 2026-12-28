@@ -148,6 +148,7 @@ def track(event: dict) -> int:
         charged = state.setdefault('proofs', {}).setdefault(state['proof'], [])
         if rel(path) not in charged:
             charged.append(rel(path))
+        state['settled'] = [task for task in state.get('settled', []) if task != state['proof']]
     if path and os.path.basename(path) in WORKLOGS:
         state['worklog'] = rel(path)
     if event.get('tool_name') in ('Bash', 'PowerShell'):

@@ -35,3 +35,33 @@ def edit(old, new):
 def test_only_added_checks_pass(gate, old, new, allowed):
     """Added expect/unsaid/unlisted/said/shot/clip steps and comments pass; any action change is refused."""
     assert gate.only_adds_checks(edit(old, new), 'unused.tes4test') is allowed
+
+
+CASE = 'tes_runtime/tes/testdata/quests/oblivion_main/0000_chargen_cell.tes4test'
+
+
+@pytest.mark.parametrize('command', [
+    "sed -i 's/a/b;c/' %s" % CASE,
+    'echo run >> %s' % CASE,
+    'cp temp/new.tes4test %s' % CASE,
+    'F=%s; sed -i 5d "$F"' % CASE,
+    'rm %s' % CASE,
+    "python - <<'E'\np='%s'\ns=open(p).read()\nopen(p,'w',encoding='utf-8').write(s)\nE" % CASE,
+    "python - <<'E'\nfrom pathlib import Path\nc = Path('%s')\nc.write_text('x')\nE" % CASE,
+    "python tools/validate/safe_run.py -c 'sed -i 5d %s'" % CASE,
+])
+def test_a_shell_write_to_a_case_is_seen(gate, command):
+    """By redirect, sed, copy, delete, a variable, Python, or inside the wrapper."""
+    assert gate.written_cases(command) == [CASE]
+
+
+@pytest.mark.parametrize('command', [
+    'grep -n walk %s; echo done > temp/x.txt' % CASE,
+    'cp %s temp/scratch/' % CASE,
+    'sed -n 5,9p %s > temp/part.txt; sed -i 5d temp/part.txt' % CASE,
+    "python - <<'E'\np='tools/live/x.py'\nopen(p,'w').write('')\nE\ngrep -n walk %s" % CASE,
+    'python -m tools.live.case_ledger unfreeze --case %s --why "w" && sed -i 5d %s' % (CASE, CASE),
+])
+def test_reading_or_copying_a_case_passes(gate, command):
+    """Writing another file beside it is no edit; an unfreeze in the same command allows one."""
+    assert gate.written_cases(command) == []

@@ -21,10 +21,10 @@ from ornament import jointed
 from skins import Skin, enlarge, noise, source_pixels, step
 
 #: Where scans of each size are kept once downloaded.
-CACHES = {"1K": ROOT / "temp/redguard_remodels/scans", "2K": ROOT / "temp/redguard_remodels/scans2k"}
+CACHES = {size: ROOT / "references/ambientcg" / size for size in ("1K", "2K")}
 SOURCE = "https://ambientcg.com/get?file=%s_%s-JPG.zip"
 #: Poly Haven's list of a model's files, and where the models (CC0) are kept once downloaded.
-HAVEN, MODELS = "https://api.polyhaven.com/files/%s", ROOT / "temp/redguard_remodels/haven"
+HAVEN, MODELS = "https://api.polyhaven.com/files/%s", ROOT / "references/polyhaven"
 #: Painted pages are lit a little brighter than their source, for the shadows baked into the models.
 LIFT = 1.12
 

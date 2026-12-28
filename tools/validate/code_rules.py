@@ -42,6 +42,9 @@ RUFF_CODES = 'F401,F811,F841,F821'
 #: An import and its use, which one edit cannot always write together.
 PAIRED_CODES = ('F401', 'F811', 'F821')
 
+#: The start of the name of the copy the edit gate scores beside the real file.
+CANDIDATE = '.gate_candidate_'
+
 #: Whole rules whose other half lives elsewhere: a citation and its doc.
 PAIRED_RULES = ('dead-citations',)
 
@@ -603,14 +606,14 @@ def gate_diff(path: Path, limit: int = 10, source: Path = None,
 def repo_files() -> list:
     """Every first-party `.py` file the rules judge.
 
-    Prunes as it walks: `rglob` descends into `output/` and `references/`
+    Leaves out the edit gate's CANDIDATE copies.  Prunes as it walks: `rglob` descends into `output/` and `references/`
     to find 2,752 files and then discards 83% of them, which cost 5.9s of
     every run.  See: docs/commentary/performance.md
     """
     found = []
     for base, dirs, names in os.walk(ROOT):
         dirs[:] = [d for d in dirs if d not in SKIP_PARTS]
-        found += [Path(base) / n for n in names if n.endswith('.py')]
+        found += [Path(base) / n for n in names if n.endswith('.py') and not n.startswith(CANDIDATE)]
     return sorted(found)
 
 

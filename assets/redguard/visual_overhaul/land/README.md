@@ -11,4 +11,4 @@ python assets/redguard/visual_overhaul/land/build.py              # all, about 5
 python assets/redguard/visual_overhaul/land/build.py meadow rim   # only these pages
 ```
 
-The scans are ambientCG's (CC0), downloaded to `temp/redguard_remodels/scans2k` on first use.
+The scans are ambientCG's (CC0), downloaded to `references/ambientcg/2K` on first use.

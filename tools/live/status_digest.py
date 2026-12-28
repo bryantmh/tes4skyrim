@@ -31,10 +31,19 @@ NOT_TYPED = ('<task-notification>', '<command-', '<local-command', '<system-remi
 SAID_CHARS, SAID_MAX = 400, 60
 
 
-def entries(path: str) -> list:
-    """The transcript's JSON lines; a crash of the PC leaves lines of zero bytes, which are left out."""
+def read_entries(path: str):
+    """Yields the transcript's entries; a line that is no JSON (zero bytes after a PC crash, a line cut short) is skipped."""
     with open(path, encoding='utf-8', errors='replace') as f:
-        return [json.loads(line) for line in f if line.lstrip().startswith('{')]
+        for line in f:
+            try:
+                yield json.loads(line)
+            except ValueError:
+                continue
+
+
+def entries(path: str) -> list:
+    """Every entry of the transcript, oldest first."""
+    return list(read_entries(path))
 
 
 def typed_text(entry: dict) -> str:

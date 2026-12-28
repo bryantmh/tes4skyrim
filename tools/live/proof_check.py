@@ -17,6 +17,8 @@ BLANK_STDDEV = 4.0
 PHASES = ('before', 'after')
 #: Sources that are not the game: allowed only on a task whose bug has no game moment.
 NOT_GAME = ('gui', 'render')
+#: The source of a screenshot the user sent: a before only, and good for any task.
+USER = 'user'
 #: Caption font size and the characters a caption line holds per 640 pixels of width.
 FONT_SIZE, CHARS_PER_640 = 15, 80
 

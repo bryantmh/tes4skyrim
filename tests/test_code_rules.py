@@ -11,10 +11,14 @@ import shlex
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
+
+import pytest
 
 from tools.validate import code_rules as CR
 from tools.validate import code_rules_ast as D
+from tools.validate import session_writes
 
 ROOT = Path(__file__).resolve().parent.parent
 FAKE = Path('t.py')
@@ -523,6 +527,18 @@ ESCAPES = [
     RUN + ' true (Set-Content a.py 1)',
     "'x' | ls -Path { Set-Content a.py 1 }",
     'echo x > a.py',
+    'sed -i s/a/b/ a.py',
+    "sed -n 'w a.py' notes.txt",
+    "sed -n '1,5p;w a.py' notes.txt",
+    "sed -n 5p notes.txt -i",
+    'sed s/a/b/e notes.txt',
+    'find . -name x -delete',
+    'find . -exec python evil.py {} +',
+    'git checkout a.py',
+    'git -C sub apply x.patch',
+    'git diff --output=a.py',
+    'git grep -Oevil x',
+    'git',
 ]
 
 #: Commands that stay inside it, including every shape this session used.
@@ -541,6 +557,10 @@ CONTAINED = [
     'cat a.txt | sort -u | uniq -c',
     'uniq -f 2 a.txt',
     'echo ${HOME} 2>&1',
+    "sed -n '5,20p;40p' a.py | head",
+    'sed -n "/^def a/,/^def b/p" a.py',
+    'find tools -name "*.py" | wc -l',
+    'git status --short; git --no-pager log --oneline -3 && git -C sub diff --stat',
 ]
 
 
@@ -679,6 +699,127 @@ def test_the_turn_cannot_end_on_half_a_pair():
         probe.write_text('"""M."""\n\nimport os\n\nHOME = os.sep\n',
                          encoding='utf-8')
         assert _turn_hook('Stop', session)[0] == 0
+    finally:
+        probe.unlink()
+
+
+# ---------------------------------------------------------------------------
+# A command answers only for its own files
+# ---------------------------------------------------------------------------
+
+
+BROKEN_RULE = '"""M."""\n\nX = 1  # prose\n'
+
+
+@pytest.fixture
+def shell(tmp_path):
+    """Runs the wrapper in a session of its own on a script that writes `text` to a repo probe; yields (run, probe)."""
+    probe = ROOT / 'tools' / 'validate' / '_own_probe_tmp.py'
+    session = 'test_own_%s' % tmp_path.name
+
+    def run(text, *extra, script='write.txt', session=session):
+        """The finished wrapper process; `extra` arguments are only named, never used."""
+        path = tmp_path / script
+        path.write_text('open(%r, "w").write(%r)' % (str(probe), text), encoding='utf-8')
+        return subprocess.run(
+            [sys.executable, str(ROOT / 'tools' / 'validate' / 'safe_run.py'), sys.executable, str(path), *extra],
+            cwd=ROOT, capture_output=True, text=True, env=dict(os.environ, CLAUDE_CODE_SESSION_ID=session))
+    yield run, probe, session
+    probe.unlink(missing_ok=True)
+    for suffix in ('.txt', '.names'):
+        Path(session_writes.record_path(session, suffix)).unlink(missing_ok=True)
+
+
+def test_another_sessions_file_is_not_billed(shell):
+    """A file this session never named is listed, and the command keeps its exit code."""
+    run, probe, _ = shell
+    got = run(BROKEN_RULE)
+    assert got.returncode == 0 and 'not judged' in got.stderr and probe.name in got.stderr
+
+
+def test_a_named_file_is_still_gated(shell):
+    """Named in the command, or by an earlier Write of a script that names it on a line of its own."""
+    run, probe, session = shell
+    assert run(BROKEN_RULE, probe.name).returncode == 2
+    probe.unlink()
+    Path(session_writes.record_path(session, '.names')).unlink()
+    assert run(BROKEN_RULE).returncode == 0
+    probe.unlink()
+    _turn_hook('PostToolUse', session, tool_name='Write',
+               tool_input={'file_path': 'temp/edit.txt', 'content': 'x\n%s\n' % probe.name})
+    assert run(BROKEN_RULE).returncode == 2
+
+
+def test_a_shell_written_half_pair_waits_for_the_turn_end(shell):
+    """The wrapper lets the lone import through, and Stop refuses it."""
+    run, probe, session = shell
+    assert run(HALF_PAIR, probe.name).returncode == 0
+    code, err = _turn_hook('Stop', session)
+    assert code == 2 and 'F401' in err
+
+
+def test_without_a_session_every_rule_and_file_counts(shell):
+    """A person's own terminal has no turn end, so nothing is deferred or skipped."""
+    run, _, _ = shell
+    assert run(HALF_PAIR, session='').returncode == 2
+
+
+@pytest.mark.parametrize('said, own', [
+    ('python boats/build.py', ['a/boats/build.py']),
+    ('cd a/land && python build.py', ['a/boats/build.py', 'a/land/build.py']),
+    ('cat /c/Users/x/%s/.claude/hooks/run.py' % session_writes.REPO, ['.claude/hooks/run.py']),
+    ('cat ./.claude/hooks/run.py', ['.claude/hooks/run.py']),
+])
+def test_a_name_matches_with_its_folders(tmp_path, monkeypatch, said, own):
+    """Two files of one name are told apart when the command names their folder, however the shell spells the root."""
+    monkeypatch.setattr(session_writes, 'RECORDS', str(tmp_path))
+    session_writes.note_names('s', said)
+    files = ['a/boats/build.py', 'a/land/build.py', '.claude/hooks/run.py']
+    got = session_writes.split_own('s', [ROOT.parent / session_writes.REPO / f for f in files])[0]
+    assert [p.relative_to(ROOT.parent / session_writes.REPO).as_posix() for p in got] == own
+
+
+def test_a_doc_edit_answers_only_for_that_doc():
+    """Broken links elsewhere in the tree are another session's; one in the edited doc, or to it, is reported."""
+    sys.path.insert(0, str(ROOT / '.claude' / 'hooks'))
+    try:
+        import doc_rules_gate as gate
+    finally:
+        sys.path.pop(0)
+    report = ('  a.py:3: docs/x.md#new -- no such anchor\n  docs/y.md:9: z.md -- no such file\n'
+              '  docs/q.md is in no docs/README.md row\n  3 broken links\n')
+    fake = subprocess.CompletedProcess([], 1, '', report)
+    real, gate.subprocess.run = gate.subprocess.run, lambda *a, **k: fake
+    try:
+        assert gate.gate_docs('docs/README.md') == (0, '') and gate.gate_docs('docs/other.md') == (0, '')
+        assert [gate.gate_docs('docs/%s.md' % n)[1].count('\n') for n in 'xyq'] == [1, 1, 1]
+    finally:
+        gate.subprocess.run = real
+
+
+def test_a_hook_waits_out_a_half_saved_import(tmp_path):
+    """The runner tries again, and the hook gets its whole input and its own exit code."""
+    hooks = tmp_path / '.claude' / 'hooks'
+    hooks.mkdir(parents=True)
+    runner = hooks / 'run_hook.py'
+    runner.write_text((ROOT / '.claude/hooks/run_hook.py').read_text(encoding='utf-8'), encoding='utf-8')
+    (tmp_path / 'shared.py').write_text('def f(:', encoding='utf-8')
+    (hooks / 'probe.py').write_text('import sys\nfrom shared import CODE\nsys.exit(CODE if sys.stdin.read() == "in" else 9)',
+                                    encoding='utf-8')
+    child = subprocess.Popen([sys.executable, str(runner), 'probe'], stdin=subprocess.PIPE, text=True)
+    child.stdin.write('in')
+    child.stdin.close()
+    time.sleep(0.7)
+    (tmp_path / 'shared.py').write_text('CODE = 2', encoding='utf-8')
+    assert child.wait(timeout=20) == 2
+
+
+def test_the_edit_gates_copy_is_no_write():
+    """Another session's `.gate_candidate_*.py` came and went inside a command."""
+    probe = ROOT / 'tools' / 'validate' / (CR.CANDIDATE + 'selftest.py')
+    probe.write_text(HALF_PAIR, encoding='utf-8')
+    try:
+        assert probe not in CR.repo_files()
     finally:
         probe.unlink()
 

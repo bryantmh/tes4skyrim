@@ -10,7 +10,7 @@
     proof sample --task T --phase P --name N --instance I --token K --ref <FormID|player> --read "GetPos z"
                  [--read ...] --seconds 10 [--every 0.5] --shows "..."        (a chart of game values)
     proof import --task T --phase P --name N --file <png or recording the harness wrote> [--at 14] --shows "..."
-    proof add    --task T --phase P --name N --file <png> --kind gui|render --shows "..."  (no game moment)
+    proof add    --task T --phase P --name N --file <png> --kind gui|render|user --shows "..."  (not taken in game)
     proof exempt --task T --why "<why this change has no behavior to show>"
     proof check  --task T
 
@@ -28,12 +28,14 @@ import shutil
 import subprocess
 import sys
 
+from PIL import Image
+
 from core.subprocess_flags import POPEN_FLAGS
 from tools.live import (case_ledger, instance_lock, look, prior_work, proof_capture, proof_cases, proof_check,
                         proof_store, tes4_cases, test_instance)
 from tools.live.game_bridge import Bridge
 
-#: Where a task's bug can be seen: in game, or (no game moment) in a GUI or a render.
+#: Where a task's bug can be seen: in game, in the converter's window, or in a render of the mesh.
 WHERE = ('game',) + proof_check.NOT_GAME
 
 
@@ -230,19 +232,31 @@ def import_(args) -> int:
 
 
 def add(args) -> int:
-    """Records an image of work with no game moment (a GUI window, a mesh render)."""
-    path = proof_store.item_path(args.task, args.phase, args.name, os.path.splitext(args.file)[1].lower())
-    shutil.copyfile(args.file, path)
+    """Records an image taken outside the game (the converter's window, a mesh render), or the user's own screenshot
+    of the bug as the before (kept as a PNG, like the shot it is compared with)."""
+    if args.kind == proof_check.USER:
+        if args.phase != 'before':
+            sys.exit('--kind user is a before: the after is yours to capture')
+        path = proof_store.item_path(args.task, args.phase, args.name)
+        with Image.open(args.file) as image:
+            image.convert('RGB').save(path)
+    else:
+        path = proof_store.item_path(args.task, args.phase, args.name, os.path.splitext(args.file)[1].lower())
+        shutil.copyfile(args.file, path)
     return proof_store.record(args.task, args.phase, args.name, path, source=args.kind, fingerprint='',
                               shows=args.shows)
 
 
 def exempt(args) -> int:
-    """Marks the task as having no behavior to show; `check` then prints the reason the reply must quote."""
-    manifest = proof_store.load(args.task)
+    """Marks the task (made here when `start` never ran) as needing no game; the reply quotes the printed reason."""
+    if os.path.isfile(proof_store.manifest_path(args.task)):
+        manifest = proof_store.load(args.task)
+    else:
+        manifest = {'bug': args.why, 'repro': 'none', 'where': 'game', 'shots': {}}
     manifest['exempt'] = args.why
     proof_store.save(args.task, manifest)
-    print('NO PROOF: %s\nQuote that line in your final reply.' % args.why)
+    print('NO PROOF: %s\nQuote that line in your final reply. Recorded in %s' % (
+        args.why, proof_store.rel(proof_store.proof_dir(args.task))))
     return 0
 
 
@@ -291,7 +305,7 @@ def start_parser(sub) -> None:
     s = sub.add_parser('start', help='record the bug and the exact steps that reproduce it')
     s.add_argument('--bug', help='what is wrong, as the player sees it')
     s.add_argument('--repro', help='exact steps: a case range, or instance and console lines')
-    s.add_argument('--where', choices=WHERE, default='game', help='where the bug shows (game unless no game moment)')
+    s.add_argument('--where', choices=WHERE, default='game', help='where the change shows: the window, a render of the mesh, else the game')
     s.add_argument('--case', help='the case that reproduces it (for `proof run`)')
     s.add_argument('--cases', help='that case\'s folder')
     s.add_argument('--from-failure', metavar='CASE', help='start from this case\'s failure in the last run')
@@ -304,9 +318,9 @@ def file_parsers(sub) -> None:
     i = item_parser(sub, 'import', 'a frame the harness wrote (fail snapshot, case shot, recording)', False)
     i.add_argument('--file', required=True)
     i.add_argument('--at', type=float, metavar='SECONDS', help='the frame this far into a recording')
-    a = item_parser(sub, 'add', 'an image of work with no game moment', False)
+    a = item_parser(sub, 'add', 'a picture of the window, a mesh render, or the screenshot the user sent', False)
     a.add_argument('--file', required=True)
-    a.add_argument('--kind', choices=proof_check.NOT_GAME, required=True)
+    a.add_argument('--kind', choices=(*proof_check.NOT_GAME, proof_check.USER), required=True)
 
 
 def parse_args():
@@ -340,7 +354,7 @@ def parse_args():
         each.add_argument('--do', action='append', metavar='LINE',
                           help='a console line, or `<line> on <FormID>`, sent as the capture starts (what sets it off)')
     file_parsers(sub)
-    sub.add_parser('exempt', help='no behavior to show (a refactor, a speed-up)').add_argument('--why', required=True)
+    sub.add_parser('exempt', help='nothing to see in game (a refactor, a speed-up, wording, converter-only); needs no `start`').add_argument('--why', required=True)
     sub.add_parser('check', help='verify every pair and print the report links')
     for each in sub.choices.values():
         each.add_argument('--task', required=True, help='short task name; files go in temp/<task>/proof/')

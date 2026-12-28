@@ -16,7 +16,8 @@ WRAPPER = 'tools/validate/safe_run.py'
 #: Helpers that may sit beside the wrapper: they read, print or change directory.
 READ_ONLY = frozenset({
     'cd', 'echo', 'true', 'ls', 'pwd', 'cat', 'tail', 'head', 'grep', 'sort', 'uniq', 'wc', 'cut',
-    'tr', 'select-object', 'select-string', 'measure-object', 'sort-object',
+    'tr', 'sed', 'find', 'git', 'sleep', 'date', 'stat', 'du', 'diff', 'file', 'basename', 'dirname', 'nl', 'tac', 'jq',
+    'select-object', 'select-string', 'measure-object', 'sort-object',
     'out-string', 'write-output',
 })
 
@@ -42,6 +43,17 @@ SORT_OUTPUT = re.compile(r'^-[a-z]*o|^--o')
 
 #: `uniq` options that take a value, so the value is not read as a file operand.
 UNIQ_VALUED = frozenset({'-f', '-s', '-w'})
+
+
+#: `git` subcommands that change nothing, and options that make one run a program or write a file.
+GIT_READS = frozenset({'status', 'log', 'show', 'diff', 'grep', 'ls-files', 'rev-parse', 'blame', 'ls-tree', 'cat-file'})
+GIT_WRITES = ('--output', '-O', '--open-files-in-pager', '--ext-diff', '--textconv')
+
+#: `find` actions that run a program, delete or write.
+FIND_ACTS = ('-exec', '-ok', '-delete', '-fprint', '-fls')
+
+#: The only `sed` scripts let through: with `-n`, print lines or ranges (`5,20p`, `/a/,/b/p`).
+SED_PRINTS = re.compile(r'(?:\s*(?:\d+|\$|/[^/]*/)(?:,\s*(?:\+?\d+|\$|/[^/]*/))?p\s*;?)+')
 
 
 def strip_heredocs(command: str) -> str:
@@ -120,9 +132,26 @@ def _uniq_output(words: list) -> bool:
     return operands > 1
 
 
+def reader_acts(words: list) -> bool:
+    """True when `sed`, `find` or `git` would do more than read."""
+    head, rest = words[0].lower(), words[1:]
+    if head == 'sed':
+        return len(rest) < 2 or rest[0] not in ('-n', '-nE') or not SED_PRINTS.fullmatch(rest[1]) or any(
+            w.startswith(('-i', '-e', '-f', '--')) for w in rest[2:])
+    if head == 'find':
+        return any(w.startswith(FIND_ACTS) for w in rest)
+    if head == 'git':
+        while rest and rest[0] in ('-C', '--no-pager'):
+            rest = rest[2:] if rest[0] == '-C' else rest[1:]
+        return not rest or rest[0] not in GIT_READS or any(w.startswith(GIT_WRITES) for w in rest)
+    return False
+
+
 def helper_writes(words: list) -> bool:
-    """True when a READ_ONLY helper would write: a `.py` redirect, `sort -o`, `uniq IN OUT`."""
+    """True when a READ_ONLY helper would write: a `.py` redirect, `sort -o`, `uniq IN OUT`, `git add`."""
     head = words[0].lower()
+    if reader_acts(words):
+        return True
     if head == 'sort' and any(SORT_OUTPUT.match(w) for w in words[1:]):
         return True
     return (head == 'uniq' and _uniq_output(words)) or writes_python(words)

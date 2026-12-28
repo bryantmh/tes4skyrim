@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run a command, then gate every first-party `.py` it wrote.
+"""Run a command, then gate every first-party `.py` of the session's own it wrote.
 
     python tools/validate/safe_run.py <program> [args...]   # argv, verbatim
     python tools/validate/safe_run.py -c '<shell command>'  # pipes, builtins
@@ -8,12 +8,13 @@ Bash is denied at the permission layer because a command's effect cannot be
 predicted before it runs, which is how a `python - <<'PY'` heredoc wrote files
 the PreToolUse gate never saw.  This is the one allowed passthrough: it hashes
 the tracked `.py` files, runs the command with the streams INHERITED so output
-still arrives live, re-hashes, and gates whatever changed.
+still arrives live, re-hashes, and gates the changed files the session names.
+Unused imports and unwritten citations wait for the turn-end gate.
 
 Exit code is the child's, unless a write left a violation -- then it is 2, so a
 rule-breaking write can never be reported as success.
 
-See: docs/reference/script_convert_architecture.md#what-the-gate-must-see
+See: docs/reference/script_convert_architecture.md#a-command-answers-only-for-its-own-files
 """
 
 import hashlib
@@ -26,12 +27,16 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(
 
 from core import limit_blas_threads
 from tools.validate import code_rules as CR
+from tools.validate import session_writes
 
 #: Exit code the harness reads as "blocked"; the child's own code otherwise.
 BLOCKED = 2
 
 #: The shell's own code for "command not found".
 NOT_FOUND = 127
+
+#: The Claude session running the command; empty in a person's own terminal.
+SESSION = os.environ.get('CLAUDE_CODE_SESSION_ID', '')
 
 #: The folder of the `sitecustomize` a launched Python loads.
 POOL_SITE = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'pool_site')
@@ -73,11 +78,25 @@ def written(before: dict, after: dict) -> list:
 
 
 def gate_paths(paths: list) -> int:
-    """Print the gate report for each path; 1 when any of them broke a rule."""
+    """Print the gate report for each path; 1 when any of them broke a rule.
+
+    In a session the paired rules wait for the turn-end gate, as for an Edit.
+    """
     worst = 0
     for path in paths:
-        worst = max(worst, CR.gate_diff(path))
+        worst = max(worst, CR.gate_diff(path, defer=bool(SESSION)))
     return worst
+
+
+def own_writes(changed: list) -> list:
+    """The session's own files of `changed`, recorded for the turn-end gate; names the others."""
+    own, others = session_writes.split_own(SESSION, changed)
+    if SESSION:
+        session_writes.remember(SESSION, own)
+    if others:
+        print('\n  safe_run: not judged, changed while this ran and never named by this session: %s'
+              % ', '.join(p.name for p in others), file=sys.stderr)
+    return own
 
 
 def contain_pools() -> None:
@@ -106,11 +125,13 @@ def main(argv: list) -> int:
     if spawn is None:
         print(__doc__, file=sys.stderr)
         return BLOCKED
+    if SESSION:
+        session_writes.note_names(SESSION, ' '.join(argv))
     before = digests()
     limit_blas_threads()
     contain_pools()
     code = run(spawn)
-    changed = written(before, digests())
+    changed = own_writes(written(before, digests()))
     if not changed:
         return code
     print('\n  safe_run: %d file(s) written -- gating them'

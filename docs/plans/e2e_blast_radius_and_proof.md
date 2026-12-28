@@ -170,15 +170,20 @@ compare sheet, so the user checks the claim against the picture at a glance.
 
 - Every proof item records its `source`: `game` (bridge frame), `case` (case step), `clip`, `sample`,
   `harness` (a file the harness wrote: a fail snapshot or case shot under the instance profile, imported by
-  `proof import`), or `gui`/`render` (`proof add --kind gui|render`, for work with no game moment).
+  `proof import`), or `gui`/`render` (`proof add --kind gui|render`, for the converter's window and for a mesh's shape or texture).
 - `proof start --where game|gui|render` (default `game`); `check` rejects `gui`/`render` items on a `game` task.
 - **Before comes first:** `.claude/hooks/proof_gate.py` (PreToolUse) refuses an Edit/Write to converter or
   runtime source (`tes4_export/`, `tes5_import/`, `script_convert/`, `asset_convert/`, `tes_runtime/` except
   `testdata/`, `morrowind/`, `core/`, `nif_converter.py`) until the session's proof task has a before item. A task
-  with no game behavior (a refactor, a speed-up) runs `proof exempt --task T --why "..."`.
+  with no game behavior (a refactor, a speed-up, wording alone, converter-only behavior) runs
+  `proof exempt --task T --why "..."`, with no `start` first. A `.md` file is never source. A screenshot the user
+  sent is a before (`proof add --kind user`).
 - **Stop:** a session that changed such source ends a turn only when its reply links the passed `check`'s
   compare sheets, or says `PROOF PENDING: <task> -- <next step>`, or quotes its exemption (`NO PROOF: <why>`).
   Every unfreeze of the session is named too.
+  Only links printed by a `proof check` command count as this session's: an old transcript or worklog that a search
+  prints holds other sessions' links. What a passed turn showed (compare sheets, exemption, unfreeze, unrelated
+  cases) is settled and owed again only after a new edit, build or unfreeze; `PENDING` stays owed.
 - Which proof task belongs to the session is recorded by the session tracker (section 6) when `proof start` runs.
 
 ## 6. Session state replaces the worklog read gate

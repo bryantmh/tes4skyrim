@@ -26,11 +26,14 @@ import os
 import shlex
 import subprocess
 import sys
-import tempfile
 
 import shell_route
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(0, ROOT)
+
+from tools.validate import session_writes
+
 GATE = os.path.join(ROOT, 'tools', 'validate', 'code_rules.py')
 LINKS = os.path.join(ROOT, 'tools', 'validate', 'doc_links.py')
 DOCS = os.path.join(os.path.realpath(ROOT), 'docs')
@@ -114,8 +117,8 @@ def gate(path, candidate=None, defer=True):
 def touched_docs(payload):
     """True when this call wrote a `.md` under `docs/`.
 
-    Unlike the code rules this is not scoped to the edit: links and anchors are
-    a property of the whole tree, so one changed `.md` re-checks all of them.
+    Links and anchors are a property of the whole tree, so one changed `.md`
+    re-checks all of them; `gate_docs` keeps the lines about that file.
     """
     if payload.get('tool_name') not in ('Edit', 'Write', 'MultiEdit',
                                         'NotebookEdit'):
@@ -124,8 +127,11 @@ def touched_docs(payload):
     return path.endswith('.md') and DOCS in os.path.realpath(path)
 
 
-def gate_docs():
-    """(exit code, report) for the doc tree: links, anchors, index, bindings."""
+def gate_docs(path):
+    """(exit code, report) for the doc `path`: its links, links to it, its index row and binding.
+
+    Another session's unfinished citation elsewhere in the tree is not this edit's.
+    """
     try:
         got = subprocess.run(
             [sys.executable, LINKS, '--index'], cwd=ROOT,
@@ -133,7 +139,10 @@ def gate_docs():
             errors='replace', timeout=60)
     except Exception as exc:
         return 2, 'The doc-link gate could not run: %s\n' % exc
-    return got.returncode, got.stderr
+    name = os.path.basename(path).lower()
+    mine = [line for line in got.stderr.splitlines()
+            if name in line.split(' is in no ')[0].lower()]
+    return (2, '\n'.join(mine) + '\n') if mine else (0, '')
 
 
 def _edited_text(tool, args, text):
@@ -268,23 +277,6 @@ def gate_written(paths, defer=True):
     return broke
 
 
-def turn_record(payload):
-    """The file listing every `.py` this session's edits wrote this turn."""
-    session = os.path.basename(str(payload.get('session_id') or 'default'))
-    return os.path.join(tempfile.gettempdir(), 'claude_doc_rules_gate',
-                        session + '.txt')
-
-
-def remember(payload, paths):
-    """Add `paths` to this turn's record, for `gate_turn` to judge."""
-    if not paths:
-        return
-    record = turn_record(payload)
-    os.makedirs(os.path.dirname(record), exist_ok=True)
-    with open(record, 'a', encoding='utf-8') as fh:
-        fh.writelines(os.path.realpath(p) + '\n' for p in paths)
-
-
 def gate_turn(payload):
     """Block ending a turn that leaves an import without its use, or the reverse.
 
@@ -292,12 +284,10 @@ def gate_turn(payload):
     and passing the second try would make the rule optional.
     See: docs/reference/script_convert_architecture.md#what-the-gate-must-see
     """
-    record = turn_record(payload)
-    try:
-        with open(record, encoding='utf-8') as fh:
-            paths = sorted({l.strip() for l in fh if judged(l.strip())})
-    except OSError:
+    record = session_writes.record_path(payload.get('session_id'))
+    if not os.path.isfile(record):
         return 0
+    paths = sorted(p for p in session_writes.lines(record) if judged(p))
     if gate_written(paths, defer=False):
         sys.stderr.write('\nThe turn cannot end with an unused import, an '
                          'undefined name or a dead citation in lines you '
@@ -323,9 +313,12 @@ def main():
         if payload.get('tool_name') in ('Bash', 'PowerShell'):
             return gate_bash(payload)
         return gate_pre(payload)
-    remember(payload, edited_paths(payload))
+    session = payload.get('session_id')
+    session_writes.remember(session, edited_paths(payload))
+    if payload.get('tool_name') in ('Edit', 'Write', 'MultiEdit'):
+        session_writes.note_names(session, '\n'.join(map(str, (payload.get('tool_input') or {}).values())))
     if touched_docs(payload) and os.path.isfile(LINKS):
-        code, report = gate_docs()
+        code, report = gate_docs(payload['tool_input']['file_path'])
         if code:
             sys.stderr.write(report)
             sys.stderr.write('\nA broken link or an unindexed doc loses the '
