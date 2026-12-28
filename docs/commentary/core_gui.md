@@ -299,6 +299,11 @@ menu movie with the real generators and parses it once (`menu_preview.Renderer`)
 0.5-0.9 s together; they never touch the disk. Automatic is drawn as Skyrim's, with a line saying so. (The old design ran `menu_preview.py` as a subprocess per
 pair, 3.3-5.5 s, and could not run inside TESRACT.exe at all: that module was not in its run list.)
 
+The preview opens on the character sheet, the one menu every game uses. The Skyrim icon sets are offered when the
+player's Skyrim archives are found (`skyrim_assets.find_skyrim_data`), so picking the Skyrim folder in Dependencies reads
+the choices again. Until 2026-12-28 that function marked its answer as cached before it had searched: of two start-up
+checks asking at once, one got "no Skyrim", and both Skyrim sets were missing for the session.
+
 The preview is interactive. The image reports the pointer as fractions of itself (`preview-hover`,
 also when the pointer enters without moving), which map back to stage pixels through the screen's crop.
 Each `Screen` hit-tests the movie's own text fields, where the sample state puts them, and redraws
@@ -1031,7 +1036,7 @@ Vortex did not save raises instead of being left half-written. Vortex's "Repair"
 One-per-start alone did not heal the record an older build had already broken: Vortex kept showing the error
 until Quest Markers itself was installed again. So every Vortex install also re-registers any of our mods
 that `install.vortex_half_saved` finds with an `attributes.name` but no `installationPath`. Vortex must be closed (it holds the database). Registration
-happens only when the staging folder is the one Vortex itself uses; a folder picked in Setup just receives
+happens only when the staging folder is the one Vortex itself uses; a folder picked in Dependencies just receives
 the files. Unverified against a live Vortex: the argument shapes are unit-tested, but no run was made
 against a real state (a test run against a temporary user-data folder opened Vortex on the real profile, so
 it was stopped); the first real install is the check. The user enables and deploys the mods in Vortex.
@@ -1199,7 +1204,7 @@ entries into a subfolder; the launcher does instead. A release is that folder zi
 
 ## <a id="updates"></a>Updating TESRACT
 
-Setup's Update (when a newer release tag exists, `version.check_for_update`) downloads the release's
+Dependencies' Update (when a newer release tag exists, `version.check_for_update`) downloads the release's
 `TESRACT.zip` asset into `.update/` in the TESRACT folder and unpacks it to `.update/new`
 (`core/gui/exe_update.py`). Windows will not replace a running program's files, so the new copy
 finishes the job: "Restart now" starts `.update/new/app/TESRACT.exe --tesract-run core.gui.exe_update

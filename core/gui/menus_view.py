@@ -23,6 +23,8 @@ AUTOMATIC_NOTES = {(True, True): "Automatic: each game's menus use its own look 
                    (False, True): "Automatic icons: each game's menus use its own icons. Shown here with Skyrim's."}
 #: Each menu choice's window properties: its index, and its labels.
 SHOWN = {"look": ("look", "look_options"), "icons": ("icons", "icon_options")}
+#: The preview screen shown first: the one menu every game uses.
+FIRST_SCREEN = "Character sheet"
 #: The choices under the preview, in order: name, title, detail and extra button.
 ROWS = (("ask", "Pick a class and birthsign", "Every game asks a new character, Skyrim too", ""),
         ("signs", "Birthsigns", "Whose signs every game offers", "Compare"),
@@ -45,11 +47,12 @@ class MenusView:
         self.choices = {name: ([], 0, []) for name in (*SHOWN, *(row[0] for row in ROWS))}
         self.read_from = None
         self.built = {}
-        self.at = 0
+        self.at = LABELS.index(FIRST_SCREEN)
         self.painted = None
         self.due = not ctx.session.cfg.get(games.GAMES_ASKED_KEY)
         ui = ctx.ui
         ui.preview_screens = model(LABELS)
+        ui.preview_screen = self.at
         ui.set_menu = self.choose
         ui.preview_pick = self._pick_screen
         ui.preview_hover = self._hover

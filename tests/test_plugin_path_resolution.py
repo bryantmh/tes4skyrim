@@ -28,6 +28,7 @@ short reason saying why the plain join is correct there.
 import ast
 import os
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -420,6 +421,23 @@ def test_a_configured_game_folder_resolves_to_its_data_folder(tmp_path):
         skyrim_assets.set_skyrim_data(cfg_path)
         assert skyrim_assets.find_skyrim_data() == str(game / 'Data')
     skyrim_assets.set_skyrim_data(None)
+
+
+def test_threads_asking_for_skyrim_at_once_all_find_it(monkeypatch):
+    """The window's first checks ask side by side; none is told there is no Skyrim while another still looks."""
+    from concurrent.futures import ThreadPoolExecutor
+    from asset_convert.sources import skyrim_assets
+
+    def _slow(*_args):
+        """A search that is still going when the second thread asks."""
+        time.sleep(0.2)
+        return 'Data'
+
+    monkeypatch.setattr(skyrim_assets, 'find_game_path', _slow)
+    skyrim_assets.set_skyrim_data(None)
+    with ThreadPoolExecutor(2) as pool:
+        assert [f.result() for f in [pool.submit(skyrim_assets.find_skyrim_data) for _ in range(2)]] == ['Data'] * 2
+    skyrim_assets.find_skyrim_data.cache_clear()
 
 
 def test_the_resolvers_agree_on_a_plugin_with_no_registry_entry(tmp_path):

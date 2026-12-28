@@ -8,6 +8,7 @@ See: docs/commentary/core_gui.md#dependencies
 import version as version_info
 import slint
 
+from asset_convert.sources.skyrim_assets import set_skyrim_data
 from core.gui import checks, exe_update, install, native
 from core.gui.destinations import ENDERAL, SKYRIM, enderal_data
 from core.gui.window import model
@@ -154,6 +155,8 @@ class DependenciesView:
         if key == "skyrim":
             session.tes5 = data_folder(folder)
             session.save(setting, session.tes5)
+            set_skyrim_data(session.tes5)
+            self.ctx.screens["menus"].refresh()
         elif key == "output":
             session.set_output(folder)
             self.ctx.ui.output_path = str(session.out_root())
