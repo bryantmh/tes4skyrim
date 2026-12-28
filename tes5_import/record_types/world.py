@@ -1479,6 +1479,19 @@ def _substitute_textures(edid: str, flags: int):
     return _TX_DEFAULT
 
 
+#: EFSH flag bit 3 in both games: "No Particle Shader".
+_NO_PARTICLES = 0x08
+
+
+def _shader_flags(rec: dict) -> int:
+    """An EFSH's flags; one that names no particle texture draws no particles, whatever its flag says.
+
+    See: docs/commentary/tes5_import_magic.md#effect-shader-no-particles
+    """
+    flags = get_int(rec, 'DATA.Flags')
+    return flags if get_str(rec, 'ICO2') else flags | _NO_PARTICLES
+
+
 def convert_EFSH(rec: dict) -> bytes:
     """EFSH — Effect Shader.
 
@@ -1497,7 +1510,7 @@ def convert_EFSH(rec: dict) -> bytes:
     if edid:
         subs += pack_string_subrecord('EDID', edid)
 
-    flags8 = get_int(rec, 'DATA.Flags')
+    flags8 = _shader_flags(rec)
     icon = get_str(rec, 'ICON')
     ico2 = get_str(rec, 'ICO2')
     nam8 = ''

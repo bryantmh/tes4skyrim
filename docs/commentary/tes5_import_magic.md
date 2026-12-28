@@ -12,6 +12,7 @@
 - [Effect families: HasMagicEffect tests a keyword](#effect-families)
 - [Magic art](#magic-art)
 - [Effect shader particle counts](#effect-shader-particles)
+- [A shader that names no particle texture draws no particles](#effect-shader-no-particles)
 - [Impact data](#impact-data)
 - [Menu display object](#menu-display-object)
 - [Rules for working in this area](#rules-working-this-area)
@@ -862,6 +863,22 @@ Copied as-is, a ratio of 1.0 spawned about one particle, so hit shaders barely
 showed. Bethesda's own port of `LifeDetected` maps 1.0 to 300, and that factor
 is `EFSH_PARTICLES_PER_RATIO`. After it, all 102 Oblivion EFSH records carry
 counts of 100 or more.
+
+## <a id="effect-shader-no-particles"></a>A shader that names no particle texture draws no particles
+
+**Code:** `tes5_import/record_types/world.py` (`_shader_flags`)
+
+`MagicShaderHitEffect` builds its particles only when the flag "No Particle Shader" (8) is clear **and** the record
+names a particle texture (`references/fnv_decomp`, `magicshaderhiteffect.cpp`). Such a shader borrows a vanilla
+texture set so its membrane is not black, and with it came a particle texture the source never had. The records
+that lack a particle texture and leave flag 8 clear are 7 in Oblivion (`effectFireShield`, `effectFrostShield`,
+`effectShockShield`, `effectTelekinesis`, `effectLock`, two tests) and 12 in Nehrim. They now get flag 8.
+
+Every sigil stone script plays `player.pms effectFireShield` with no duration, which lasts for good. Its fill
+keeps an alpha of 0 and its edge 0.1, so next to nothing should stay after the flash. Here the player shed
+1-unit particles for the rest of the game, each showing the whole 4 by 2 sheet of `FXFireAtlas02.dds`. They are
+born inside the body and stay where they were born for a second, so **they show only once the player moves**: a
+check that stands still finds nothing.
 
 ## <a id="impact-data"></a>Impact data
 
