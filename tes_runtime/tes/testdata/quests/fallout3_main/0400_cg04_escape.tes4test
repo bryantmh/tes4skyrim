@@ -75,8 +75,18 @@ end
 # then activates its linked ref, the gear door CG04VaultGearDoorREF. CG04Script steps 141, 142 and, once the door
 # stands open, 144 (Amata's farewell force-greet, CG04AmataSayGoodbye at the door). Leaving the Vault101 cell sets
 # 200 (CG04Script: player.GetInCell Vault101 == 0).
+# The guards of the atrium hunt the player on the way here and arrive with a `moveto`, so the player fights them off
+# first. The entrance itself stays shut to guards until Amata has said goodbye (145 unlocks its doors); with them
+# at the gear door she watched the fight instead (12-28). Her farewell asks for stage 38, not for Officer Mack's life.
 case cg04_vault_door
 player.moveto CG04ControlPanelVault01REF
+wait 60
+run
+when CG04Vault101Security01REF.GetDead == 0: CG04Vault101Security01REF.kill player
+when CG04Vault101Security02REF.GetDead == 0: CG04Vault101Security02REF.kill player
+when CG04Vault101Security03REF.GetDead == 0: CG04Vault101Security03REF.kill player
+when CG04Vault101Security05REF.GetDead == 0: CG04Vault101Security05REF.kill player
+when CG04Vault101Security06REF.GetDead == 0: CG04Vault101Security06REF.kill player
 wait 60
 activate CG04ControlPanelVault01REF
 until 900 GetStage CG04 >= 140

@@ -176,6 +176,7 @@ one-off `shot` misses it; a 0.5 s capture loop during the run caught it). CASES:
 | nv fullA3, fullB3 (12-28) | NEW GAME twice, trigger-box import | **14 of 14, twice** | ðŸŸ¢ PROVEN: Doc Mitchell, Back in the Saddle and By a Campfire's Light. New Vegas quest testing stops here (USER 12-27). |
 | nv fullA4, fullB4 (12-28) | NEW GAME twice, on the final build (quest gates, OR groups, directions, unlocks) | **14 of 14, twice** | clean, back to back |
 | fo3 open (12-28) | GOTY, NEW GAME, cg00_birth .. cg04_leave_vault | 18, then 4 | Stop cg04_terminal_locks: CONVERSION, no hacking words in any Fallout plugin ([Words](../commentary/tes_runtime_terminals.md)). Fixed; cg04_overseer_tunnel .. cg04_leave_vault PASS |
+| fo3 open2 (12-28) | GOTY re-imported, NEW GAME, then from cg02_targets | 10; 10 | Stop cg02_targets: CASE, the player cast beside a crate facing wherever Dad's walk left him; now placed midway and turned to the middle target, 3/3. Stop cg04_leave_vault (0/5): CASE, the `moveto` out of the atrium fight brought the guards along, and Amata watched them (type 24) instead of saying goodbye. Fallout 3 keeps them out: the entrance doors unlock at 145, after she has spoken. The player now fights the guards off first. Tried and reverted: observe combat off as she authors it (Open) |
 
 ## Conversion fixes (this worklog's)
 - **Gun graphs, classes without gaits** (fork `3f8d112ce`): FO3's third-person rifles have no walk clips; the
@@ -398,6 +399,11 @@ one-off `shot` misses it; a 0.5 s capture loop during the run caught it). CASES:
 - 12-28 (FNV and TTW, not fixed): a choice that only a greeting offers is also listed as a topic of its own (379 FNV,
   419 TTW Fallout 3).
 - 12-28 (not fixed): `PlayerInRegion` (612) conditions are dropped (102); Skyrim's `IsPlayerInRegion` (117) would fit.
+- 12-28 (FO3 and FNV, not fixed): `Actor::ShouldSkipFallOutBehavior` @fnv 0x008a78f0 reads the behavior flags only on a
+  package with selective behavior (PKDT flag 0x1000); without it (2,124 in FO3, 2,478 in FNV) every behavior is
+  allowed, but ours gets the speech bits its unused field holds. A selective package without observe combat (0x04; 928
+  and 1,180) never watches a fight; ours may. Dropping the bit there did not bring Amata back in cg04_leave_vault: she
+  already watched from her earlier package, which allows it, and `evp` did not end that.
 - 12-28 (TTW, not fixed): 62 lines that TaleOfTwoWastelands moves to another quest stay under the old quest.
 - 12-26 (FNV items, cause proven, not fixed): `IsHardcore` (586) has no Skyrim function, so a condition on it is dropped
   and an effect meant for hardcore mode alone also runs. A Stimpak heals 30 at once and 5 a second for 6 s: 60 in all,

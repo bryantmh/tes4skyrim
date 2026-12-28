@@ -81,10 +81,14 @@ end
 # shots fly away from him. The floor by the targets is its own navmesh island in Fallout 3 too (Vault101d's seven
 # NAVMs have no NVCI links but doors), so a player teleported there by `approach 000304EB` left Dad's stage-55
 # SayTo (CG02DadGreetPlayerAboutRadroach) unable to walk up; from the photo spot 1654 -12604 the shots hit Dad (fo3-54).
+# The player stands midway between the crates 0009DA1C and 0009E9BD and faces the middle target: 15 units nearer the
+# first, and facing wherever Dad's walk left him, all three bolts burst on that crate (12-28).
 case cg02_targets
 run
 player.setpos x 1900
-player.setpos y -12650
+player.setpos y -12665
+player.setangle x 0
+player.setangle z 101
 wait 30
 run
 player.cast #0001C789 000304EB left
