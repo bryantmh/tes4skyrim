@@ -11,7 +11,9 @@ See: docs/commentary/asset_convert_nif.md#nif-log-capture
 
 import argparse
 import collections as _collections
+import gc
 import logging as _logging
+import multiprocessing
 import os
 import queue
 import threading
@@ -68,13 +70,11 @@ class _NifLogCapture(_logging.Handler):
 def nif_log_capture_init(namespace: str = None, scan_dir: str = None) -> None:
     """Install silent NIF log capture and the parent's asset namespace.
 
-    Called as a multiprocessing.Pool initializer (once per worker) and
-    directly before single-worker processing. The worker joins the parent's
-    containment job first, so it cannot outlive a parent that dies without
-    cleanup; that is a no-op off Windows.
-
-    A worker is a fresh interpreter, so without `namespace` it rewrites every
-    texture path under the default.  `scan_dir` receives its scan records.
+    A Pool initializer, also called directly before single-worker processing.
+    The worker joins the parent's containment job first, so it cannot outlive
+    it. Without `namespace` a fresh interpreter rewrites every texture path
+    under the default. `scan_dir` receives its scan records. What a worker
+    holds by then is kept for good, so it leaves the collector's scans.
     See: docs/commentary/asset_convert_texture.md#per-game-asset-namespace
     """
     join_pool_job()
@@ -89,6 +89,8 @@ def nif_log_capture_init(namespace: str = None, scan_dir: str = None) -> None:
     nif_log.setLevel(_logging.WARNING)
     nif_log.handlers = []
     nif_log.addHandler(_NifLogCapture())
+    if multiprocessing.parent_process() is not None:
+        gc.freeze()
 
 
 _WARN_CATEGORIES = {
@@ -454,7 +456,10 @@ def batch_convert(mesh_dir, output_dir, *, fix_textures=True,
 
 
 def _batch_worker(args):
-    """Convert one NIF in a pool worker; (status, path, payload)."""
+    """Convert one NIF in a pool worker; (status, path, payload). Its graph is freed before the next.
+
+    See: docs/commentary/performance.md#mesh-graphs-freed
+    """
     (nif_str, out_path, fix_textures, remap_skeleton, src_meshes_dir,
      wearable_plan, parallax, textures_only, tex_fallback) = args
     global worker_warn_log
@@ -470,6 +475,8 @@ def _batch_worker(args):
         return ('ok', nif_str, r)
     except Exception as e:
         return ('error', nif_str, str(e))
+    finally:
+        gc.collect()
 
 
 def _activate_plugin_namespace(src: str) -> None:

@@ -18,7 +18,7 @@ import shutil
 import tempfile
 from pathlib import Path
 
-from asset_convert.sources import asset_refs, source_view
+from asset_convert.sources import asset_refs, shared_index, source_view
 from asset_convert.sources.output_files import Member
 from output_layout import REGISTRY_FILENAME, record_dirs_for_assets
 
@@ -249,8 +249,8 @@ def _view_entries(directory):
     lead = prefix + '\\' if prefix else ''
     misc = not prefix and os.path.basename(os.path.normpath(str(directory))).lower() == 'misc'
     for view in reversed(views):
-        for k in view.own:
-            if k.startswith(lead) and not (misc and k.split('\\', 1)[0] in _CATEGORY_TOPS):
+        for k in shared_index.keys_under(view.own, lead):
+            if not (misc and k.split('\\', 1)[0] in _CATEGORY_TOPS):
                 yield view, k, len(lead)
 
 

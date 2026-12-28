@@ -48,7 +48,7 @@ def quat_mat(w, x, y, z):
     ]
 
 
-def _euler_xyz_mat(ax, ay, az):
+def euler_xyz_mat(ax, ay, az):
     """The rotation matrix of XYZ Euler angles (radians), applied X then Y then Z."""
     cx, sx = math.cos(ax), math.sin(ax)
     cy, sy = math.cos(ay), math.sin(ay)
@@ -82,7 +82,7 @@ def _final_key_rotation(d):
         groups = [getattr(g, 'keys', None) or [] for g in d.xyz_rotations]
         if not any(len(ks) for ks in groups):
             return None
-        return _euler_xyz_mat(*[float(ks[-1].value) if len(ks) else 0.0 for ks in groups])
+        return euler_xyz_mat(*[float(ks[-1].value) if len(ks) else 0.0 for ks in groups])
     qk = getattr(d, 'quaternion_keys', None) or []
     if not len(qk):
         return None

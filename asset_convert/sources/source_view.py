@@ -11,8 +11,8 @@ Files our own stages write under the plugin's asset root sit above all of
 these (`source_files`: a real file wins). Every key is `asset_refs.normalize`d;
 a file is found through an index of real names and archive name tables, so no
 lookup depends on how the filesystem folds case. Indexes are built once per
-process and the view pickles small (`Member` and paths), so worker processes
-read entries by offset.
+run and stored in one file every worker process maps (`shared_index`), so a pool
+holds one copy and reads entries by offset.
 
 See: docs/plans/source_view.md
 """
@@ -23,13 +23,12 @@ import hashlib
 import json
 import multiprocessing
 import os
-import pickle
 import shutil
 import tempfile
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
-from asset_convert.sources import archive, asset_refs, loose_assets, source_registry
+from asset_convert.sources import archive, asset_refs, loose_assets, shared_index, source_registry
 from asset_convert.sources.bsa_extract import MANIFEST_NAME as EXTRACT_MANIFEST_NAME
 from asset_convert.sources.bsa_extract import ASSET_CATEGORIES, get_bsa_files, list_entries
 from asset_convert.sources.bsa_extract_morrowind import is_morrowind_bsa
@@ -227,7 +226,7 @@ class SourceView:
         """The keys this plugin owns under `prefix`, ending in one of `exts` when given, sorted."""
         prefix = asset_refs.normalize(prefix)
         lead = prefix + '\\' if prefix else ''
-        return sorted(k for k in self.own if k.startswith(lead) and (not exts or k.endswith(tuple(exts))))
+        return sorted(k for k in shared_index.keys_under(self.own, lead) if not exts or k.endswith(tuple(exts)))
 
     def materialize(self, key: str, scratch) -> Path:
         """A real file holding `key`: a loose source's own path, else a copy written under `scratch`."""
@@ -563,6 +562,9 @@ _VIEWS = {}
 #: The snapshots this process has already taken.
 _TAKEN = set()
 
+#: The snapshots this process wrote; one still mapped by a worker is removed later.
+_WRITTEN = []
+
 #: Names the file holding the views a parent process built, so the workers it spawns load them.
 SNAPSHOT_ENV = 'TES_SOURCE_VIEWS'
 
@@ -572,9 +574,9 @@ def forget() -> None:
     _VIEWS.clear()
     _TAKEN.clear()
     loose_assets.forget()
-    path = os.environ.pop(SNAPSHOT_ENV, None)
-    if path and path == _own_snapshot():
-        Path(path).unlink(missing_ok=True)
+    if os.environ.get(SNAPSHOT_ENV) in _WRITTEN:
+        del os.environ[SNAPSHOT_ENV]
+    _remove_snapshots()
 
 
 def _view_key(export_dir, plugin: str) -> tuple:
@@ -582,32 +584,38 @@ def _view_key(export_dir, plugin: str) -> tuple:
     return os.path.normcase(os.path.abspath(str(export_dir))), plugin.lower(), archives_only()
 
 
-def _own_snapshot() -> str:
-    """Where this process writes its snapshot."""
-    return os.path.join(tempfile.gettempdir(), f'tes_source_views_{os.getpid()}.pkl')
+def _remove_snapshots() -> None:
+    """Delete the snapshots this process wrote, but the one workers are given and any a live worker still maps."""
+    for path in [p for p in _WRITTEN if p != os.environ.get(SNAPSHOT_ENV)]:
+        try:
+            os.remove(path)
+        except PermissionError:
+            continue
+        except FileNotFoundError:
+            pass
+        _WRITTEN.remove(path)
 
 
 def _write_snapshot() -> None:
     """Keep every view built so far where spawned workers find it (`SNAPSHOT_ENV`)."""
-    path = _own_snapshot()
-    tmp = f'{path}.tmp'
-    with open(tmp, 'wb') as fh:
-        pickle.dump(_VIEWS, fh, protocol=pickle.HIGHEST_PROTOCOL)
-    os.replace(tmp, path)
-    if os.environ.get(SNAPSHOT_ENV) != path:
-        os.environ[SNAPSHOT_ENV] = path
-        atexit.register(Path(path).unlink, missing_ok=True)
+    handle, path = tempfile.mkstemp(prefix=f'tes_source_views_{os.getpid()}_', suffix='.idx')
+    os.close(handle)
+    if not _WRITTEN:
+        atexit.register(forget)
+    _WRITTEN.append(path)
+    shared_index.write(path, _VIEWS)
+    os.environ[SNAPSHOT_ENV] = path
+    _remove_snapshots()
 
 
 def _load_snapshot(key) -> bool:
     """Take the parent's views, once per process; whether `key` is now held."""
     path = os.environ.get(SNAPSHOT_ENV)
-    if not path or path in _TAKEN or path == _own_snapshot() or not os.path.isfile(path):
+    if not path or path in _TAKEN or path in _WRITTEN or not path.endswith('.idx') or not os.path.isfile(path):
         return False
     _TAKEN.add(path)
-    with open(path, 'rb') as fh:
-        for k, view in pickle.load(fh).items():
-            _VIEWS.setdefault(k, view)
+    for k, view in shared_index.read(path, SourceView).items():
+        _VIEWS.setdefault(k, view)
     return key in _VIEWS
 
 

@@ -245,9 +245,9 @@ Consequences:
   copies `assemble_armor` unlinks) need review: after phase 6 there is nothing
   to delete.
 - **Worker pools** get the views built once in the parent, never rebuilt per
-  worker. No pool needs a change: the process that builds a view pickles every
-  view it holds to one snapshot file and names it in `TES_SOURCE_VIEWS`, which
-  spawned workers inherit; a worker missing a view loads the snapshot
+  worker. No pool needs a change: the process that builds a view stores every
+  view it holds in one file ([shared index](../commentary/performance.md#shared-source-index)) and names it in `TES_SOURCE_VIEWS`, which
+  spawned workers inherit; a worker missing a view maps the file
   (`source_view._load_snapshot`). `forget()` deletes it. The parent must hold
   the view before a pool starts, or each worker builds its own (and a worker
   cannot start the defect check's pool: "daemonic processes are not allowed to

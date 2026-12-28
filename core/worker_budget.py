@@ -27,10 +27,14 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from ctypes import wintypes
 
+from core import spawn_guard
+
 __all__ = ["worker_count", "cpu_total", "WORKERS_ENV_VAR", "MemoryGate", "free_commit_mb", "wait_for_commit", "free_memory_mb",
            "memory_workers", "memory_batches", "io_map"]
 
 WORKERS_ENV_VAR = "TESCONV_WORKERS"
+
+spawn_guard.install()
 
 
 #: The most processes one pool may have: Windows waits on 63 handles at a time, and Python refuses a larger pool.

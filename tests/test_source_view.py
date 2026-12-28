@@ -5,7 +5,6 @@ See: docs/plans/source_view.md
 
 import multiprocessing
 import os
-import pickle
 import shutil
 import struct
 from concurrent.futures import ProcessPoolExecutor
@@ -13,8 +12,8 @@ from pathlib import Path
 
 from asset_convert.nif import nif_converter_morrowind
 from tests.test_bsa_extract_parallel import build_v104
-from asset_convert.sources import (asset_refs, export_sources, mod_ingest, source_files, source_registry,
-                                   source_view)
+from asset_convert.sources import (asset_refs, export_sources, mod_ingest, shared_index, source_files,
+                                   source_registry, source_view)
 
 BS = chr(92)
 
@@ -282,8 +281,7 @@ def test_warm_builds_the_views_a_pool_will_read(tmp_path):
     """`warm` builds the view behind a root here, and leaves the snapshot workers take."""
     _data, export = _registered(tmp_path)
     source_files.warm([export / 'Mod.esm' / 'meshes'])
-    with open(os.environ[source_view.SNAPSHOT_ENV], 'rb') as fh:
-        held = pickle.load(fh)
+    held = shared_index.read(os.environ[source_view.SNAPSHOT_ENV], source_view.SourceView)
     assert [view.plugin for view in held.values()] == ['Mod.esm']
     source_files.forget()
 

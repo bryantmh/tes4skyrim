@@ -753,6 +753,23 @@ byte-identical (ESMs and every sidecar table). The two scans (2026-12-26, Oblivi
   Navmesh and sound workers stay small (about 10 MB each), but ElsweyrAnequina's
   import parent held 12.6 GB for Oblivion.esm's export.
 
+- <a id="shared-source-index"></a>**A pool's workers share one source index.**
+  **Code:** `asset_convert/sources/shared_index.py`, `source_view._load_snapshot`.
+  A view lists every file a plugin and its masters own. Each worker used to unpickle its own copy: 90 MB for
+  Oblivion, 160 MB for New Vegas and each of its DLCs, so 29 workers held 4.6 GB of identical tables and a New
+  Vegas DLC build peaked at 16.5 GB (2026-12-27). The parent now writes the views as flat arrays that every worker
+  maps read-only: one copy in the page cache, none of it private memory. Entries keep the parent's order, so
+  listings are the same either way. Each snapshot has a name of its own, because Windows refuses to replace
+  or delete a file a live worker still maps; one still in use is deleted by a later write or at exit.
+- <a id="mesh-graphs-freed"></a>**A mesh worker frees each mesh before it takes the next.** A NIF graph is full of
+  reference cycles, so it outlives its conversion until Python's collector next runs a full pass: Lonesome Road's
+  largest mesh left 320 MB behind, all of it freed by one `gc.collect()` (468 to 147 MB). A pool of such workers held
+  1.7 GB of dead graphs. Collecting after every mesh costs 137 ms with the start-up objects in the scan and 16 ms once
+  `gc.freeze()` has taken them out of it.
+- <a id="ray-matrix-products"></a>**Ray tests are matrix products.** `mesh_rays` built (rays, triangles, 3) arrays for
+  every chunk. Each Moller-Trumbore triple product is a ray vector (`o`, `d`, `o x d`) dotted with a triangle one
+  (`e1 x e2`, `a x e1`, `a x e2`), so the whole chunk is a few BLAS products over (rays, triangles).
+
 ## FormID determinism — the save-game contract (rewritten 2026-08-17)
 <a id="formid-determinism-save-game-contract"></a>
 
@@ -996,6 +1013,16 @@ and near-invisible in Task Manager. They kept the multi-GB export index resident
 and held handles on `output/`, so the *next* run had less RAM and hit file
 permission errors — which is what made a reboot look necessary. It never was:
 `taskkill /F /IM pythonw.exe` reclaimed it.
+
+### <a id="every-pool-is-contained"></a>Every pool is contained, whoever starts it
+
+**Code:** `core/spawn_guard._contain`, `core/kill_job.py`, `tools/validate/pool_site/sitecustomize.py`.
+
+Only `convert.py`, `gui.py` and `create_lod.py` made a job, so a pool in any other script had none: on 2026-12-27,
+48 workers of scripts killed two days earlier still held 9.85 GB. The spawn guard now puts each worker, before it
+reads its start-up data, in a kill-on-close job whose only handle its parent holds. Only workers are in that job, so
+a test game the same script launched lives on. Importing `core.worker_budget` installs the guard, and `safe_run` puts
+`pool_site` on `PYTHONPATH`, whose `sitecustomize` installs it in every Python it launches, one-off scripts included.
 
 ### Measured contracts (verified 2026-07-29, Win11 / Python 3.14)
 

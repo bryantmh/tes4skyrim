@@ -33,6 +33,9 @@ BLOCKED = 2
 #: The shell's own code for "command not found".
 NOT_FOUND = 127
 
+#: The folder of the `sitecustomize` a launched Python loads.
+POOL_SITE = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'pool_site')
+
 #: The caller's own shell, so a `-c` string runs in the dialect it was written in.
 SHELL = os.environ.get('SHELL') or os.environ.get('COMSPEC') or ''
 
@@ -77,6 +80,15 @@ def gate_paths(paths: list) -> int:
     return worst
 
 
+def contain_pools() -> None:
+    """Make every Python the command starts load `POOL_SITE`, so its pool workers die with it.
+
+    See: docs/commentary/performance.md#every-pool-is-contained
+    """
+    paths = [p for p in os.environ.get('PYTHONPATH', '').split(os.pathsep) if p and p != POOL_SITE]
+    os.environ['PYTHONPATH'] = os.pathsep.join([*paths, POOL_SITE])
+
+
 def run(spawn) -> int:
     """The child's exit code; NOT_FOUND, with a hint, for a missing program."""
     args, shell = spawn
@@ -96,6 +108,7 @@ def main(argv: list) -> int:
         return BLOCKED
     before = digests()
     limit_blas_threads()
+    contain_pools()
     code = run(spawn)
     changed = written(before, digests())
     if not changed:
