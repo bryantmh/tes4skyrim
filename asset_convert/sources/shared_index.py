@@ -13,6 +13,7 @@ import mmap
 import pickle
 import struct
 from array import array
+from bisect import bisect_left
 from collections.abc import Mapping
 
 from asset_convert.sources.output_files import Member
@@ -157,6 +158,30 @@ def read(path, make_view) -> dict:
     return {key: views[row] for key, row in keys.items()}
 
 
+class ListedDict(dict):
+    """A {key: source} dict that lists a folder from its sorted keys, sorted at the first listing.
+
+    See: docs/commentary/performance.md#listing-a-source-folder
+    """
+
+    _listing = ((), ())
+
+    def under(self, lead: str) -> list:
+        """The keys starting with `lead`, in the dict's order."""
+        if not lead:
+            return list(self)
+        keys, order = self._listing
+        if len(keys) != len(self):
+            keys = list(self)
+            order = sorted(range(len(keys)), key=keys.__getitem__)
+            self._listing = keys, order
+        found, at = [], bisect_left(order, lead, key=keys.__getitem__)
+        while at < len(order) and keys[order[at]].startswith(lead):
+            found.append(order[at])
+            at += 1
+        return [keys[i] for i in sorted(found)]
+
+
 def keys_under(mapping, lead: str) -> list:
-    """The keys of `mapping`, a dict or a `SharedMapping`, starting with `lead`, in its order."""
-    return mapping.under(lead) if isinstance(mapping, SharedMapping) else [k for k in mapping if k.startswith(lead)]
+    """The keys of `mapping`, any mapping, starting with `lead`, in its order; a view's own files list fastest."""
+    return (mapping if hasattr(mapping, 'under') else ListedDict(mapping)).under(lead)

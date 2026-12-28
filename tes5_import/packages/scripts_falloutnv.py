@@ -76,12 +76,20 @@ def dialogue_source(rec: dict, formid_to_edid: dict) -> str:
     return f'SayTo {name} {topic}'
 
 
+def _named_records(packs) -> set:
+    """The FormIDs whose EditorIDs `section_source` and `dialogue_source` ask for: topics, and Dialogue targets."""
+    topics = [f'{name}.Topic' for name, _flag in PACKAGE_SECTIONS] + ['PKDD.Topic']
+    named = {rec[field].upper() for rec in packs for field in topics if rec.get(field)}
+    return named | {(rec.get('PTDT.Target') or '').upper() for rec in packs if rec.get('PKDD.Topic')}
+
+
 def package_texts(by_type: dict, sections: bool = True, dialogue: bool = True) -> list:
     """Each PACK's section sources and/or Dialogue topic, for the call-site scans.
 
     See: docs/commentary/tes5_import_dialogue.md#fallout-package-topics
     """
-    names = {(r.get('FormID') or '').upper(): r.get('EditorID') or ''
-             for sig in ('DIAL', 'ACHR', 'ACRE', 'REFR') for r in by_type.get(sig, ())}
+    named = _named_records(by_type.get('PACK', ()))
+    names = {fid: r.get('EditorID') or '' for sig in ('DIAL', 'ACHR', 'ACRE', 'REFR') if named
+             for r in by_type.get(sig, ()) if (fid := (r.get('FormID') or '').upper()) in named}
     return ['\n'.join([section_source(r, name, names) for name, _flag in package_sections(r) if sections]
                       + [dialogue_source(r, names)] * dialogue) for r in by_type.get('PACK', ())]

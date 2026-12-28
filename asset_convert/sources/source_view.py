@@ -177,7 +177,7 @@ class SourceView:
         `replaced` {key: Member} the archived files a loose one stands in front of.
         """
         self.plugin = plugin
-        self.own = own
+        self.own = own if isinstance(own, shared_index.SharedMapping) else shared_index.ListedDict(own)
         self.masters = masters
         self.names = names or {}
         self.replaced = replaced or {}

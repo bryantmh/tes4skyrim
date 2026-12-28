@@ -284,6 +284,12 @@ this one 44 s, with byte-identical records. What did it: a node's result is cach
 walks through it; atoms are bitmasks over NPCs and clauses are bit sets; voice groups and packed conditions are
 cached.
 
+A second pass (2026-12-28) took another 25% of its CPU time (old and new in turn on the same inputs: 53.0 and 45.0 s
+against 40.1 and 33.5 s), with the same scenes. The existence CNF is kept by what its lines read of the state, not by
+the whole state (5,171 of 7,372 questions were repeats); `_absorb` compares a clause only with those filed under one of
+its atoms; and a node's pick odds are computed once for all NPC classes that the same lines apply to. It is still the
+import's longest single-core step.
+
 The first version's output also changed with Python's hash seed, because live alternatives were kept in a set.
 They are kept in dict order now; three seeds give the same records.
 

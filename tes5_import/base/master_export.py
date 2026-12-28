@@ -12,7 +12,10 @@ from array import array
 
 class MasterExport(dict):
     """`load_master_export`'s records by re-keyed FormID; `of` answers by signature
-    from one index of positions and keys (records are looked up, not copied)."""
+    from one index of positions, keys and references to the records.
+
+    See: docs/commentary/performance.md#master-signature-index
+    """
 
     def __init__(self, *args):
         """A dict of the records; the signature index is built on first use."""
@@ -24,15 +27,15 @@ class MasterExport(dict):
         if self._by_sig is None:
             self._by_sig = {}
             for pos, (key, rec) in enumerate(self.items()):
-                positions, keys = self._by_sig.setdefault(rec.get('Signature'),
-                                                          (array('I'), []))
+                positions, keys, records = self._by_sig.setdefault(rec.get('Signature'), (array('I'), [], []))
                 positions.append(pos)
                 keys.append(key)
+                records.append(rec)
         groups = [self._by_sig[sig] for sig in set(sigs) if sig in self._by_sig]
         if len(groups) == 1:
-            return [(key, self[key]) for key in groups[0][1]]
-        merged = heapq.merge(*(zip(positions, keys) for positions, keys in groups))
-        return [(key, self[key]) for _pos, key in merged]
+            return list(zip(*groups[0][1:]))
+        merged = heapq.merge(*(zip(*group) for group in groups))
+        return [(key, rec) for _pos, key, rec in merged]
 
 
 def records_of(master_export, *sigs) -> list:

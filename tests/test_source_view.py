@@ -316,3 +316,14 @@ def test_the_first_pointer_makes_the_record_folder(tmp_path):
     """The Morroblivion patch writes its pointers before any record; without the folder its first build crashed."""
     source_view.add_aliases(tmp_path / 'New.esp', {'meshes' + BS + 'x.nif': ('Morrowind.bsa', 'meshes' + BS + 'x.nif')})
     assert (tmp_path / 'New.esp' / source_view.ALIASES_NAME).is_file()
+
+
+def test_a_folder_listing_is_the_scan_of_every_key_in_the_same_order():
+    """The sorted listing gives what testing each key gives, a key added since the last listing included."""
+    names = ['sound' + BS + 'b' + BS + '2.wav', 'sound' + BS + 'a.wav', 'sounds' + BS + 'x.wav', 'meshes' + BS + 'a.nif',
+             'sound' + BS + 'b' + BS + '1.wav']
+    held = source_view.SourceView('Mod.esm', dict.fromkeys(names, 'loose'), []).own
+    for lead in ('', 'sound' + BS, 'sound' + BS + 'b' + BS, 'none' + BS):
+        assert held.under(lead) == [k for k in names if k.startswith(lead)]
+    held['sound' + BS + '0.wav'] = 'loose'
+    assert held.under('sound' + BS) == [k for k in held if k.startswith('sound' + BS)]

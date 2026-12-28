@@ -5,6 +5,8 @@ See: docs/commentary/asset_convert_bsa.md#archive-only-output
 import json
 import os
 import random
+import struct
+import zlib
 
 import pytest
 
@@ -284,3 +286,18 @@ def test_carried_files_survive_two_repacks(packed):
     bsa_pack.drop_loose(root)
     _pack(root)
     assert _contents(root) == _stored(want)
+
+
+@pytest.mark.parametrize('compressed', [False, True])
+@pytest.mark.parametrize('embedded', [False, True])
+@pytest.mark.parametrize('length', [40, 50000])
+def test_a_files_head_is_the_start_of_the_whole_file(tmp_path, compressed, embedded, length):
+    """Read alone from the archive, whatever its storage, a file shorter than the head included."""
+    body = random.Random(1).randbytes(length)
+    stored = struct.pack('<I', length) + zlib.compress(body) if compressed else body
+    stored = (bytes([5]) + b'a.nif' if embedded else b'') + stored
+    bsa = tmp_path / 'Mod.bsa'
+    bsa.write_bytes(b'before' + stored + b'after' * 4000)
+    held = output_files.Member(str(bsa), 6, len(stored), compressed, embedded, 104)
+    assert output_files.read_member(held) == body
+    assert output_files.read_head(held, 8192) == body[:8192]

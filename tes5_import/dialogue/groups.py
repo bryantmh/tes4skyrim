@@ -384,8 +384,7 @@ def _emit_conversation_topics(dials, topic_args, bark_dials, conv_synth_fids,
 
     See: docs/commentary/tes5_import_dialogue.md#branches-views-topic-ownership
     """
-    all_dial_content = b''
-    all_dlbr = b''
+    all_dial_content, all_dlbr = [], []
     for dial_rec in dials:
         if (should_skip_dial(dial_rec)
                 or get_formid(dial_rec, 'FormID') in EMPTY_DIAL_FIDS):
@@ -406,15 +405,15 @@ def _emit_conversation_topics(dials, topic_args, bark_dials, conv_synth_fids,
                 continue
             if dial_rec.get('_synth_conv') is not None:
                 conv_synth_fids[int(dial_rec['_synth_conv'])] = dial_fid
-            all_dial_content += content
+            all_dial_content.append(content)
             if dlbr_bytes:
-                all_dlbr += dlbr_bytes
+                all_dlbr.append(dlbr_bytes)
                 view_branches[owner_qfid].append(dlbr_fid)
             view_topics[owner_qfid].append(dial_fid)
             stats['topics'] += 1
         except Exception as e:
             print(f"  ERROR topic {get_str(dial_rec, 'EditorID', '?')}: {e}")
-    return all_dial_content, all_dlbr
+    return b''.join(all_dial_content), b''.join(all_dlbr)
 
 
 def run_vtyp_edids() -> dict:

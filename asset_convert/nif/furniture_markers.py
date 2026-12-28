@@ -341,8 +341,7 @@ def furniture_model_info(nif_path, travels=None):
 def _has_marker_header(path):
     """True if the NIF's header block-type table names BSFurnitureMarker."""
     try:
-        with source_files.open_binary(path) as fh:
-            return b'BSFurnitureMarker' in fh.read(8192)
+        return b'BSFurnitureMarker' in source_files.read_head(path, 8192)
     except OSError:
         return False
 

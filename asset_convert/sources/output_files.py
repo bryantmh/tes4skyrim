@@ -183,6 +183,25 @@ def read_member(m: Member) -> bytes:
     return lz4.frame.decompress(data[4:]) if m.version >= 105 else zlib.decompress(data[4:])
 
 
+def read_head(m: Member, size: int) -> bytes:
+    """The first `size` original bytes of one stored file, unpacking no more than those where the codec allows."""
+    if m.compressed and (m.version == ZIP_VERSION or m.version >= 105):
+        return read_member(m)[:size]
+    with open(m.bsa, 'rb') as fh:
+        fh.seek(m.offset)
+        skip = 1 + fh.read(1)[0] if m.embedded else 0
+        skip += 4 * m.compressed
+        fh.seek(m.offset + skip)
+        unpacker, head, left = zlib.decompressobj(), b'', m.size - skip
+        if not m.compressed:
+            return fh.read(min(left, size))
+        while len(head) < size and left > 0 and not unpacker.eof:
+            data = fh.read(min(left, size))
+            left -= len(data)
+            head += unpacker.decompress(data, size - len(head))
+    return head
+
+
 def member(path):
     """The archive Member storing `path`, or None (a loose copy is not consulted)."""
     folder, rel = _locate(path)

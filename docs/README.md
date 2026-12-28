@@ -185,6 +185,7 @@ A dated sweep over a corpus, with counts. Frozen once written; a re-audit is a N
 | [ck_warnings.md](audits/ck_warnings.md) | CK Warnings Audit — Oblivion.esm |
 | [cold_build_profile_2026-12-13.md](audits/cold_build_profile_2026-12-13.md) | Cold Oblivion.esm build profiled: wall/CPU per stage, serial waste, navmesh and voice costs, the 2.3x scheduling ceiling |
 | [cold_build_profile_2026-12-14.md](audits/cold_build_profile_2026-12-14.md) | The same cold build after the native NIF core: 1,493 s (1.62x), navmesh and voice now 78% of CPU, PyFFI 2%, memory low points |
+| [import_speed_2026-12-28.md](audits/import_speed_2026-12-28.md) | Import speed and memory against 12-14: what the new features cost, seven hotspots fixed with the same output, what is left |
 | [edit_gate_refusals.md](audits/edit_gate_refusals.md) | What agents hit at the code-rules and shell gates, the four shell holes closed, and a replay of the fix |
 | [repeated_failures_2026-11-29.md](audits/repeated_failures_2026-11-29.md) | Oblivion / SI quest-run bugs with repeated failed fixes: what is measured, every wrong attempt, what is open |
 | [diagnosis_sources.md](audits/diagnosis_sources.md) | Which sources actually solved bugs, from 46 fixes across 35 sessions — the evidence for CLAUDE.md's source order |

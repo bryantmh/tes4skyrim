@@ -331,7 +331,7 @@ def write_falloutnv_sidecars(by_type: dict, writer, output_path: str, export_dir
     bptd, weapons, debris = (by_type.get(t, []) for t in ('BPTD', 'WEAP', 'DEBR'))
     if bptd or weapons or debris:
         limb_forms = {}
-        for model in sorted(set(limb_models(bptd) + debris_models(debris)), key=str.lower):
+        for model in sorted(set(limb_models(bptd) + debris_models(debris)), key=lambda m: (m.lower(), m)):
             fid, rec_bytes = limb_static(writer, model)
             writer.add_record('MSTT', rec_bytes)
             limb_forms[model] = fid

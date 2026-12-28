@@ -576,6 +576,9 @@ signature index holds only positions and keys.
 | `script_convert/cross_ref.get_cell_family` | A walk of every cell name per `GetInCell`; a bisect over the sorted names |
 | `pipeline_records._children_by_cell` | REFR/ACHR/LAND/PGRD bucketed by cell separately in the CELL and WRLD builders |
 
+<a id="master-signature-index"></a>The signature index holds a reference to each record beside its key (8 bytes a
+record). Looking each up by key again cost Anchorage 17.6 s over about ten walks of its masters' 1.35M records (2026-12-28).
+
 `index_convertible_records` (FO3/FNV FLST members) is skipped for a plugin
 with no FLST/IPCT/EXPL. Result on TR_Mainland: record conversion 150.7 s ->
 101.2 s, total 4m12s -> 3m21s; the Morrowind chain (7 plugins) rebuilt
@@ -761,6 +764,11 @@ byte-identical (ESMs and every sidecar table). The two scans (2026-12-26, Oblivi
   maps read-only: one copy in the page cache, none of it private memory. Entries keep the parent's order, so
   listings are the same either way. Each snapshot has a name of its own, because Windows refuses to replace
   or delete a file a live worker still maps; one still in use is deleted by a later write or at exit.
+- <a id="listing-a-source-folder"></a>**A source folder is listed from sorted keys.**
+  **Code:** `asset_convert/sources/shared_index.py` (`ListedDict`).
+  The process that builds a view holds it as a dict, and each folder listing tested every key of it. A SOUN whose
+  FNAM is a folder lists that folder, so New Vegas spent 13.1 s and Oblivion 5.1 s of an import there (2026-12-28).
+  The keys are now sorted at the first listing and each folder is a binary search; results keep the dict's order.
 - <a id="mesh-graphs-freed"></a>**A mesh worker frees each mesh before it takes the next.** A NIF graph is full of
   reference cycles, so it outlives its conversion until Python's collector next runs a full pass: Lonesome Road's
   largest mesh left 320 MB behind, all of it freed by one `gc.collect()` (468 to 147 MB). A pool of such workers held

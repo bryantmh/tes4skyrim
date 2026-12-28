@@ -19,7 +19,7 @@ import tempfile
 from pathlib import Path
 
 from asset_convert.sources import asset_refs, shared_index, source_view
-from asset_convert.sources.output_files import Member
+from asset_convert.sources.output_files import Member, read_head as member_head
 from output_layout import REGISTRY_FILENAME, record_dirs_for_assets
 
 #: The top folders with a category folder of their own, which `misc` does not hold.
@@ -159,6 +159,17 @@ def open_binary(path):
     if os.path.isfile(path):
         return open(path, 'rb')
     return io.BytesIO(read_bytes(path))
+
+
+def read_head(path, size: int) -> bytes:
+    """The first `size` bytes of `path`, wherever it really is; FileNotFoundError when nowhere."""
+    src = path if os.path.isfile(path) else source(path)
+    if src is None:
+        raise FileNotFoundError(str(path))
+    if isinstance(src, Member):
+        return member_head(src, size)
+    with open(src, 'rb') as fh:
+        return fh.read(size)
 
 
 def copy_source(src, dest) -> Path:

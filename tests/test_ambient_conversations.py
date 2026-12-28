@@ -3,6 +3,7 @@
 See: docs/commentary/tes5_import_ambient_conversations.md
 """
 
+import random
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -14,7 +15,7 @@ from output_layout import VOICECOPIES_SUFFIX, plugin_ledger_file
 from tes5_import.dialogue import voice_gate
 from tes5_import.dialogue.ambient import write_voice_copies
 from tes5_import.dialogue.ambient.lines import ctda_fields, running_condition, stopped_quests
-from tes5_import.dialogue.ambient.logic import build_atom
+from tes5_import.dialogue.ambient.logic import any_of, build_atom
 from tes5_import.dialogue.ambient.records import story_manager
 from tes5_import.dialogue.ambient.scene import EVENT_ATOMS, Compiler, Gate, sequential
 from tes5_import.dialogue.ambient.voices import recorded_voices
@@ -112,3 +113,17 @@ def test_a_line_waits_for_its_quest_unless_it_always_runs(flags, script, gated):
     condition = running_condition(quest, stopped_quests({'SCPT': [{'SCTX': script}]}))
     assert bool(condition) == gated
     assert not gated or ctda_fields(condition[0]) == (0, 1.0, 56, 0x27815, 0)
+
+
+@pytest.mark.parametrize('seed', range(20))
+def test_any_of_holds_exactly_when_an_alternative_does(seed):
+    """Over every truth assignment, and with no clause that another one implies."""
+    rng = random.Random(seed)
+    atoms = [build_atom(59, i) for i in range(6)]
+    alternatives = [tuple(frozenset(rng.sample(atoms, rng.randint(1, 3))) for _ in range(rng.randint(1, 3)))
+                    for _ in range(rng.randint(1, 4))]
+    clauses = any_of(alternatives, lambda clause: 1)
+    for bits in range(1 << len(atoms)):
+        true = {atom for i, atom in enumerate(atoms) if bits >> i & 1}
+        assert all(c & true for c in clauses) == any(all(g & true for g in alt) for alt in alternatives)
+    assert not any(a < b for a in clauses for b in clauses)

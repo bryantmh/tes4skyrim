@@ -13,7 +13,7 @@ See: docs/commentary/tes5_import_ambient_conversations.md#existence-conditions
 
 import operator
 import struct
-from collections import namedtuple
+from collections import defaultdict, namedtuple
 
 from ...base.writer import pack_string_subrecord, pack_subrecord
 
@@ -109,15 +109,31 @@ def is_tautology(atoms) -> bool:
 
 
 def _absorb(clauses) -> list:
-    """`clauses` (bit sets) without those that contain another, which are implied."""
-    kept = []
+    """`clauses` (bit sets) without those that contain another, which are implied.
+
+    A kept clause is filed under its highest atom, so a clause meets only those that could be inside it.
+    """
+    kept, filed = [], defaultdict(list)
     for clause in sorted(clauses, key=int.bit_count):
-        for smaller in kept:
-            if smaller & clause == smaller:
+        left = clause
+        while left:
+            top = left.bit_length()
+            if any(smaller & clause == smaller for smaller in filed.get(top, ())):
                 break
+            left ^= 1 << (top - 1)
         else:
             kept.append(clause)
+            filed[clause.bit_length()].append(clause)
     return kept
+
+
+def _joined(clauses: list, groups: set) -> set:
+    """Every clause OR-ed with every group; a clause already holding a group stands alone, as it implies its others."""
+    out = set()
+    for clause in clauses:
+        joined = {clause | group for group in groups}
+        out |= {clause} if clause in joined else joined
+    return out
 
 
 def _live_alternatives(alternatives, falsifiers) -> 'list | None':
@@ -166,8 +182,8 @@ def any_of(alternatives, falsifiers, limit: int = MAX_CLAUSES) -> 'list | None':
 
     clauses = None
     for alt in live:
-        groups = [sum(bit[atom] for atom in group) for group in alt]
-        step = set(groups) if clauses is None else {c | g for c in clauses for g in groups}
+        groups = {sum(bit[atom] for atom in group) for group in alt}
+        step = groups if clauses is None else _joined(clauses, groups)
         clauses = [c for c in _absorb(step) if lives(c)]
         if len(clauses) > limit:
             return None

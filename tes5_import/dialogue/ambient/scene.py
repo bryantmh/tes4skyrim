@@ -153,7 +153,7 @@ class Compiler:
     def _pruned(self, lines, state: dict, mask: int, exact: bool,
                 budget: int) -> 'list | None':
         """The existence CNF computed once for everyone, then pruned to `mask`."""
-        key = (tuple(ln.fid for ln in lines), _state_key(state), exact, budget)
+        key = (tuple(self.w.translator.state_read(ln, state) for ln in lines), exact, budget)
         if key not in self._cnf:
             self._cnf[key] = self._any_of(lines, state, self.people.all, exact, budget)
         full = self._cnf[key]
@@ -269,11 +269,15 @@ class Compiler:
             hour = (band[0] + band[1]) / 2
             options = [(o, [(ln, self._valid(ln, node.state, hour), self._valid(ln, node.state, hour, True))
                             for ln in _option_lines(o)]) for o in node.options]
-            tests = {test for _o, lines in options for _ln, *masks in lines for test in masks}
+            tests = list({test for _o, lines in options for _ln, *masks in lines for test in masks})
+            odds = {}
             for vtyp, speakers in voices.items():
                 for cls in _classes(tests, speakers):
                     size = cls.bit_count()
-                    for i, share in sequential(options, weighed, cls):
+                    met = tuple(bool(cls & test) for test in tests)
+                    if met not in odds:
+                        odds[met] = sequential(options, weighed, cls)
+                    for i, share in odds[met]:
                         acc = sums[i].setdefault((vtyp, band), [0.0, 0])
                         acc[0] += share * size
                         acc[1] += size
