@@ -157,7 +157,7 @@ if errorlevel 1 (
 echo [build] compiling weapon condition, quest markers and limbs...
 cl %MWFLAGS% %MWINCLUDES% /I"%MWP%" /I"%RT%\legacy" ^
    "%RT%\legacy\condition.cpp" "%RT%\legacy\condition_rules.cpp" "%RT%\legacy\condition_math.cpp" ^
-   "%RT%\legacy\gun_mods.cpp" "%RT%\legacy\repair.cpp" "%RT%\legacy\repair_menu.cpp" "%RT%\legacy\quest_markers.cpp" "%RT%\legacy\battle_music.cpp" "%RT%\legacy\limbs.cpp" "%RT%\legacy\limb_page.cpp" "%RT%\legacy\factions_page.cpp" "%RT%\legacy\sheet_page.cpp" "%RT%\legacy\sheet_view.cpp" "%RT%\legacy\radio.cpp" "%RT%\legacy\radio_talk.cpp" ^
+   "%RT%\legacy\gun_mods.cpp" "%RT%\legacy\repair.cpp" "%RT%\legacy\repair_menu.cpp" "%RT%\legacy\quest_markers.cpp" "%RT%\legacy\battle_music.cpp" "%RT%\legacy\limbs.cpp" "%RT%\legacy\limb_page.cpp" "%RT%\legacy\factions_page.cpp" "%RT%\legacy\sheet_page.cpp" "%RT%\legacy\sheet_view.cpp" "%RT%\legacy\radio.cpp" "%RT%\legacy\radio_talk.cpp" "%RT%\legacy\radio_wave.cpp" ^
    /Fo:obj\morrowind\
 if errorlevel 1 (
     echo [build] ERROR: weapon condition, quest markers or limbs failed to compile

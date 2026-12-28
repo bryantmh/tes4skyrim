@@ -66,6 +66,13 @@ bool ReputationsShown();
 void AddReputations(Lines& out);
 bool RadioShown();
 void AddRadio(Lines& out);
+// Whether the player's radio is on, tuned to a station that reaches them.
+bool RadioPlays();
+
+// ------------------------------------------------------------- the waveform ----
+
+// The wave beside the stations at this moment, a flat line while the radio is off. The menu's tick.
+void DrawWaveform(CustomMenu& menu, bool shown);
 
 // -------------------------------------------------------------- the Vault Boy ----
 

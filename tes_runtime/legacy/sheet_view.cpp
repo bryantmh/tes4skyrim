@@ -90,6 +90,11 @@ bool WithVaultBoy() { return static_cast<Topic>(g_view.topic) == Topic::kConditi
 // How far right the page's rows start, past the Vault Boy when he is there.
 int Indent() { return WithVaultBoy() ? sl::kDollW : 0; }
 
+bool WithWaveform() { return static_cast<Topic>(g_view.topic) == Topic::kRadio && RadioShown(); }
+
+// Where the page's rows end, short of the waveform when it is there.
+int RowsEnd() { return WithWaveform() ? sl::kWaveX : sl::kPageRowX + sl::kPageRowW; }
+
 int Range() { return std::max(0, static_cast<int>(g_view.lines.size()) - sl::kPageRows); }
 
 // ------------------------------------------------------------------- the left ----
@@ -169,7 +174,7 @@ void DrawRow(int row, int left) {
     Number("RowName", row, ".textColor", line->heading || line->lit ? Colors().header : Colors().normal);
     Number("RowName", row, "._alpha", line->faint ? kFaint : kFull);
     Number("RowLine", row, "._x", left);
-    Number("RowLine", row, "._width", sl::kPageRowX + sl::kPageRowW - left);
+    Number("RowLine", row, "._width", RowsEnd() - left);
     if (line->lit) {
         Number("Mark", -1, "._x", left + sl::kTextX);
         Number("Mark", -1, "._y", y + (sl::kRowH - sl::kMark) / 2);
@@ -198,6 +203,7 @@ void DrawPage() {
     PushScrollbar(*g_view.menu, kScroll, "_root.PageScroll", "_root.PageThumb", range > 0,
                   range > 0 ? static_cast<double>(g_view.top) / range : 0);
     DrawVaultBoy(*g_view.menu, WithVaultBoy());
+    DrawWaveform(*g_view.menu, WithWaveform());
 }
 
 void DrawHighlight() {
@@ -212,7 +218,7 @@ void DrawHighlight() {
     const int height = line && line->heading ? sl::kLineDy : row;
     Number("Highlight", -1, "._x", left);
     Number("Highlight", -1, "._y", (attribute ? sl::kAttrRowY : sl::kPageRowY) + g_view.row * row);
-    Number("Highlight", -1, "._width", (attribute ? sl::kAttrRowX + sl::kAttrRowW : sl::kPageRowX + sl::kPageRowW) - left);
+    Number("Highlight", -1, "._width", (attribute ? sl::kAttrRowX + sl::kAttrRowW : RowsEnd()) - left);
     Number("Highlight", -1, "._height", height);
 }
 
@@ -284,7 +290,7 @@ void PointAt(double x, double y) {
     if (kAttributes.Contains(x, y)) {
         g_view.pane = Pane::kAttributes;
         g_view.row = (static_cast<int>(y) - kAttributes.y) / sl::kAttrRowH;
-    } else if (kPage.Contains(x, y) && x >= sl::kPageRowX + Indent() && x < sl::kPageRowX + sl::kPageRowW && y >= sl::kPageRowY) {
+    } else if (kPage.Contains(x, y) && x >= sl::kPageRowX + Indent() && x < RowsEnd() && y >= sl::kPageRowY) {
         g_view.pane = Pane::kPage;
         g_view.row = (static_cast<int>(y) - sl::kPageRowY) / sl::kRowH;
     }
@@ -385,6 +391,7 @@ void Close() {
 void Tick() {
     Tip().Tick();
     FlashVaultBoy(*g_view.menu);
+    if (WithWaveform()) DrawWaveform(*g_view.menu, true);
     const ULONGLONG now = GetTickCount64();
     if (now - g_view.lookedAt < kLookMs) return;
     g_view.lookedAt = now;

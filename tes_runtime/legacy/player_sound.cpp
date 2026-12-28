@@ -36,8 +36,6 @@ constexpr std::uint32_t kMenuCategory = 0x00064451;
 constexpr std::size_t kOffCategory = 0x30;
 // An output model's sound part.
 constexpr std::size_t kOffModel = 0x20;
-// Fallout's own radio volume (fDefaultRadioVolume), against effects at 1.
-constexpr float kRadioVolume = 0.5f;
 // A recording begun this lately is played from its start.
 constexpr unsigned kLeastSeekMs = 150;
 
@@ -101,16 +99,19 @@ bool BindPlacedSound() {
     return Bind(g_seek, "BSSoundHandle seek", ids::kSoundHandleSeek) && ok;
 }
 
-void PlayRadioRecording(SoundHandle* sound, const std::string& path, const SoundPlace* place, unsigned fromMs) {
+void PlayRadioRecording(SoundHandle* sound, const std::string& path, const SoundPlace* place, float volume,
+                        unsigned fromMs) {
     Build(sound, path, place ? kPlacedPriority : kVoicePriority, kMenuCategory);
     if (place) {
         g_model(sound, static_cast<char*>(place->model) + kOffModel);
         g_position(sound, place->at[0], place->at[1], place->at[2]);
     }
-    g_volume(sound, place ? place->volume : kRadioVolume);
+    g_volume(sound, volume);
     g_play(sound);
     if (fromMs > kLeastSeekMs) g_seek(sound, fromMs);
 }
+
+void SetSoundVolume(SoundHandle* sound, float volume) { g_volume(sound, volume); }
 
 unsigned SoundLength(const SoundHandle* sound) { return g_duration(sound); }
 

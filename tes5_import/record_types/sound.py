@@ -188,7 +188,7 @@ def _shipped_name(name: str) -> str:
     return stem + '.wav' if ext.lower() == '.mp3' else name
 
 
-def _sound_path(name: str) -> str:
+def sound_path(name: str) -> str:
     """One SNDR ANAM value: `tes4\\<path>`, relative to `Sound\\`."""
     return prefix_path(_shipped_name(name))
 
@@ -200,7 +200,7 @@ def _sound_anam_paths(filename: str) -> list:
 
     See: docs/commentary/tes5_import_sound.md#anam-paths
     """
-    literal = [_sound_path(filename)]
+    literal = [sound_path(filename)]
     if os.path.splitext(filename)[1]:
         return literal
     if not _SOUND_SOURCE_DIR:
@@ -209,7 +209,7 @@ def _sound_anam_paths(filename: str) -> list:
     rel = filename.replace('/', '\\').strip('\\')
     src = os.path.join(_SOUND_SOURCE_DIR, 'sound', *rel.split('\\'))
     entries = source_files.listdir(src)
-    variants = [_sound_path(f'{rel}\\{e}') for e in entries
+    variants = [sound_path(f'{rel}\\{e}') for e in entries
                 if e.lower().endswith(_AUDIO_EXTS)]
     return variants or literal
 

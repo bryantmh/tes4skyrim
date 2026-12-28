@@ -178,6 +178,8 @@ int LayerIndex(const std::string& plugin) {
     return it == g_byName.end() ? -1 : it->second;
 }
 
+int LayerOfFile(const std::string& file) { return LayerIndex(Stem(file)); }
+
 const std::string& LayerName(int layer) {
     static const std::string kNone;
     return layer >= 0 && layer < static_cast<int>(g_layers.size())

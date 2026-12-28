@@ -177,6 +177,19 @@ def test_a_song_is_its_lines_voice_file(built, tmp_path, monkeypatch):
     assert made == {'tes4radio_songs_00000d03_1.xwm': 'johnny.mp3', 'tes4radio_songs_00000d03_1_mono.xwm': 'johnny_mono.ogg'}
 
 
+def test_the_players_radio_has_its_games_sounds(export, monkeypatch):
+    """The sounds of finding, losing and clicking a station are rows of the plugin that has them."""
+    export['SOUN'] += [{'FormID': '00000E03', 'EditorID': 'UIRadioSignalFound'},
+                       {'FormID': '00000E05', 'EditorID': 'UIRadioSignalLost'},
+                       {'FormID': '00000E04', 'EditorID': 'UIMenuPrevNext'}]
+    monkeypatch.setattr(reach, 'get_sndr_for_soun', lambda fid: fid + 0x100)
+    writer = _Writer()
+    radio_falloutnv.build_radio(export, writer)
+    rows = _rows(export, writer)
+    assert rows['radio.found'].endswith('0F03') and rows['radio.click'].endswith('0F04')
+    assert rows['radio.lost'].endswith('0F05')
+
+
 def test_reach_walks_the_doors(built):
     """A radius reaches the interiors whose way in is shorter, through a second worldspace too."""
     export, writer = built[:2]
@@ -185,6 +198,20 @@ def test_reach_walks_the_doors(built):
     assert [value[-8:] for key, value in keys.items() if key.startswith('radio.1.cell.')] == [
         '00000F02', '00000F03', '00000F05', '00000F08']
     assert keys['radio.2.everywhere'] == '1' and keys['radio.2.name'] == 'Beacon'
+
+
+def test_a_weak_signal_is_measured_and_heard(export):
+    """A radius gives its weak share (XRDO's, else 10 percent) and each interior's ways in; the static is one file."""
+    export['SOUN'].append({'FormID': '00000E06', 'EditorID': 'UIRadioStaticLP', 'SNDD.StaticAttenuation': '2000',
+                           'FNAM.Filename': chr(92).join(('fx', 'ui', 'static.wav'))})
+    writer = _Writer()
+    radio_falloutnv.build_radio(export, writer)
+    rows = _rows(export, writer)
+    assert rows['radio.1.static'] == '10' and 'radio.2.static' not in rows
+    assert rows['radio.1.way.0'] == '0,0,0,60' and rows['radio.1.way.1'] == '0,0,0,90'
+    assert re.fullmatch(r'sound/.*fx/ui/static\.wav\|0\.1000', rows['radio.static'])
+    export['REFR'][0]['XRDO.Static'] = '40.0'
+    assert _rows(export, writer)['radio.1.static'] == '40'
 
 
 def test_a_worldspace_range_stops_at_the_next_worldspace(export):

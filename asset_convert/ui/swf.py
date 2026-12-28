@@ -488,8 +488,8 @@ def define_shape3_solid_rects(character_id: int, rects: list,
 
 
 def place_object2(depth: int, character_id: int = None, name: str = None,
-                  translate: tuple = None, scale: float = 1.0) -> Tag:
-    """PlaceObject2 for a new character at `depth`, scaled by `scale`.
+                  translate: tuple = None, scale: float = 1.0, clip_depth: int = None) -> Tag:
+    """PlaceObject2 for a new character at `depth`, scaled by `scale`; with `clip_depth`, the mask of all up to it.
 
     A NAME is what makes the child addressable from ActionScript, which is the
     whole reason the frame's pieces are separate clips rather than one shape.
@@ -516,6 +516,9 @@ def place_object2(depth: int, character_id: int = None, name: str = None,
                        int(round(tx * TWIPS)), int(round(ty * TWIPS)))
     if name is not None:
         out += name.encode('latin1') + b'\x00'
+    if clip_depth is not None:
+        out[0] |= 0x40
+        out += struct.pack('<H', clip_depth)
     return Tag(TAG_PLACE_OBJECT_2, bytes(out))
 
 

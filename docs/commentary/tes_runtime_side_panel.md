@@ -53,10 +53,25 @@ title and, pointed at, what it thinks of the player. The values are
 
 As on the Pip-Boy (`MapMenu::RefreshRadioList`): every station the player has found, by name; the one tuned
 to is lit, one out of reach is faint and cannot be chosen. A click tunes to a station, a click on the one
-heard turns the radio off. Both are heard at once, with the sheet still open. Once a second the runtime looks for new ones and says "<name> signal found."
+heard turns the radio off. Both are heard at once, with the sheet still open, and each makes the click of the
+Pip-Boy's list ([which one](tes5_import_radio_falloutnv.md#click)). Once a second the runtime looks for new ones and says "<name> signal found."
 with Fallout's sound, except at the first look of a game. The stations found are in the save. A station
 tuned to falls silent out of reach (its global goes below 0) and is heard again within it.
 How a station plays is [tes5_import_radio_falloutnv.md](tes5_import_radio_falloutnv.md)'s.
 
-Two differences from Fallout: a station that was out of reach starts from its first line rather than
-wherever its talk has got to, and nearing the edge of its reach adds no static.
+One difference from Fallout: a station that was out of reach starts from its first line rather than
+wherever its talk has got to. Near the edge of its reach it fades under
+[static](tes5_import_radio_falloutnv.md#static).
+
+## <a id="waveform"></a>The waveform
+
+Right of the stations stands the Pip-Boy's waveform (`legacy/radio_wave.cpp`, `tools/generators/sheet_wave.py`): Fallout's
+`wave.dds` moving between two tick meters while the radio plays, a flat line while it is off or its station is lost. The
+layout is `map_menu.xml`'s `MM_WaveformRect` (350 square) at 300. The motion is `MapMenu::UpdateWaveform`'s (FNV
+0x0079c0c0): one of `radiowave.nif`'s three clips (Forward, Backward, Left), each sliding the texture an eighth of its
+width in a second, changed for a random one every 750 ms, and beside it a jump of a tenth of the texture a frame
+(`fTexScrollX`), which makes it flicker as it does on the Pip-Boy. It does not follow the sound; Fallout's does not either.
+
+The movie holds the wave as a strip under a mask, and the plugin sets the strip's `_x` each frame. What the NIF's height
+is on the Pip-Boy's screen is not in the menu's file: here the highest wave reaches the box's top and the wave's base is on
+the menu's base line. Without a Fallout install the movie has none of it.

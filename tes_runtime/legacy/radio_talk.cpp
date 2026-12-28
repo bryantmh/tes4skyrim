@@ -1,5 +1,6 @@
 #include "radio_talk.h"
 
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <map>
@@ -14,6 +15,7 @@
 #include "ids.h"
 #include "log.h"
 #include "player_sound.h"
+#include "scope.h"
 
 namespace tesruntime::mw {
 
@@ -38,7 +40,19 @@ constexpr unsigned kNoSoundMs = 3000;
 // How long a station with nothing to say is left before it is asked again.
 constexpr unsigned kNothingMs = 1000;
 
-// One station's talk with itself: the line said now and the sounds it is heard from.
+// The static over a weak signal: its loop is one file played again as it ends, each time a little over the last.
+struct Hiss {
+    SoundHandle now, before;
+    Clock::time_point began;
+    bool playing = false;
+    bool overlaps = false;
+};
+// How long two plays of the static overlap, each at half its power; and how it grows with the signal lost (FNV 0x008331c0).
+constexpr unsigned kOverlapMs = 250;
+constexpr float kHalfPower = 0.70710678f;
+constexpr float kStaticCurve = 0.75f;
+
+// One station's talk with itself: the line said now, the sounds it is heard from and the static over each.
 struct Talk {
     void* info = nullptr;
     const RadioLine* line = nullptr;
@@ -47,6 +61,8 @@ struct Talk {
     unsigned length = 0;
     Clock::time_point heardSince;
     std::map<std::uint32_t, SoundHandle> sounds;
+    std::map<std::uint32_t, Hiss> statics;
+    int percent = 100;
 };
 
 // The sound of the player's own radio, beside those of the world's by reference id.
@@ -213,18 +229,82 @@ std::map<std::uint32_t, SoundPlace> NearRadios(const RadioStation& station, cons
     return out;
 }
 
-// Starts and stops the line's sounds so that the player's radio and every world radio in `near` say it together.
-void Sound(const RadioStation& station, Talk& talk, bool own, const std::map<std::uint32_t, SoundPlace>& near) {
+void EndHiss(Hiss& hiss) {
+    if (hiss.overlaps) StopRecording(&hiss.before);
+    if (hiss.playing) StopRecording(&hiss.now);
+}
+
+// Keeps the static `file` going at `volume`, from `place` or in the player's ears.
+void KeepHiss(Hiss& hiss, const std::string& file, const SoundPlace* place, float volume) {
+    const unsigned length = hiss.playing ? SoundLength(&hiss.now) : 0;
+    if (hiss.overlaps && Since(hiss.began) > kOverlapMs) {
+        StopRecording(&hiss.before);
+        hiss.overlaps = false;
+    }
+    if (!hiss.playing || (length && Since(hiss.began) + kOverlapMs >= length)) {
+        hiss.before = hiss.now;
+        hiss.overlaps = hiss.playing;
+        hiss.playing = true;
+        hiss.began = Clock::now();
+        PlayRadioRecording(&hiss.now, file, place, hiss.overlaps ? volume * kHalfPower : volume, 0);
+    }
+    const float each = hiss.overlaps ? volume * kHalfPower : volume;
+    SetSoundVolume(&hiss.now, each);
+    if (hiss.overlaps) SetSoundVolume(&hiss.before, each);
+}
+
+// The radio naming the static of layer `layer`'s game, or null.
+const Radio* StaticOf(int layer) {
+    for (const auto& [other, radio] : Radios()) {
+        if (!radio.staticFile.empty() && LayersRelated(layer, other)) return &radio;
+    }
+    return nullptr;
+}
+
+// Lays static over the station by what its signal lacks, on the player's radio (`own`) and on each in `near`. One tuned
+// to that has said all it had is static alone (FalloutRadio::PipboyUpdate).
+void Static(int layer, Talk& talk, const RadioSignal& signal, bool own, bool ended,
+            const std::map<std::uint32_t, SoundPlace>& near) {
+    const Radio* named = StaticOf(layer);
+    const float weak = std::pow(static_cast<float>(100 - signal.percent) / 100.0f, kStaticCurve);
+    const float alone = ended ? std::max(weak, kOwnRadioVolume * static_cast<float>(signal.percent) / 100.0f) : weak;
+    for (auto it = talk.statics.begin(); it != talk.statics.end();) {
+        const bool wanted = it->first == kOwnRadio ? own && alone > 0.0f : weak > 0.0f && near.count(it->first) != 0;
+        if (!wanted) EndHiss(it->second);
+        it = wanted ? std::next(it) : talk.statics.erase(it);
+    }
+    if (!named) return;
+    if (own && alone > 0.0f) KeepHiss(talk.statics[kOwnRadio], named->staticFile, nullptr, alone * named->staticVolume);
+    for (const auto& [ref, place] : near) {
+        if (weak > 0.0f) KeepHiss(talk.statics[ref], named->staticFile, &place, weak * named->staticVolume);
+    }
+}
+
+// How loud a station of `percent` signal is: on the world radio at `place`, or on the player's own.
+float Loudness(const SoundPlace* place, int percent) {
+    return (place ? place->volume : kOwnRadioVolume) * static_cast<float>(percent) / 100.0f;
+}
+
+// Starts and stops the line's sounds so that the player's radio and every world radio in `near` say it together, as loud
+// as the signal is strong.
+void Sound(const RadioStation& station, Talk& talk, int percent, bool own, const std::map<std::uint32_t, SoundPlace>& near) {
     for (auto it = talk.sounds.begin(); it != talk.sounds.end();) {
         const bool wanted = it->first == kOwnRadio ? own : near.count(it->first) != 0;
         if (!wanted) StopRecording(&it->second);
         it = wanted ? std::next(it) : talk.sounds.erase(it);
     }
+    if (percent != talk.percent) {
+        for (auto& [ref, sound] : talk.sounds) {
+            SetSoundVolume(&sound, Loudness(ref == kOwnRadio ? nullptr : &near.at(ref), percent));
+        }
+        talk.percent = percent;
+    }
     if (!talk.line) return;
     const auto start = [&](std::uint32_t ref, const SoundPlace* place) {
         if (talk.sounds.count(ref)) return;
         if (talk.sounds.empty()) talk.heardSince = Clock::now();
-        PlayRadioRecording(&talk.sounds[ref], RecordingPath(station, talk, place != nullptr), place, Since(talk.began));
+        PlayRadioRecording(&talk.sounds[ref], RecordingPath(station, talk, place != nullptr), place, Loudness(place, percent),
+                           Since(talk.began));
     };
     if (own) start(kOwnRadio, nullptr);
     for (const auto& [ref, place] : near) start(ref, &place);
@@ -253,25 +333,30 @@ void TakeSwitches() {
 
 }  // namespace
 
-void TalkOnRadios(const RadioListener& player, const std::function<bool(int layer, int number)>& reaches) {
+void TalkOnRadios(const RadioListener& player, const std::function<RadioSignal(int layer, int number)>& signalOf) {
     if (!Calls().ok) return;
     TakeSwitches();
     for (const auto& [layer, radio] : Radios()) {
         const float* tuned = Hooks().globalSlot ? Hooks().globalSlot(radio.tuned.plugin, radio.tuned.formId) : nullptr;
         for (const auto& [number, station] : radio.stations) {
-            const bool reached = reaches(layer, number);
-            const bool own = reached && tuned && *tuned == static_cast<float>(number);
-            const auto near = reached ? NearRadios(station, player) : std::map<std::uint32_t, SoundPlace>{};
+            const RadioSignal signal = signalOf(layer, number);
+            const bool tunedTo = signal.percent > 0 && tuned && *tuned == static_cast<float>(number);
+            const bool own = tunedTo && signal.onAir;
+            const auto near = signal.percent > 0 && signal.onAir ? NearRadios(station, player) : std::map<std::uint32_t, SoundPlace>{};
             Talk& talk = g_talks[{layer, number}];
             // A station nobody listens to stands still (FNV 0x00834260).
             if (own || !near.empty()) Advance(radio, station, talk);
-            Sound(station, talk, own, near);
+            Sound(station, talk, signal.percent, own, near);
+            Static(layer, talk, signal, tunedTo, !signal.onAir && !station.endless, near);
         }
     }
 }
 
 void QuietRadios() {
-    for (auto& [station, talk] : g_talks) Silence(talk);
+    for (auto& [station, talk] : g_talks) {
+        Silence(talk);
+        for (auto& [ref, hiss] : talk.statics) EndHiss(hiss);
+    }
     g_talks.clear();
 }
 

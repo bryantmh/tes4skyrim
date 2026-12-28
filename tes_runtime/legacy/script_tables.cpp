@@ -407,12 +407,33 @@ void AddRadioTalkRow(RadioStation& station, const std::string& field, const std:
     if (field.rfind("playing.", 0) == 0) station.radios.push_back({ParseFormRef(value), true});
 }
 
+// `<x>,<y>,<z>,<walked>;...`, the ways into the station's cell `index`.
+void AddRadioWays(RadioStation& station, std::size_t index, const std::string& value) {
+    for (const std::string& way : Split(value, ';')) {
+        RadioWay out;
+        if (std::sscanf(way.c_str(), "%f,%f,%f,%f", &out.at[0], &out.at[1], &out.at[2], &out.walked) == 4) {
+            station.ways[index].push_back(out);
+        }
+    }
+}
+
+// `radio.static=<file>|<loudness>`.
+void AddRadioStatic(Radio& radio, const std::string& value) {
+    const std::vector<std::string> fields = Split(value, '|');
+    if (fields.size() < 2) return;
+    radio.staticFile = fields[0];
+    radio.staticVolume = static_cast<float>(std::atof(fields[1].c_str()));
+}
+
 void AddRadioRow(int layer, const std::string& key, const std::string& value) {
     Radio& radio = g_radios[layer];
     if (key.rfind("line.", 0) == 0) return AddRadioLine(radio, key.substr(std::strlen("line.")), value);
     if (key == "last") radio.last = ParseFormRef(value);
     if (key == "tuned") radio.tuned = ParseFormRef(value);
     if (key == "found") radio.foundSound = ParseFormRef(value);
+    if (key == "lost") radio.lostSound = ParseFormRef(value);
+    if (key == "click") radio.clickSound = ParseFormRef(value);
+    if (key == "static") AddRadioStatic(radio, value);
     const std::size_t dot = key.find('.');
     const int number = std::atoi(key.c_str());
     if (number <= 0 || dot == std::string::npos) return;
@@ -425,6 +446,8 @@ void AddRadioRow(int layer, const std::string& key, const std::string& value) {
     if (field == "world") station.world = ParseFormRef(value);
     if (field == "everywhere") station.everywhere = true;
     if (field.rfind("cell.", 0) == 0) station.cells.push_back(ParseFormRef(value));
+    if (field.rfind("way.", 0) == 0) AddRadioWays(station, std::strtoul(field.c_str() + 4, nullptr, 10), value);
+    if (field == "static") station.staticShare = static_cast<float>(std::atof(value.c_str())) / 100.0f;
     if (field == "place") {
         std::sscanf(value.c_str(), "%f,%f,%f,%f", &station.place[0], &station.place[1], &station.place[2],
                     &station.radius);

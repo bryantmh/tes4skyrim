@@ -10,5 +10,8 @@ TERMINAL_SOUNDS = {
     'off': 'OBJComputerTerminalPowerDown',
 }
 
+#: The click of the Pip-Boy's station list (`clicksound` of map_menu.xml's MM_ListMarkerTemplate).
+RADIO_CLICK_SOUND = 'UIMenuPrevNext'
+
 #: EditorIDs of SOUNs only a menu plays: their SNDR is a flat (2D) UI sound.
-MENU_SOUNDS = frozenset(TERMINAL_SOUNDS.values())
+MENU_SOUNDS = frozenset((*TERMINAL_SOUNDS.values(), RADIO_CLICK_SOUND))

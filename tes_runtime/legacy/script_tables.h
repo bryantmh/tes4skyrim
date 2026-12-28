@@ -570,6 +570,11 @@ struct WorldRadio {
     FormRef ref;
     bool startsOn = false;
 };
+// A way into an interior: where it comes in, and how far that is from the station through the doors.
+struct RadioWay {
+    float at[3] = {};
+    float walked = 0.0f;
+};
 struct RadioStation {
     std::string name;
     FormRef ref;
@@ -581,6 +586,9 @@ struct RadioStation {
     float place[3] = {0.0f, 0.0f, 0.0f};
     float radius = 0.0f;
     std::vector<FormRef> cells;
+    // The ways into each of `cells`, by its index, and the outer share of `radius` where static covers it.
+    std::map<std::size_t, std::vector<RadioWay>> ways;
+    float staticShare = 0.1f;
     // The topic it starts from, whether it starts over when its talk ends, and whether the player's radio leaves it out.
     FormRef hello;
     bool endless = false;
@@ -607,7 +615,13 @@ struct Radio {
     FormRef tuned;
     // The global naming the station tuned to last.
     FormRef last;
+    // Heard as a station is found, as the one tuned to is lost, and as one is clicked; and the static over a weak
+    // signal, its file and loudness. A DLC names none: its master's are its own.
     FormRef foundSound;
+    FormRef lostSound;
+    FormRef clickSound;
+    std::string staticFile;
+    float staticVolume = 1.0f;
     std::map<int, RadioStation> stations;
     // By INFO id, without its plugin's index.
     std::map<std::uint32_t, RadioLine> lines;

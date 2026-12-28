@@ -16,7 +16,7 @@ from PIL import Image, ImageDraw
 
 from asset_convert.ui.morrowind_menu_art import SCROLL_TRACK, SCROLL_W
 from asset_convert.ui.swf import Swf, define_shape3_solid_rects, define_sprite, place_object2
-from tools.generators import sheet_doll as doll
+from tools.generators import sheet_doll as doll, sheet_wave as wave
 from tools.generators.gen_morrowind_menu_swf import (ALIGN_CENTER, ALIGN_LEFT, ALIGN_RIGHT, CHAR_MW_FONT, THUMB_H, THUMB_W,
                                                      THUMB_X, TEXT_GUTTER, TWIP, define_edit_text, embed_font, style_marker)
 from tools.generators.gen_morrowind_stats_swf import (ATTRIBUTES, BLACK, cover, movie, on_stage, outline_script,
@@ -60,6 +60,7 @@ FAINT = {'highlight': 46, 'track': 60, 'line': 120}
 
 #: Character ids: chrome, one-pixel sprites (two each), pictures (three each), fields.
 CHAR_CHROME, CHAR_SOLID_FIRST, CHAR_PICTURE_FIRST, CHAR_FIELD_FIRST, CHAR_COVER_FIRST = 20, 30, 1000, 200, 1900
+CHAR_WAVE = 1950
 
 
 # ---------------------------------------------------------------------------
@@ -93,6 +94,12 @@ def page_scroll() -> tuple:
 def doll_at() -> tuple:
     """The Vault Boy's corner."""
     return (RIGHT[0] + PAD, RIGHT[1] + 3 * PAD)
+
+
+def wave_at() -> tuple:
+    """The corner of the radio's waveform: at the rows' right end, centered down the page."""
+    x, _y, w, _h = page_row(0)
+    return (x + w - wave.SIZE, RIGHT[1] + (RIGHT[3] - wave.SIZE) // 2)
 
 
 def text_in(rect: tuple, px: int) -> tuple:
@@ -200,7 +207,7 @@ def _gain_arrow(i: int) -> tuple:
 
 
 def sheet_pictures(art) -> list:
-    """`(name, image, rect)` of the tab buttons, attribute icons, scrollbar, mark and Vault Boy, back to front."""
+    """`(name, image, rect)` of the tab buttons, attribute icons, scrollbar, mark, waveform and Vault Boy, back to front."""
     out = [] if art.style == 'skyrim' else [(f'TabBack{i}', art.compose_button(*TAB), (TAB_STEP * i, TAB_Y, *TAB)) for i in range(TABS)]
     for i in range(ATTRIBUTES):
         image, (x, y, _w, h) = art.icons.attribute(i), attribute_row(i)
@@ -214,8 +221,9 @@ def sheet_pictures(art) -> list:
             ('PageThumb', art.compose_thumb(THUMB_W, THUMB_H), (bar[0] + THUMB_X, bar[1] + SCROLL_TRACK[0], THUMB_W, THUMB_H)),
             ('Mark', _mark(art.colors['header'], DIAMOND), (*page_row(0)[:2], MARK, MARK))]
     out += [(f'AttrUp{i}', _mark(art.colors['normal_over'], ARROW), _gain_arrow(i)) for i in range(ATTRIBUTES)]
-    dx, dy = doll_at()
-    return out + [(name, image, (x + dx, y + dy, w, h)) for name, image, (x, y, w, h) in doll.pictures(art.style)]
+    for (dx, dy), part in ((wave_at(), wave), (doll_at(), doll)):
+        out += [(name, image, (x + dx, y + dy, w, h)) for name, image, (x, y, w, h) in part.pictures(art.style)]
+    return out
 
 
 def window(art) -> list:
@@ -244,7 +252,8 @@ def sheet_movie(art) -> Swf:
     for i, (x, y, _w, h) in enumerate(doll.bar_rects(doll_at()) if doll.vault_boy() else ()):
         tags += cover(CHAR_COVER_FIRST + 2 * i, f'BarCover{i}', (x, y + 2, 1, h - 4), SHEET, depth, BLACK)
         depth += 1
-    tags += tip_tags(art, depth) + outline_script(art, ('TipProgress',))
+    tags += wave.wave_tags(CHAR_WAVE, art.style, on_stage((*wave_at(), 0, 0), SHEET)[:2], depth)
+    tags += tip_tags(art, depth + 1) + outline_script(art, ('TipProgress',))
     return movie(tags + style_marker(art), embed_font(art))
 
 
@@ -264,6 +273,7 @@ def layout_header() -> str:
                        ('Tab', (RIGHT[0], TAB_Y, *TAB)), ('Page', RIGHT), ('PageRow', page_row(0)), ('PageScroll', page_scroll())):
         lines += rect_lines(name, rect, SHEET)
     at = on_stage((*doll_at(), 0, 0), SHEET)[:2]
+    lines += wave.layout_lines(on_stage((*wave_at(), 0, 0), SHEET)[:2])
     return '\n'.join(lines + doll.layout_lines(at) + ['', '}  // namespace tesruntime::mw::sheet_layout', ''])
 
 

@@ -43,6 +43,13 @@ From the New Vegas decomp (`falloutradio.cpp`, `testopic.cpp`, `bgstalkingactiva
 Doors never move, so the converter walks them once and gives LegacyRuntime each station's worldspace,
 place, radius and interiors (`radio.<station>.*` rows of `attributes_formid.txt`).
 
+**Everywhere is everywhere in the station's own game.** Fallout knows no other worlds. LegacyRuntime takes the plugin that
+made the player's cell or worldspace (`LayerOfFile`) and lets the station reach the player when the two are one game
+(`LayersRelated`: one a master of the other, or a common master). Until 2026-12-28 it reached every world, so a new
+character in Redguard's RGISLAND had already found Mojave Music Radio. The finds of such stations moved to
+`radio|found everywhere` in the save; those an older save holds under `radio|found` count again once the player is in
+their game, without a second notice.
+
 ## <a id="playing"></a>How a converted station plays
 
 LegacyRuntime holds the conversation, as Fallout's engine does; no scene, speaker or Papyrus update is involved. (Until
@@ -81,7 +88,35 @@ switched is kept in the save (dialogue state `radio|switched`).
 - **One use, one switch.** `VintageRadioStartOnSCRIPT` passes the player's use on with `Activate`, and Skyrim runs its own
   activation as well, so the radio was switched off and on again. A radio's script leaves the `Activate` out
   ([the same rule for items](script_convert.md#an-item-is-picked-up-once)).
-- Not covered: radios carried by an NPC (`SetNPCRadio`, 4 uses) and the static near the edge of a station's reach.
+- Not covered: radios carried by an NPC (`SetNPCRadio`, 4 uses).
+
+## <a id="static"></a>A weak signal
+
+Only a station with a radius grows weak (`FalloutRadio::UpdateStations`, 0x00833d00): the signal is whole up to the outer
+`XRDO` static percent of the radius (10 where it says 0, `fRadioStaticAtOuterRadiusPct`) and falls from there to nothing at
+the edge. Black Mountain Radio (50000 units, 5 percent) is whole to 47500. New Vegas has 4 such stations, Fallout 3 fifteen,
+Galaxy News Radio's own (80000, 40 percent) and the nine signals that are weak from their first step (100 percent) with them.
+
+- **The station** plays at its volume times the signal; `UIRadioStaticLP` loops over it at `((100 - signal) / 100) ^ 0.75`
+  (`PipboyUpdate`, 0x008331c0; `UpdateStation`, 0x00834260), on the player's radio and on each world radio.
+- **Indoors** the distance is the way through the doors plus the walk from the nearest door it comes in by. The rows
+  `radio.<station>.way.<cell>` give each door's place and length; the runtime adds the last leg ten times a second.
+- **Lost and back.** Out of reach the radio says "<name> signal lost." with `UIRadioSignalLost`; back in reach it says the
+  station was found and plays it again.
+- **A station that ended** (not on continuous broadcast, nothing left to say) is static alone while tuned to.
+- **The loop** is the file played again 250 ms before it ends, both plays at half their power: the engine call that plays a
+  file takes no loop, and the file is noise from its first sample to its last.
+- A world radio's static fades with distance as its station does. `UIRadioStaticLP` names no distances of its own.
+
+## <a id="click"></a>The click of the list
+
+Tuning in, and out, clicks: `UIMenuPrevNext`, the `clicksound` of `MM_ListMarkerTemplate`, which `map_menu.xml` gives the
+station list in both Fallouts. Open: the user hears a tuning sound over the station's audio as one is selected in New
+Vegas, and no source of it is found. `MapMenu`'s click handler and `FalloutRadio` name none, and `UIPipBoyTuner` is named by
+no exe string, menu, script or line; `UIPipBoyStatic` is the burst of a page
+turning (every second time), `UIRadioStaticLP` the static of a weak signal. The row `radio.click` names the click's SNDR,
+a UI sound so that it is heard with the sheet open: about -20 dB over a song at -33 dB. A DLC's sidecar names neither this
+nor `radio.found`, so its stations use those of its game.
 
 ## <a id="songs"></a>Recordings
 

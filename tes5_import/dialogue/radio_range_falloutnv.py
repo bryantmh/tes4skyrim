@@ -11,15 +11,22 @@ import math
 
 from ..base.owned_records import owner_row
 from ..base.text_reader import get_float, get_formid, get_int, get_str
-from ..record_types.sound import get_sndr_for_soun, sound_output_model
+from ..record_types.sound import get_sndr_for_soun, sound_output_model, sound_path
+from ..record_types.sound_falloutnv import RADIO_CLICK_SOUND
 from .radio_falloutnv import stations
 from .radio_lines_falloutnv import radio_state, recording_name
 
 #: XRDO's range types.
 _RADIUS, _EVERYWHERE, _WORLDSPACE, _INTERIORS, _CELL = range(5)
 
-#: The sound of finding a station (FalloutRadio::UpdateStations).
-_FOUND_SOUND = 'UIRadioSignalFound'
+#: The sounds of finding and losing a station (FalloutRadio::UpdateStations, PipboyUpdate) and of clicking one, by row.
+_PLAYER_SOUNDS = {'found': 'UIRadioSignalFound', 'lost': 'UIRadioSignalLost', 'click': RADIO_CLICK_SOUND}
+
+#: The loop heard over a weak signal.
+_STATIC_SOUND = 'UIRadioStaticLP'
+
+#: The outer percent of a radius where the signal is weak, unless XRDO says (fRadioStaticAtOuterRadiusPct).
+_STATIC_PCT = 10.0
 
 #: The sound a world radio's distances and loudness are, unless its station names one (FalloutRadio::Update).
 _SPEAKER_SOUND = 'AMLRadio'
@@ -53,16 +60,18 @@ class _Doors:
         cell = ref.get('ParentCELL', '')
         return cell if cell in self.inside else self.world.get(cell, '')
 
-    def heard_in(self, start: dict, limit: float, worlds) -> set:
+    def heard_in(self, start: dict, limit: float, worlds) -> dict:
         """The interiors whose way in from `start` is shorter than `limit` and enters no worldspace but `worlds`
-        (None: any)."""
-        heard, best = set(), {}
+        (None: any): {interior: {where a way comes in: its length}}, without the ways another makes needless."""
+        heard, best = {}, {}
         todo = [(0.0, 0, self.space(start), _spot(start))]
         turn = 1
         while todo:
             walked, _turn, space, here = heapq.heappop(todo)
             if space in self.inside:
-                heard.add(space)
+                ways = heard.setdefault(space, {})
+                if all(walked < length + math.dist(here, spot) for spot, length in ways.items()):
+                    ways[here] = walked
             for door in self.of.get(space, ()):
                 far = self.doors.get(door['XTEL.Door'])
                 length = walked + (math.dist(here, _spot(door)) if limit < math.inf else 0.0)
@@ -77,7 +86,8 @@ class _Doors:
 
 
 def _reach(ref: dict, doors: _Doors, refs: dict) -> dict:
-    """{'world', 'place', 'radius', 'cells'} hearing a station of any range but Everywhere."""
+    """{'world', 'place', 'radius', 'cells'} hearing a station of any range but Everywhere; only with a radius does
+    `cells` give the ways in."""
     kind, own = get_int(ref, 'XRDO.Range'), doors.space(ref)
     if kind == _CELL:
         return {'cells': {own} & doors.inside}
@@ -91,6 +101,11 @@ def _reach(ref: dict, doors: _Doors, refs: dict) -> dict:
             'cells': doors.heard_in(ref, radius, None)}
 
 
+def _numbers(*values) -> str:
+    """`values` as a row lists them."""
+    return ','.join(f'{n:g}' for n in values)
+
+
 def _reach_rows(at: str, ref: dict, doors: _Doors, refs: dict, own) -> list:
     """The rows of who hears the station at `ref`."""
     if get_int(ref, 'XRDO.Range') == _EVERYWHERE:
@@ -99,17 +114,35 @@ def _reach_rows(at: str, ref: dict, doors: _Doors, refs: dict, own) -> list:
     if reach.get('world') and reach['world'] not in doors.inside:
         rows.append(own(f'{at}.world', reach['world']))
     if 'place' in reach:
-        rows.append(f'{at}.place=' + ','.join(f'{n:g}' for n in (*reach['place'], reach['radius'])))
+        rows += [f'{at}.place={_numbers(*reach['place'], reach['radius'])}',
+                 f"{at}.static={get_float(ref, 'XRDO.Static') or _STATIC_PCT:g}"]
+        rows += [f'{at}.way.{i}=' + ';'.join(_numbers(*spot, walked) for spot, walked in reach['cells'][cell].items())
+                 for i, cell in enumerate(sorted(reach['cells']))]
     return rows + [own(f'{at}.cell.{i}', cell) for i, cell in enumerate(sorted(reach['cells']))]
+
+
+def _volume(sound: dict, size: str) -> float:
+    """A SOUN's loudness by its static attenuation, 1 at none."""
+    return 10.0 ** (get_int(sound, f'{size}.StaticAttenuation') / -2000.0)
+
+
+def _size(sound: dict) -> str:
+    """Which of its data subrecords a SOUN has."""
+    return 'SNDD' if 'SNDD.StaticAttenuation' in sound else 'SNDX'
+
+
+def _static_row(sound: dict) -> str:
+    """The static's file under Data and its loudness."""
+    path = sound_path(get_str(sound, 'FNAM.Filename')).replace(chr(92), '/')
+    return f'radio.static=sound/{path}|{_volume(sound, _size(sound)):.4f}'
 
 
 def _speaker_sound_rows(at: str, sound: dict, writer, plugin: str) -> list:
     """How a world radio on the station sounds: its output model, how far it carries, its volume."""
-    size = 'SNDD' if 'SNDD.MaxAttDist' in sound else 'SNDX'
+    size = _size(sound)
     near, far = get_int(sound, f'{size}.MinAttDist') * 5.0, get_int(sound, f'{size}.MaxAttDist') * 100.0
-    volume = 10.0 ** (get_int(sound, f'{size}.StaticAttenuation') / -2000.0)
     return [owner_row(f'{at}.model', sound_output_model(writer, False, near, far), plugin, writer.masters),
-            f'{at}.sound={far:g},{volume:.4f}']
+            f'{at}.sound={far:g},{_volume(sound, size):.4f}']
 
 
 def _world_radios(by_type: dict) -> dict:
@@ -158,8 +191,11 @@ def radio_rows(by_type: dict, plugin: str, writer, field) -> list:
     named = {get_str(rec, 'EditorID'): rec for rec in sounds.values()}
     radios = _world_radios(by_type)
     rows = [owner_row(f'radio.{key}', form, plugin, writer.masters) for key, form in (('tuned', tuned), ('last', last))]
-    heard = _FOUND_SOUND in named and get_sndr_for_soun(get_formid(named[_FOUND_SOUND], 'FormID'))
-    rows += [owner_row('radio.found', heard, plugin, writer.masters)] if heard else []
+    heard = {key: get_sndr_for_soun(get_formid(named[edid], 'FormID'))
+             for key, edid in _PLAYER_SOUNDS.items() if edid in named}
+    rows += [owner_row(f'radio.{key}', form, plugin, writer.masters) for key, form in heard.items() if form]
+    if _STATIC_SOUND in named:
+        rows.append(_static_row(named[_STATIC_SOUND]))
     for number, station in enumerate(found, 1):
         rec, at = station['rec'], f'radio.{number}'
         rows += _station_rows(number, station, writer, plugin, field)

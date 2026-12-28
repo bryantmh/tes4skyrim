@@ -33,6 +33,9 @@ bool BindPlayerSound();
 void PlayRecording(SoundHandle* sound, const Recording& line, bool inMenu = false);
 void StopRecording(SoundHandle* sound);
 
+// Fallout's own radio volume (fDefaultRadioVolume), against effects at 1.
+constexpr float kOwnRadioVolume = 0.5f;
+
 // Where a sound with a place in the world is, how it fades (a BGSSoundOutput form) and how loud it is.
 struct SoundPlace {
     void* model = nullptr;
@@ -42,9 +45,11 @@ struct SoundPlace {
 
 // Resolves what placed sounds need besides BindPlayerSound's calls. False, logged, when one is missing.
 bool BindPlacedSound();
-// Plays the file at `path` from `fromMs` on: from `place`, or in the player's ears at the radio's volume without one.
-// Under the Effects slider, in a category no menu holds back.
-void PlayRadioRecording(SoundHandle* sound, const std::string& path, const SoundPlace* place, unsigned fromMs);
+// Plays the file at `path` from `fromMs` on at `volume`: from `place`, or in the player's ears without one. Under the
+// Effects slider, in a category no menu holds back.
+void PlayRadioRecording(SoundHandle* sound, const std::string& path, const SoundPlace* place, float volume,
+                        unsigned fromMs);
+void SetSoundVolume(SoundHandle* sound, float volume);
 // How long the file lasts, 0 until it is open.
 unsigned SoundLength(const SoundHandle* sound);
 

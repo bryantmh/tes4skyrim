@@ -15,8 +15,14 @@ struct RadioListener {
     float at[3] = {};
 };
 
-// Goes on with every station somebody listens to; `reaches` says whether a station is heard here. Main thread.
-void TalkOnRadios(const RadioListener& player, const std::function<bool(int layer, int number)>& reaches);
+// How well a station comes in where the player is, 1 to 100 percent or 0 out of its reach, and whether it broadcasts.
+struct RadioSignal {
+    int percent = 0;
+    bool onAir = false;
+};
+
+// Goes on with every station somebody listens to, each as `signalOf` says it comes in. Main thread.
+void TalkOnRadios(const RadioListener& player, const std::function<RadioSignal(int layer, int number)>& signalOf);
 
 // Stops every sound and forgets every talk, for another game to load.
 void QuietRadios();

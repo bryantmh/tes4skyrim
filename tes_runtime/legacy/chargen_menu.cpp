@@ -19,6 +19,7 @@
 #include "conversation.h"
 #include "conversation_modal.h"
 #include "dialogue_state.h"
+#include "engine.h"
 #include "ids.h"
 #include "leveling.h"
 #include "levelup_menu.h"
@@ -652,7 +653,7 @@ constexpr std::size_t kNpcRaceBefore = 0x1E8;
 // Makes the race a script gave the player his own.
 // See: docs/commentary/tes4_export_redguard.md#new-character
 void KeepRace() {
-    auto* base = reinterpret_cast<char*>(FormFromFile(ids::kSkyrimMaster, ids::kPlayerBaseFormId));
+    auto* base = reinterpret_cast<char*>(::tesruntime::FormFromFile(ids::kPlayerBaseFormId, ids::kSkyrimMaster));
     if (!base) return;
     *reinterpret_cast<void**>(base + kNpcRaceBefore) = nullptr;
     Log("chargen: the player's race is kept");

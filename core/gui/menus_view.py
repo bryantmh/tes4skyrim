@@ -16,6 +16,7 @@ from core.gui.config import EXPORT_DIR
 from core.gui.window import model, paint_rail
 from tools.generators.menu_preview_screens import LABELS, screen
 from tools.generators.sheet_doll import vault_boy
+from tools.generators.sheet_wave import wave_art
 
 #: Said under the preview while Automatic is picked for (the look, the icons).
 AUTOMATIC_NOTES = {(True, True): "Automatic: each game's menus use its own look and icons. Shown here with Skyrim's.",
@@ -65,6 +66,7 @@ class MenusView:
             """The installs and the choices they allow."""
             forget_installs()
             vault_boy.cache_clear()
+            wave_art.cache_clear()
             return installs(), morrowind.menu_choices(self.ctx.session.cfg)
 
         self.ctx.work(_read, lambda got: self._loaded(*got))

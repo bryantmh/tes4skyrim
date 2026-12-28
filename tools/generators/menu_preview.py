@@ -132,7 +132,7 @@ def _text(data: bytes) -> tuple:
 
 def _place(data: bytes, code: int = TAG_PLACE) -> dict:
     """A PlaceObject2's or PlaceObject3's depth, character, matrix and name, and the outline
-    (`(rgba, blur, strength, dx, dy)`, else None) its DropShadow filter draws."""
+    (`(rgba, blur, strength, dx, dy)`, else None) its DropShadow filter draws; `clip` is the last depth it masks."""
     three = code == TAG_PLACE_3
     flags, depth = data[0], struct.unpack_from('<H', data, 1 + three)[0]
     at, char = 3 + three, None
@@ -146,8 +146,9 @@ def _place(data: bytes, code: int = TAG_PLACE) -> dict:
         at = reader.offset
     name = data[at:data.index(b'\0', at)].decode('latin1') if flags & 0x20 else ''
     at += len(name) + 1 if flags & 0x20 else 0
+    clip = struct.unpack_from('<H', data, at)[0] if flags & 0x40 else 0
     outline = _drop_shadow(data, at) if three and data[1] & 0x01 else None
-    return {'depth': depth, 'char': char, 'matrix': matrix, 'name': name, 'outline': outline}
+    return {'depth': depth, 'char': char, 'matrix': matrix, 'name': name, 'outline': outline, 'clip': clip}
 
 
 def _drop_shadow(data: bytes, at: int):
@@ -262,6 +263,9 @@ class Renderer:
         """A shape's fills, or a sprite's children (each as the state names
         it), at `x`, `y` scaled `sx`, `sy`."""
         kind, body = self.chars[char]
+        if kind == 'sprite' and body and body[0]['clip']:
+            self._masked(canvas, body, x, y, sx, sy)
+            return
         if kind == 'sprite':
             for child in body:
                 state = self.state.get(child['name'], {})
@@ -275,6 +279,15 @@ class Renderer:
             return
         for fill in body:
             self._fill(canvas, fill, x, y, sx, sy)
+
+    def _masked(self, canvas, body: list, x: float, y: float, sx: float, sy: float) -> None:
+        """A sprite whose first child is a rect masking the second (the radio's waveform)."""
+        layer = Image.new('RGBA', canvas.size, (0, 0, 0, 0))
+        w, h = self._size(body[0]['char'])
+        _csx, _csy, cx, cy = body[1]['matrix']
+        self._draw(layer, body[1]['char'], x + cx * sx, y + cy * sy, sx, sy)
+        box = (round(x), round(y), round(x + w * sx), round(y + h * sy))
+        canvas.alpha_composite(layer.crop(box), box[:2])
 
     def _fill(self, canvas, fill: tuple, x: float, y: float, sx: float, sy: float) -> None:
         """One shape fill, scaled and placed."""
@@ -461,7 +474,8 @@ def row_top(row: int) -> int:
 def page_state(art, topic: str) -> dict:
     """`topic`'s page as `DrawPage` draws it, with nothing highlighted."""
     left, right, font = page_left(topic), sh.SHEET[0] + sh.page_row(0)[0] + sh.page_row(0)[2], face(art)
-    state = hidden('Highlight', 'PageScroll', 'PageThumb', 'Mark', 'PageTrack', 'PageFill')
+    state = hidden('Highlight', 'PageScroll', 'PageThumb', 'Mark', 'PageTrack', 'PageFill', 'WaveLine')
+    state.update({} if topic == 'Radio' else hidden('WaveMeter', 'Wave'))
     for i, row in enumerate(SHEET_PAGES[topic]):
         lit, head = row.look == 'lit', row.look == 'heading'
         state[f'RowName{i}'] = {'text': row.name, 'color': art.colors['header' if head or lit else 'normal'],

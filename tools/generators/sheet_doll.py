@@ -45,15 +45,13 @@ def scaled(at: tuple, size: tuple) -> tuple:
 
 
 def _texture(name: str) -> str:
-    return f'textures\\interface\\stats\\{name}.dds'
+    return f'textures/interface/{name}.dds'.replace('/', chr(92))
 
 
-@lru_cache(maxsize=1)
-def vault_boy() -> dict:
-    """{texture stem: image} of the stats screen from the first converted Fallout game whose install has it, else from
-    an installed one, or {}."""
+def interface_art(names) -> dict:
+    """{name: image} of pictures under textures/interface, from the first converted Fallout game whose install has them
+    all, else from an installed one, or {}."""
     root = DATA_ROOT / 'export'
-    names = [n for piece, _at, _size in PIECES for n in (piece, f'{piece}_broken')] + [f'face_{i:02d}' for i in FACES]
     for plugin, folder in exported_plugins(root).items():
         if not os.path.isfile(os.path.join(folder, RADS_EXPORT)):
             continue
@@ -63,6 +61,13 @@ def vault_boy() -> dict:
     else:
         found = {_texture(n): fallout_sources(str(root)).read(_texture(n)) for n in names}
     return {n: to_image(found[_texture(n)]).convert('RGBA') for n in names} if all(found.values()) else {}
+
+
+@lru_cache(maxsize=1)
+def vault_boy() -> dict:
+    """{texture stem: image} of the stats screen, or {} without a Fallout."""
+    names = [n for piece, _at, _size in PIECES for n in (piece, f'{piece}_broken')] + [f'face_{i:02d}' for i in FACES]
+    return {name.split('/')[-1]: image for name, image in interface_art([f'stats/{n}' for n in names]).items()}
 
 
 def _bar(rgb: tuple) -> Image.Image:
