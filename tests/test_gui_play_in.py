@@ -65,10 +65,10 @@ def test_only_a_game_with_enderals_progression_is_asked_and_only_once():
     session = _Session()
     assert play_in.must_ask(session.cfg, "nehrim", GAMES["nehrim"])
     assert not play_in.must_ask(session.cfg, "oblivion", GAMES["oblivion"])
-    assert play_in.summary(session.cfg, "oblivion") == "Plays in Skyrim"
+    assert CHOICES[play_in.saved_index(session.cfg, "oblivion")][0] == "skyrim"
     _answer(session, "nehrim", "both")
     assert not play_in.must_ask(session.cfg, "nehrim", GAMES["nehrim"])
-    assert play_in.summary(session.cfg, "nehrim") == "Plays in Skyrim and Enderal"
+    assert CHOICES[play_in.saved_index(session.cfg, "nehrim")][0] == "both"
 
 
 def test_enderal_is_shown_without_being_installed_and_can_be_located():
@@ -80,10 +80,24 @@ def test_enderal_is_shown_without_being_installed_and_can_be_located():
     assert CHOICES[play_in.choice_index({}, "nehrim", GAMES["nehrim"], True)][0] == "enderal"
 
 
+def test_enderals_line_says_how_well_each_game_plays_there():
+    """Nehrim is what it is for, Redguard has issues there, and every other game is told it is for Nehrim."""
+    line = lambda *plugins: next(r["lines"] for r in play_in.options(plugins, True) if r["key"] == "enderal")
+    assert line(*GAMES["nehrim"]).endswith(". Most like original Nehrim")
+    assert line("Redguard.esm").endswith(". Not recommended, will have issues")
+    assert line("Oblivion.esm") == line("FalloutNV.esm") == "With Enderal's leveling system. Only recommended for Nehrim"
+
+
+def test_without_enderal_every_game_is_played_in_skyrim():
+    """An answer naming Enderal is kept, and counts again once Enderal is found."""
+    cfg = {PLAY_KEY: {"nehrim": "enderal"}}
+    assert play_in.places(cfg, "nehrim", False) == (SKYRIM,) and play_in.places(cfg, "nehrim", True) == (ENDERAL,)
+
+
 def test_a_damaged_answer_reads_as_never_given():
     """An unknown value asks again and plays in Skyrim meanwhile."""
     cfg = {PLAY_KEY: {"nehrim": "narnia"}}
-    assert play_in.must_ask(cfg, "nehrim", GAMES["nehrim"]) and play_in.places(cfg, "nehrim") == (SKYRIM,)
+    assert play_in.must_ask(cfg, "nehrim", GAMES["nehrim"]) and play_in.places(cfg, "nehrim", True) == (SKYRIM,)
 
 
 # ---------------------------------------------------------------------------
@@ -94,7 +108,7 @@ def test_a_damaged_answer_reads_as_never_given():
 def _shared(session, enderal: str = "C:/E/Data", **status) -> LoadOrderView:
     """The Shared mods screen of a PC with both of GAMES, every action's `status` as given; no window."""
     view = LoadOrderView.__new__(LoadOrderView)
-    places = {n.lower(): set(play_in.places(session.cfg, g)) for g, names in GAMES.items() for n in names}
+    places = {n.lower(): set(play_in.places(session.cfg, g, True)) for g, names in GAMES.items() for n in names}
     session.cfg["enderalDataPath"] = enderal
     session.included = lambda key: session.cfg.get(INCLUDE_PREFIX + key, key in ("start", "body"))
     view.ctx = SimpleNamespace(session=session, screens={"choose": SimpleNamespace(places=lambda: places)})

@@ -14,11 +14,17 @@ PLAY_KEY = "playIn"
 BOTH = "both"
 #: The answers in the order offered: (key, name, what it means, the destinations).
 CHOICES = (
-    (SKYRIM.key, "Skyrim", "Converted games share Skyrim's leveling, perks and menus, and one save can travel between them.",
-     (SKYRIM,)),
-    (ENDERAL.key, "Enderal", "Played inside Enderal Special Edition, with Enderal's leveling, talents and menus.", (ENDERAL,)),
-    (BOTH, "Both", "Converted once and installed into each game, which keeps its own mods and saves.", DESTINATIONS),
+    (SKYRIM.key, "Skyrim", "With the TESRACT unified leveling system", (SKYRIM,)),
+    (ENDERAL.key, "Enderal", "With Enderal's leveling system. ", (ENDERAL,)),
+    (BOTH, "Both", "Installed in each game", DESTINATIONS),
 )
+#: Said after Enderal's line: for the game that suits it, by a game's plugin, and for every other.
+SUITS, UNSUITED, OTHERS = ("Most like original Nehrim", {"redguard.esm": "Not recommended, will have issues"},
+                           "Only recommended for Nehrim")
+#: The first-time question.
+ASK_TITLE = "Where will you play it?"
+#: Said at the bottom of the menu.
+MENU_NOTE = "You can change this at any time."
 #: The shared mods no converted game can be played without.
 NEEDED = ("runtime", "start")
 
@@ -39,22 +45,32 @@ def must_ask(cfg: dict, game_id: str, plugins) -> bool:
     return saved_choice(cfg, game_id) is None and suits_enderal(plugins)
 
 
-def choice_index(cfg: dict, game_id: str, plugins, enderal: bool) -> int:
-    """The card to start on: the saved answer, else Enderal where it is recommended and installed, else Skyrim."""
-    fallback = ENDERAL.key if enderal and suits_enderal(plugins) else SKYRIM.key
-    key = saved_choice(cfg, game_id) or fallback
+def _index(key: str) -> int:
+    """The position of answer `key` in CHOICES."""
     return next(i for i, choice in enumerate(CHOICES) if choice[0] == key)
 
 
-def places(cfg: dict, game_id: str) -> tuple:
-    """The destinations a game is played in."""
-    key = saved_choice(cfg, game_id) or SKYRIM.key
-    return next(c[3] for c in CHOICES if c[0] == key)
+def choice_index(cfg: dict, game_id: str, plugins, enderal: bool) -> int:
+    """The card to start on: the saved answer, else Enderal where it is recommended and installed, else Skyrim."""
+    fallback = ENDERAL.key if enderal and suits_enderal(plugins) else SKYRIM.key
+    return _index(saved_choice(cfg, game_id) or fallback)
 
 
-def summary(cfg: dict, game_id: str) -> str:
-    """The answer in a few words, for the game's header."""
-    return "Plays in " + " and ".join(d.label for d in places(cfg, game_id))
+def saved_index(cfg: dict, game_id: str) -> int:
+    """The answer a game is played by now: the saved one, else Skyrim."""
+    return _index(saved_choice(cfg, game_id) or SKYRIM.key)
+
+
+def places(cfg: dict, game_id: str, enderal: bool) -> tuple:
+    """The destinations a game is played in; Skyrim alone while Enderal is not found, whatever was answered."""
+    return CHOICES[saved_index(cfg, game_id)][3] if enderal else (SKYRIM,)
+
+
+def enderal_advice(plugins) -> str:
+    """How well a game with these plugins plays in Enderal."""
+    if suits_enderal(plugins):
+        return SUITS
+    return next((UNSUITED[p.lower()] for p in plugins if p.lower() in UNSUITED), OTHERS)
 
 
 def options(plugins, enderal: bool) -> list:
@@ -63,9 +79,9 @@ def options(plugins, enderal: bool) -> list:
     rows = []
     for key, name, lines, where in CHOICES:
         lacking = ENDERAL in where and not enderal
-        need = "Enderal Special Edition was not found on this PC" if lacking else \
-            "Enderal Special Edition found" if ENDERAL in where else "Needs nothing else"
-        rows.append({"key": key, "name": name, "lines": lines, "need": need, "ok": not lacking,
+        need = "Enderal Special Edition was not found on this PC" if lacking else ""
+        advice = enderal_advice(plugins) if key == ENDERAL.key else ""
+        rows.append({"key": key, "name": name, "lines": lines + advice, "need": need, "ok": not lacking,
                      "tag": "Recommended" if key == recommended else "",
                      "action": "Locate Enderal" if lacking and key == ENDERAL.key else ""})
     return rows

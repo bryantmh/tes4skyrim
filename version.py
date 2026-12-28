@@ -706,9 +706,9 @@ def _save_table(table: dict) -> None:
 
 
 
-#: (key, label) per-plugin then global. See: docs/commentary/version_upgrade_planning.md#one-table-not-four
+#: (key, checklist name) per-plugin then global. See: docs/commentary/version_upgrade_planning.md#one-table-not-four
 STEP_KEYS: list[tuple[str, str]] = (
-    [(k, label) for k, _flag, label, *_rest in STEPS]
+    [(k, name) for k, _flag, _label, name in STEPS]
     + [(k, label) for k, label, *_rest in GLOBAL_ACTIONS])
 
 _LABEL_TO_KEY = {label: key for key, label in STEP_KEYS}

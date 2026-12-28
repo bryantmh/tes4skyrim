@@ -14,9 +14,10 @@ TYPES = {
     **dict.fromkeys(("tes4DataPath", "tes5DataPath", "enderalDataPath", "outputDir", "mo2Path",
                      "vortex.staging", "mo2PathEnderal", "vortex.stagingEnderal", "installGame", "navmeshPinsDir",
                      "redguardSource", "remasterPath", "theme", "modManager", "lastGame", "morrowindSource",
-                     "redguardModels", "itemModels", "menuStyle", "menuIcons", "chargenSource", "chargenMenus",
+                     "redguardModels", "menuStyle", "menuIcons", "chargenSource", "chargenMenus",
                      "morrowindThrowAnims", "sourceEncoding", "twoSidedCollision"), str),
-    **dict.fromkeys(("files", "masterPlugins", "neverMasterPlugins", "remasterGroups"), list),
+    **dict.fromkeys(("files", "masterPlugins", "neverMasterPlugins", "recentGames"), list),
+    "itemModels": (str, dict), "remasterGroups": (list, dict),
     **dict.fromkeys(("modGames", "lodChoice", "playIn"), dict),
 }
 
@@ -25,7 +26,7 @@ def usable(settings: dict) -> dict:
     """`settings` without the values whose type is wrong (`TYPES`; a list must hold only text)."""
     return {key: value for key, value in settings.items()
             if key not in TYPES or (isinstance(value, TYPES[key])
-                                    and (TYPES[key] is not list or all(isinstance(v, str) for v in value)))}
+                                    and (not isinstance(value, list) or all(isinstance(v, str) for v in value)))}
 
 
 def load(path=None) -> dict:

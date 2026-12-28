@@ -1,12 +1,13 @@
 // The TESRACT window: banner and numbered steps on the left, the current step on the right,
 // a status line along the bottom, dialogs and notices drawn over everything.
 
+import { Palette } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { Ui } from "state.slint";
 import { Btn, Divider, Pill } from "widgets.slint";
 import { MenusView } from "menus.slint";
 import { DependenciesView } from "dependencies.slint";
-import { ChooseView } from "choose.slint";
+import { ChooseView, ChoiceMenu } from "choose.slint";
 import { ConvertView } from "convert.slint";
 import { LoadOrderView } from "loadorder.slint";
 import { InstallView } from "install.slint";
@@ -49,7 +50,7 @@ component RailButton {
         VerticalLayout {
             alignment: center;
             Text { text: title; font-weight: 600; font-size: 13.5px; color: Theme.fg; }
-            Text { text: sub; font-size: 12px; color: Theme.muted; overflow: elide; }
+            if sub != "": Text { text: sub; font-size: 12px; color: Theme.muted; overflow: elide; }
         }
     }
     touch := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
@@ -87,6 +88,12 @@ export component App inherits Window {
     default-font-family: "Segoe UI";
     default-font-size: 14px;
 
+    // Slint's own drop-downs and text fields follow Windows unless told the window's theme.
+    property <bool> dark: Theme.dark;
+    function match-fields() { Palette.color-scheme = root.dark ? ColorScheme.dark : ColorScheme.light; }
+    changed dark => { root.match-fields(); }
+    init => { root.match-fields(); }
+
     callback cycle-theme();
     cycle-theme => {
         Theme.mode = Theme.mode == "system" ? "dark" : Theme.mode == "dark" ? "light" : "system";
@@ -96,6 +103,10 @@ export component App inherits Window {
     forward-focus: keys;
     keys := FocusScope {
     key-pressed(event) => {
+        if (event.text == Key.Escape && Ui.choice-open != "") {
+            Ui.close-choice();
+            return accept;
+        }
         if (event.modifiers.control && (event.text == "r" || event.text == "R")) {
             Ui.reload();
             return accept;
@@ -137,9 +148,9 @@ export component App inherits Window {
                     Divider { }
                     if Ui.update-version != "": FootButton { text: "Update available"; note: Ui.update-version; clicked => { Ui.go("dependencies"); } }
                     FootButton { text: "Dependencies"; note: Ui.dependencies-note; warn: Ui.dependencies-warn; current: Ui.view == "dependencies"; clicked => { Ui.go("dependencies"); } }
-                    FootButton { text: "Advanced"; note: "Steps, options"; clicked => { Ui.open-dialog("advanced"); } }
+                    FootButton { text: "Advanced"; clicked => { Ui.open-dialog("advanced"); } }
+                    FootButton { text: "Theme"; clicked => { root.cycle-theme(); } }
                     FootButton { text: "About"; note: Ui.version; clicked => { Ui.open-dialog("about"); } }
-                    FootButton { text: "Theme"; note: Theme.mode; clicked => { root.cycle-theme(); } }
                 }
                 Rectangle { x: parent.width - 1px; width: 1px; background: Theme.line; }
             }
@@ -168,6 +179,8 @@ export component App inherits Window {
             }
         }
     }
+
+    if Ui.choice-open != "": ChoiceMenu { width: parent.width; height: parent.height; }
 
     Dialogs { width: parent.width; height: parent.height; }
 

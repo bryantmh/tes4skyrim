@@ -2,8 +2,8 @@
 
 import { ListView, ScrollView, LineEdit, ComboBox } from "std-widgets.slint";
 import { Theme } from "theme.slint";
-import { Ui, PickRow, ModeOpt } from "state.slint";
-import { Btn, Box, Divider, Muted, Pill, Tick, Seg } from "widgets.slint";
+import { Ui, PickRow } from "state.slint";
+import { Btn, Box, Divider, Muted, Named, Pill, Tick, Seg } from "widgets.slint";
 
 component Sheet {
     in property <string> title;
@@ -75,17 +75,12 @@ component PickList {
 
 component Option {
     in property <string> title;
-    in property <string> detail;
     HorizontalLayout {
         padding-top: 10px;
         padding-bottom: 10px;
         spacing: 12px;
-        VerticalLayout {
-            alignment: center;
-            Text { text: title; font-weight: 600; color: Theme.fg; font-size: 13.5px; }
-            if detail != "": Text { text: detail; color: Theme.muted; font-size: 12.5px; wrap: word-wrap; }
-        }
-        HorizontalLayout { alignment: end; horizontal-stretch: 0; @children }
+        Text { text: title; font-weight: 600; color: Theme.fg; font-size: 13.5px; vertical-alignment: center; }
+        HorizontalLayout { alignment: end; horizontal-stretch: 0; spacing: 6px; @children }
     }
 }
 
@@ -127,21 +122,18 @@ component PickDialog inherits Sheet {
 
 component LodDialog inherits Sheet {
     title: "Distant LOD";
-    blurb: "Lower in the list wins where two plugins change the same land.";
     sheet-width: 640px;
     Option {
-        title: "Detail";
-        detail: "Triangles in distant objects";
+        title: "Object detail";
         ComboBox { model: Ui.lod-details; current-index: Ui.lod-detail; selected => { Ui.lod-set-detail(self.current-index); } }
     }
     Option {
-        title: "Worldspaces without distant land";
-        detail: "Also offer worldspaces the plugins never gave distant LOD";
-        Tick { checked: Ui.lod-force; label: "Worldspaces without distant land"; toggled(on) => { Ui.lod-set-force(on); } }
+        title: "Offer worldspaces the games originally left out";
+        Tick { checked: Ui.lod-force; label: "Offer worldspaces the games originally left out"; toggled(on) => { Ui.lod-set-force(on); } }
     }
     HorizontalLayout {
         spacing: 6px;
-        Text { text: "Plugins"; font-weight: 600; color: Theme.fg; font-size: 13px; vertical-alignment: center; horizontal-stretch: 1; }
+        Named { title: "Plugins"; note: "The lower one wins where two change the same land."; }
         Btn { text: "All"; small: true; clicked => { Ui.lod-all-plugins(true); } }
         Btn { text: "None"; small: true; clicked => { Ui.lod-all-plugins(false); } }
     }
@@ -185,155 +177,14 @@ component ImportDialog inherits Sheet {
     }
 }
 
-// One radio choice: its dot, name, tag, what it does and what it needs; one that is not ok cannot be picked.
-component RadioRow {
-    in property <ModeOpt> opt;
-    in property <bool> picked;
-    callback pick();
-    Rectangle {
-        opacity: root.opt.ok || root.opt.action != "" ? 1 : 0.5;
-        TouchArea { enabled: root.opt.ok; mouse-cursor: root.opt.ok ? pointer : default; clicked => { root.pick(); } }
-        HorizontalLayout {
-            padding: 10px;
-            padding-left: 12px;
-            spacing: 10px;
-            Rectangle {
-                width: 16px;
-                height: 16px;
-                y: 4px;
-                border-radius: 8px;
-                border-width: 1.5px;
-                border-color: root.picked ? Theme.accent : Theme.muted;
-                Rectangle { width: 8px; height: 8px; border-radius: 4px; background: root.picked ? Theme.accent : transparent; }
-            }
-            VerticalLayout {
-                spacing: 2px;
-                HorizontalLayout {
-                    spacing: 8px;
-                    Text { text: root.opt.name; font-weight: 600; color: Theme.fg; vertical-alignment: center; }
-                    if root.opt.tag != "": Pill { text: root.opt.tag; tone: "good"; }
-                    Rectangle { }
-                }
-                Text { text: root.opt.lines; font-size: 12.5px; color: Theme.muted; wrap: word-wrap; }
-                Text { text: root.opt.need; font-size: 12px; color: root.opt.ok ? Theme.fg : Theme.warn; wrap: word-wrap; }
-                if root.opt.action != "": HorizontalLayout {
-                    alignment: start;
-                    padding-top: 4px;
-                    Btn { text: root.opt.action; small: true; clicked => { Ui.mode-action(); } }
-                }
-            }
-        }
-    }
-}
-
-// One of the item groups Oblivion Remastered redraws: its box and its name, which ticks it too.
-component GroupTick {
-    in property <PickRow> group;
-    in property <bool> enabled;
-    callback toggled(bool);
-    horizontal-stretch: 1;
-    preferred-width: 0px;
-    HorizontalLayout {
-        spacing: 8px;
-        Tick { checked: root.group.checked; enabled: root.enabled; label: root.group.name; toggled(on) => { root.toggled(on); } }
-        Text {
-            text: root.group.name;
-            font-size: 12.5px;
-            color: root.enabled ? Theme.fg : Theme.muted;
-            vertical-alignment: center;
-            TouchArea { enabled: root.enabled; mouse-cursor: pointer; clicked => { root.toggled(!root.group.checked); } }
-        }
-    }
-}
-
-component ModeDialog inherits Sheet {
-    title: Ui.mode-dialog-title;
-    blurb: Ui.mode-dialog-blurb;
-    Box {
-        VerticalLayout {
-            for opt[i] in Ui.mode-options: VerticalLayout {
-                if i > 0: Divider { }
-                RadioRow { opt: opt; picked: i == Ui.mode-choice; pick => { Ui.mode-choice = i; } }
-                // The groups belong to the remaster's models alone, so their boxes sit in that card.
-                if opt.key == "remaster" && Ui.item-groups.length > 0: VerticalLayout {
-                    padding-left: 38px;
-                    padding-right: 10px;
-                    padding-bottom: 12px;
-                    spacing: 6px;
-                    for row[g] in Ui.item-groups: GroupTick {
-                        group: row;
-                        enabled: i == Ui.mode-choice;
-                        toggled(on) => { Ui.item-group(g, on); }
-                    }
-                    if i == Ui.mode-choice && !Ui.item-groups-ok: Text { text: "Tick at least one group."; font-size: 12px; color: Theme.warn; }
-                }
-                // The patch belongs to Morroblivion mode alone, so its rebuild box sits in that card.
-                if opt.key == "morroblivion" && Ui.patch-state != "": HorizontalLayout {
-                    padding-left: 38px;
-                    padding-right: 10px;
-                    padding-bottom: 10px;
-                    spacing: 8px;
-                    Tick {
-                        enabled: i == Ui.mode-choice;
-                        checked: Ui.patch-rebuild && i == Ui.mode-choice;
-                        label: "Rebuild the compatibility patch";
-                        toggled(on) => { Ui.patch-rebuild = on; }
-                    }
-                    Text {
-                        text: "Rebuild the compatibility patch";
-                        font-size: 12.5px;
-                        color: i == Ui.mode-choice ? Theme.fg : Theme.muted;
-                        vertical-alignment: center;
-                        TouchArea { enabled: i == Ui.mode-choice; mouse-cursor: pointer; clicked => { Ui.patch-rebuild = !Ui.patch-rebuild; } }
-                    }
-                    Text { text: Ui.patch-state; font-size: 12px; color: Theme.muted; vertical-alignment: center; horizontal-stretch: 1; }
-                }
-            }
-        }
-    }
-    if Ui.throw-options.length > 0: Text { text: "Thrown weapons"; font-weight: 600; font-size: 15px; color: Theme.fg; }
-    if Ui.throw-options.length > 0: Muted { text: "A change converts the creatures and animations of the plugins with thrown weapons again."; }
-    if Ui.throw-options.length > 0: Box {
-        VerticalLayout {
-            for opt[i] in Ui.throw-options: VerticalLayout {
-                if i > 0: Divider { }
-                RadioRow { opt: opt; picked: i == Ui.throw-choice; pick => { Ui.throw-choice = i; } }
-            }
-        }
-    }
-    if Ui.creature-options.length > 0: Text { text: "Creatures"; font-weight: 600; font-size: 15px; color: Theme.fg; }
-    if Ui.creature-options.length > 0: Muted { text: "A change exports and imports Redguard again."; }
-    if Ui.creature-options.length > 0: Box {
-        VerticalLayout {
-            for opt[i] in Ui.creature-options: VerticalLayout {
-                if i > 0: Divider { }
-                RadioRow { opt: opt; picked: i == Ui.creature-choice; pick => { Ui.creature-choice = i; } }
-            }
-        }
-    }
-    Footer {
-        Btn { text: "Cancel"; clicked => { Ui.close-dialog(); } }
-        Btn {
-            text: "Save";
-            kind: "primary";
-            enabled: Ui.mode-options.length > 0 && Ui.mode-options[Ui.mode-choice].ok
-                && (Ui.item-groups-ok || Ui.mode-options[Ui.mode-choice].key != "remaster")
-                && (Ui.throw-options.length == 0 || Ui.throw-options[Ui.throw-choice].ok)
-                && (Ui.creature-options.length == 0 || Ui.creature-options[Ui.creature-choice].ok);
-            clicked => { Ui.mode-switch(); }
-        }
-    }
-}
-
 component AdvancedDialog inherits Sheet {
     title: "Advanced";
-    blurb: "Automatic unless changed here.";
     sheet-width: 720px;
-    Seg { options: ["Steps", "Meshes", "Navmesh", "Masters", "Performance"]; current: Ui.adv-tab; selected(i) => { Ui.adv-tab = i; } }
+    Seg { options: ["Steps", "Meshes", "Masters", "TESRACT"]; current: Ui.adv-tab; selected(i) => { Ui.adv-tab = i; } }
     // One height for every tab (the Steps tab's: its header row and list), so switching tabs never resizes the sheet.
     VerticalLayout {
         alignment: start;
-        min-height: 440px;
+        min-height: 390px;
         max-height: self.min-height;
         if Ui.adv-tab == 0: VerticalLayout {
             spacing: 8px;
@@ -346,55 +197,50 @@ component AdvancedDialog inherits Sheet {
                     Btn { text: "None"; small: true; clicked => { Ui.adv-steps-all(false); } }
                 }
             }
-            PickList { rows: Ui.adv-steps; list-height: 400px; toggled(i, on) => { Ui.adv-step(i, on); } }
+            PickList { rows: Ui.adv-steps; list-height: 350px; toggled(i, on) => { Ui.adv-step(i, on); } }
         }
         if Ui.adv-tab == 1: VerticalLayout {
-            Option { title: "Folders"; detail: "Under meshes\\"; Btn { text: Ui.mesh-folders; small: true; clicked => { Ui.adv-mesh-folders(); } } }
+            Option { title: "Mesh folders to convert"; Btn { text: Ui.mesh-folders; small: true; clicked => { Ui.adv-mesh-folders(); } } }
             Divider { }
-            Option { title: "Parallax"; detail: Ui.parallax-note; Seg { options: ["Off", "On"]; current: Ui.parallax; selected(i) => { Ui.set-parallax(i); } } }
+            Option { title: "Parallax (needs Community Shaders or ENB)"; Seg { options: ["Off", "On"]; current: Ui.parallax; selected(i) => { Ui.set-parallax(i); } } }
             Divider { }
             Option {
-                title: "Textures only";
-                detail: "For PGPatcher: textures and height maps, no meshes. Needs parallax.";
-                Tick { checked: Ui.tex-only; label: "Textures only"; enabled: Ui.parallax == 1; toggled(on) => { Ui.set-tex-only(on); } }
+                title: "Textures only, for PGPatcher";
+                Tick { checked: Ui.tex-only; label: "Textures only, for PGPatcher"; enabled: Ui.parallax == 1; toggled(on) => { Ui.set-tex-only(on); } }
             }
             Divider { }
             Option {
                 title: "Two-sided collision";
-                detail: "Automatic: on, except for Oblivion";
                 Seg { options: ["Automatic", "Always on", "Always off"]; current: Ui.two-sided; selected(i) => { Ui.set-two-sided(i); } }
             }
         }
         if Ui.adv-tab == 2: VerticalLayout {
-            Option { title: "Shared cache"; detail: "Download navmeshes others already built"; Tick { checked: Ui.nav-cache; label: "Shared cache"; toggled(on) => { Ui.set-nav-cache(on); } } }
-        }
-        if Ui.adv-tab == 3: VerticalLayout {
             spacing: 8px;
             Text { text: "Mark as master"; font-weight: 600; color: Theme.fg; font-size: 13.5px; }
             Muted { text: "Use if a large mod causes a hang at the main menu. Import already marks the largest ones."; }
-            if Ui.adv-masters.length > 0: PickList { rows: Ui.adv-masters; list-height: 350px; toggled(i, on) => { Ui.adv-master(i, on); } }
+            if Ui.adv-masters.length > 0: PickList { rows: Ui.adv-masters; list-height: 330px; toggled(i, on) => { Ui.adv-master(i, on); } }
             if Ui.adv-masters.length == 0: Muted { text: "No converted plugin needs a choice."; }
         }
-        if Ui.adv-tab == 4: VerticalLayout {
-            Option { title: "Workers"; detail: "Processes at once. More is faster and uses more memory."; ComboBox { model: Ui.worker-options; current-index: Ui.workers; selected => { Ui.set-workers(self.current-index); } } }
+        if Ui.adv-tab == 3: VerticalLayout {
+            Option { title: "Download finished navmeshes"; Tick { checked: Ui.nav-cache; label: "Download finished navmeshes"; toggled(on) => { Ui.set-nav-cache(on); } } }
+            Divider { }
+            Option { title: "Number of CPU Processes  (more uses more memory)"; ComboBox { model: Ui.worker-options; current-index: Ui.workers; selected => { Ui.set-workers(self.current-index); } } }
             Divider { }
             Option {
-                title: "Run logs kept";
-                detail: "Older logs are deleted. 0 turns run logs off.";
+                title: "Run logs to keep";
                 LineEdit { width: 80px; text: Ui.logs-kept; accepted(t) => { Ui.set-logs-kept(t); } edited(t) => { Ui.set-logs-kept(t); } }
                 Btn { text: "Open logs"; small: true; clicked => { Ui.open-folder("logs"); } }
             }
             Divider { }
             Option {
-                title: "Folders";
-                detail: "";
+                title: "Open a folder";
                 Btn { text: "Output"; small: true; clicked => { Ui.open-folder("output"); } }
                 Btn { text: "Finished Mods"; small: true; clicked => { Ui.open-folder("finished"); } }
             }
         }
     }
     Footer {
-        if Ui.adv-tab == 0 || Ui.adv-tab == 3: Btn { text: "Back to automatic"; clicked => { if (Ui.adv-tab == 3) { Ui.adv-masters-auto(); } else { Ui.adv-auto(); } } }
+        if Ui.adv-tab == 0 || Ui.adv-tab == 2: Btn { text: "Back to automatic"; clicked => { if (Ui.adv-tab == 2) { Ui.adv-masters-auto(); } else { Ui.adv-auto(); } } }
         Btn { text: "Done"; kind: "primary"; clicked => { Ui.close-dialog(); } }
     }
 }
@@ -408,7 +254,7 @@ component NavmeshDialog inherits Sheet {
                 padding: 12px;
                 spacing: 8px;
                 VerticalLayout {
-                    Text { text: Ui.nav-url != "" ? Ui.nav-url : "Not running"; font-family: Theme.mono-font; font-size: 12.5px; color: Theme.fg; }
+                    Text { text: Ui.nav-url != "" ? Ui.nav-url : "Editor"; font-weight: 600; color: Theme.fg; }
                     Text { text: Ui.nav-last; font-size: 12px; color: Theme.muted; overflow: elide; }
                 }
                 HorizontalLayout { alignment: end; Pill { text: Ui.nav-state; tone: Ui.nav-tone; } }
@@ -419,7 +265,7 @@ component NavmeshDialog inherits Sheet {
                 spacing: 8px;
                 VerticalLayout {
                     Text { text: "Pins"; font-weight: 600; color: Theme.fg; }
-                    Text { text: Ui.pins-dir; font-family: Theme.mono-font; font-size: 12px; color: Theme.muted; overflow: elide; }
+                    Text { text: Ui.pins-dir; font-size: 12.5px; color: Theme.muted; overflow: elide; }
                 }
                 HorizontalLayout {
                     alignment: end;
@@ -439,7 +285,6 @@ component NavmeshDialog inherits Sheet {
             }
         }
     }
-    Muted { text: "Stops when TESRACT closes."; }
     Footer {
         Btn { text: Ui.nav-state == "Stopped" || Ui.nav-state == "Stopped unexpectedly" ? "Start" : "Stop"; clicked => { Ui.nav-toggle(); } }
         Btn { text: "Open in browser"; kind: "primary"; enabled: Ui.nav-url != ""; clicked => { Ui.nav-open(); } }
@@ -459,7 +304,6 @@ component SignCell inherits Text {
 
 component SignsDialog inherits Sheet {
     title: "Birthsigns compared";
-    blurb: "Classes are the same in both, except the Crusader: Strength and Willpower in Oblivion, Strength and Agility in Morrowind.";
     sheet-width: 900px;
     HorizontalLayout {
         padding-left: 12px;
@@ -470,7 +314,7 @@ component SignsDialog inherits Sheet {
         SignCell { text: "Morrowind"; color: Theme.muted; font-weight: 600; }
     }
     Box {
-        height: max(200px, min(560px, root.height - 260px));
+        height: max(200px, min(560px, root.height - 280px));
         ScrollView {
             width: parent.width;
             height: parent.height;
@@ -491,6 +335,7 @@ component SignsDialog inherits Sheet {
             }
         }
     }
+    Muted { text: "Classes are the same in both, except the Crusader: Strength and Willpower in Oblivion, Strength and Agility in Morrowind."; }
     Footer { Btn { text: "Close"; kind: "primary"; clicked => { Ui.close-dialog(); } } }
 }
 
@@ -512,7 +357,7 @@ component AboutDialog inherits Sheet {
         Text { text: "T.E.SR.A.C.T"; font-family: Theme.display-font; font-size: 20px; color: Theme.fg; letter-spacing: 1.5px; }
         Text { text: Ui.about-version; color: Theme.muted; vertical-alignment: center; }
     }
-    Text { text: "Converts Morrowind, Oblivion, Fallout 3 and Fallout New Vegas data into Skyrim Special Edition: plugins, assets, scripts and more."; color: Theme.fg; wrap: word-wrap; }
+    Text { text: "Converts Morrowind, Oblivion, Redguard, Fallout 3 and Fallout New Vegas to Skyrim Special Edition."; color: Theme.fg; wrap: word-wrap; }
     Muted { text: "Released under the MIT License. Bethesda game assets are not redistributed; TESRACT converts the copies you own."; }
     Box {
         VerticalLayout {
@@ -555,7 +400,6 @@ export component Dialogs {
     if Ui.dialog == "pick": PickDialog { width: root.width; height: root.height; }
     if Ui.dialog == "lod": LodDialog { width: root.width; height: root.height; }
     if Ui.dialog == "import": ImportDialog { width: root.width; height: root.height; }
-    if Ui.dialog == "mode": ModeDialog { width: root.width; height: root.height; }
     if Ui.dialog == "advanced": AdvancedDialog { width: root.width; height: root.height; }
     if Ui.dialog == "navmesh": NavmeshDialog { width: root.width; height: root.height; }
     if Ui.dialog == "about": AboutDialog { width: root.width; height: root.height; }

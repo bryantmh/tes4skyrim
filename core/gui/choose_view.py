@@ -7,12 +7,14 @@ See: docs/commentary/core_gui.md#choose
 """
 
 import os
+from collections import Counter
 
 from asset_convert.sources import source_view
-from asset_convert.sources.source_registry import label_for_directory
-from core.gui import disk, eta, games, mods, morrowind, path_room, play_in, redguard, remaster, runner
+from core.gui import disk, eta, games, mods, morrowind, path_room, play_in, redguard, runner
+from core.gui.choice_menus import ChoiceMenus
 from core.gui.config import EXPORT_DIR, STEPS, scan_mesh_subdirs, scan_plugins
 from core.gui.destinations import enderal_data
+from core.gui.game_art import drawing
 from core.gui.window import Pick, model, paint_rail, pick_row
 
 #: Plugin statuses as the list shows them: (label, tone).
@@ -20,8 +22,6 @@ STATUS = {"new": ("Not converted", "idle"), "out": ("Out of date", "warn"), "ok"
 #: The filter chips, in order: (key, label).
 FILTERS = (("all", "All"), ("done", "Converted"), ("out", "Out of date"), ("new", "Not converted"),
            ("arch", "From archives"), ("on", "Ticked"))
-#: conversion_config.json key: the game shown last.
-LAST_GAME_KEY = "lastGame"
 #: Archive types the add-a-mod picker offers.
 ARCHIVES = [("Mod archives", "*.7z;*.zip;*.rar"), ("All files", "*.*")]
 
@@ -32,6 +32,12 @@ ARCHIVES = [("Mod archives", "*.7z;*.zip;*.rar"), ("All files", "*.*")]
 def mod_names(mod: dict) -> list:
     """The names `mods.remove` takes for an added mod: its plugins, else the name it registered under."""
     return mod["plugins"] or [mod["entry"].get("plugin") or mod["label"]]
+
+
+def rough_time(seconds: float) -> str:
+    """An estimate in whole minutes: "14 min", "1 h 5 min"."""
+    hours, minutes = divmod(max(1, round(seconds / 60)), 60)
+    return f"{hours} h {minutes} min" if hours else f"{minutes} min"
 
 
 # ---------------------------------------------------------------------------
@@ -46,6 +52,7 @@ class ChooseView:
         self.ctx = ctx
         self.run = run
         self.games = []
+        self.order = []
         self.by_game = {}
         self.rows = {}
         self.filter_chosen = False
@@ -55,7 +62,7 @@ class ChooseView:
         self.import_pick = None
         self.plan_seconds = None
         self.planned = 0
-        self.changing_play = False
+        self.menus = ChoiceMenus(self, run)
         ui = ctx.ui
         ui.pick_game = lambda i: self.select(self.games[i])
         ui.add_game = self._add_game
@@ -70,26 +77,16 @@ class ChooseView:
         ui.manage_mods = self._manage
         ui.plugin_parts = self._parts
         ui.clear_plugin = self._clear
-        self._wire_questions(ui)
         ui.start_run = self.start
         ui.import_toggle_sub = self._import_sub
         ui.import_toggle_plugin = self._import_plugin
         ui.import_all = self._import_all
         ui.import_go = self._import_go
 
-    def _wire_questions(self, ui) -> None:
-        """The questions a game asks: how it converts, and where it is played."""
-        ui.use_mode = self._use_mode
-        ui.mode_switch = self._switch_mode
-        ui.mode_action, ui.item_group = self._mode_action, self._tick_item_group
-        ui.change_play = self._change_play
-        ui.use_play = self._use_play
-        ui.locate_enderal = self._locate_enderal
-
-
     def pc_checked(self) -> None:
         """Dependencies finished a check: read the games the first time (asking which to keep once), repaint after."""
         if self.games:
+            self.ctx.screens["install"].places_changed(self.places())
             self.paint_game()
             return
         self.reload()
@@ -125,10 +122,13 @@ class ChooseView:
 
     def _loaded(self, found, by_game, rows, keep) -> None:
         """Show what the reload found."""
-        self.games, self.by_game, self.rows = found, by_game, rows
+        used = games.recent(self.ctx.session.cfg)
+        self.order = self.order or [g["id"] for g in games.by_use(found, rows, used)]
+        self.order += [g["id"] for g in found if g["id"] not in self.order]
+        self.games, self.by_game, self.rows = sorted(found, key=lambda g: self.order.index(g["id"])), by_game, rows
         self.ctx.ui.scanning = False
-        want = keep or self.ctx.session.cfg.get(LAST_GAME_KEY)
-        pick = next((g for g in found if g["id"] == want), found[0] if found else None)
+        want = keep or next(iter(used), None)
+        pick = next((g for g in self.games if g["id"] == want), self.games[0] if self.games else None)
         if pick is not None:
             self.select(pick)
         self.ctx.screens["loadorder"].plugins_changed(self.all_rows())
@@ -141,55 +141,35 @@ class ChooseView:
 
     def select(self, game: dict) -> None:
         """Show one game."""
-        self.changing_play = self.changing_play and self.game is not None and self.game["id"] == game["id"]
         self.game = game
         if games.data_folders([game]):
             games.select_game(game)
             self.ctx.session.save("tes4DataPath", game["path"])
-        self.ctx.session.save(LAST_GAME_KEY, game["id"])
+        others = [game_id for game_id in games.recent(self.ctx.session.cfg) if game_id != game["id"]]
+        self.ctx.session.save(games.RECENT_KEY, [game["id"], *others])
         rows = self.rows.get(game["id"], [])
         names = {r["name"] for r in rows}
         wanted = self.pending & names
         self.ticked = wanted or {r["name"] for r in rows if games.steps_for(r)
                                  and (r["status"] == "out" or (r["root"] and r["status"] == "new"))}
         self.pending -= wanted
-        asks = self._asks(game)
-        self.ctx.ui.pending_mode = asks.mode_index(asks.saved_mode(self.ctx.session.cfg)) if asks else 0
-        self.ctx.ui.pending_throw = morrowind.throw_index(self.ctx.session.cfg)
+        self.menus.picked = {}
         if not self.filter_chosen:
             self.ctx.ui.filter = "out" if wanted or any(r["status"] == "out" for r in rows) else "all"
         self.ctx.ui.query = ""
         self.paint_game()
 
-    def _asks(self, game):
-        """The module asking how `game` converts (Morrowind's mode, Redguard's models, Oblivion's and Nehrim's item
-        models), or None for the others."""
-        if not game:
-            return None
-        if game["id"] == games.REDGUARD_ID:
-            return redguard
-        if game["tes3"]:
-            return morrowind
-        return remaster if remaster.is_offered(r["name"] for r in self.rows.get(game["id"], [])) else None
-
-    def _mode_name(self, game) -> str:
-        """The answer saved for how `game` converts, or ""."""
-        asks = self._asks(game)
-        mode = asks.saved_mode(self.ctx.session.cfg) if asks else None
-        return asks.mode_name(mode) if mode else ""
-
     def paint_cards(self) -> None:
-        """The game cards with each game's status."""
-        cards = []
+        """The game cards with each game's status, none for a game never converted."""
+        cards, named = [], Counter(g["name"] for g in self.games)
         for g in self.games:
-            rows = self.rows.get(g["id"], [])
+            rows, twin = self.rows.get(g["id"], []), named[g["name"]] > 1
             out = sum(1 for r in rows if r["status"] == "out")
-            done = sum(1 for r in rows if r["status"] != "new")
-            status, tone = (("Not converted", "idle") if not done else
-                            (f"{out} out of date", "warn") if out else ("Up to date", "good"))
+            done = any(r["status"] != "new" for r in rows)
+            status, tone = (f"{out} out of date", "warn") if out else ("Up to date", "good") if done else ("", "")
             sub = f"{len(rows)} plugin{'s' if len(rows) != 1 else ''}" + (" · added mod" if g["mod"] else "")
-            sub += "".join(f" · {name}" for name in [self._mode_name(g)] if name)
-            cards.append({"key": g["id"], "name": g["name"], "sub": sub, "status": status, "tone": tone})
+            cards.append({"key": g["id"], "name": g["name"], "sub": games.install_label(g) if twin else sub, "twin": twin,
+                          "status": status, "tone": tone, "art": drawing(g["art"])})
         self.ctx.ui.games = model(cards)
         self.ctx.ui.game = next((i for i, g in enumerate(self.games) if self.game and g["id"] == self.game["id"]), -1)
 
@@ -200,17 +180,7 @@ class ChooseView:
         if g is None:
             return
         ui.game_name, ui.game_path = g["name"], g["path"] or "Added mod"
-        ui.game_mode = self._mode_name(g)
-        asks = self._asks(g)
-        ui.ask_mode = asks is not None and not asks.mode_asked(self.ctx.session.cfg)
-        if asks is not None:
-            ui.mode_options = model(asks.mode_options(self.ctx.session.cfg) if asks is remaster else asks.mode_options())
-            ui.throw_options = model(morrowind.throw_options() if asks is morrowind else [])
-            ui.creature_options = model(redguard.creature_options(self.ctx.session.cfg) if asks is redguard else [])
-            ui.pending_creatures = redguard.creature_index(self.ctx.session.cfg)
-            ui.mode_title, ui.mode_blurb, ui.mode_note = asks.ASK_TITLE, asks.ASK_BLURB, asks.ASK_NOTE
-            ui.mode_dialog_title, ui.mode_dialog_blurb = asks.DIALOG_TITLE, asks.DIALOG_BLURB
-        self._paint_play()
+        self.menus.paint(g)
         self.paint_list()
         paint_rail(self.ctx)
 
@@ -231,17 +201,11 @@ class ChooseView:
         game = self.game
         if game is None:
             return
-        if game["id"] == games.REDGUARD_ID:
-            text = (f"Redguard ({game['path']}) leaves the list. Nothing on disk is deleted, and its converted "
-                    "output stays. Add a game with its install folder brings it back.")
-            self.ctx.confirm("Remove Redguard", text, "Remove", "Keep",
-                             lambda: (self.ctx.session.save(games.REDGUARD_KEY, ""), self.reload()))
-            return
         if game["mod"] is None:
-            text = (f"{game['name']} ({game['path']}) leaves the list. Nothing on disk is deleted, and its "
-                    "converted output stays. Add a game brings it back.")
-            self.ctx.confirm("Remove " + game["name"], text, "Remove", "Keep",
-                             lambda: (games.remove_game(game["path"]), self.reload()))
+            forget = ((lambda: self.ctx.session.save(games.REDGUARD_KEY, "")) if game["id"] == games.REDGUARD_ID
+                      else lambda: games.remove_game(game["path"]))
+            self.ctx.confirm("Remove " + game["name"], "Nothing on disk is deleted. Add a game brings it back.",
+                             "Remove", "Keep", lambda: (forget(), self.reload()))
             return
         plugins, out_root = mod_names(game["mod"]), self.ctx.session.out_root()
         text = f"The added mod {game['name']}, its imported files and its converted output are deleted."
@@ -253,7 +217,7 @@ class ChooseView:
         """The selected game's rows."""
         return self.rows.get(self.game["id"], []) if self.game else []
 
-    def _names(self, game_id: str) -> list:
+    def names(self, game_id: str) -> list:
         """A game's plugin names."""
         return [r["name"] for r in self.rows.get(game_id, [])]
 
@@ -294,8 +258,7 @@ class ChooseView:
         locked = self._skipped(r)
         return {"name": r["name"], "origin": "Replaced by the compatibility patch in Morroblivion mode" if locked
                 else r["origin"],
-                "archive": r["archive"], "base": r["base"],
-                "parts": r["parts"], "status": STATUS[r["status"]][0], "tone": STATUS[r["status"]][1],
+                "base": r["base"], "parts": r["parts"], "status": STATUS[r["status"]][0], "tone": STATUS[r["status"]][1],
                 "checked": r["name"] in self.ticked and not locked, "locked": locked,
                 "clearable": r["status"] != "new" and r["mod"] is None}
 
@@ -355,7 +318,7 @@ class ChooseView:
         paint_rail(self.ctx)
 
     def _paint_go(self) -> None:
-        """The go bar's title, button and second line from what the ticked plugins owe now."""
+        """The go bar's button and line from what the ticked plugins owe now."""
         ui = self.ctx.ui
         owed = {p: s for p, s in self.owed().items() if s}
         rows = {r["name"]: r for r in self.current_rows()}
@@ -363,10 +326,9 @@ class ChooseView:
         new = len(owed) - upd
         verb = f"Convert {new}, update {upd}" if new and upd else f"Convert {new}" if new else f"Update {upd}"
         block = self._blocker()
-        ui.go_title = block or (f"{verb} plugin{'s' if len(owed) != 1 else ''}" if owed else "Nothing to do")
         ui.go_label = verb if owed else "Convert"
         ui.go_enabled = bool(owed) and not block
-        self._paint_go_sub()
+        ui.go_text = block or self._go_text(len(owed))
 
     def _estimate(self, ticked: list, workers: int) -> float:
         """On a worker: learn the ticked plugins' idle steps, then estimate what they owe."""
@@ -381,14 +343,13 @@ class ChooseView:
             self._paint_go()
             paint_rail(self.ctx)
 
-    def _paint_go_sub(self) -> None:
-        """The go bar's second line: steps, the time estimate once known, the Morrowind mode."""
-        owed = {p: s for p, s in self.owed().items() if s}
-        idle = "The ticked plugins are up to date" if self.owed() else "Tick plugins above"
-        seconds = self.plan_seconds
-        self.ctx.ui.go_sub = " · ".join(x for x in (
-            f"{len(self.current_steps())} of {len(self.listed_steps())} steps" if owed else idle,
-            f"about {runner.format_elapsed(seconds)}" if owed and seconds else "", self.ctx.ui.game_mode) if x)
+    def _go_text(self, owing: int) -> str:
+        """The go bar's line for `owing` plugins: how many, their steps, and the time estimate once known."""
+        if not owing:
+            return "The ticked plugins are up to date" if self.owed() else "Tick plugins above"
+        text = (f"{owing} plugin{'s' if owing != 1 else ''} · "
+                f"{len(self.current_steps())} of {len(self.listed_steps())} steps")
+        return text + (f" · about {rough_time(self.plan_seconds)}" if self.plan_seconds else "")
 
     def _blocker(self) -> str:
         """Why the ticked plugins can't be converted right now, or ""."""
@@ -399,7 +360,7 @@ class ChooseView:
         if morrowind.needs_patch(mode) and not morrowind.morroblivion_converted():
             return "Convert Morrowind_ob.esm (Oblivion) first"
         if morrowind.needs_morroblivion(mode) and not morrowind.morroblivion_converted():
-            return "Export Morrowind_ob.esm first: Morrowind settings, Hybrid"
+            return "Export Morrowind_ob.esm first: Conversion, Hybrid"
         return ""
 
     def rail_state(self) -> tuple:
@@ -471,144 +432,24 @@ class ChooseView:
             return
         self.ctx.open_pick(MeshFolders(self.ctx.session, names, self))
 
-
-    def _use_mode(self, index: int) -> None:
-        """The first answer to the shown game's question (Morrowind's: the mode and thrown weapons)."""
-        if self._asks(self.game) is redguard:
-            self._save_models(index, self.ctx.ui.pending_creatures)
-            return
-        if morrowind.save_throw(self.ctx.session, self.ctx.ui.pending_throw):
-            self.reload()
-        self._apply_mode(morrowind.MODES[index][0], rebuild=False)
-
-    def _save_models(self, index: int, creatures: int) -> None:
-        """Save which models and creatures Redguard gets and show what it now owes."""
-        redguard.save_mode(self.ctx.session, index)
-        redguard.save_creatures(self.ctx.session, creatures)
-        self.reload(keep=games.REDGUARD_ID)
-        self.paint_game()
-
-    def _mode_action(self) -> None:
-        """The button on a choice: find Oblivion Remastered, or export what Morrowind's hybrid mode needs."""
-        if self._asks(self.game) is not remaster:
-            self._export_for_hybrid()
-            return
-        picked = self.ctx.pick_folder("Oblivion Remastered's install folder")
-        if not picked:
-            return
-        if not remaster.save_folder(self.ctx.session, picked):
-            self.ctx.ui.dialog = ""
-            self.ctx.info("Oblivion Remastered", f"{picked} does not hold Oblivion Remastered. Choose the folder Steam "
-                          "installs it in (steamapps\\common\\Oblivion Remastered).")
-            return
-        self.paint_game()
-        self.ctx.ui.mode_choice = remaster.mode_index(remaster.ITEMS_REMASTER)
-
-    def _export_for_hybrid(self) -> None:
-        """Find Morrowind_ob.esm (a registered folder, else the user picks it), export it, then use hybrid.
-
-        See: docs/commentary/core_gui.md#one-click-hybrid
-        """
-        ui, name = self.ctx.ui, morrowind.MORROBLIVION_ESM
-        data_dir = morrowind.morroblivion_dir()
-        if not data_dir:
-            picked = self.ctx.pick_file(f"Find {name} (Oblivion's Data folder)", [(name, name)])
-            if not picked:
-                return
-            data_dir = morrowind.add_morroblivion_dir(picked)
-        throw = ui.throw_choice if ui.dialog == "mode" else ui.pending_throw
-        ui.dialog = ""
-        if morrowind.save_throw(self.ctx.session, throw):
-            self.reload()
-        hybrid = morrowind.SOURCE_HYBRID
-        self.run.start_commands([morrowind.hybrid_export_item(self.ctx.session, data_dir)],
-                                f"Export {name} for hybrid mode",
-                                {"export": lambda: self._apply_mode(hybrid, rebuild=False)})
-
-    def open_mode_dialog(self) -> None:
-        """The change-mode dialog of the shown game."""
-        ui, asks = self.ctx.ui, self._asks(self.game)
-        ui.mode_choice = asks.mode_index(asks.saved_mode(self.ctx.session.cfg))
-        ui.throw_choice = morrowind.throw_index(self.ctx.session.cfg)
-        ui.patch_state = ("(already built)" if morrowind.patch_built() else "")
-        ui.patch_rebuild = False
-        ui.creature_choice = redguard.creature_index(self.ctx.session.cfg)
-        self._show_item_groups(remaster.chosen_groups(self.ctx.session.cfg) if asks is remaster else None)
-        ui.dialog = "mode"
-
-    def _show_item_groups(self, chosen) -> None:
-        """Tick the item groups in `chosen`; None for a game without them."""
-        self.item_groups = chosen
-        self.ctx.ui.item_groups = model(remaster.group_rows(chosen) if chosen is not None else [])
-        self.ctx.ui.item_groups_ok = chosen is None or bool(chosen)
-
-    def _tick_item_group(self, index: int, on: bool) -> None:
-        """One item group's box in the change-mode dialog."""
-        key = remaster.GROUPS[index][0]
-        self._show_item_groups(self.item_groups | {key} if on else self.item_groups - {key})
-
-    def _switch_mode(self) -> None:
-        """The change-mode dialog's Save button (Morrowind's: the mode, and the thrown weapons' animations)."""
-        ui = self.ctx.ui
-        ui.dialog = ""
-        if self._asks(self.game) is remaster:
-            remaster.save_mode(self.ctx.session, ui.mode_choice, self.item_groups)
-            self.reload(keep=self.game["id"])
-            self.paint_game()
-            return
-        if self._asks(self.game) is redguard:
-            self._save_models(ui.mode_choice, ui.creature_choice)
-            return
-        if morrowind.save_throw(self.ctx.session, ui.throw_choice):
-            self.reload()
-        self._apply_mode(morrowind.MODES[ui.mode_choice][0], rebuild=ui.patch_rebuild)
-
-    def _apply_mode(self, key: str, rebuild: bool) -> None:
-        """Save the mode; Morroblivion builds its patch when missing or asked to."""
-        from core.morrowind_options import MORROWIND_SOURCE_KEY
-
-        self.ctx.session.save(MORROWIND_SOURCE_KEY, key)
-        self.ctx.session.save(morrowind.MODE_ASKED_KEY, True)
-        if morrowind.needs_patch(key) and morrowind.morroblivion_converted() and (rebuild or not morrowind.patch_built()):
-            self._build_patch()
-        self.paint_game()
-
-    def _build_patch(self) -> None:
-        """Build the Morroblivion compatibility patch as a run."""
-        data_dir = morrowind.patch_data_dir() or (self.game["path"] if self.game else "")
-        missing = morrowind.missing_patch_sources(data_dir) if data_dir else ["Morrowind.esm"]
-        if missing:
-            self.ctx.info("Morroblivion compatibility patch", "Morrowind's Data Files folder is needed to build the "
-                          "patch. Missing: " + ", ".join(missing))
-            return
-        self.run.start_commands(morrowind.patch_items(self.ctx.session, data_dir), "Morroblivion compatibility patch")
-
-
     def places(self) -> dict:
         """{plugin name, lowercased: the destinations its games are played in}."""
         found = {}
         for game_id in self.rows:
-            for name in self._names(game_id):
-                found.setdefault(name.lower(), set()).update(play_in.places(self.ctx.session.cfg, game_id))
+            for name in self.names(game_id):
+                found.setdefault(name.lower(), set()).update(self._played_in(game_id))
         return found
 
-    def _paint_play(self) -> None:
-        """The shown game's answer in its header, or the question while it is asked."""
-        ui, cfg, game_id = self.ctx.ui, self.ctx.session.cfg, self.game["id"]
-        names, enderal = self._names(game_id), bool(self.ctx.screens["dependencies"].enderal)
-        ui.play_options = model(play_in.options(names, enderal))
-        ui.pending_play = play_in.choice_index(cfg, game_id, names, enderal)
-        ui.ask_play = self.changing_play or play_in.must_ask(cfg, game_id, names)
-        ui.play_summary = "" if ui.ask_play else play_in.summary(cfg, game_id)
+    def _played_in(self, game_id: str) -> tuple:
+        """The destinations one game is played in on this PC."""
+        return play_in.places(self.ctx.session.cfg, game_id, self.enderal())
 
-    def _change_play(self) -> None:
-        """Ask again where the shown game is played."""
-        self.changing_play = True
-        self._paint_play()
+    def enderal(self) -> bool:
+        """Whether Enderal was found on this PC."""
+        return bool(self.ctx.screens["dependencies"].enderal)
 
-    def _use_play(self, index: int) -> None:
+    def use_play(self, index: int) -> None:
         """Save where the shown game is played, and have Shared mods and Install & play follow."""
-        self.changing_play = False
         play_in.save_choice(self.ctx.session, self.game["id"], index)
         self._aim_install()
         self.ctx.screens["loadorder"].paint()
@@ -617,13 +458,13 @@ class ChooseView:
 
     def _aim_install(self) -> None:
         """Point Install & play at a game the shown one is played in."""
-        self.ctx.screens["install"].aim(play_in.places(self.ctx.session.cfg, self.game["id"]))
+        self.ctx.screens["install"].aim(self._played_in(self.game["id"]))
 
-    def _locate_enderal(self) -> None:
+    def locate_enderal(self) -> None:
         """Pick Enderal's folder, as Dependencies does, and say so when it is not there."""
         if self.ctx.screens["dependencies"].pick_folder("enderal") and not enderal_data(self.ctx.session.cfg):
-            self.ctx.info("Enderal", "That folder does not hold Enderal Special Edition. Choose the folder Steam "
-                          "installs it in (steamapps\\common\\Enderal Special Edition).")
+            self.ctx.info("Enderal", "That folder does not hold Enderal Special Edition. Choose the folder it "
+                          "is installed in.")
 
     def _add_folder(self) -> None:
         """Ask for a mod folder, then add it."""
@@ -767,17 +608,16 @@ class ChooseView:
 class FoundGames(Pick):
     """First start: which game folders, already listed or found on this PC, to keep. The Settings step comes next."""
 
-    title, ok = "Games found", "Keep these"
-    blurb = "Tick the games to convert from. Add a game brings back any you leave out."
+    title, ok = "Which games do you want to convert from?", "Keep these"
 
     def __init__(self, view, paths):
         """Every folder starts ticked."""
         self.view, self.paths = view, paths
-        self.on = set(paths)
+        self.on, self.names = set(paths), [games.folder_name(p) for p in paths]
 
     def rows(self) -> list:
-        """One row per folder: its install name, then its path."""
-        return [pick_row(label_for_directory(p), p in self.on, p) for p in self.paths]
+        """One row per folder: its game's name, then its path."""
+        return [pick_row(name, p in self.on, p) for name, p in zip(self.names, self.paths)]
 
     def toggle(self, index, on) -> None:
         """Tick or untick a folder."""
@@ -803,7 +643,7 @@ class FoundGames(Pick):
 class MeshFolders(Pick):
     """Which mesh folders the Meshes step converts."""
 
-    title, blurb = "Mesh folders", "Which folders under meshes\\ the Meshes step converts."
+    title = "Mesh folders"
 
     def __init__(self, session, names, owner):
         """Start from the session's choice (all when none)."""
@@ -839,8 +679,8 @@ class MeshFolders(Pick):
 class ManageMods(Pick):
     """The mods added to one game: remove them, or change their parts."""
 
-    title, blurb, ok, extra = "Added mods", "Tick mods to remove. Their converted output is deleted too.", "Remove", \
-        "Change parts"
+    title, ok, extra = "Added mods", "Remove", "Change parts"
+    blurb = "Removing a mod also deletes its converted files."
 
     def __init__(self, view, game_mods):
         """List the game's mods."""
@@ -889,7 +729,7 @@ class Parts(Pick):
         self.view, self.mod, self.every = view, mod, every
         self.on = set(installed)
         self.title = mod["label"] + " parts"
-        self.blurb = "Changing parts adds the mod again. Its plugins then show as out of date."
+        self.blurb = "A change adds the mod again."
 
     def rows(self) -> list:
         """One row per part."""

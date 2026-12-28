@@ -1,9 +1,9 @@
-// What this PC has. Checked at every start; shown first while Skyrim, SKSE or the Address Library is missing.
+// What this PC has, one line each. Shown first while Skyrim, SKSE or the Address Library is missing.
 
 import { ScrollView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { Ui, CheckItem } from "state.slint";
-import { Btn, Box, Divider, SectionLabel, Heading, Muted, CheckLine } from "widgets.slint";
+import { Btn, Box, Divider, SectionLabel, Heading, CheckLine } from "widgets.slint";
 
 component CheckList {
     in property <[CheckItem]> items;
@@ -13,13 +13,13 @@ component CheckList {
                 if i > 0: Divider { }
                 CheckLine {
                     title: item.title;
+                    why: item.why;
                     detail: item.detail;
                     status: item.status;
                     tone: item.tone;
                     action: item.action;
                     action2: item.action2;
                     highlight: item.highlight;
-                    mono-detail: item.mono;
                     act(n) => { Ui.dependency-act(item.key, n); }
                 }
             }
@@ -37,10 +37,7 @@ export component DependenciesView {
             spacing: 8px;
             HorizontalLayout {
                 spacing: 16px;
-                VerticalLayout {
-                    Heading { text: "Dependencies"; }
-                    Muted { text: "Checked at every start."; }
-                }
+                Heading { text: "Dependencies"; }
                 HorizontalLayout {
                     alignment: end;
                     spacing: 8px;

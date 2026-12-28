@@ -10,6 +10,8 @@
 - [Settings and the current choices](#session)
 - [Damaged files: settings, records, added mods](#damaged-files)
 - [Odd setups: the window on made-up PCs](#odd-setups)
+- [Wording: one short line each](#wording)
+- [The mockup: where the window is designed](#mockup)
 - [Step 1, Settings](#menus)
 - [Dependencies](#dependencies)
 - [Step 2, Choose: games and plugins](#choose)
@@ -245,6 +247,38 @@ that is gone, 600 plugins, broken Mod Organizer 2 and Vortex files. `TESRACT_DAT
 nothing of this checkout is touched. A setup fails when no window appears, an error shows, an expected label is
 missing, or it opens slower than `--limit`. `--code DIR` runs an older checkout, for a before picture. A new report of a setup that breaks TESRACT becomes a new entry there.
 
+## <a id="wording"></a>Wording: one short line each
+
+The user approved every text of the window one by one on 2026-12-28 (a clickable mockup with approve, deny and a
+text box per line). The rules that came out of it:
+
+- A name says what the thing is or does, so most have no second line. What a user needs to know to choose goes in the
+  name itself ("Parallax (needs Community Shaders or ENB)").
+- A note that stays sits beside its name on the same line, smaller and gray (`Named` in `widgets.slint`).
+- No hover text anywhere: nothing the user needs may be hidden.
+- A status is plain colored text. Only what needs the user (out of date, missing, running) gets a pill (`Pill`).
+- A step in the rail that has nothing to say has no line under it.
+
+## <a id="mockup"></a>The mockup: where the window is designed
+
+Changes to the window are worked out in a clickable copy of it first, and coded only once the user has approved them there:
+<https://claude.ai/artifact/4Xfa2er5PyYe1Qg5nP14bB> ("TESRACT window mockup", slug
+`1c937f94-02ea-4b59-916d-d6c97478d12a`; private to the user). It is the only copy: read its files from the artifact
+(`list_files`, `read_file`), change them in `temp/`, and publish them back with `publish_files`.
+
+- `app.js` holds the screens (`V`), the dialogs (`D`) and what each click does (`A`); `text.js` every text and the list of
+  changes to review (`CHANGES`); `data.js` sample games and plugins; `art.js` the card drawings; `shots-*.js` the menu
+  previews.
+- **Window: Old / Now** flips between the window before 2026-12-28 and the one now. **First start** plays what a new user
+  sees (startup, Games found, Settings, and the question Oblivion, Nehrim, Morrowind and Redguard each ask once), or jumps to one
+  of them. **PC: Something missing** shows Dependencies with things to fix, and no Enderal.
+- Beside the window each change has Approve, Deny and a box to reword its text. The answers are in the artifact's database,
+  collection `review`: `<change id>` holds the verdict (`v`: ok or no), `t_<change id>_<n>` a reworded line (`t`), smaller
+  text beside it (`sub`), or `old: true` to keep the earlier text. Line numbers are positions in `wordList`, so add new
+  lines at the end of a list and never reorder one.
+- To propose something: add an entry to `CHANGES`, and draw both versions with `pf('<id>', before, after)`. After it is
+  built, add its id to `FINAL`, which hides it, and make sure the mockup still matches the window.
+
 ## <a id="menus"></a>Step 1, Settings
 
 `menus_view.MenusView`, `ui/menus.slint`. One page round a live [preview](#menu-preview): the look, the icons, the
@@ -255,7 +289,9 @@ degradation (off, converted games, Skyrim's too), the skill cap, and quest marke
 for these on 2026-12-28, and the step, until then "Menus", became "Settings". The page also holds the two gauntlet
 choices ([Oblivion and Nehrim](asset_convert_armor.md#split-gauntlets), [Skyrim](asset_convert_armor.md#split-skyrim-gauntlets)),
 until then in Advanced and in the body patch's plugin list; each rereads the screen that shows what must run again
-(`menus_view.REREAD`), and neither can be changed in game. A pick saves at once and serves every converted game. Unset, the look and icons are
+(`menus_view.REREAD`). The page has two sections: "Can be changed in game (MCM)" (the look and icons over their preview,
+then `menus_view.IN_GAME`) and "Cannot be changed in game" (`menus_view.FIXED`: the birthsigns and the gauntlets). A
+choice belongs in the first only while `LegacyRuntimeMCM.psc` offers it. At a small window the page scrolls. A pick saves at once and serves every converted game. Unset, the look and icons are
 **Automatic** (`menu_art.resolve`): in game each land has its own game's. A PC whose installs allow one look only
 gets that one.
 
@@ -285,8 +321,8 @@ manager" says installing will copy instead of hardlink and which drive the outpu
 ### <a id="recommended-plugins"></a>Recommended SKSE plugins, never required
 
 `checks._recommended_items` adds one line per entry of `checks.RECOMMENDED` after the Address Library:
-"Found" when its DLL is in `SKSE/Plugins` of Data or of an MO2 mod, else "Recommended" (tone warn, not
-highlighted, a "Download page" button). None keeps the window on Dependencies.
+"Found" when its DLL is in `SKSE/Plugins` of Data or of an MO2 mod, else "Recommended", not counted among
+the things to fix and the row not highlighted, with what it is for under its name and a "Download page" button. None keeps the window on Dependencies.
 
 - **SSE Engine Fixes** (`EngineFixes*.dll`): the engine's 2 GB default heap fills at a cell load in a large
   converted plugin ([measured](headless_testing.md#default-heap-exhaustion)); its memory patch replaces it.
@@ -345,17 +381,50 @@ holds the left button down (the window keeps the mouse), and the next click rele
 
 ## <a id="choose"></a>Step 2, Choose: games and plugins
 
-A game card per data folder and per standalone added mod. Picking a Morrowind game asks for its mode
-(vanilla, Morroblivion, hybrid) before anything else; every Morrowind mod follows the root's mode, and
-changing it later offers to rebuild the Morroblivion patch.
+<a id="game-cards"></a>**A game card** per data folder and per standalone added mod, with a drawing of its game
+(`game_art.py`, `ui/games/*.svg`, our own work; a game without one gets the plain drawing), its name, how many plugins it
+has and how many are out of date. The plugin list takes the height that is left, and the bar with what is ticked, how
+long it takes and the Convert button stays at the bottom of the window.
+
+The cards are a grid of as many columns as fit, so every game shows at once: no arrows and no sideways scrolling. When
+they need more than two rows they turn short (58 px for 98), so 14 games take the height of 8, and past that the page
+scrolls. The width decides, not a count: at the smallest window (960 x 640) eight games are already short cards. A short
+card has its status in place of its plugin count. A game never converted has no status.
+
+<a id="game-names"></a>**Names and drawings** come from the game's main file in the folder (`games.KNOWN`), never from the
+folder's name: "Fallout 3 goty" is "Fallout 3", and a GOG, disc or renamed folder has the right name and drawing. The
+first main file present wins, because a total conversion's folder also holds the game it converts (Arktwend and Myar
+Aranath have `Morrowind.esm`), and a Tale of Two Wastelands New Vegas has `Fallout3.esm`. A folder with none of them keeps its install
+folder's name and has no drawing. Two installs of one game show the end of their paths in place of the plugin count.
+
+<a id="game-order"></a>**Their order** (`games.by_use`): the game used last, then those with a plugin out of date, then the
+rest, each by most recent use (`recentGames` in the config; `lastGame` from an older build counts as the first). It is
+worked out once, when the window opens, so no card moves while the user works; a game added later goes last.
+
+<a id="choice-menus"></a>**The choices of a game** (`choice_menus.ChoiceMenus`) are buttons under its name, each showing
+the present answer: "Play in", "Conversion" and "Thrown weapons" (Morrowind), "Models" and "Creatures" (Redguard), "Item
+models" (Oblivion, Nehrim). A button opens a menu below it with every answer and one line on what the change costs. A pick
+saves at once and closes the menu; so do Escape and a click beside it, without a change. Nothing is behind a "Change"
+button or a dialog with Save any more.
+
+<a id="questions"></a>**What a game asks the first time** is on one page of cards in place of its plugins
+(`ChoiceMenus._asked`): Morrowind its mode and thrown weapons, Redguard its models and creatures, Oblivion its item
+models, Nehrim where it is played and its item models. Clicking a card only outlines it; one button saves them all. It
+reads "Select", or names what has to be done first (`first_step`): "Export Morrowind_ob.esm and select", "Download and
+select" for Redguard Remastered. That work is a run on the Convert page, and the answers are saved when it succeeds. A
+card is locked only when its files are not on this PC, and then has a button to find them. The page starts on the saved
+answers, else on the recommended card where it can be used.
+
+Picking a Morrowind game asks for its mode (vanilla, Morroblivion, hybrid) before anything else; every Morrowind mod
+follows the root's mode. Its Conversion menu has "Rebuild the compatibility patch", which runs at once.
 <a id="one-click-hybrid"></a>Hybrid needs `Morrowind_ob.esm` only exported and extracted, never
-converted: everything it borrows is read from Morroblivion's export tree. Until that export exists the
-Hybrid card shows "Export Morrowind_ob.esm and use Hybrid" (`ModeOpt.action`, both mode questions), which
-finds the file in a registered Data folder or asks for it (registering its folder), runs Export and Extract
-on it and on any of its masters with no export (`morrowind.hybrid_export_cmd`), and saves hybrid when that
-run succeeds (`choose_view._export_for_hybrid`). A full convert of Morroblivion is not only unneeded, it adds
+converted: everything it borrows is read from Morroblivion's export tree. Morroblivion mode's compatibility patch reads
+the same export. Until it exists, the first-time question's button and, later, a button on both lines of the Conversion
+menu export it (`ChoiceMenus._export_for`): Export and Extract on it and on any of its masters with no export
+(`morrowind.export_item`), then for Morroblivion the patch in the same run. The mode is saved when that run succeeds.
+With the file in no registered Data folder both offer "Locate Morrowind_ob.esm" instead, which registers its folder. A full convert of Morroblivion is not only unneeded, it adds
 a `Morrowind_ob.esm` output whose `WrldMorrowind` shares Morrowind.esm's worldspace name
-([below](#lod-follows-the-morrowind-mode)). The same card asks whose animations the
+([below](#lod-follows-the-morrowind-mode)). The same question asks whose animations the
 thrown weapons play (`morrowindThrowAnims`: New Vegas's, offered only when a registered install has them,
 or Morrowind's; [tes_runtime_guns.md](tes_runtime_guns.md#new-vegas-throw)); an install answered before
 the question existed is asked again, preselected. Changing it later drops the Creatures step's record
@@ -379,11 +448,18 @@ buttons beside the drop line; an installer with options asks which parts to use 
 **Code:** `core/gui/play_in.py`. Every game can be played in Skyrim, in Enderal or in both, from one conversion. Nothing
 used to say so before Install & play, so a Nehrim player
 could finish without learning Enderal was possible. Now a game that plays by Enderal's progression there
-(`play_in.suits_enderal`: Nehrim) asks before showing its plugins; the others play in Skyrim until "Change" beside "Plays in
-Skyrim" asks the same question. Enderal's cards show even when Enderal is not found, with "Locate Enderal". The answers
-are saved per game as `playIn`, and nothing converts again when one changes.
+(`play_in.suits_enderal`: Nehrim) asks before showing its plugins; the others play in Skyrim until their
+["Play in" menu](#choice-menus) says otherwise. Enderal's line ends with how well the game plays there
+(`enderal_advice`): "Most like original Nehrim", "Not recommended, will have issues" (Redguard: Enderal's Skyrim.esm
+lacks 36 records it names, 2026-12-28) or "Only recommended for Nehrim". The answers are saved per game as `playIn`,
+and nothing converts again when one changes.
 
-An answer does three things (`ChooseView._use_play`):
+**Without Enderal** ([where it is looked for](../reference/pipeline.md#game-data-path-detection)) no game has the menu,
+and every game counts as played in Skyrim whatever its saved answer (`play_in.places`). Nehrim's first-time question
+still shows Enderal, locked, with "Locate Enderal". Once it is found, there or on Dependencies, the menus appear and
+the saved answers count again.
+
+An answer does three things (`ChooseView.use_play`):
 - turns on the start mod. Shared mods builds the start mod and the body patch for each game the answers name
   ([enderal.md](enderal.md#install)).
 - points Install & play at that game (again when a conversion starts), so its list opens on the right one.
@@ -428,14 +504,14 @@ configured folder used to come first, and picking a game saves its folder there,
 reordered on every start.
 
 <a id="redguard-models"></a>**Redguard's models** (`core/gui/redguard.py`) are asked for the same way as Morrowind's mode:
-Vanilla or Visual overhaul, before its plugin list, and later through Change. `choose_view._asks` picks the module that
-asks (`morrowind` or `redguard`; they share names and the same cards). The overhaul card says what it will download, or
+Vanilla or Redguard Remastered (Recommended), before its plugin list, and later in its [menus](#choice-menus). `morrowind` and `redguard`
+share names and the same cards. The overhaul card says what it will download, or
 that it already has. A changed answer drops Redguard's Meshes record, so it shows as out of date; so does
 a converter update that pins a newer pack (`redguard.owe_new_pack`, on every reload). `release_notes.RULES` gives the pin no
 step, since its steps apply to every game and would convert all of Oblivion's meshes again
 ([what the step does](assets_redguard_visual_overhaul.md#choosing)).
 
-<a id="redguard-creatures"></a>**Redguard's creatures.** The same card and dialog ask a second question, "Creatures":
+<a id="redguard-creatures"></a>**Redguard's creatures.** The same question has a second half, "Creatures", with a menu of its own:
 Oblivion's (Recommended) or Skyrim's ([what it does](tes4_export_redguard.md#oblivion-creatures)). Oblivion's needs
 `Oblivion.esm` converted first, since it becomes a master; until then the card says so, Skyrim's is picked and that
 answer is not saved, so the question comes back once Oblivion is converted. `redguard.owe_creatures`, on every reload,
@@ -443,13 +519,15 @@ compares the masters in the last export's header with the ones the next would ha
 and Scripts records when they differ. That covers a changed choice, an Oblivion converted or removed since, and a
 Redguard converted by an older version.
 
-<a id="item-models"></a>**Oblivion's and Nehrim's item models** (`core/gui/remaster.py`) use the same dialog, but are never
-asked for: the header shows "Original items", and Change offers Oblivion Remastered's
-([what it does](asset_convert_remaster.md)). The card says where that game was found (a Steam library, else the folder its
-button picks, which may be the install folder or any folder in it) and what it still downloads. The choice covers both
-games. It owes one small step of its own, Remastered Items, which only a plugin with that choice lists
-(`games._available`): while the remaster is chosen, or while its mod is still in the output and has to go. Its card has a box
-for each group of items (`GroupTick`); Save waits until one is ticked, and changed boxes owe the step again.
+<a id="item-models"></a>**Oblivion's and Nehrim's item models** (`core/gui/remaster.py`) have the same kind of [menu](#choice-menus), but are
+asked for on the [first page](#questions) of each: the original items, or Oblivion Remastered's
+([what it does](asset_convert_remaster.md)). The menu says where that game was found (a Steam library, else the folder its
+button picks, which may be the install folder or any folder in it; picking one turns the choice on) and what it still
+downloads. Each game has its own answer and its own groups (`itemModels` and `remasterGroups` as {plugin: answer}; a
+plain value, from an older build or one run's option, counts for both, `install.answer`). It owes one small step of its own, Remastered Items, which only a plugin with that choice lists
+(`games._available`): while the remaster is chosen, or while its mod is still in the output and has to go. The menu has a box
+for each group of items and stays open while they are ticked; the last ticked one cannot be cleared, and changed boxes owe
+the step again.
 
 <a id="redguard"></a>**Redguard** has no plugin file: its one plugin, `Redguard.esm`, is made from the install
 that `redguardSource` names (the installed folder or the install disc;
@@ -484,6 +562,8 @@ while a converted plugin of the same game lists it as a master, since that plugi
 the master's export. Added mods are removed with Manage added mods instead, which now deletes their converted output too (`games.remove_mod`, which keeps a group folder a remaining plugin of the mod still uses); before, the output stayed, which left `output/thelostspiresv14` behind.
 
 ## <a id="convert"></a>Step 3, Convert
+
+With nothing running the page says so and offers "Choose a game", above the log of the last run.
 
 One lane per step per `convert.py`; a lane starts when `convert.py` prints that step's banner
 (`core/phase_info.PHASE_INFO`, shared with `convert.py`, so a renamed banner cannot desynchronize them)
@@ -750,6 +830,11 @@ walk's "Use Vanilla" answer made a Redguard build delete the visual overhaul. Th
 `conversion_config.walk_saved.json`; a guard process of its own puts it back when the walk ends in any way, and every
 walk starts by doing the same.
 
+The conversion records are a copy too: the app under walk is started with `version.STATE_FILE` pointing at one
+(`gui_walk.app_command`), so real conversions running meanwhile keep writing theirs. On 2026-12-28 a walk on the real
+records answered "Redguard Remastered", which dropped Redguard's Meshes record. `--exe` and `--runs` use the real ones.
+`--unanswered` starts with no first-time question answered.
+
 The guard starts with `CREATE_NO_WINDOW`, never `DETACHED_PROCESS`: the venv's `python.exe` is a stub that starts the
 real one, and from a parent with no console Windows gives that child a visible terminal. Every walk opened one until
 2026-12-28.
@@ -801,7 +886,8 @@ empty.
 ## <a id="load-order"></a>Step 4, Shared mods
 
 The mods built once for every converted game: SKSE runtime, body slot patch, start mod,
-distant LOD, and the optional Oblivion UI. Each is up to date while its stamp
+distant LOD, and, as an extra, Oblivion's message boxes and cursor. One the user unticked shows no status, whether it is
+built or not. Each is up to date while its stamp
 (`runner.global_is_current`) matches what it was built from. "Build ready" builds every included mod
 that is out of date, one after another.
 
@@ -812,6 +898,10 @@ The SKSE runtime compares every built DLL and ini in
 `runtime_files.packaged_state`). It also checks that the Morrowind menus are present when a Morrowind
 install is registered. The runtime used to stamp only `TESRuntime.dll`, and its folder adopted that stamp,
 so a rebuilt `MorrowindRuntime.dll` read as up to date and left no way to repackage it.
+
+<a id="advanced"></a>**Advanced** has four tabs: Steps, Meshes, Masters, and TESRACT for the program's own settings
+(downloading finished navmeshes, CPU processes, run logs, its folders), until 2026-12-28 split between "Navmesh" and
+"Performance".
 
 <a id="masters"></a>**Masters** are not a shared mod: Import flags the plugins that need it
 ([rule](tes5_import_override.md#automatic-flag)). Advanced > Masters lists the converted plugins that are no master in
@@ -1125,7 +1215,8 @@ The Install & play steps never reach a real mod manager: `make_fakes` points the
 `temp/gui_walk_fakes/` (a staging folder for Vortex, a portable MO2 instance whose `ModOrganizer.exe` is an
 empty file nobody starts) and the app's `%APPDATA%` at an empty folder there, so Vortex's real state is never
 read, our staging is never Vortex's own, and no Vortex command line or Data folder is touched. The settings
-file is restored and the fakes deleted when the walk ends. `install switch stays put` clicks each way in
+file is restored and the fakes deleted when the walk ends. The walk turns Distant LOD on in its own settings, since its
+worldspace steps need the row ticked, whatever the user has. `install switch stays put` clicks each way in
 turn and requires the switch's segments, "Install with", Select all and Select none at the same pixels each
 time; the per-row Uninstall is walked for both Vortex and MO2 (one mod removed, the other still installed,
 the MO2 profile listing only the rest).

@@ -14,19 +14,17 @@ from core.gui.destinations import DESTINATIONS, ENDERAL, SKYRIM, enderal_data
 from core.gui.session import INCLUDE_PREFIX
 from core.gui.window import Pick, model, paint_rail, pick_row
 
-#: The load-order mods: (key, actions run in order, title, detail, recommended tag, action button).
+#: The load-order mods: (key, actions run in order, title, note beside it, action button).
 ITEMS = (
-    ("runtime", ("package_runtime_dll",), "SKSE runtime",
-     "LegacyRuntime, ArchiveLoader, CreatureRuntime and HavokWorldSize", "", ""),
-    ("body", tuple(runner.BODY_PATCHES), "Body patch", "Creates a patch for the NPC model and all your plugins to enable seamless pants, pauldrons, and split gauntlets. Must be last in your load order", "",
-     "Plugins"),
-    ("start", ("package_start_mod", "package_enderal_start"), "Start mod", "A plugin that allows choosing which converted game to start, and gives your player an Elder Scroll to allow switching between games in one save", "", ""),
-    ("lod", ("create_lod",), "Distant LOD", "One mod for every worldspace; builds the ticked ones", "",
-     "Order & detail"),
+    ("runtime", ("package_runtime_dll",), "SKSE runtime", "", ""),
+    ("body", tuple(runner.BODY_PATCHES), "Body patch",
+     "Patches Skyrim's human model and all your plugins to enable full legacy armor systems", "Plugins"),
+    ("start", ("package_start_mod", "package_enderal_start"), "Start mod",
+     "Choose which game to start. Includes an Elder Scroll to move between games in one save", ""),
+    ("lod", ("create_lod",), "Distant LOD", "", "Order & detail"),
 )
 #: Optional extras, built only when turned on.
-EXTRAS = (("ui", ("convert_ui",), "Oblivion UI", "Message boxes and menu cursor with Oblivion's art", "",
-           "Set up"),)
+EXTRAS = (("ui", ("convert_ui",), "Oblivion's message boxes and cursor", "", "Set up"),)
 #: Action -> the one game its mod is for; the other mods serve both.
 ACTION_GAME = {"package_start_mod": SKYRIM, "package_enderal_start": ENDERAL, **runner.BODY_PATCHES}
 
@@ -197,12 +195,12 @@ class LoadOrderView:
             alt="Update them first", on_alt=lambda: self.ctx.screens["choose"].mark_for_update(waiting))
 
     def _item(self, row) -> dict:
-        """One LoadItem."""
-        key, actions, title, detail, tag, action = row
+        """One LoadItem; a mod turned off shows no status."""
+        key, actions, title, detail, action = row
         on, built = self.ctx.session.included(key), self._built(row)
-        if ENDERAL in self.games and ACTION_GAME.keys() & set(actions):
-            tag = "For " + " and ".join(d.label for d in self.games)
-        status, tone = ("Up to date", "good") if built else ("Off", "idle") if not on else ("Out of date", "warn")
+        per_game = ENDERAL in self.games and ACTION_GAME.keys() & set(actions)
+        tag = "For " + " and ".join(d.label for d in self.games) if per_game else ""
+        status, tone = ("", "idle") if not on else ("Up to date", "good") if built else ("Out of date", "warn")
         if key == "lod" and on and self.ticked_worlds():
             count = len(self.ticked_worlds())
             status, tone = f"{count} to build", "warn"
@@ -312,7 +310,7 @@ class LoadOrderView:
 class BodyPatch(Pick):
     """Which plugins of each game its body slot patch covers."""
 
-    title, blurb = "Body slot patch", "Your active plugins are ticked."
+    title = "Body slot patch"
 
     def __init__(self, session, games):
         """Use the session's lists for `games` (refreshed from their load orders)."""
@@ -344,8 +342,7 @@ class BodyPatch(Pick):
 class OblivionUi(Pick):
     """Which Skyrim menus get Oblivion's art."""
 
-    title, blurb, ok, bulk = "Oblivion UI", "Reads your Oblivion install. Nothing Bethesda ships is redistributed.", \
-        "Turn on", False
+    title, ok, bulk = "Oblivion's message boxes and cursor", "Turn on", False
 
     #: (selection key, label, file, tag).
     MOVIES = (("messagebox", "Message boxes", "messagebox.swf", ""),

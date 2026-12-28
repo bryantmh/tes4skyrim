@@ -8,14 +8,14 @@ furniture, tables, plants that can be picked, and clutter statics are drawn with
 
 ## <a id="step"></a>The step
 
-`--remaster-only`, chosen by `itemModels` (`original`, `remaster`) and `remasterPath` in the config (the window's Change
-button; `--item-models` and `--remaster-dir` for one run). It runs after the pack, reads the converted meshes from the
+`--remaster-only`, chosen by `itemModels` ({plugin: `original` or `remaster`}) and `remasterPath` in the config (the window's
+[question or menu](core_gui.md#item-models); `--item-models` and `--remaster-dir` for one run). It runs after the pack, reads the converted meshes from the
 archives, and writes a mod for each game, [packed with a dummy plugin](asset_convert_bsa.md#shared-mods), `output/Oblivion Remastered Items` and `output/Nehrim Remastered Items`,
 which wins over that game's archives. So turning it on or off never converts the 20,000 other meshes again. Any run with
 the Meshes step runs it too, since a redrawn model carries the converted model's collision. With the original models
 chosen, the step deletes the mod.
 
-`remasterGroups` in the config (boxes in the same dialog; `--remaster-groups` for one run) limits it to groups of items
+`remasterGroups` in the config ({plugin: groups}; boxes in the same menu; `--remaster-groups` for one run) limits it to groups of items
 (`install.GROUPS`): `weapons`, `containers`, `furniture`, `plants`, `ingredients`, `alchemy`, `clutter`. Without the setting, all. A
 model that items of several groups share is redrawn when any of them is ticked. Of 1534 models, 2026-12-24: 145, 101, 165,
 150, 145, 42 and 823.

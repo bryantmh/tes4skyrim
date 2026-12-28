@@ -301,7 +301,7 @@ back out before the shading is baked. A skin whose `Look` has a `mirror` strengt
 **Code:** `tes4_export/redguard_overhaul.py`, `core/gui/redguard.py`, `pack.py`, `core/release_assets.py` (`pinned_pack`).
 
 Users never build the remodels: that takes Blender and an already converted Redguard. The window asks for Vanilla or
-Visual overhaul (`redguardModels` in `conversion_config.json`; `--redguard-models` for one run), and Redguard's Meshes
+Redguard Remastered (`redguardModels` in `conversion_config.json`; `--redguard-models` for one run), and Redguard's Meshes
 step then does the work:
 
 - **Overhaul:** downloads the [four packs](#parts), each from the release its pin in `tes4_export/` names, into

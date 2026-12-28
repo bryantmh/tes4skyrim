@@ -49,6 +49,20 @@ OFFICIAL = (
 )
 #: Every official plugin, lowercased.
 BASE_PLUGINS = frozenset(name.lower() for game in OFFICIAL for name in game)
+#: (main file, name shown, drawing in ui/games) of each known game; the first whose file is present names the folder.
+KNOWN = (
+    ("Arktwend_English.esm", "Arktwend", "arktwend"),
+    ("MA_RoK_Eng v0001.esm", "Myar Aranath", "myar"),
+    ("MA_RoK_1.00.ESM", "Myar Aranath", "myar"),
+    ("Nehrim.esm", "Nehrim", "nehrim"),
+    ("FalloutNV.esm", "Fallout New Vegas", "newvegas"),
+    ("Fallout3.esm", "Fallout 3", "fallout3"),
+    ("Oblivion.esm", "Oblivion", "oblivion"),
+    ("Morrowind.esm", "Morrowind", "morrowind"),
+    (REDGUARD_NAME, "Redguard", "redguard"),
+)
+#: conversion_config.json keys: the ids of the games shown, the last one first, and before that list the last one alone.
+RECENT_KEY, LAST_GAME_KEY = "recentGames", "lastGame"
 #: conversion_config.json key: True once the user has chosen which game folders to keep.
 GAMES_ASKED_KEY = "gamesAsked"
 #: The Redguard game's id; its one plugin is made from the install named by `REDGUARD_KEY`.
@@ -61,8 +75,22 @@ DISC_IMAGES = (".cue", ".bin", ".cab")
 # ---------------------------------------------------------------------------
 
 
+def identify(plugins, label: str) -> tuple:
+    """(name, drawing) of the game these plugins are; `label` and no drawing when it is not a KNOWN one.
+
+    See: docs/commentary/core_gui.md#game-names
+    """
+    present = {p.lower() for p in plugins}
+    return next(((name, art) for main, name, art in KNOWN if main.lower() in present), (label, ""))
+
+
+def folder_name(path: str) -> str:
+    """The name of the game in the Data folder `path`, its install folder's when it is not a known one."""
+    return identify(scan_plugins(path), source_registry.label_for_directory(path))[0]
+
+
 def list_games(cfg: dict) -> list:
-    """Every game as {'id', 'name', 'path', 'tes3', 'mod'}: Data folders, then standalone added mods.
+    """Every game as {'id', 'name', 'art', 'path', 'tes3', 'mod'}: Data folders, then standalone added mods.
 
     An added mod whose plugins need no master from outside it (a total conversion) is a game of
     its own, with an empty path and its mod under 'mod'. Oblivion is found from the registry when
@@ -77,16 +105,42 @@ def list_games(cfg: dict) -> list:
     out = []
     for row in rows:
         if row["kind"] == "directory":
-            paths = [os.path.join(row["path"], p) for p in scan_plugins(row["path"])]
-            out.append({"id": row["id"], "name": row["label"], "path": row["path"], "tes3": _any_tes3(paths),
-                        "mod": None})
+            names = scan_plugins(row["path"])
+            name, art = identify(names, row["label"])
+            out.append({"id": row["id"], "name": name, "art": art, "path": row["path"],
+                        "tes3": _any_tes3(os.path.join(row["path"], p) for p in names), "mod": None})
     for mod in mods.added_mods():
         if mod["plugins"] and not mod["asset_only"] and not mods.mod_masters(mod):
-            out.append({"id": "mod:" + mod["id"], "name": mod["label"], "path": "",
+            name, art = identify(mod["plugins"], mod["label"])
+            out.append({"id": "mod:" + mod["id"], "name": name, "art": art, "path": "",
                         "tes3": _any_tes3(mods.plugin_paths(mod)), "mod": mod})
     if cfg.get(REDGUARD_KEY):
-        out.append({"id": REDGUARD_ID, "name": "Redguard", "path": cfg[REDGUARD_KEY], "tes3": False, "mod": None})
+        name, art = identify([REDGUARD_NAME], "")
+        out.append({"id": REDGUARD_ID, "name": name, "art": art, "path": cfg[REDGUARD_KEY], "tes3": False, "mod": None})
     return out
+
+
+def recent(cfg: dict) -> list:
+    """The ids of the games shown before, the last one first."""
+    return cfg.get(RECENT_KEY) or ([cfg[LAST_GAME_KEY]] if cfg.get(LAST_GAME_KEY) else [])
+
+
+def by_use(found: list, rows: dict, used: list) -> list:
+    """`found` as the cards show it: last used, out of date, the rest.
+
+    See: docs/commentary/core_gui.md#game-order
+    """
+    place = {game_id: i for i, game_id in enumerate(used)}
+    return sorted(found, key=lambda g: (g["id"] not in used[:1], all(r["status"] != "out" for r in rows.get(g["id"], [])),
+                                        place.get(g["id"], len(place))))
+
+
+def install_label(game: dict) -> str:
+    """The end of a game's path, which tells two installs of one game apart: "GOG Games/Morrowind"."""
+    if game["mod"]:
+        return "Added mod"
+    parts = [p for p in game["path"].replace("/", "\\").split("\\") if p and p.lower() not in ("data", "data files")]
+    return "\\".join(parts[-2:])
 
 
 def data_folders(found: list) -> list:

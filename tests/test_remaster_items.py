@@ -60,21 +60,22 @@ def test_meshes_bring_the_items_and_the_step_runs_alone_after_the_pack():
     assert selected_steps(alone) == ['remaster'] and unscoped_steps(alone, ['remaster']) == ['remaster']
 
 
-def test_a_changed_choice_owes_the_step_and_the_same_one_does_not(monkeypatch):
-    """Saving what was already chosen rebuilds nothing."""
+def test_a_changed_choice_owes_that_games_step_and_the_same_one_does_not(monkeypatch):
+    """Saving what was already chosen rebuilds nothing, and the other game keeps its answer from an older build."""
     owed = []
-    monkeypatch.setattr(remaster, 'forget_step', lambda step, plugins: owed.append((step, sorted(plugins))))
-    cfg = {}
+    monkeypatch.setattr(remaster, 'forget_step', lambda step, plugins: owed.append((step, list(plugins))))
+    cfg = {install.ITEMS_KEY: install.ITEMS_REMASTER}
     session = SimpleNamespace(cfg=cfg, save=cfg.__setitem__)
-    every = install.chosen_groups(cfg)
-    remaster.save_mode(session, 0, every)
+    nehrim = remaster.ItemModels('Nehrim.esm', 'Nehrim')
+    every = nehrim.chosen_groups(cfg)
+    nehrim.save_mode(session, 1, every)
     assert not owed and len(every) == len(install.GROUPS)
-    remaster.save_mode(session, 1, every)
-    assert owed == [('remaster', ['Nehrim.esm', 'Oblivion.esm'])] and install.wants_remaster(cfg)
-    remaster.save_mode(session, 1, every)
-    assert len(owed) == 1
-    remaster.save_mode(session, 1, {'weapons'})
-    assert len(owed) == 2 and install.chosen_groups(cfg) == {'weapons'}
+    nehrim.save_mode(session, 0, every)
+    assert owed == [('remaster', ['Nehrim.esm'])]
+    assert install.wants_remaster(cfg, 'OBLIVION.esm') and not install.wants_remaster(cfg, 'Nehrim.esm')
+    nehrim.save_mode(session, 1, {'weapons'})
+    assert len(owed) == 2 and install.chosen_groups(cfg, 'Nehrim.esm') == {'weapons'}
+    assert install.chosen_groups(cfg, 'Oblivion.esm') == every
 
 
 def test_only_models_of_the_ticked_groups_are_redrawn():

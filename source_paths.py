@@ -41,8 +41,11 @@ _REGISTRY_KEYS = {
     ),
 }
 #: Game -> its folder under a Steam library's steamapps/common, for an install never launched (no registry key).
-_STEAM_FOLDERS = {"oblivion": "Oblivion", "skyrimse": "Skyrim Special Edition", "skyrimvr": "SkyrimVR",
-                  "enderal": "Enderal Special Edition"}
+_STEAM_FOLDERS = {"oblivion": "Oblivion", "skyrimse": "Skyrim Special Edition", "skyrimvr": "SkyrimVR"}
+#: Enderal's own master, which tells its Data folder from Skyrim's.
+FORGOTTEN_STORIES = "Enderal - Forgotten Stories.esm"
+#: The exe of the 2011 Skyrim, beside the first Enderal's Data.
+LEGACY_EXE = "TESV.exe"
 #: Registry folders whose subkeys are installed games: (root, value naming the install folder).
 _INSTALL_ROOTS = (
     (r"SOFTWARE\WOW6432Node\Bethesda Softworks", "Installed Path"),
@@ -175,12 +178,22 @@ def installed_game_dirs(masters) -> list:
     return out
 
 
-def find_game_path(game: str, config: dict = None) -> str:
-    """A game's Data path: the config key if set, else the registry.
+def _enderal_path() -> str:
+    """The Data folder of the Enderal SE that Steam or GOG installed, by its own file, or "".
 
     See: docs/reference/pipeline.md#game-data-path-detection
     """
-    return _configured_path(game, config) or _registry_path(game)
+    found = (p for p in steam_installs() + _registered_installs()
+             if os.path.isfile(os.path.join(p, "Data", FORGOTTEN_STORIES)) and not os.path.isfile(os.path.join(p, LEGACY_EXE)))
+    return next((os.path.join(p, "Data") for p in found), "")
+
+
+def find_game_path(game: str, config: dict = None) -> str:
+    """A game's Data path: the config key if set, else what its installer recorded.
+
+    See: docs/reference/pipeline.md#game-data-path-detection
+    """
+    return _configured_path(game, config) or (_enderal_path() if game == "enderal" else _registry_path(game))
 
 
 def get_paths(config: dict) -> tuple:

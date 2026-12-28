@@ -33,28 +33,29 @@ from tes4_export.morrowind_patch import PATCH_NAME, PATCH_SOURCES, patch_exists,
 MODES = (
     (SOURCE_VANILLA, "Vanilla",
      "Morrowind exactly as authored.",
-     "Needs nothing else"),
+     ""),
     (SOURCE_MORROBLIVION, "Morroblivion",
-     "Builds a compatibility patch with the records and assets Morroblivion lacks from Morrowind, so any "
-     "Morrowind mod can be converted to run on Morroblivion.",
-     "Needs Morrowind_ob.esm converted first"),
+     "Builds a compatibility patch so any Morrowind mod can work with Morroblivion",
+     "Needs Morrowind_ob.esm converted first."),
     (SOURCE_HYBRID, "Hybrid",
      "Morrowind as authored, with a selection of Morroblivion's assets and records added.",
-     "Needs Morrowind_ob.esm exported first"),
+     "Needs Morrowind_ob.esm exported first."),
 )
 #: The plugin whose export hybrid mode borrows Morroblivion's assets from.
 MORROBLIVION_ESM = "Morrowind_ob.esm"
+#: What has to be done before a mode that borrows from it can be used.
+EXPORT_FIRST = f"Export {MORROBLIVION_ESM}"
 #: The mode the menus mark as recommended.
 RECOMMENDED = SOURCE_HYBRID
 #: conversion_config.json key: True once the user answered the mode question in this GUI.
 MODE_ASKED_KEY = "morrowindModeAsked"
 
-#: The words of the two places that ask for the mode.
+#: The first-time question, the second one's name, then the menu's name and the notes at the bottom of the two menus.
 ASK_TITLE = "How should Morrowind be converted?"
-ASK_BLURB = "Applies to Morrowind.esm, Tribunal, Bloodmoon and every Morrowind mod."
-ASK_NOTE = "Changeable later; converted Morrowind plugins then convert again."
-DIALOG_TITLE = "Morrowind conversion"
-DIALOG_BLURB = "Every Morrowind plugin converts in the same mode. Converted ones convert again."
+THROW_TITLE = "Thrown weapons"
+MENU = "Conversion"
+MENU_NOTE = "A change converts every Morrowind plugin again."
+THROW_NOTE = "A change converts the creatures and animations of the plugins with thrown weapons again."
 
 #: The name of each menu look, and of each icon set, by config value; the MCM page uses the same names.
 LOOKS = {STYLE_MORROWIND: "Morrowind", STYLE_OBLIVION: "Oblivion", STYLE_SKYRIM: "Skyrim",
@@ -96,11 +97,6 @@ def mode_index(key) -> int:
     return next((i for i, m in enumerate(MODES) if m[0] == key), 0)
 
 
-def mode_name(key) -> str:
-    """A mode's display name."""
-    return MODES[mode_index(key)][1]
-
-
 def needs_morroblivion(key) -> bool:
     """True for the modes that need Morrowind_ob.esm converted first."""
     return key in (SOURCE_MORROBLIVION, SOURCE_HYBRID)
@@ -134,14 +130,24 @@ def mode_decides(key, plugin: str) -> bool:
                                 or name in {p.lower() for p in PATCH_SOURCES})
 
 
-def mode_options() -> list:
-    """Each mode as a ModeOpt row; a mode is usable once what it needs is converted. Hybrid, until then,
-    offers the one-click export (`action`)."""
+def mode_options(_cfg: dict, asking: bool = False) -> list:
+    """Each mode as a ModeOpt row. One whose Morroblivion export is missing can still be picked while `asking`, whose
+    button exports it (`first_step`); in the menu it has that button itself. Without Morroblivion both offer to locate it.
+    """
     converted = morroblivion_converted()
-    return [{"key": k, "name": n, "lines": lines, "need": need, "ok": converted or not needs_morroblivion(k),
-             "tag": "Recommended" if k == RECOMMENDED else "",
-             "action": f"Export {MORROBLIVION_ESM} and use {n}" if k == SOURCE_HYBRID and not converted else ""}
-            for k, n, lines, need in MODES]
+    found = converted or bool(morroblivion_dir())
+    rows = []
+    for key, name, lines, need in MODES:
+        ready = converted or not needs_morroblivion(key) or (found and asking)
+        rows.append({"key": key, "name": name, "lines": lines, "ok": ready, "tag": "Recommended" if key == RECOMMENDED else "",
+                     "need": "" if ready else need if found else f"{MORROBLIVION_ESM} was not found on this PC",
+                     "action": "" if ready else f"{EXPORT_FIRST} and select" if found else f"Locate {MORROBLIVION_ESM}"})
+    return rows
+
+
+def first_step(index: int) -> str:
+    """What the first-time question's button does before it selects the mode at `index`, or ""."""
+    return EXPORT_FIRST if needs_morroblivion(MODES[index][0]) and not morroblivion_converted() else ""
 
 
 # ---------------------------------------------------------------------------
@@ -150,11 +156,8 @@ def mode_options() -> list:
 
 #: The thrown-weapon choices in the order offered: (config value, name, what it plays).
 THROWS = (
-    (THROW_NEW_VEGAS, "New Vegas",
-     "Darts, throwing stars and throwing knives use New Vegas's throwing-knife animations, in first and "
-     "third person, standing, moving and sneaking."),
-    (THROW_MORROWIND, "Morrowind",
-     "Darts, throwing stars and throwing knives use Morrowind's own throw."),
+    (THROW_NEW_VEGAS, "New Vegas", "New Vegas's throwing-knife animations."),
+    (THROW_MORROWIND, "Morrowind", "Morrowind's authored animations."),
 )
 #: The step that converts the thrown weapons' animations, owed again when the choice changes.
 THROW_STEP = "creatures"
@@ -175,9 +178,8 @@ def throw_index(cfg: dict) -> int:
 def throw_options() -> list:
     """Each thrown-weapon choice as a ModeOpt row; New Vegas's is usable once a New Vegas install is added."""
     found = new_vegas_archive(str(EXPORT_DIR)) is not None
-    need = {THROW_NEW_VEGAS: ("Uses your Fallout: New Vegas install" if found else
-                              "Needs Fallout: New Vegas installed and added as a game"),
-            THROW_MORROWIND: "Needs nothing else"}
+    need = {THROW_NEW_VEGAS: "" if found else "Needs Fallout: New Vegas installed and added as a game.",
+            THROW_MORROWIND: ""}
     return [{"key": k, "name": n, "lines": lines, "need": need[k], "ok": found or k != THROW_NEW_VEGAS,
              "tag": "Recommended" if k == THROW_NEW_VEGAS and found else "", "action": ""} for k, n, lines in THROWS]
 
@@ -234,14 +236,14 @@ def add_morroblivion_dir(picked: str) -> str:
     return folder
 
 
-def hybrid_export_item(session, data_dir: str) -> tuple:
+def export_item(session, data_dir: str) -> tuple:
     """`RunView.start_commands`' item exporting Morrowind_ob.esm from `data_dir`, with its masters that have no export
-    yet: all hybrid mode borrows from. See: docs/commentary/tes4_export_morrowind.md#hybrid-mode"""
+    yet: all that hybrid mode and the compatibility patch read. See: docs/commentary/tes4_export_morrowind.md#hybrid-mode"""
     masters = [m for m in get_masters_from_binary(os.path.join(data_dir, MORROBLIVION_ESM))
                if not source_registry.record_dir(str(EXPORT_DIR), m).is_dir()]
     cmd = python_cmd(REPO_ROOT / "convert.py", "-f", *masters, MORROBLIVION_ESM, "--export-only",
                      "--data-dir", data_dir, "--output-dir", session.out_root())
-    return f"Export {MORROBLIVION_ESM}", cmd, "export", [*masters, MORROBLIVION_ESM]
+    return EXPORT_FIRST, cmd, "export", [*masters, MORROBLIVION_ESM]
 
 
 # ---------------------------------------------------------------------------

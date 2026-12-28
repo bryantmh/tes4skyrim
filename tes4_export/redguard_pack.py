@@ -74,7 +74,7 @@ def fetch_packs() -> list:
     """The path of every pinned pack, downloaded where absent; [] when one cannot be had."""
     paths = []
     for place, pin in enumerate(PACK_PINS, 1):
-        label = f'Visual overhaul, part {place} of {len(PACK_PINS)}'
+        label = f'Redguard Remastered, part {place} of {len(PACK_PINS)}'
         paths.append(pinned_pack(pin, pack_path(pin), label, may_download()))
         if paths[-1] is None:
             return []

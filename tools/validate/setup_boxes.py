@@ -79,7 +79,8 @@ class Box:
             made.mkdir(parents=True)
         (self.game / "Oblivion.esm").write_bytes(plugin_bytes([(b"STAT", 40)]))
         (self.game / "Small Mod.esp").write_bytes(plugin_bytes([(b"WRLD", 40)], ["Oblivion.esm"]))
-        self.settings = {"tes4DataPath": str(self.game), "gamesAsked": True, "mo2Path": str(self.mo2)}
+        self.settings = {"tes4DataPath": str(self.game), "gamesAsked": True, "itemModels": "original",
+                         "mo2Path": str(self.mo2)}
         self.save()
 
     def save(self, **changes) -> None:
@@ -428,8 +429,8 @@ def limited_python(folder: Path) -> Path:
 
 
 def first_questions(box):
-    """The first start on a PC with a game: which games to keep, then the settings."""
-    del box.settings["gamesAsked"]
+    """The first start on a PC with a game: which games to keep, the settings, then the item models."""
+    del box.settings["gamesAsked"], box.settings["itemModels"]
     box.save()
 
 
@@ -472,9 +473,10 @@ SETUPS = {f.__name__: (f, *rest) for f, *rest in (
     (vortex_garbage, (*RAIL, "Small Mod.esp")),
     (deep_folder, (*RAIL, "Oblivion.esm"), ("Convert 1", ("Folder path too long", "Move TESRACT"))),
     (first_questions, (*RAIL, "Keep these", "!Pick a class and birthsign"),
-     ("Keep these", ("!Keep these", "Equipment degradation", "Birthsigns", "!Drawing the menus")),
-     ("Compare", ("The Lady",)), ("Close", ("!The Lady",)), ("Continue", ("PLUGIN",)),
-     ("Dependencies", ("Checked at every start.",))),
+     ("Keep these", ("!Keep these", "Weapon and armor degradation and repair", "Birthsigns from", "!Drawing the menus")),
+     ("Compare", ("The Lady",)), ("Close", ("!The Lady",)), ("Continue", ("Which item models should Oblivion use?", "!PLUGIN")),
+     ("Select", ("PLUGIN",)),
+     ("Dependencies", ("OUTPUT AND MOD MANAGER",))),
     (close_while_running, RAIL, ("Convert 1", ("Converting Oblivion.esm",)),
      ("close", ("Stop the conversion?",)), ("Keep running", ("!Stop the conversion?", "Converting Oblivion.esm"))),
     (drop_password, RAIL, ("drop:Locked.7z", ("Can't add this mod", "needs a password"))),

@@ -165,6 +165,11 @@ reader, so `skyrim_assets` and `papyrus_compile` go through it. Before, only the
 accepted the install folder; the pipeline looked for the Skyrim archives in it, found none, and a
 fresh install with no cached templates died at book inventory art ("no SSE install detected").
 
+**Enderal Special Edition** (`_enderal_path`) is the first Steam or GOG install whose `Data` holds
+`Enderal - Forgotten Stories.esm`, whatever its folder is called. Before 2026-12-28 only a Steam folder named exactly
+"Enderal Special Edition" counted. An install with `TESV.exe` is the first Enderal, for the 2011 Skyrim, and is passed
+over. Any other copy is picked by hand (`enderalDataPath`).
+
 **First start: finding every source game.** `installed_game_dirs` lists the
 install folders three launchers record: Bethesda's registry keys (only some games
 write one; Steam Morrowind does not), GOG's `GOG.com\Games` keys, and every Steam

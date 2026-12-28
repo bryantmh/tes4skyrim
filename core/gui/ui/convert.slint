@@ -196,12 +196,12 @@ export component ConvertView {
             }
         }
         if Ui.lanes.length == 0: Box {
-            VerticalLayout {
-                padding: 24px;
-                spacing: 8px;
-                Text { text: "Nothing is running."; color: Theme.fg; font-weight: 600; }
-                Muted { text: "Choose a game and its plugins, then start converting."; }
-                HorizontalLayout { alignment: start; Btn { text: "Choose"; kind: "primary"; clicked => { Ui.go("choose"); } } }
+            vertical-stretch: 0;
+            HorizontalLayout {
+                padding: 14px;
+                padding-left: 16px;
+                Text { text: "Nothing is running."; color: Theme.fg; vertical-alignment: center; }
+                Btn { text: "Choose a game"; kind: "primary"; clicked => { Ui.go("choose"); } }
             }
         }
         if Ui.lanes.length > 0: Box {
@@ -242,7 +242,6 @@ export component ConvertView {
                         Text { text: Ui.detail-title; font-weight: 600; font-size: 15px; color: Theme.fg; }
                         HorizontalLayout { alignment: end; Pill { text: Ui.detail-status; tone: Ui.detail-tone; } }
                     }
-                    Muted { text: Ui.detail-text; }
                     // The rows scroll when a step's sub-steps outgrow the card.
                     ScrollView {
                         vertical-stretch: 1;

@@ -9,12 +9,10 @@ from pathlib import Path
 
 from core.mo2 import GAMES as SKYRIM_INSTANCES
 from output_layout import BODY_SLOTS_PATCH
-from source_paths import find_game_path
+from source_paths import FORGOTTEN_STORIES, find_game_path
 
 #: conversion_config.json key: the game Install & play installs into.
 GAME_CONFIG_KEY = "installGame"
-#: Enderal's own master, which tells its Data folder from Skyrim's.
-FORGOTTEN_STORIES = "Enderal - Forgotten Stories.esm"
 
 
 @dataclass(frozen=True)

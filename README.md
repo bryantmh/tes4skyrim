@@ -172,7 +172,7 @@ TESRACT walks through five steps, down its left side. **Dependencies**, below th
      greaves or a single gauntlet hide only the part they cover. Keep it last in your load order.
    - **Start mod**: the new-game menu where you pick which world to start in.
    - **Distant LOD**: the distant view of the converted worlds, one mod for every worldspace.
-   - Optional: **Oblivion UI** (message boxes and cursor in Oblivion's art, read from your Oblivion install).
+   - Optional: **Oblivion's message boxes and cursor** (read from your Oblivion install).
 5. **Install & play** installs every mod into Mod Organizer 2 or Vortex (hardlinked, so it costs no disk
    space on the same drive), or zips them into `output/Finished Mods/` for a manual install. Then start the
    game through SKSE (`skse64_loader.exe`, or your mod manager's SKSE button) and pick your world from the
@@ -187,7 +187,7 @@ into `export/<plugin name>/`: a file there wins over the game's own copy.
 
 The Import step downloads a [prebuilt navmesh cache](https://github.com/bryantmh/tes4skyrim/releases)
 automatically, which turns minutes of work into seconds. It only saves time and never changes the result.
-To skip the download, untick **Advanced ▸ Navmesh ▸ Shared cache**. Offline, drop the release's `.zip` into
+To skip the download, untick **Advanced ▸ TESRACT ▸ Download finished navmeshes**. Offline, drop the release's `.zip` into
 `navmesh_cache/`.
 
 ### Converting a downloaded mod
@@ -430,7 +430,7 @@ covered by this project's MIT license.
 | [OpenMW](https://openmw.org/) | The Morrowind dialogue engine and MWScript interpreter, vendored into `external/openmw/` and linked into `LegacyRuntime.dll` | **GPL-3.0** — see the GPL note below. Vendored by `tools/generators/vendor_openmw.py`; license text in `external/openmw/LICENSE` |
 | [figment — hkxcmd](https://github.com/figment/hkxcmd) | Havok packfile XML↔binary compiler, `external/hkxcmd/hkxcmd.exe`, used to build skeleton/behavior/animation `.hkx` | **BSD-3-Clause** for hkxcmd's own sources (© 2011; text in `external/hkxcmd/LICENSE.TXT`). **Statically links Havok** — see the Havok note below |
 | [Monitor221hz — HKX2-Enhanced-Library](https://github.com/Monitor221hz/HKX2-Enhanced-Library) | Skyrim SE 64-bit Havok packfile ↔ XML, `external/hkxconv/hkxconv.exe`, used to patch the vanilla humanoid behavior graphs (`hkxcmd` cannot read 64-bit files). Forked from [ret2end](https://github.com/ret2end/HKX2Library), in turn from [katalash](https://github.com/katalash/DSMapStudio) / [krenyy](https://gitlab.com/HKX2/HKX2Library); bundles `BinaryReaderEx` from [JKAnderson — SoulsFormats](https://github.com/JKAnderson/SoulsFormats) | **No stated license** anywhere in that chain (no LICENSE file upstream) — community project, publicly distributed and freely forked; redistributed here on that basis. Full chain and rebuild steps in `external/hkxconv/README.md` |
-| [Microsoft DirectX SDK (June 2010)](https://www.microsoft.com/en-us/download/details.aspx?id=6812) | `external/xwmaencode/xWMAEncode.exe`, xWMA voice compression | Microsoft — **not redistributed**; TESRACT downloads it from Microsoft on Setup (see [Quick start](#quick-start)) |
+| [Microsoft DirectX SDK (June 2010)](https://www.microsoft.com/en-us/download/details.aspx?id=6812) | `external/xwmaencode/xWMAEncode.exe`, xWMA voice compression | Microsoft — **not redistributed**; TESRACT downloads it from Microsoft under Dependencies (see [Quick start](#quick-start)) |
 | [Microsoft — mimalloc](https://github.com/microsoft/mimalloc) | Memory allocator compiled into the navmesh extension (`native/dist/_navgrow_native*.pyd`), so cells build on many threads without queueing on the process heap; vendored v2.1.7 sources in `external/mimalloc/` | **MIT** (© 2018-2021 Microsoft Corporation, Daan Leijen) — redistributed; license text in `external/mimalloc/LICENSE` |
 | [7-Zip](https://www.7-zip.org/) (Igor Pavlov) | `external/7zip/7z.exe` and `7z.dll` (26.02), reading mod archives (`.zip`, `.7z`, `.rar`) | **GNU LGPL**, with BSD-3/BSD-2 parts and the unRAR extraction-only restriction — redistributed; license text in `external/7zip/License.txt` |
 | [FFmpeg](https://ffmpeg.org/) | `external/ffmpeg/ffmpeg.exe`, decoding MP3/WAV voice and sound files and Redguard's movies; the Bink format tables in `native/src/bink/tables.h` | **LGPL v2.1 or later** — redistributed; license text in `external/ffmpeg/COPYING.LGPLv2.1`. See the LGPL note below |

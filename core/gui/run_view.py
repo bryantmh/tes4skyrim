@@ -20,7 +20,7 @@ from core.process_job import RC_CANCELLED
 from output_layout import DATA_ROOT
 from preflight import RC_MISSING_DEP
 
-#: A step label without its number: "3. Meshes" -> "Meshes".
+#: A step label without its number: "3. Trees" -> "Trees".
 LABELS = {key: label.split(". ", 1)[-1] for key, _f, label, *_r in STEPS}
 #: A skipped step's text, by whether the plugins still owe it.
 SKIP_TEXT = {False: "Up to date, skipped", True: "Not selected, still owed"}
@@ -46,9 +46,6 @@ LOG_SHOWN = 500
 PAINT_EVERY = 0.25
 #: Pixels the running bar's stripes move each redraw, and the stripes' period.
 STRIPE_STEP, STRIPE_PERIOD = 2, 16
-#: Step key -> what the step does, as its detail card says it.
-DESCRIPTIONS = {key: text for key, _f, _l, text, *_r in STEPS}
-
 
 #: How a lane may end -> its name on screen and its pill's tone; those of `ENDED` ran, for `Lane.took` seconds.
 LANE_ENDS = {"done": ("Done", "good"), "stopped": ("Stopped", "bad"), "unrun": ("Not started", "idle")}
@@ -663,7 +660,6 @@ class RunView:
                   "idle": ("Queued", "idle")}
         ui.detail_title = lane.label
         ui.detail_status, ui.detail_tone = ("Skipped", "idle") if lane.cmd is None else states[lane.state]
-        ui.detail_text = DESCRIPTIONS.get(lane.step, "") if lane.step else ""
         now = self.finished_at or time.monotonic()
         rows = [{"k": "Plugins", "v": ", ".join(lane.plugins)}] if lane.plugins else []
         if lane.state in ENDED:

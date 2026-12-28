@@ -3,7 +3,7 @@
 import { ScrollView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { Ui, LoadItem } from "state.slint";
-import { Btn, Box, Divider, SectionLabel, Heading, Muted, Pill, Tick } from "widgets.slint";
+import { Btn, Box, Divider, SectionLabel, Heading, Muted, Named, Pill, Tick } from "widgets.slint";
 
 component ItemList {
     in property <[LoadItem]> items;
@@ -16,27 +16,14 @@ component ItemList {
                     padding-left: 16px;
                     padding-right: 16px;
                     spacing: 12px;
-                    VerticalLayout {
-                        alignment: center;
-                        spacing: 2px;
-                        HorizontalLayout {
-                            spacing: 8px;
-                            alignment: start;
-                            Text { text: item.title; font-weight: 600; color: Theme.fg; vertical-alignment: center; }
-                            if item.tag != "": Pill { text: item.tag; tone: "info"; }
-                        }
-                        Text { text: item.detail; font-size: 13px; color: Theme.muted; wrap: word-wrap; }
-                    }
+                    Tick { checked: item.include; label: "Include " + item.title; toggled(on) => { Ui.lo-include(item.key, on); } }
+                    Named { title: item.title; note: item.detail; }
                     HorizontalLayout {
                         alignment: end;
-                        spacing: 10px;
+                        spacing: 12px;
                         horizontal-stretch: 0;
-                        HorizontalLayout {
-                            spacing: 6px;
-                            Tick { checked: item.include; label: "Include " + item.title; toggled(on) => { Ui.lo-include(item.key, on); } }
-                            Text { text: "Include"; font-size: 13px; color: Theme.fg; vertical-alignment: center; }
-                        }
-                        HorizontalLayout { width: 110px; alignment: start; VerticalLayout { alignment: center; Pill { text: item.status; tone: item.tone; } } }
+                        if item.tag != "": VerticalLayout { alignment: center; Pill { text: item.tag; tone: "info"; } }
+                        HorizontalLayout { width: 110px; alignment: start; if item.status != "": VerticalLayout { alignment: center; Pill { text: item.status; tone: item.tone; } } }
                         HorizontalLayout {
                             width: 120px;
                             alignment: end;
@@ -89,15 +76,13 @@ export component LoadOrderView {
             padding-top: 24px;
             spacing: 8px;
             HorizontalLayout {
-                VerticalLayout {
-                    Heading { text: "Shared mods"; }
-                    Muted { text: "Built once and used by every converted game."; }
-                }
+                Heading { text: "Shared mods"; }
                 HorizontalLayout {
                     alignment: end;
                     Btn { text: Ui.build-label; kind: "primary"; enabled: Ui.build-enabled && !Ui.running; clicked => { Ui.build-ready(); } }
                 }
             }
+            SectionLabel { text: "USED BY EVERY CONVERTED GAME"; }
             ItemList { items: Ui.lo-items; }
             SectionLabel { text: "OPTIONAL"; }
             ItemList { items: Ui.lo-extras; }

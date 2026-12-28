@@ -72,6 +72,7 @@ SKIP_DIRS = {'__pycache__', 'references', '.git', 'temp', 'external',
 #: {(file, symbol): why the plain join is correct there}
 ALLOWED = {
     ('asset_convert/remaster/install.py', 'mod_folder'): 'a mod folder with a name of its own, never a plugin',
+    ('tools/release/package_runtime_dll.py', 'remove_retired_mods'): 'a mod folder with a name of its own, never a plugin',
     ('asset_convert/sources/source_view.py', '_container_files'): 'a file os.walk found',
     ('asset_convert/sources/source_view.py', 'generated_sources'): 'a file os.walk found',
     ('output_layout.py', 'plugin_out_root'): 'resolver',
@@ -421,6 +422,24 @@ def test_a_configured_game_folder_resolves_to_its_data_folder(tmp_path):
         skyrim_assets.set_skyrim_data(cfg_path)
         assert skyrim_assets.find_skyrim_data() == str(game / 'Data')
     skyrim_assets.set_skyrim_data(None)
+
+
+def test_enderal_is_found_in_steams_and_gogs_records_by_its_own_file(monkeypatch, tmp_path):
+    """The folder's name does not matter; Skyrim and the first Enderal, made for the 2011 Skyrim, are not it."""
+    import source_paths
+
+    skyrim, first, gog = (tmp_path / name for name in ('Skyrim', 'Enderal', 'Any name'))
+    for folder in (skyrim, first, gog):
+        (folder / 'Data').mkdir(parents=True)
+    for folder in (first, gog):
+        (folder / 'Data' / source_paths.FORGOTTEN_STORIES).touch()
+    (first / source_paths.LEGACY_EXE).touch()
+    installs = {'steam_installs': [str(skyrim), str(first)], '_registered_installs': [str(gog)]}
+    for name, found in installs.items():
+        monkeypatch.setattr(source_paths, name, lambda found=found: found)
+    assert source_paths.find_game_path('enderal', {}) == str(gog / 'Data')
+    monkeypatch.setattr(source_paths, '_registered_installs', list)
+    assert source_paths.find_game_path('enderal', {}) == ''
 
 
 def test_threads_asking_for_skyrim_at_once_all_find_it(monkeypatch):

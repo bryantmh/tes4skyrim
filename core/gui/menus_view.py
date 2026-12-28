@@ -26,14 +26,15 @@ AUTOMATIC_NOTES = {(True, True): "Automatic: each game's menus use its own look 
 SHOWN = {"look": ("look", "look_options"), "icons": ("icons", "icon_options")}
 #: The preview screen shown first: the one menu every game uses.
 FIRST_SCREEN = "Character sheet"
-#: The choices under the preview, in order: name, title, detail and extra button.
-ROWS = (("ask", "Pick a class and birthsign", "Every game asks a new character, Skyrim too", ""),
-        ("signs", "Birthsigns", "Whose signs every game offers", "Compare"),
-        ("wear", "Equipment degradation", "Weapons and armor wear out and need repairs", ""),
-        ("cap", "Skill cap", "A skill stops at its attribute, as with Morrowind's trainers", ""),
-        ("markers", "Quest markers in Morrowind and Redguard", "They never had any", ""),
-        ("gauntlets", "Gauntlets in Oblivion and Nehrim", "A change runs Export, Import, Meshes and Scripts again", ""),
-        ("skyrim_gauntlets", "Gauntlets in Skyrim and Enderal", "Split by the Body patch, which is then no longer a light (ESL) plugin", ""))
+#: The choices the game's own MCM has too, in order: name, title and extra button.
+IN_GAME = (("ask", "Class and birthsign", ""),
+           ("wear", "Weapon and armor degradation and repair", ""),
+           ("cap", "Skills can't improve past their governing attributes", ""),
+           ("markers", "Quest markers in Morrowind and Redguard", ""))
+#: The choices no game can change once it is converted.
+FIXED = (("signs", "Birthsigns from", "Compare"),
+         ("gauntlets", "Gauntlets in Oblivion and Nehrim", ""),
+         ("skyrim_gauntlets", "Gauntlets in Skyrim and Enderal", ""))
 #: The screen that shows what a choice leaves out of date, and its reread.
 REREAD = {"gauntlets": ("choose", "reload"), "skyrim_gauntlets": ("loadorder", "refresh")}
 
@@ -49,7 +50,7 @@ class MenusView:
     def __init__(self, ctx):
         """Wire the screen; `refresh` reads the choices. `due`: the first start still has to show this step."""
         self.ctx = ctx
-        self.choices = {name: ([], 0, []) for name in (*SHOWN, *(row[0] for row in ROWS))}
+        self.choices = {name: ([], 0, []) for name in (*SHOWN, *(row[0] for row in (*IN_GAME, *FIXED)))}
         self.read_from = None
         self.built = {}
         self.at = LABELS.index(FIRST_SCREEN)
@@ -98,9 +99,8 @@ class MenusView:
         paint_rail(self.ctx)
 
     def rail_state(self) -> tuple:
-        """(state, summary) for the rail: the look."""
-        labels, index, _values = self.choices["look"]
-        return ("idle" if self.due else "done"), labels[index] if labels else ""
+        """(state, summary) for the rail, which says nothing here."""
+        return ("idle" if self.due else "done"), ""
 
     def choose(self, name: str, index: int) -> None:
         """Save one choice and draw the preview in it."""
@@ -120,10 +120,10 @@ class MenusView:
         paint_rail(self.ctx)
 
     def _rows(self) -> None:
-        """Fill the choices under the preview."""
-        self.ctx.ui.choice_rows = model(
-            {"key": name, "title": title, "detail": detail, "action": action, "options": model(self.choices[name][0]),
-             "current": self.choices[name][1]} for name, title, detail, action in ROWS)
+        """Fill the two sections' choices."""
+        self.ctx.ui.choice_rows, self.ctx.ui.fixed_rows = (model(
+            {"key": name, "title": title, "action": action, "options": model(self.choices[name][0]),
+             "current": self.choices[name][1]} for name, title, action in rows) for rows in (IN_GAME, FIXED))
 
     def _pick_screen(self, index: int) -> None:
         """Another screen was picked."""

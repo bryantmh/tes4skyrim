@@ -14,7 +14,7 @@ jobs, each with its tooltip and sidebar button row). Everything else derives:
 
 | Derived | From | Was |
 |---|---|---|
-| `version.STEP_KEYS` | the (key, label) columns of both | a hand-copied 16-row literal |
+| `version.STEP_KEYS` | the key and checklist-name columns of both | a hand-copied 16-row literal |
 | `version.GLOBAL_STEPS` | the keys of `GLOBAL_ACTIONS` | a hand-copied frozenset |
 | `release_notes.STEP_ORDER` | `[label for _, label in STEP_KEYS]` | a hand-copied 16-row literal |
 
@@ -105,6 +105,16 @@ about releases up to this build's. A build newer than the saved copy (or a
 development build with no release of its own) still fetches, and saves again.
 The file records the parser that wrote it (`TABLE_PARSER`); a copy from another
 parser is fetched again, because its lists may hold the holes described next.
+
+## <a id="window-labels-and-checklist-names"></a>The window's step labels are not the checklist names
+
+`STEPS` has two names per step: the label the window shows ("5. Build the Skyrim
+plugin") and the name release checklists use ("5. Import"). A checklist is a
+hidden block (`<!-- -->`) in a published release's notes that only `version.py`
+reads. It never changes once published, and an older TESRACT reads newer
+releases' checklists with the names of its own day. So the checklist name stays
+"5. Import" however the window words the step; a window rename touches one
+column and nothing else.
 
 ## <a id="checklists-match-by-name"></a>Checklist entries match by step name, not number
 

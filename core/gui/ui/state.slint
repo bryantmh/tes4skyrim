@@ -2,12 +2,14 @@
 // same values; the Python controllers own the logic and only set these properties.
 
 export struct RailStep { key: string, num: string, title: string, sub: string, state: string }
-export struct CheckItem { key: string, title: string, detail: string, status: string, tone: string, action: string, action2: string, highlight: bool, mono: bool }
+export struct CheckItem { key: string, title: string, detail: string, status: string, tone: string, action: string, action2: string, highlight: bool, why: string }
 export struct SignRow { name: string, oblivion: string, morrowind: string }
-export struct ChoiceRow { key: string, title: string, detail: string, action: string, options: [string], current: int }
-export struct GameRow { key: string, name: string, sub: string, status: string, tone: string }
-export struct PluginRow { name: string, origin: string, archive: bool, base: bool, parts: bool, status: string, tone: string, checked: bool, locked: bool, clearable: bool }
+export struct ChoiceRow { key: string, title: string, action: string, options: [string], current: int }
+export struct GameRow { key: string, name: string, sub: string, status: string, tone: string, art: image, twin: bool }
+export struct Choice { key: string, label: string, value: string }
+export struct PluginRow { name: string, origin: string, base: bool, parts: bool, status: string, tone: string, checked: bool, locked: bool, clearable: bool }
 export struct ModeOpt { key: string, name: string, lines: string, need: string, ok: bool, tag: string, action: string }
+export struct AskPart { key: string, label: string, options: [ModeOpt], current: int }
 export struct Lane { label: string, sub: string, start: float, end: float, state: string, selected: bool, done-mark: bool, bar-text: string, bar-short: string }
 export struct LogLine { text: string, tag: string }
 export struct Tick { pos: float, label: string }
@@ -47,7 +49,9 @@ export global Ui {
     in-out property <int> look;
     in-out property <[string]> icon-options;
     in-out property <int> icons;
+    // The choices the MCM has too, and those only set here.
     in-out property <[ChoiceRow]> choice-rows;
+    in-out property <[ChoiceRow]> fixed-rows;
     // A choice by name: look, icons, or a choice row's key.
     callback set-menu(string, int);
     in-out property <int> preview-screen;
@@ -78,38 +82,39 @@ export global Ui {
     in-out property <int> game: -1;
     in-out property <string> game-name;
     in-out property <string> game-path;
-    in-out property <string> game-mode;
-    in-out property <bool> ask-mode;
-    in-out property <[ModeOpt]> mode-options;
-    in-out property <int> pending-mode;
-    // Whose animations Morrowind's thrown weapons play, asked with the mode.
-    in-out property <[ModeOpt]> throw-options;
-    in-out property <int> pending-throw;
-    // Whose creatures Redguard gets, asked with the models.
-    in-out property <[ModeOpt]> creature-options;
-    in-out property <int> pending-creatures;
-    in-out property <string> mode-note;
-    // The question's words: above the cards, and in the change dialog.
-    in-out property <string> mode-title;
-    in-out property <string> mode-blurb;
-    in-out property <string> mode-dialog-title;
-    in-out property <string> mode-dialog-blurb;
-    // Where the game is played: the answer in its header, and the question's cards while it is asked.
-    in-out property <string> play-summary;
-    in-out property <bool> ask-play;
-    in-out property <[ModeOpt]> play-options;
-    in-out property <int> pending-play;
-    callback change-play();
-    callback locate-enderal();
-    callback use-play(int);
+    // The game's choices, a button each, and the menu open under one ("" when none is).
+    in-out property <[Choice]> choices;
+    in-out property <string> choice-open;
+    in-out property <length> choice-x;
+    in-out property <length> choice-y;
+    in-out property <[ModeOpt]> choice-options;
+    in-out property <int> choice-current;
+    in-out property <string> choice-note;
+    // Under the picked option: the groups of items Oblivion Remastered redraws, or the Morroblivion patch's button.
+    in-out property <[PickRow]> choice-groups;
+    in-out property <bool> choice-patch;
+    callback open-choice(string);
+    callback close-choice();
+    callback pick-choice(int);
+    callback choice-group(int, bool);
+    callback choice-rebuild();
+    // An option's button: find what it needs, or export for it and use it.
+    callback choice-action(int);
+    // The questions asked the first time a game is shown: one row of cards each, and the button selecting them all.
+    in-out property <bool> asking;
+    in-out property <string> ask-title;
+    in-out property <[AskPart]> ask-parts;
+    in-out property <string> ask-button;
+    callback ask-pick(string, int);
+    callback ask-act(string, int);
+    callback ask-answer();
     in-out property <[PluginRow]> plugins;
     in-out property <string> filter: "all";
     in-out property <string> query;
     in-out property <[string]> filter-labels;
     in-out property <[string]> filter-keys;
     in-out property <bool> scanning;
-    in-out property <string> go-title;
-    in-out property <string> go-sub;
+    in-out property <string> go-text;
     in-out property <string> go-label;
     in-out property <bool> go-enabled;
     callback pick-game(int);
@@ -126,7 +131,6 @@ export global Ui {
     callback manage-mods();
     callback plugin-parts(int);
     callback clear-plugin(int);
-    callback use-mode(int);
     callback start-run();
 
     // ---- Convert
@@ -145,7 +149,6 @@ export global Ui {
     in-out property <string> detail-title;
     in-out property <string> detail-status;
     in-out property <string> detail-tone;
-    in-out property <string> detail-text;
     in-out property <[KV]> detail-rows;
     // The last lines of the run's log, each with its classify tag (err, warn, ok, head, cmd) for its color.
     in-out property <[LogLine]> log-lines;
@@ -259,20 +262,6 @@ export global Ui {
     callback import-all(string, bool);
     callback import-go();
 
-    // ---- Dialog: mode change (Morrowind's mode, Redguard's models, Oblivion's item models)
-    in-out property <int> mode-choice;
-    in-out property <int> throw-choice;
-    in-out property <int> creature-choice;
-    in-out property <string> patch-state;
-    in-out property <bool> patch-rebuild;
-    // The groups of items Oblivion Remastered redraws, and whether at least one is ticked.
-    in-out property <[PickRow]> item-groups;
-    in-out property <bool> item-groups-ok: true;
-    callback item-group(int, bool);
-    callback mode-switch();
-    // A choice's button: export what a mode needs and switch to it (hybrid: Morrowind_ob.esm), or pick the
-    // remaster's folder.
-    callback mode-action();
 
     // ---- Dialog: advanced
     in-out property <int> adv-tab;
@@ -280,7 +269,6 @@ export global Ui {
     in-out property <string> adv-steps-note;
     in-out property <string> mesh-folders;
     in-out property <int> parallax;
-    in-out property <string> parallax-note;
     in-out property <bool> tex-only;
     in-out property <int> two-sided;
     in-out property <bool> nav-cache;

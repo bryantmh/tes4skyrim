@@ -21,7 +21,7 @@ from output_layout import FINISHED_DIR_NAME, finished_dir
 #: (saved key, label) per way of installing, in the order the switch shows them.
 MANAGERS = (("mo2", "Mod Organizer 2"), ("vortex", "Vortex"), ("zips", "Manual install"))
 #: Status -> (pill text, tone).
-STATUS = {"new": ("New", "accent"), "update": ("Update", "warn"), "installed": ("Installed", "good"),
+STATUS = {"new": ("New", "run"), "update": ("Update", "warn"), "installed": ("Installed", "good"),
           "missing": ("No zip", "warn"), "stale": ("Old zip", "warn"), "ready": ("Zip ready", "good")}
 #: Statuses that still need doing.
 TODO = frozenset({"new", "update", "missing", "stale"})

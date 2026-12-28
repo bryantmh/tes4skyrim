@@ -77,27 +77,35 @@ export component TrashBtn {
     }
 }
 
+// A status: a colored label while it needs the user or is running, plain text when all is well.
 export component Pill {
     in property <string> text;
     in property <string> tone: "idle";
+    property <bool> loud: tone == "warn" || tone == "bad" || tone == "run";
     horizontal-stretch: 0;
     vertical-stretch: 0;
     min-height: 22px;
     max-width: pill-row.preferred-width;
-    Rectangle { border-radius: 11px; background: Theme.tone-bg(tone); }
+    if loud: Rectangle { border-radius: 11px; background: Theme.tone-bg(tone); }
     pill-row := HorizontalLayout {
-        padding-left: 10px;
-        padding-right: 10px;
+        padding-left: loud ? 10px : 0px;
+        padding-right: self.padding-left;
         spacing: 6px;
         alignment: center;
-        Rectangle {
+        if loud: Rectangle {
             width: 6px;
             height: 6px;
             y: (parent.height - 6px) / 2;
             border-radius: 3px;
             background: Theme.tone-fg(tone);
         }
-        Text { text: root.text; color: Theme.tone-fg(tone); font-size: 12px; font-weight: 500; vertical-alignment: center; }
+        Text {
+            text: root.text;
+            color: loud || tone == "good" ? Theme.tone-fg(tone) : Theme.muted;
+            font-size: loud ? 12px : 12.5px;
+            font-weight: loud ? 500 : 400;
+            vertical-alignment: center;
+        }
     }
 }
 
@@ -216,39 +224,66 @@ export component Muted inherits Text {
     wrap: word-wrap;
 }
 
-// One line of a checklist: a title and detail on the left, a status pill and up to two buttons on the right.
+// A name in bold with a small gray note after it on the same line; a long note wraps beside the name.
+export component Named {
+    in property <string> title;
+    in property <string> note;
+    horizontal-stretch: 1;
+    VerticalLayout {
+        alignment: center;
+        HorizontalLayout {
+            spacing: 10px;
+            Text { text: root.title; font-weight: 600; color: Theme.fg; horizontal-stretch: 0; }
+            if root.note != "": VerticalLayout {
+                padding-top: 1px;
+                horizontal-stretch: 1;
+                Text { text: root.note; font-size: 12.5px; color: Theme.muted; wrap: word-wrap; }
+            }
+        }
+    }
+}
+
+// One line of a checklist: a title (under it what a missing item is for), what was found, a status and up to two
+// buttons.
 export component CheckLine {
     in property <string> title;
+    in property <string> why;
     in property <string> detail;
     in property <string> status;
     in property <string> tone;
     in property <string> action;
     in property <string> action2;
     in property <bool> highlight;
-    in property <bool> mono-detail;
     callback act(int);
     Rectangle { background: highlight ? Theme.tone-bg(tone) : transparent; }
     HorizontalLayout {
-        padding: 12px;
+        padding: 9px;
         padding-left: 16px;
         padding-right: 16px;
         spacing: 12px;
         VerticalLayout {
             alignment: center;
             spacing: 2px;
+            horizontal-stretch: 1;
+            min-width: 330px;
+            max-width: detail != "" ? 330px : 10000px;
             Text { text: title; color: Theme.fg; font-weight: 600; font-size: 14px; wrap: word-wrap; }
-            if detail != "": Text {
-                text: detail;
-                color: Theme.muted;
-                font-size: 12.5px;
-                wrap: word-wrap;
-                font-family: mono-detail ? Theme.mono-font : "";
-            }
+            if why != "": Text { text: why; color: Theme.fg; font-size: 12.5px; wrap: word-wrap; }
+        }
+        if detail != "": Text {
+            text: detail;
+            color: Theme.muted;
+            font-size: 13px;
+            vertical-alignment: center;
+            overflow: elide;
+            horizontal-stretch: 1;
+            preferred-width: 0px;
         }
         HorizontalLayout {
             alignment: end;
             spacing: 8px;
             horizontal-stretch: 0;
+            min-height: 28px;
             if status != "": Pill { text: status; tone: tone; }
             if action2 != "": Btn { text: action2; small: true; clicked => { root.act(2); } }
             if action != "": Btn { text: action; small: true; kind: highlight ? "primary" : "normal"; clicked => { root.act(1); } }

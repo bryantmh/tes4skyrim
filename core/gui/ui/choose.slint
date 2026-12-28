@@ -1,98 +1,315 @@
-// Step 2: pick a game, then the plugins in it. Morrowind asks for its mode first, Redguard for its models.
+// Step 2: pick a game, answer what it asks the first time, then pick the plugins in it.
 
 import { ListView, LineEdit, ScrollView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
-import { Ui, ModeOpt } from "state.slint";
+import { Ui, Choice, GameRow, ModeOpt } from "state.slint";
 import { Btn, Box, Divider, SectionLabel, Heading, Muted, Pill, Tick, Chip, TrashBtn } from "widgets.slint";
 
+// A game: its drawing across the card with the words over its dark side, or a plain card when it has none. A short one
+// has its status in place of the plugin count; two installs of one game keep their folders, and a dot says out of date.
 component GameCard {
-    in property <string> name;
-    in property <string> sub;
-    in property <string> status;
-    in property <string> tone;
+    in property <GameRow> game;
     in property <bool> selected;
+    in property <bool> short;
     callback clicked();
-    width: 210px;
-    height: 96px;
+    property <bool> drawn: root.game.art.width > 0;
+    property <color> ink: root.drawn ? white : Theme.fg;
+    property <color> quiet: root.drawn ? #e8eaee : Theme.muted;
+    property <bool> dotted: root.short && root.game.twin;
     Rectangle {
         border-radius: Theme.r-md;
-        border-width: selected ? 2px : 1px;
-        border-color: selected ? Theme.accent : (touch.has-hover ? Theme.muted : Theme.line);
         background: Theme.surface;
+        clip: true;
+        if root.drawn: Image { width: 100%; height: 100%; source: root.game.art; image-fit: cover; }
+        if root.drawn: Rectangle { background: @linear-gradient(90deg, #000000aa 0%, transparent 75%); }
+        if root.drawn: Rectangle { background: @linear-gradient(180deg, transparent 30%, #00000099 100%); }
+    }
+    Rectangle {
+        border-radius: Theme.r-md;
+        border-width: root.selected ? 3px : 1px;
+        border-color: root.selected ? Theme.accent : touch.has-hover ? Theme.muted : root.drawn ? #ffffff33 : Theme.line;
     }
     VerticalLayout {
-        padding: 14px;
-        spacing: 4px;
-        Text { text: name; font-family: Theme.display-font; font-size: 20px; color: Theme.fg; overflow: elide; }
-        Text { text: sub; font-size: 12.5px; color: Theme.muted; overflow: elide; }
-        HorizontalLayout { alignment: start; Pill { text: status; tone: tone; } }
+        padding-left: root.short ? 10px : 12px;
+        padding-right: root.short ? 10px : 12px;
+        padding-top: 5px;
+        padding-bottom: root.short ? 6px : 9px;
+        spacing: 1px;
+        alignment: end;
+        Text { text: root.game.name; font-family: Theme.display-font; font-size: root.short ? 15px : 17px; color: root.ink; overflow: elide; }
+        if !root.short || root.game.twin || root.game.status == "": Text { text: root.game.sub; font-size: 12.5px; color: root.quiet; overflow: elide; }
+        if root.game.tone == "warn" && !root.dotted: HorizontalLayout {
+            alignment: start;
+            Rectangle {
+                height: root.short ? 20px : 22px;
+                border-radius: self.height / 2;
+                background: root.drawn ? #1b1306d9 : Theme.warn-soft;
+                HorizontalLayout {
+                    padding-left: 9px;
+                    padding-right: 9px;
+                    Text { text: root.game.status; font-size: 12px; font-weight: 500; color: root.drawn ? #f2bd62 : Theme.warn; vertical-alignment: center; }
+                }
+            }
+        }
+        if root.game.tone == "good" && !root.dotted: Text {
+            text: root.game.status;
+            font-size: 12.5px;
+            color: root.drawn ? #cfe9d6 : Theme.good;
+        }
+    }
+    if root.dotted && root.game.tone == "warn": Rectangle {
+        x: parent.width - 17px;
+        y: 8px;
+        width: 9px;
+        height: 9px;
+        border-radius: 4.5px;
+        background: root.drawn ? #f2bd62 : Theme.warn;
     }
     touch := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
 }
 
-// An answer already given for the game, with the button that asks again.
-component Answer {
-    in property <string> text;
-    callback change();
-    horizontal-stretch: 0;
-    HorizontalLayout {
-        spacing: 8px;
-        alignment: center;
-        Rectangle {
-            horizontal-stretch: 0;
-            height: 26px;
-            border-radius: 13px;
-            border-width: 1px;
-            border-color: Theme.accent;
-            background: Theme.accent-soft;
-            HorizontalLayout {
-                padding-left: 12px;
-                padding-right: 12px;
-                Text { text: root.text; color: Theme.accent; font-weight: 600; font-size: 12.5px; vertical-alignment: center; }
-            }
+// Every game and "Add a game", in as many columns as fit; short cards once they need more than two rows.
+component GameGrid {
+    in property <length> room;
+    property <int> count: Ui.games.length + 1;
+    property <bool> short: root.count > 2 * floor((root.room + 10px) / 178px);
+    property <length> gap: root.short ? 8px : 10px;
+    property <int> columns: max(1, floor((root.room + root.gap) / (root.short ? 158px : 178px)));
+    property <length> card-width: (root.room - (root.columns - 1) * root.gap) / root.columns;
+    property <length> card-height: root.short ? 58px : 98px;
+    property <int> rows: ceil(root.count / root.columns);
+    height: root.rows * (root.card-height + root.gap) - root.gap;
+    for g[i] in Ui.games: GameCard {
+        x: mod(i, root.columns) * (root.card-width + root.gap);
+        y: floor(i / root.columns) * (root.card-height + root.gap);
+        width: root.card-width;
+        height: root.card-height;
+        short: root.short;
+        game: g;
+        selected: i == Ui.game;
+        clicked => { Ui.pick-game(i); }
+    }
+    Rectangle {
+        x: mod(Ui.games.length, root.columns) * (root.card-width + root.gap);
+        y: floor(Ui.games.length / root.columns) * (root.card-height + root.gap);
+        width: root.card-width;
+        height: root.card-height;
+        border-radius: Theme.r-md;
+        border-width: 1.5px;
+        border-color: add.has-hover ? Theme.muted : Theme.line;
+        VerticalLayout {
+            alignment: center;
+            Text { text: "Add a game"; font-weight: 600; horizontal-alignment: center; color: Theme.fg; }
+            if !root.short: Text { text: "A Data folder or Redguard"; font-size: 12.5px; horizontal-alignment: center; color: Theme.muted; }
         }
-        Btn { text: "Change"; small: true; clicked => { root.change(); } }
+        add := TouchArea { mouse-cursor: pointer; clicked => { Ui.add-game(); } }
     }
 }
 
-// A row of option cards, the current one outlined; an option that is not ok cannot be picked.
+component FilterChips {
+    HorizontalLayout {
+        spacing: 8px;
+        alignment: start;
+        for label[i] in Ui.filter-labels: Chip {
+            text: label;
+            active: Ui.filter == Ui.filter-keys[i];
+            clicked => { Ui.set-filter(Ui.filter-keys[i]); }
+        }
+    }
+}
+
+component SearchBox inherits LineEdit {
+    placeholder-text: "Search plugins";
+    text: Ui.query;
+    edited(t) => { Ui.set-query(t); }
+    min-width: 200px;
+}
+
+// One of the game's choices: its name and answer; pressed, its menu opens under it.
+component ChoiceButton {
+    in property <Choice> choice;
+    horizontal-stretch: 0;
+    height: 38px;
+    Rectangle {
+        border-radius: Theme.r-md;
+        border-width: 1px;
+        border-color: touch.has-hover || Ui.choice-open == root.choice.key ? Theme.accent : Theme.line;
+        background: Theme.surface-2;
+    }
+    HorizontalLayout {
+        padding-left: 14px;
+        padding-right: 14px;
+        spacing: 10px;
+        Text { text: root.choice.label; font-size: 13px; color: Theme.muted; vertical-alignment: center; }
+        Text { text: root.choice.value; font-weight: 600; color: Theme.fg; vertical-alignment: center; }
+        Path {
+            y: (parent.height - self.height) / 2;
+            width: 10px;
+            height: 6px;
+            viewbox-width: 10;
+            viewbox-height: 6;
+            stroke: Theme.muted;
+            stroke-width: 1.6px;
+            fill: transparent;
+            commands: "M 1 1 L 5 5 L 9 1";
+        }
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            Ui.choice-x = root.absolute-position.x;
+            Ui.choice-y = root.absolute-position.y + root.height + 6px;
+            Ui.open-choice(root.choice.key);
+        }
+    }
+}
+
+// One radio option of the open menu: its dot, name, tag, what it does and what it needs. One that is not ok
+// cannot be picked, but its button works.
+component MenuOption {
+    in property <ModeOpt> opt;
+    in property <bool> picked;
+    callback pick();
+    callback action();
+    Rectangle {
+        border-radius: 7px;
+        background: root.picked ? Theme.accent-soft : touch.has-hover && root.opt.ok ? Theme.sunken : transparent;
+    }
+    touch := TouchArea { enabled: root.opt.ok; mouse-cursor: root.opt.ok ? pointer : default; clicked => { root.pick(); } }
+    HorizontalLayout {
+        padding: 9px;
+        padding-left: 10px;
+        spacing: 12px;
+        VerticalLayout {
+            alignment: start;
+            padding-top: 2px;
+            Rectangle {
+                width: 16px;
+                height: 16px;
+                border-radius: 8px;
+                border-width: 1.5px;
+                border-color: root.picked ? Theme.accent : Theme.muted;
+                Rectangle { width: 8px; height: 8px; border-radius: 4px; background: root.picked ? Theme.accent : transparent; }
+            }
+        }
+        VerticalLayout {
+            spacing: 1px;
+            HorizontalLayout {
+                spacing: 8px;
+                Text { text: root.opt.name; font-weight: 600; color: root.opt.ok ? Theme.fg : Theme.muted; vertical-alignment: center; }
+                if root.opt.tag != "": Pill { text: root.opt.tag; tone: "good"; }
+                Rectangle { }
+            }
+            Text { text: root.opt.lines; font-size: 12.5px; color: root.picked ? Theme.fg : Theme.muted; wrap: word-wrap; }
+            if root.opt.need != "": Text { text: root.opt.need; font-size: 12.5px; color: !root.opt.ok ? Theme.warn : root.picked ? Theme.fg : Theme.muted; wrap: word-wrap; }
+            if root.opt.action != "": HorizontalLayout {
+                alignment: start;
+                padding-top: 4px;
+                Btn { text: root.opt.action; small: true; clicked => { root.action(); } }
+            }
+        }
+    }
+}
+
+// The open menu, over the window under its button; a click beside it closes it.
+export component ChoiceMenu {
+    TouchArea { clicked => { Ui.close-choice(); } scroll-event(e) => { accept } }
+    Rectangle {
+        x: min(Ui.choice-x, root.width - self.width - 16px);
+        y: max(8px, min(Ui.choice-y, root.height - self.height - 16px));
+        width: 430px;
+        height: options.preferred-height;
+        border-radius: 10px;
+        border-width: 1px;
+        border-color: Theme.muted;
+        background: Theme.surface-2;
+        drop-shadow-blur: 24px;
+        drop-shadow-offset-y: 8px;
+        drop-shadow-color: #00000080;
+        TouchArea { }
+        options := VerticalLayout {
+            padding: 6px;
+            for opt[i] in Ui.choice-options: VerticalLayout {
+                MenuOption { opt: opt; picked: i == Ui.choice-current; pick => { Ui.pick-choice(i); } action => { Ui.choice-action(i); } }
+                // Which items the remaster redraws, under its own option.
+                if i == Ui.choice-current && Ui.choice-groups.length > 0: VerticalLayout {
+                    padding-left: 38px;
+                    padding-top: 8px;
+                    padding-bottom: 10px;
+                    spacing: 7px;
+                    for row[g] in Ui.choice-groups: HorizontalLayout {
+                        spacing: 8px;
+                        Tick { checked: row.checked; label: row.name; toggled(on) => { Ui.choice-group(g, on); } }
+                        Text {
+                            text: row.name;
+                            font-size: 13px;
+                            color: Theme.fg;
+                            vertical-alignment: center;
+                            TouchArea { mouse-cursor: pointer; clicked => { Ui.choice-group(g, !row.checked); } }
+                        }
+                    }
+                }
+                if i == Ui.choice-current && Ui.choice-patch: HorizontalLayout {
+                    padding-left: 38px;
+                    padding-top: 6px;
+                    padding-bottom: 8px;
+                    alignment: start;
+                    Btn { text: "Rebuild the compatibility patch"; small: true; clicked => { Ui.choice-rebuild(); } }
+                }
+            }
+            VerticalLayout {
+                padding: 4px;
+                padding-top: 6px;
+                spacing: 8px;
+                Divider { }
+                Text { text: Ui.choice-note; font-size: 12.5px; color: Theme.muted; wrap: word-wrap; }
+            }
+        }
+    }
+}
+
+// A row of option cards, the current one outlined. One that is not ok cannot be picked, but its button works.
 component ChoiceCards {
     in property <[ModeOpt]> options;
-    in-out property <int> current;
-    callback action();
+    in property <int> current;
+    callback pick(int);
+    callback action(int);
     HorizontalLayout {
         spacing: 12px;
         for opt[i] in root.options: Rectangle {
+            property <float> ink: opt.ok ? 1 : 0.5;
             border-radius: Theme.r-md;
             border-width: i == root.current ? 2px : 1px;
             border-color: i == root.current ? Theme.accent : Theme.line;
             background: Theme.surface;
-            opacity: opt.ok || opt.action != "" ? 1 : 0.5;
             horizontal-stretch: 1;
             preferred-width: 0px;
             min-width: 0px;
-            TouchArea { enabled: opt.ok; mouse-cursor: opt.ok ? pointer : default; clicked => { root.current = i; } }
+            TouchArea { enabled: opt.ok; mouse-cursor: opt.ok ? pointer : default; clicked => { root.pick(i); } }
             VerticalLayout {
+                alignment: start;
                 padding: 14px;
                 spacing: 6px;
                 HorizontalLayout {
                     spacing: 8px;
-                    Text { text: opt.name; font-weight: 600; font-size: 15px; color: Theme.fg; vertical-alignment: center; }
-                    if opt.tag != "": Pill { text: opt.tag; tone: "good"; }
+                    Text { text: opt.name; font-weight: 600; font-size: 15px; color: Theme.fg; opacity: ink; vertical-alignment: center; }
+                    if opt.tag != "": Pill { text: opt.tag; tone: "good"; opacity: ink; }
                     Rectangle { }
                 }
-                Text { text: opt.lines; font-size: 13px; color: Theme.muted; wrap: word-wrap; }
-                Text { text: opt.need; font-size: 12.5px; color: opt.ok ? Theme.fg : Theme.warn; wrap: word-wrap; }
+                Text { text: opt.lines; font-size: 13px; color: Theme.muted; opacity: ink; wrap: word-wrap; }
+                if opt.need != "": Text { text: opt.need; font-size: 12.5px; color: opt.ok ? Theme.fg : Theme.warn; wrap: word-wrap; }
                 if opt.action != "": HorizontalLayout {
                     alignment: start;
-                    Btn { text: opt.action; small: true; clicked => { root.action(); } }
+                    Btn { text: opt.action; small: true; clicked => { root.action(i); } }
                 }
             }
         }
     }
 }
 
-component ModeAsk {
+// What a game is asked the first time it is shown, in place of its plugins.
+component Question {
+    vertical-stretch: 0;
     Rectangle {
         border-radius: Theme.r-lg;
         border-width: 1px;
@@ -102,58 +319,30 @@ component ModeAsk {
     VerticalLayout {
         padding: 20px;
         spacing: 14px;
-        Text { text: Ui.mode-title; font-family: Theme.display-font; font-size: 22px; color: Theme.fg; }
-        Muted { text: Ui.mode-blurb; }
-        ChoiceCards { options: Ui.mode-options; current <=> Ui.pending-mode; action => { Ui.mode-action(); } }
-        if Ui.throw-options.length > 0: Text { text: "Thrown weapons"; font-weight: 600; font-size: 16px; color: Theme.fg; }
-        if Ui.throw-options.length > 0: Muted { text: "Which animations darts, throwing stars and throwing knives play. New Vegas's are read from your own install."; }
-        if Ui.throw-options.length > 0: ChoiceCards { options: Ui.throw-options; current <=> Ui.pending-throw; }
-        if Ui.creature-options.length > 0: Text { text: "Creatures"; font-weight: 600; font-size: 16px; color: Theme.fg; }
-        if Ui.creature-options.length > 0: Muted { text: "Skyrim has no goblins, zombies or ogres of its own."; }
-        if Ui.creature-options.length > 0: ChoiceCards { options: Ui.creature-options; current <=> Ui.pending-creatures; }
-        HorizontalLayout {
-            spacing: 12px;
-            Btn {
-                text: Ui.mode-options.length > 0 ? "Use " + Ui.mode-options[Ui.pending-mode].name : "Use";
-                kind: "primary";
-                enabled: Ui.mode-options.length > 0 && Ui.mode-options[Ui.pending-mode].ok
-                    && (Ui.throw-options.length == 0 || Ui.throw-options[Ui.pending-throw].ok)
-                    && (Ui.creature-options.length == 0 || Ui.creature-options[Ui.pending-creatures].ok);
-                clicked => { Ui.use-mode(Ui.pending-mode); }
+        Text { text: Ui.ask-title; font-family: Theme.display-font; font-size: 22px; color: Theme.fg; }
+        for part in Ui.ask-parts: VerticalLayout {
+            spacing: 14px;
+            if part.label != "": Text { text: part.label; font-weight: 600; font-size: 16px; color: Theme.fg; }
+            ChoiceCards {
+                options: part.options;
+                current: part.current;
+                pick(i) => { Ui.ask-pick(part.key, i); }
+                action(i) => { Ui.ask-act(part.key, i); }
             }
-            Muted { text: Ui.mode-note; vertical-alignment: center; }
         }
-    }
-}
-
-component PlayAsk {
-    Rectangle {
-        border-radius: Theme.r-lg;
-        border-width: 1px;
-        border-color: Theme.accent;
-        background: Theme.surface-2;
-    }
-    VerticalLayout {
-        padding: 20px;
-        spacing: 14px;
-        Text { text: "Where will you play it?"; font-family: Theme.display-font; font-size: 22px; color: Theme.fg; }
-        Muted { text: "The conversion is the same. This turns on the mods the game needs there and picks where they install."; }
-        ChoiceCards { options: Ui.play-options; current <=> Ui.pending-play; action => { Ui.locate-enderal(); } }
         HorizontalLayout {
-            spacing: 12px;
-            Btn {
-                text: Ui.play-options.length > 0 ? "Play in " + (Ui.pending-play == 2 ? "both" : Ui.play-options[Ui.pending-play].name) : "";
-                kind: "primary";
-                enabled: Ui.play-options.length > 0 && Ui.play-options[Ui.pending-play].ok;
-                clicked => { Ui.use-play(Ui.pending-play); }
-            }
-            Muted { text: "Changeable at any time; nothing converts again."; vertical-alignment: center; }
+            alignment: start;
+            Btn { text: Ui.ask-button; kind: "primary"; clicked => { Ui.ask-answer(); } }
         }
     }
 }
 
 component PluginList {
+    vertical-stretch: 1;
+    min-height: 160px;
     Box {
+        width: 100%;
+        height: 100%;
         VerticalLayout {
             Rectangle {
                 height: 34px;
@@ -171,7 +360,7 @@ component PluginList {
             }
             Divider { }
             ListView {
-                height: 330px;
+                vertical-stretch: 1;
                 for row[i] in Ui.plugins: Rectangle {
                     height: 38px;
                     opacity: row.locked ? 0.5 : 1;
@@ -190,7 +379,7 @@ component PluginList {
                             width: 45%;
                             alignment: start;
                             spacing: 8px;
-                            Text { text: row.name; font-family: Theme.mono-font; font-size: 12.5px; color: Theme.fg; vertical-alignment: center; overflow: elide; }
+                            Text { text: row.name; font-size: 13px; color: Theme.fg; vertical-alignment: center; overflow: elide; }
                             if row.base: Rectangle {
                                 width: base-tag.preferred-width + 12px;
                                 height: 18px;
@@ -206,15 +395,6 @@ component PluginList {
                             preferred-width: 0px;
                             alignment: start;
                             spacing: 6px;
-                            if row.archive: Rectangle {
-                                width: arch-tag.preferred-width + 12px;
-                                height: 18px;
-                                y: (parent.height - 18px) / 2;
-                                border-radius: Theme.r-sm;
-                                border-width: 1px;
-                                border-color: Theme.line;
-                                arch-tag := Text { text: "archive"; font-size: 11px; color: Theme.muted; }
-                            }
                             Text { text: row.origin; font-size: 12.5px; color: Theme.muted; vertical-alignment: center; overflow: elide; }
                             if row.parts: Btn { text: "Parts"; kind: "link"; small: true; clicked => { Ui.plugin-parts(i); } }
                         }
@@ -233,141 +413,80 @@ component PluginList {
 }
 
 export component ChooseView {
-    ScrollView {
-        content-width: self.visible-width;
-        VerticalLayout {
-            alignment: start;
-            padding: 32px;
-            padding-top: 24px;
-            spacing: 12px;
-            Heading { text: "Choose"; }
-            HorizontalLayout {
-            spacing: 8px;
-            VerticalLayout {
-                width: 36px;
-                alignment: center;
-                padding-bottom: 16px;
-                Btn {
-                    text: "‹";
-                    visible: strip.content-width > strip.visible-width;
-                    enabled: strip.content-x < 0;
-                    clicked => { strip.content-x = min(0px, strip.content-x + 444px); }
-                }
-            }
-            TouchArea {
-            height: 112px;
-            scroll-event(e) => {
-                if strip.content-width <= strip.visible-width { return reject; }
-                strip.content-x = max(strip.visible-width - strip.content-width,
-                    min(0px, strip.content-x + e.delta-y + e.delta-x));
-                accept
-            }
-            strip := ScrollView {
-                width: parent.width;
-                height: parent.height;
-                content-width: cards.preferred-width;
-                content-height: 96px;
-                cards := HorizontalLayout {
+    property <bool> listing: Ui.game >= 0 && !Ui.asking;
+    // Too narrow for the search and every filter on one line.
+    property <bool> narrow: root.width < 960px;
+    VerticalLayout {
+        ScrollView {
+            vertical-stretch: 1;
+            content-width: self.visible-width;
+            content-height: max(self.visible-height, page.min-height);
+            page := VerticalLayout {
+                padding: 32px;
+                padding-top: 24px;
+                padding-bottom: 20px;
                 spacing: 12px;
-                alignment: start;
-                for g[i] in Ui.games: GameCard {
-                    name: g.name;
-                    sub: g.sub;
-                    status: g.status;
-                    tone: g.tone;
-                    selected: i == Ui.game;
-                    clicked => { Ui.pick-game(i); }
+                Heading { text: "Choose"; vertical-stretch: 0; }
+                GameGrid { vertical-stretch: 0; room: root.width - 64px; }
+                if Ui.game >= 0: HorizontalLayout {
+                    vertical-stretch: 0;
+                    spacing: 12px;
+                    Text { text: Ui.game-name; font-family: Theme.display-font; font-size: 22px; color: Theme.fg; vertical-alignment: center; max-width: self.preferred-width; }
+                    Text { text: Ui.game-path; font-size: 13px; color: Theme.muted; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
+                    Btn { text: "Remove from list"; kind: "link"; small: true; clicked => { Ui.remove-game(); } }
                 }
-                Rectangle {
-                    width: 160px;
-                    height: 96px;
-                    border-radius: Theme.r-md;
-                    border-width: 1.5px;
-                    border-color: Theme.line;
-                    VerticalLayout {
-                        alignment: center;
-                        Text { text: "Add a game"; font-weight: 600; horizontal-alignment: center; color: Theme.fg; }
-                        Text { text: "A Data folder or Redguard"; font-size: 12.5px; horizontal-alignment: center; color: Theme.muted; }
-                    }
-                    TouchArea { mouse-cursor: pointer; clicked => { Ui.add-game(); } }
+                if root.listing: HorizontalLayout {
+                    vertical-stretch: 0;
+                    spacing: 10px;
+                    alignment: start;
+                    for c in Ui.choices: ChoiceButton { choice: c; }
                 }
-                }
-            }
-            }
-            VerticalLayout {
-                width: 36px;
-                alignment: center;
-                padding-bottom: 16px;
-                Btn {
-                    text: "›";
-                    visible: strip.content-width > strip.visible-width;
-                    enabled: strip.content-x > strip.visible-width - strip.content-width;
-                    clicked => { strip.content-x = max(strip.visible-width - strip.content-width, strip.content-x - 444px); }
-                }
-            }
-            }
-            if Ui.game >= 0: HorizontalLayout {
-                spacing: 12px;
-                padding-top: 12px;
-                Text { text: Ui.game-name; font-family: Theme.display-font; font-size: 22px; color: Theme.fg; vertical-alignment: center; }
-                Text { text: Ui.game-path; font-family: Theme.mono-font; font-size: 12.5px; color: Theme.muted; vertical-alignment: center; overflow: elide; }
-                if Ui.game-mode != "": Answer { text: Ui.game-mode; change => { Ui.open-dialog("mode"); } }
-                if Ui.play-summary != "": Answer { text: Ui.play-summary; change => { Ui.change-play(); } }
-                Btn { text: "Remove from list"; kind: "link"; small: true; clicked => { Ui.remove-game(); } }
-            }
-            if Ui.ask-mode: ModeAsk { }
-            if Ui.ask-play && !Ui.ask-mode: PlayAsk { }
-            if Ui.game >= 0 && !Ui.ask-mode && !Ui.ask-play: VerticalLayout {
-                spacing: 8px;
-                HorizontalLayout {
+                if Ui.asking: Question { }
+                if !root.listing: Rectangle { vertical-stretch: 1; }
+                if root.listing && !root.narrow: HorizontalLayout {
+                    vertical-stretch: 0;
                     spacing: 8px;
-                    LineEdit {
-                        placeholder-text: "Search plugins";
-                        text: Ui.query;
-                        edited(t) => { Ui.set-query(t); }
-                        min-width: 200px;
-                    }
-                    for label[i] in Ui.filter-labels: Chip {
-                        text: label;
-                        active: Ui.filter == Ui.filter-keys[i];
-                        clicked => { Ui.set-filter(Ui.filter-keys[i]); }
-                    }
+                    SearchBox { horizontal-stretch: 1; }
+                    FilterChips { horizontal-stretch: 0; }
                 }
-                if Ui.scanning: Muted { text: "Reading plugins…"; }
-                PluginList { }
-                Rectangle {
+                if root.listing && root.narrow: VerticalLayout {
+                    vertical-stretch: 0;
+                    spacing: 8px;
+                    SearchBox { }
+                    FilterChips { }
+                }
+                if root.listing && Ui.scanning: Muted { text: "Reading plugins…"; vertical-stretch: 0; }
+                if root.listing: PluginList { }
+                if root.listing: Rectangle {
+                    vertical-stretch: 0;
                     border-radius: Theme.r-md;
                     border-width: 1.5px;
                     border-color: Theme.line;
                     HorizontalLayout {
-                        padding: 12px;
+                        padding: 10px;
                         padding-left: 16px;
                         spacing: 12px;
-                        Muted { text: "Drop a .7z, .zip, .rar or a mod folder here to add it to " + Ui.game-name + ". Installers with options ask which parts to use."; vertical-alignment: center; }
+                        Muted { text: "Drop a mod archive or folder here to add it"; vertical-alignment: center; }
                         Btn { text: "Add mod archive"; small: true; clicked => { Ui.add-archive(); } }
                         Btn { text: "Add mod folder"; small: true; clicked => { Ui.add-folder(); } }
                         Btn { text: "Manage added mods"; kind: "link"; small: true; clicked => { Ui.manage-mods(); } }
                     }
                 }
-                Rectangle {
-                    border-radius: Theme.r-md;
-                    background: Theme.accent-soft;
-                    HorizontalLayout {
-                        padding: 16px;
-                        spacing: 16px;
-                        VerticalLayout {
-                            alignment: center;
-                            Text { text: Ui.go-title; font-family: Theme.display-font; font-size: 22px; color: Theme.fg; }
-                            HorizontalLayout {
-                                spacing: 6px;
-                                alignment: start;
-                                Muted { text: Ui.go-sub; vertical-alignment: center; }
-                                Btn { text: "Steps and options"; kind: "link"; small: true; clicked => { Ui.open-dialog("advanced"); } }
-                            }
-                        }
-                        VerticalLayout { alignment: center; horizontal-stretch: 0; Btn { text: Ui.go-label; kind: "primary"; enabled: Ui.go-enabled && !Ui.running; clicked => { Ui.start-run(); } } }
-                    }
-                }
+            }
+        }
+        if root.listing: Rectangle {
+            vertical-stretch: 0;
+            background: Theme.accent-soft;
+            Rectangle { y: 0; height: 1px; background: Theme.line; }
+            HorizontalLayout {
+                padding: 14px;
+                padding-left: 32px;
+                padding-right: 32px;
+                spacing: 12px;
+                Text { text: Ui.go-text; color: Theme.fg; vertical-alignment: center; overflow: elide; horizontal-stretch: 0; }
+                Btn { text: "Steps and options"; kind: "link"; small: true; clicked => { Ui.open-dialog("advanced"); } }
+                Rectangle { horizontal-stretch: 1; }
+                Btn { text: Ui.go-label; kind: "primary"; enabled: Ui.go-enabled && !Ui.running; clicked => { Ui.start-run(); } }
             }
         }
     }

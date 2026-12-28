@@ -282,7 +282,7 @@ def _bind_common(ctx) -> None:
 # ---------------------------------------------------------------------------
 
 class Advanced:
-    """The Advanced dialog: steps, mesh options, navmesh options, masters, performance."""
+    """The Advanced dialog: steps, mesh options, masters, and TESRACT's own settings."""
 
     def __init__(self, ctx, steps_owner):
         """Wire the dialog; `steps_owner` (the Choose screen) supplies the automatic steps."""
@@ -309,7 +309,6 @@ class Advanced:
         ui, s = self.ctx.ui, self.ctx.session
         self.paint_steps()
         ui.parallax = int(s.parallax)
-        ui.parallax_note = "Only with Community Shaders or an ENB; without one, surfaces swim as you move"
         ui.tex_only = s.tex_only
         ui.two_sided = ("auto", "on", "off").index(s.two_sided)
         ui.nav_cache = s.cache_dl
@@ -350,10 +349,10 @@ class Advanced:
         on = set(manual) if manual is not None else set(auto)
         self.listed = self.owner.listed_steps()
         labels = {key: label.split(". ", 1)[-1] for key, _f, label, *_r in STEPS}
-        self.ctx.ui.adv_steps = model(pick_row(f"{i + 1}. {labels[key]}", key in on, "owed" if key in auto else "")
+        self.ctx.ui.adv_steps = model(pick_row(f"{i + 1}. {labels[key]}", key in on, "Needed" if key in auto else "")
                                       for i, key in enumerate(self.listed))
         self.ctx.ui.adv_steps_note = ("Your choice for the ticked plugins." if manual is not None
-                                      else "Automatic: only what the ticked plugins owe.")
+                                      else "Automatic: only what the ticked plugins need.")
 
     def _step(self, index: int, on: bool) -> None:
         """Tick or untick one step, which makes the choice manual."""
@@ -605,8 +604,6 @@ def _open_dialog(ctx, name: str) -> None:
         ctx.screens["advanced"].show()
     elif name == "navmesh":
         ctx.screens["navmesh"].show(ctx.screens["choose"].first_ticked())
-    elif name == "mode":
-        ctx.screens["choose"].open_mode_dialog()
     else:
         ctx.ui.dialog = name
 

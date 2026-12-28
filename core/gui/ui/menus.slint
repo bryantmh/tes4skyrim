@@ -1,9 +1,9 @@
 // Step 1: how the converted games' shared menus look, over a live preview, and how the games start out.
 
-import { ComboBox } from "std-widgets.slint";
+import { ComboBox, ScrollView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
-import { Ui } from "state.slint";
-import { Btn, Box, Divider, Heading, Muted, Seg } from "widgets.slint";
+import { Ui, ChoiceRow } from "state.slint";
+import { Btn, Box, Divider, Heading, Muted, SectionLabel, Seg } from "widgets.slint";
 
 component Pick inherits VerticalLayout {
     in property <string> label;
@@ -22,7 +22,6 @@ component Pick inherits VerticalLayout {
 
 component Choice {
     in property <string> title;
-    in property <string> detail;
     in property <[string]> options;
     in property <int> current;
     in property <string> action;
@@ -34,12 +33,7 @@ component Choice {
         padding-left: 16px;
         padding-right: 16px;
         spacing: 12px;
-        VerticalLayout {
-            alignment: center;
-            spacing: 2px;
-            Text { text: title; color: Theme.fg; font-weight: 600; }
-            Text { text: detail; color: Theme.muted; font-size: 12.5px; wrap: word-wrap; }
-        }
+        Text { text: title; color: Theme.fg; font-weight: 600; vertical-alignment: center; wrap: word-wrap; }
         if action != "": Btn { text: action; clicked => { root.acted(); } }
         Seg { width: 380px; options: options; current: current; selected(i) => { root.selected(i); } }
     }
@@ -75,50 +69,58 @@ component Preview {
     }
 }
 
-export component MenusView {
-    VerticalLayout {
-        padding: 32px;
-        padding-top: 24px;
-        padding-bottom: 20px;
-        spacing: 12px;
-        HorizontalLayout {
-            vertical-stretch: 0;
-            spacing: 16px;
-            VerticalLayout {
-                Heading { text: "Settings"; }
-                Muted { text: "What the converted games start with. All but the birthsigns and gauntlets can be changed in game, under Mod Configuration."; }
-            }
-            VerticalLayout {
-                horizontal-stretch: 0;
-                alignment: start;
-                Btn { text: "Continue"; kind: "primary"; clicked => { Ui.go("choose"); } }
-            }
-        }
-        HorizontalLayout {
-            vertical-stretch: 0;
-            spacing: 12px;
-            Pick { label: "Look"; options: Ui.look-options; current: Ui.look; picked(i) => { Ui.set-menu("look", i); } }
-            Pick { label: "Icons"; options: Ui.icon-options; current: Ui.icons; picked(i) => { Ui.set-menu("icons", i); } }
-            Pick { label: "Screen"; options: Ui.preview-screens; current: Ui.preview-screen; picked(i) => { Ui.preview-pick(i); } }
-        }
-        Preview { }
-        if Ui.preview-note != "": Muted { text: Ui.preview-note; vertical-stretch: 0; }
-        Box {
-            vertical-stretch: 0;
-            VerticalLayout {
-                for row[i] in Ui.choice-rows: VerticalLayout {
-                    if i > 0: Divider { }
-                    Choice {
-                        title: row.title;
-                        detail: row.detail;
-                        options: row.options;
-                        current: row.current;
-                        action: row.action;
-                        acted => { Ui.compare-signs(); }
-                        selected(n) => { Ui.set-menu(row.key, n); }
-                    }
+component ChoiceRows {
+    in property <[ChoiceRow]> rows;
+    vertical-stretch: 0;
+    Box {
+        VerticalLayout {
+            for row[i] in root.rows: VerticalLayout {
+                if i > 0: Divider { }
+                Choice {
+                    title: row.title;
+                    options: row.options;
+                    current: row.current;
+                    action: row.action;
+                    acted => { Ui.compare-signs(); }
+                    selected(n) => { Ui.set-menu(row.key, n); }
                 }
             }
+        }
+    }
+}
+
+export component MenusView {
+    ScrollView {
+        content-width: self.visible-width;
+        content-height: max(self.visible-height, page.min-height);
+        page := VerticalLayout {
+            padding: 32px;
+            padding-top: 24px;
+            padding-bottom: 20px;
+            spacing: 12px;
+            HorizontalLayout {
+                vertical-stretch: 0;
+                spacing: 16px;
+                Heading { text: "Settings"; }
+                VerticalLayout {
+                    horizontal-stretch: 0;
+                    alignment: start;
+                    Btn { text: "Continue"; kind: "primary"; clicked => { Ui.go("choose"); } }
+                }
+            }
+            SectionLabel { text: "CAN BE CHANGED IN GAME (MCM)"; vertical-stretch: 0; }
+            HorizontalLayout {
+                vertical-stretch: 0;
+                spacing: 12px;
+                Pick { label: "Look"; options: Ui.look-options; current: Ui.look; picked(i) => { Ui.set-menu("look", i); } }
+                Pick { label: "Icons"; options: Ui.icon-options; current: Ui.icons; picked(i) => { Ui.set-menu("icons", i); } }
+                Pick { label: "Screen"; options: Ui.preview-screens; current: Ui.preview-screen; picked(i) => { Ui.preview-pick(i); } }
+            }
+            Preview { }
+            if Ui.preview-note != "": Muted { text: Ui.preview-note; vertical-stretch: 0; }
+            ChoiceRows { rows: Ui.choice-rows; }
+            SectionLabel { text: "CANNOT BE CHANGED IN GAME"; vertical-stretch: 0; }
+            ChoiceRows { rows: Ui.fixed-rows; }
         }
     }
 }

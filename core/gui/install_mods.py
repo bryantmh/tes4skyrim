@@ -43,7 +43,7 @@ ROLES = {"TESRuntime": "SKSE runtime", "CreatureRuntime": "Creature runtime", "H
          "TESGameSelect": "Start mod", "EnderalGameSelect": "Enderal start mod",
          "AutoConvertLOD": "Distant LOD", "Oblivion UI": "Oblivion UI",
          SKYRIM.body_patch: "Body patch", ENDERAL.body_patch: "Enderal body patch",
-         HYBRID_MOD: "Morroblivion assets", REDGUARD_OVERHAUL: "Redguard models",
+         HYBRID_MOD: "Morroblivion assets", REDGUARD_OVERHAUL: "Redguard Remastered",
          **dict.fromkeys(REMASTERED_ITEMS.values(), "Item models")}
 #: A mod made for one converted game -> that game's plugin.
 COMPANION_OF = {**{mod: plugin for plugin, mod in REMASTERED_ITEMS.items()},

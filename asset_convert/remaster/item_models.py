@@ -383,7 +383,7 @@ def convert_items(plugin: str, config: dict, export_dir, out_root) -> bool:
     """
     folder = install.mod_folder(plugin, out_root)
     install.remove_items(folder)
-    if not install.wants_remaster(config):
+    if not install.wants_remaster(config, plugin):
         print(f'[{plugin}] Original item models: {folder.name} removed')
         return True
     root = install.find_install(config)
@@ -391,7 +391,7 @@ def convert_items(plugin: str, config: dict, export_dir, out_root) -> bool:
         print(f'[{plugin}] ERROR: Oblivion Remastered was not found. Choose its install folder where you chose its items.')
         return False
     source = plugin_out_root(out_root, plugin, export_dir) / 'meshes' / namespace_for(record_dir(export_dir, plugin))
-    groups = install.chosen_groups(config)
+    groups = install.chosen_groups(config, plugin)
     models = {m: users for m, users in in_groups(item_models(root / install.DATA / 'Oblivion.esm'), groups).items()
               if output_files.exists(source / m)}
     if not models:

@@ -3,37 +3,36 @@
 Its names match `core.gui.morrowind`'s, so the Choose screen asks either question the same way.
 See: docs/commentary/core_gui.md#redguard-models
 """
+import contextlib
+
 from core.redguard_options import MODELS_KEY, MODELS_OVERHAUL, MODELS_VANILLA, REDGUARD_NAME
-from tes4_export.redguard_pack import MOD_NAME, PACK_PINS, is_current, may_download, owed_bytes, pack_path
+from tes4_export.redguard_pack import MOD_NAME, PACK_PINS, fetch_packs, is_current, may_download, owed_bytes, pack_path
 from tes4_export.redguard_oblivion import CREATURES_KEY, OBLIVION, oblivion_ready, redguard_masters
 from core.gui.config import EXPORT_DIR
+from core.gui.tasks import LineSink
 from core.plugin_masters import masters_from_export_header
 from output_layout import record_dir
 from version import forget_step
 
 #: The choices in the order offered: (key, name, what it converts).
 MODES = (
-    (MODELS_VANILLA, "Vanilla", "Redguard's own models and textures, exactly as the game has them."),
-    (MODELS_OVERHAUL, "Visual overhaul",
-     "Redguard's models remodeled in Skyrim-level detail. Any without a remodel yet stay Redguard's own. "
-     "Adds one more mod to install."),
+    (MODELS_VANILLA, "Vanilla", "Redguard's authored models."),
+    (MODELS_OVERHAUL, "Redguard Remastered", "Complete high-fidelity mesh and texture replacement"),
 )
-#: The words of the two places that ask.
+#: The first-time question, the second one's name, then the menu's name and the notes at the bottom of the two menus.
 ASK_TITLE = "Which models should Redguard use?"
-ASK_BLURB = "Quests, places and collision are the same either way."
-ASK_NOTE = "Changeable later; Redguard's meshes then convert again."
-DIALOG_TITLE = "Redguard models"
-DIALOG_BLURB = "Changing this converts Redguard's meshes again."
+CREATURES_TITLE = "Creatures"
+MENU = "Models"
+MENU_NOTE = "A change converts Redguard's meshes again."
+CREATURE_NOTE = "A change exports and imports Redguard again."
 #: The step that puts the models in the output, owed again when the choice changes.
 MODELS_STEP = "meshes"
 #: The steps that make Redguard's creatures, owed again when whose they are changes.
 CREATURE_STEPS = ("export", "import_", "sounds", "scripts")
 #: The creature choices in the order offered: (whether Oblivion's, name, what they are).
 CREATURES = (
-    (True, "Oblivion's",
-     "Goblins, zombies, the ogre and Clavicus Vile's guardians are Oblivion's own, with their variants, loot and "
-     "spells. Oblivion.esm becomes a master of Redguard.esm."),
-    (False, "Skyrim's", "Skyrim's Falmer, draugr, giants and Dremora stand in for them."),
+    (True, "Oblivion's", "Goblins, zombies and ogres as Redguard authored"),
+    (False, "Skyrim's", "Skyrim's falmer, draugr, and giants stand in."),
 )
 
 
@@ -53,20 +52,27 @@ def mode_index(key) -> int:
     return next((i for i, m in enumerate(MODES) if m[0] == key), 0)
 
 
-def mode_name(key) -> str:
-    """A choice's display name."""
-    return MODES[mode_index(key)][1]
+def first_step(index: int) -> str:
+    """What the first-time question's button does before it selects the choice at `index`: "Download", or ""."""
+    return "Download" if MODES[index][0] == MODELS_OVERHAUL and owed_bytes() and may_download() else ""
 
 
-def mode_options() -> list:
+def fetch(log) -> None:
+    """Download the overhaul's packs, their progress going to `log`."""
+    with contextlib.redirect_stdout(LineSink(log)):
+        if not fetch_packs():
+            raise RuntimeError("Redguard Remastered could not be downloaded.")
+
+
+def mode_options(_cfg: dict, asking: bool = False) -> list:
     """Each choice as a ModeOpt row; the overhaul says what it downloads, and needs downloads or the file."""
     owed, paths = owed_bytes(), [pack_path(pin) for pin in PACK_PINS]
     ready = not owed
-    overhaul = ("Already downloaded" if ready else f"Downloads {owed / 1e6:.0f} MB when Redguard converts"
-                if may_download() else
+    overhaul = ("" if ready else f"{owed / 1e9:.1f} GB download" if may_download() else
                 f"Downloads are off; put {', '.join(path.name for path in paths)} in {paths[0].parent}")
-    return [{"key": k, "name": n, "lines": lines, "need": overhaul if k == MODELS_OVERHAUL else "Needs nothing else",
-             "ok": k != MODELS_OVERHAUL or ready or may_download(), "tag": "", "action": ""} for k, n, lines in MODES]
+    return [{"key": k, "name": n, "lines": lines, "need": overhaul if k == MODELS_OVERHAUL else "",
+             "ok": k != MODELS_OVERHAUL or ready or may_download(),
+             "tag": "Recommended" if k == MODELS_OVERHAUL else "", "action": ""} for k, n, lines in MODES]
 
 
 def owe_new_pack(session) -> int:
@@ -86,8 +92,8 @@ def save_mode(session, index: int) -> int:
 def creature_options(cfg: dict) -> list:
     """Each creature choice as a ModeOpt row; Oblivion's is usable once Oblivion is converted."""
     ready = oblivion_ready(cfg, EXPORT_DIR)
-    need = f"Uses your converted {OBLIVION}" if ready else f"Needs {OBLIVION} converted first"
-    return [{"key": "", "name": name, "lines": lines, "need": need if ours else "Needs nothing else",
+    need = f"{OBLIVION} becomes a master of {REDGUARD_NAME}." if ready else f"Needs {OBLIVION} converted first"
+    return [{"key": "", "name": name, "lines": lines, "need": need if ours else "",
              "ok": ready or not ours, "tag": "Recommended" if ours else "", "action": ""} for ours, name, lines in CREATURES]
 
 

@@ -180,7 +180,7 @@ def _add_run_args(parser) -> None:
                         help="Answer yes to the --morrowind-source confirmation.")
     parser.add_argument("--redguard-models",
                         choices=(MODELS_VANILLA, MODELS_OVERHAUL),
-                        help="Redguard's own models or the visual overhaul's (downloaded), for this run only, "
+                        help="Redguard's own models or Redguard Remastered's (downloaded), for this run only, "
                              "instead of the choice made in the window.")
     parser.add_argument("--split-gauntlets", action=argparse.BooleanOptionalAction, default=None,
                         help="Export step: make each of Oblivion's and Nehrim's two-handed gauntlets a left and a right "

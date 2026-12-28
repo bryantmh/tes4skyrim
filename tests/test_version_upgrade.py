@@ -269,7 +269,7 @@ def test_step_keys_match_the_gui_step_table():
     """
     import gui
     gui_keys   = [k for k, *_ in gui.STEPS] + [k for k, *_ in gui.GLOBAL_ACTIONS]
-    gui_labels = [s[2] for s in gui.STEPS] + [g[1] for g in gui.GLOBAL_ACTIONS]
+    gui_labels = [s[3] for s in gui.STEPS] + [g[1] for g in gui.GLOBAL_ACTIONS]
     assert gui_keys   == [k for k, _ in v.STEP_KEYS]
     assert gui_labels == [lbl for _k, lbl in v.STEP_KEYS]
 

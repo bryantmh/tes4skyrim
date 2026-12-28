@@ -1,13 +1,14 @@
 """Drive the TESRACT window like a user: click every screen, dialog and control by its label, and record each step.
 
-usage: python -m tools.validate.gui_walk [--exe PATH] [--out DIR] [--list] [--only NAME ...] [--runs]
+usage: python -m tools.validate.gui_walk [--exe PATH] [--out DIR] [--list] [--only NAME ...] [--runs] [--unanswered]
 
 Runs on a hidden desktop of its own (the user never sees a window), where it starts `python gui.py` (or the
 built TESRACT.exe), finds labels through UI Automation and clicks them with window messages, captures the
 window after every step to `<out>/<nn>_<step>.png`, and fails a step whose expected labels do not appear,
 that shows an error, or after which the app has exited. The report is printed here when the walk ends, and
 the app is closed. `--list` prints every label of every screen instead. `--runs` also starts real
-conversions from the window (they write output). The settings file is restored afterwards.
+conversions from the window (they write output). `--unanswered` starts with no game's questions answered, as a new
+user. The settings file is restored afterwards, and the conversion records are a copy (not with `--exe` or `--runs`).
 See: docs/commentary/core_gui.md#ui-walk
 """
 
@@ -31,6 +32,10 @@ from core.gui import install_mods as mods
 from core.gui.install import is_settings
 from core.gui.destinations import SKYRIM, installs_into
 from core.gui.play_in import PLAY_KEY
+from core.gui.morrowind import MODE_ASKED_KEY
+from core.redguard_options import MODELS_KEY
+from asset_convert.remaster.install import ITEMS_KEY
+from version import STATE_FILE
 from output_layout import DATA_ROOT, configured_output
 from tools.live import hidden_launch
 
@@ -58,6 +63,7 @@ DROPDOWN_BELOW = 30
 PICKER_NAME_ID, PICKER_OK_ID = 0x47C, 1
 WM_MOUSEMOVE, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEWHEEL = 0x200, 0x201, 0x202, 0x20A
 WM_CLOSE, WM_DROPFILES = 0x10, 0x233
+WM_KEYDOWN, WM_KEYUP, VK_ESCAPE = 0x100, 0x101, 0x1B
 USER, GDI, K32 = ctypes.windll.user32, ctypes.windll.gdi32, ctypes.windll.kernel32
 
 
@@ -525,6 +531,11 @@ FAKES = REPO / "temp" / "gui_walk_fakes"
 #: The user's settings, and where they wait while a walk runs on its own.
 CONFIG = DATA_ROOT / "conversion_config.json"
 SAVED = CONFIG.with_name("conversion_config.walk_saved.json")
+#: The app from source, reading and writing the copy of the conversion records named by its first argument.
+APP = ("import runpy, sys, version; from pathlib import Path; version.STATE_FILE = Path(sys.argv.pop(1)); "
+       "sys.argv[0] = 'gui.py'; runpy.run_path('gui.py', run_name='__main__')")
+#: The settings holding a game's first-time answers.
+ANSWERS = (ITEMS_KEY, MODE_ASKED_KEY, MODELS_KEY)
 #: The folder standing in for Vortex's staging.
 INSTALL_TARGET = FAKES / "vortex_staging"
 #: A portable MO2 instance of our own (its ModOrganizer.exe is an empty file that is never started).
@@ -708,28 +719,36 @@ def installed_files_are_hardlinks(win) -> bool:
     return good
 
 
-def answer_models(win) -> bool:
-    """Answer Redguard's models question with Vanilla, which owes no step again, when it is asked."""
-    if win.find("Which models should Redguard use?") is None:
-        return True
-    return win.click("Use Vanilla")
+def answer_vanilla(question: str):
+    """An action answering a game's first-time `question` with its own models, when it is asked."""
+    def _do(win):
+        """Outline the game's own, then select."""
+        if win.find(question) is None:
+            return True
+        return win.click("Original items" if "item" in question else "Vanilla") and win.click("Select")
+    return _do
 
 
 def play_in_both(win) -> bool:
-    """Answer Both, or Skyrim where Enderal is not installed and Both cannot be picked."""
-    both = win.find("Locate Enderal") is None
-    return win.click("Both" if both else "Skyrim") and win.click("Play in both" if both else "Play in Skyrim")
+    """Pick Both in the open menu; nothing to do without Enderal, where there is no menu."""
+    return win.find("Both") is None or win.click("Both")
+
+
+def escape(win) -> None:
+    """Press Escape in the window."""
+    win.post(WM_KEYDOWN, VK_ESCAPE, 0, 0)
+    win.post(WM_KEYUP, VK_ESCAPE, 0, 0)
 
 
 #: (name, action, labels expected afterwards; `!label` must be gone) for every screen, control and dialog.
 STEPS = [
     ("start", lambda win: None, ("Settings", "Choose", "Convert", "Shared mods", "Install & play")),
-    ("dependencies open", tap("Dependencies"), ("Checked at every start.", "SKYRIM", "CONVERTING", "OUTPUT AND MOD MANAGER")),
+    ("dependencies open", tap("Dependencies"), ("SKYRIM", "CONVERTING", "OUTPUT AND MOD MANAGER")),
     ("dependencies check again", tap("Check again"), ("Skyrim Special Edition", "Bundled tools")),
     ("dependencies versions", tap("Supported versions"), ("Supported Skyrim versions",)),
     ("dependencies versions close", tap("Done"), ("!Supported Skyrim versions",)),
     ("dependencies skyrim folder picker", picker("Change", "Browse For Folder"), ("SKYRIM",)),
-    ("settings open", tap("Settings"), ("Pick a class and birthsign", "Birthsigns", "!Drawing the menus")),
+    ("settings open", tap("Settings"), ("CAN BE CHANGED IN GAME (MCM)", "Class and birthsign", "CANNOT BE CHANGED IN GAME", "Birthsigns from", "!Drawing the menus")),
     ("settings look oblivion", dropdown("Look", "Oblivion"), ("!Drawing the menus",)),
     ("settings screen sheet", dropdown("Screen", "Character sheet"), ("!Drawing the menus",)),
     ("settings hover attribute", point("Screen", -838, 201), ()),
@@ -743,10 +762,10 @@ STEPS = [
     ("settings compare", tap("Compare"), ("The Lady", "The Atronach")),
     ("settings compare close", tap("Close"), ("!The Atronach",)),
     ("settings signs oblivion", tap("Oblivion"), ("!Drawing the menus",)),
-    ("settings class question no", tap("No"), ("Pick a class and birthsign",)),
-    ("settings class question yes", tap("Yes"), ("Pick a class and birthsign",)),
-    ("settings degradation skyrim", tap("Skyrim too"), ("Equipment degradation",)),
-    ("settings skill cap no", tap("No", 1), ("Skill cap",)),
+    ("settings class question no", tap("No"), ("Class and birthsign",)),
+    ("settings class question yes", tap("Yes"), ("Class and birthsign",)),
+    ("settings degradation skyrim", tap("Skyrim too"), ("Weapon and armor degradation and repair",)),
+    ("settings skill cap no", tap("No", 1), ("Skills can't improve past their governing attributes",)),
     ("settings quest markers yes", tap("Yes", 2), ("Quest markers in Morrowind and Redguard",)),
     ("settings gauntlets split", tap("Left and right"), ("Gauntlets in Oblivion and Nehrim",)),
     ("settings gauntlets pairs", tap("Pairs"), ("Gauntlets in Oblivion and Nehrim",)),
@@ -754,25 +773,25 @@ STEPS = [
     ("settings skyrim gauntlets pairs", tap("Pairs", 1), ("Gauntlets in Skyrim and Enderal",)),
     ("settings continue", tap("Continue"), ("Remove from list",)),
     ("choose open", tap("Choose"), ("Remove from list",)),
-    ("choose card oblivion", tap("Oblivion"), ("Steps and options", "PLUGIN", "FROM", "STATUS")),
-    ("choose item models", tap("Change"), ("Item models", "Remastered items", "Save")),
+    ("choose card oblivion", tap("Oblivion"), ("Remove from list",)),
+    ("choose oblivion items", answer_vanilla("Which item models should Oblivion use?"), ("Steps and options", "PLUGIN", "FROM", "STATUS")),
+    ("choose item models", tap("Item models"), ("Original items", "Remastered items", "A change takes about six minutes.")),
     ("choose item models folder", picker("Change folder", "Browse For Folder"), ("Remastered items",)),
-    ("choose item models cancel", tap("Cancel"), ("!Change folder",)),
+    ("choose item models click beside", tap("Choose", 1), ("!Change folder",)),
     ("choose card new vegas", tap("Fallout New Vegas"), ("Steps and options",)),
-    ("choose card nehrim", tap("Nehrim At Fate's Edge"), ("Where will you play it?", "Recommended", "!Steps and options")),
-    ("choose nehrim in skyrim", taps("Skyrim", "Play in Skyrim"), ("Plays in Skyrim", "Steps and options")),
-    ("choose nehrim asks again", tap("Change", 1), ("Where will you play it?",)),
-    ("choose nehrim in both", play_in_both, ("Steps and options", "!Where will you play it?")),
-    ("choose arrow right", tap("›"), ("Arktwend",)),
-    ("choose card fallout 3", tap("Fallout 3 goty"), ("Fallout3.esm",)),
+    ("choose card nehrim", tap("Nehrim"), ("Where will you play it?", "Recommended", "!Steps and options")),
+    ("choose nehrim in skyrim", taps("Skyrim", "Select"), ("Play in", "Steps and options", "!Where will you play it?")),
+    ("choose nehrim play menu", tap("Play in"), ("With Enderal's leveling system.", "You can change this at any time.")),
+    ("choose nehrim in both", play_in_both, ("Play in", "!You can change this at any time.")),
+    ("choose card fallout 3", tap("Fallout 3"), ("Fallout3.esm",)),
     ("choose card arktwend", tap("Arktwend"), ("Arktwend_English.esm",)),
-    ("choose arrow right to the end", taps("›", "›"), ("Add a game",)),
     ("choose card redguard", tap("Redguard"), ("Redguard",)),
-    ("choose redguard models", answer_models, ("Redguard.esm", "Change")),
-    ("choose redguard dialog", tap("Change"), ("Redguard models", "Save", "Creatures", "Recommended", "!Thrown weapons")),
-    ("choose redguard cancel", tap("Cancel"), ("!Redguard models",)),
+    ("choose redguard models", answer_vanilla("Which models should Redguard use?"), ("Redguard.esm", "Models", "Creatures", "!Thrown weapons")),
+    ("choose redguard models menu", tap("Models"), ("Redguard Remastered", "Recommended", "A change converts Redguard's meshes again.")),
+    ("choose redguard escape", escape, ("!A change converts Redguard's meshes again.",)),
+    ("choose redguard creatures menu", tap("Creatures"), ("Recommended", "A change exports and imports Redguard again.")),
+    ("choose redguard click beside", tap("Choose", 1), ("!A change exports and imports Redguard again.",)),
     ("choose add game picker", picker("Add a game", "Browse For Folder"), ("PLUGIN",)),
-    ("choose arrow left", taps("‹", "‹", "‹", "‹"), ("Oblivion",)),
     ("choose card morrowind", tap("Morrowind"), ("Steps and options",)),
     ("choose filter converted", tap("Converted ·", exact=False), ("Converted",)),
     ("choose filter out of date", tap("Out of date ·", exact=False), ()),
@@ -784,45 +803,46 @@ STEPS = [
     ("choose search cleared", search(""), ("AreaEffectArrows.esp",)),
     ("choose row name unticks", toggle_counted("Bloodmoon.esm"), ()),
     ("choose row name ticks", toggle_counted("Bloodmoon.esm"), ()),
-    ("choose mode dialog", tap("Change"), ("Morrowind conversion", "Save")),
-    ("choose mode cancel", tap("Cancel"), ("!Morrowind mode",)),
+    ("choose mode menu", tap("Conversion"), ("Vanilla", "Morroblivion", "A change converts every Morrowind plugin again.")),
+    ("choose mode menu closed", tap("Choose", 1), ("!A change converts every Morrowind plugin again.",)),
+    ("choose thrown weapons menu", tap("Thrown weapons"), ("Morrowind's authored animations.",)),
+    ("choose thrown weapons menu closed", tap("Choose", 1), ("!Morrowind's authored animations.",)),
     ("choose remove game asks", tap("Remove from list"), ("Remove Morrowind", "Keep")),
     ("choose remove game kept", tap("Keep"), ("!Remove Morrowind", "Data Files")),
     ("choose clear asks", tap("Clear"), ("Keep",)),
     ("choose clear kept", tap("Keep"), ("!Keep",)),
-    ("choose steps dialog", tap("Steps and options"), ("Automatic unless changed here.", "1. Export", ". Sounds", "!Pack BSAs", "!Pack Mod Zip")),
+    ("choose steps dialog", tap("Steps and options"), ("TESRACT", "1. Read the game's files", ". Voices and sounds", "!Pack BSAs", "!Pack Mod Zip")),
     ("choose steps tab meshes", tap("Meshes"), ("Parallax", "Two-sided collision")),
-    ("choose steps tab navmesh", tap("Navmesh"), ("Shared cache",)),
-    ("choose steps tab performance", tap("Performance"), ("Workers", "Run logs kept")),
-    ("choose steps tab steps", tap("Steps"), ("1. Export",)),
-    ("choose steps done", tap("Done"), ("!Automatic unless changed here.",)),
+    ("choose steps tab tesract", tap("TESRACT"), ("Download finished navmeshes", "Number of CPU Processes", "Run logs to keep")),
+    ("choose steps tab steps", tap("Steps"), ("1. Read the game's files",)),
+    ("choose steps done", tap("Done"), ("!1. Read the game's files",)),
     ("choose manage mods", tap("Manage added mods"), ("Added mods", "Tamriel Data (HD)")),
     ("choose manage mods cancel", tap("Cancel"), ("!Added mods",)),
     ("choose add archive picker", picker("Add mod archive", "Add a mod archive"), ("PLUGIN",)),
     ("choose add folder picker", picker("Add mod folder", "Browse For Folder"), ("PLUGIN",)),
     ("convert open", tap("Convert"), ("Log", "Full log")),
     ("convert clear log", tap("Clear"), ()),
-    ("convert back to choose", taps("Convert", "Choose#1"), ("PLUGIN",)),
-    ("load order open", tap_read("Shared mods", "Distant LOD"), ("Built once and used by every converted game.", "Distant LOD")),
+    ("convert back to choose", taps("Convert", "Choose a game"), ("Remove from list",)),
+    ("load order open", tap_read("Shared mods", "Distant LOD"), ("USED BY EVERY CONVERTED GAME", "Distant LOD")),
     ("load order body plugins", tap("Plugins"), ("Body slot patch", "Skyrim.esm")),
-    ("load order body cancel", tap("Cancel"), ("!Your active Skyrim plugins are ticked.",)),
+    ("load order body cancel", tap("Cancel"), ("!Body slot patch",)),
     ("load order lod worlds", lambda win: None, ("Worldspaces to build", "WrldMorrowind")),
     ("load order lod world off", toggle("WrldMorrowind", by_text=True), ()),
     ("load order lod world on", toggle("WrldMorrowind"), ()),
     ("load order lod worlds none", tap("None"), ()),
     ("load order lod worlds all", tap("All"), ()),
-    ("load order lod dialog", tap("Order & detail"), ("Lower in the list wins", "Worldspaces without distant land")),
+    ("load order lod dialog", tap("Order & detail"), ("The lower one wins", "Offer worldspaces the games originally left out")),
     ("load order lod move down", tap("↓"), ()),
     ("load order lod move up", tap("↑", 1), ()),
     ("load order lod plugin off", toggle("Morrowind.esm", by_text=True), ()),
     ("load order lod plugin on", toggle("Morrowind.esm", by_text=True), ()),
-    ("load order lod force on", toggle("Worldspaces without distant land"), ()),
-    ("load order lod force off", toggle("Worldspaces without distant land"), ()),
+    ("load order lod force on", toggle("Offer worldspaces the games originally left out"), ()),
+    ("load order lod force off", toggle("Offer worldspaces the games originally left out"), ()),
     ("load order lod plugins none", tap("None", 1), ()),
     ("load order lod plugins all", tap("All", 1), ()),
-    ("load order lod reset", tap("Reset"), ("Lower in the list wins",)),
-    ("load order lod done", tap("Done"), ("!Lower in the list wins",)),
-    ("load order lod off shows the extras", toggle("Include Distant LOD"), ("!Worldspaces to build", "Oblivion UI")),
+    ("load order lod reset", tap("Reset"), ("The lower one wins",)),
+    ("load order lod done", tap("Done"), ("!The lower one wins",)),
+    ("load order lod off shows the extras", toggle("Include Distant LOD"), ("!Worldspaces to build", "Oblivion's message boxes and cursor")),
     ("load order lod back on", toggle("Include Distant LOD"), ("Worldspaces to build",)),
     ("load order include runtime off", toggle("Include SKSE runtime"), ()),
     ("load order include runtime on", toggle("Include SKSE runtime"), ()),
@@ -858,33 +878,32 @@ STEPS = [
     ("install mo2 back after row uninstall", tap("Install & play"), ("Install with",)),
     ("install mo2 row uninstall removed one", one_uninstalled(FAKE_MO2 / "mods"), ()),
     ("install mo2 profile lists the rest", mo2_lists_only_the_rest, ()),
-    ("install navmesh editor", tap("Open"), ("Navmesh editor", "Stops when TESRACT closes.")),
+    ("install navmesh editor", tap("Open editor"), ("Navmesh editor", "Open in browser")),
     ("install navmesh server stop", tap("Stop"), ()),
     ("install navmesh server start", tap("Start"), ()),
-    ("install navmesh close", tap("Close"), ("!Stops when TESRACT closes.",)),
-    ("footer advanced", tap("Advanced"), ("Automatic unless changed here.",)),
-    ("footer advanced step off", toggle("1. Export", by_text=True), ()),
+    ("install navmesh close", tap("Close"), ("!Open in browser",)),
+    ("footer advanced", tap("Advanced"), ("TESRACT", "1. Read the game's files")),
+    ("footer advanced step off", toggle("1. Read the game's files", by_text=True), ()),
     ("footer advanced steps all", tap("All"), ()),
     ("footer advanced steps automatic", tap("Back to automatic"), ("Automatic: only what",)),
     ("footer advanced meshes", tap("Meshes"), ("Parallax",)),
     ("footer advanced parallax on", tap("On"), ()),
-    ("footer advanced textures only on", toggle("Textures only"), ()),
-    ("footer advanced textures only off", toggle("Textures only"), ()),
+    ("footer advanced textures only on", toggle("Textures only, for PGPatcher"), ()),
+    ("footer advanced textures only off", toggle("Textures only, for PGPatcher"), ()),
     ("footer advanced parallax off", tap("Off"), ()),
     ("footer advanced two-sided on", tap("Always on"), ()),
     ("footer advanced two-sided automatic", tap("Automatic"), ()),
-    ("footer advanced navmesh", tap("Navmesh"), ("Shared cache",)),
-    ("footer advanced shared cache on", toggle("Shared cache"), ()),
-    ("footer advanced shared cache off", toggle("Shared cache"), ()),
     ("footer advanced masters", tap("Masters"), ("Mark as master", "Back to automatic")),
-    ("footer advanced performance", tap("Performance"), ("Workers",)),
-    ("footer advanced done", tap("Done"), ("!Automatic unless changed here.",)),
+    ("footer advanced tesract", tap("TESRACT"), ("Download finished navmeshes", "Number of CPU Processes", "!Back to automatic")),
+    ("footer advanced finished navmeshes on", toggle("Download finished navmeshes"), ()),
+    ("footer advanced finished navmeshes off", toggle("Download finished navmeshes"), ()),
+    ("footer advanced done", tap("Done"), ("!Number of CPU Processes",)),
     ("footer about", tap("About"), ("Released under the MIT License",)),
     ("footer about check updates", tap("Check for updates"), ()),
     ("footer about close", tap("Close"), ("!Released under the MIT License",)),
-    ("footer theme dark", tap("Theme"), ("dark",)),
-    ("footer theme light", tap("Theme"), ("light",)),
-    ("footer theme system", tap("Theme"), ("system",)),
+    ("footer theme dark", tap("Theme"), ()),
+    ("footer theme light", tap("Theme"), ()),
+    ("footer theme system", tap("Theme"), ()),
     ("footer update available", lambda win: win.click("Update available") or win.find("Update available") is None, ()),
 ]
 def tick_only(plugin: str):
@@ -952,9 +971,9 @@ RUN_FAILURES = ("[FAIL]", "WinError", "Traceback", "EXIT: ERRORS", "FAILED for")
 RUN_STEPS = [
     ("run choose morrowind", taps("Choose", "Morrowind"), ("Steps and options",)),
     ("run tick only tribunal", tick_only("Tribunal.esm"), ()),
-    ("run steps creatures and sounds", taps("Steps and options", "Steps", "None"), ("Automatic unless changed here.",)),
-    ("run step creatures", toggle("5. Creatures"), ()),
-    ("run step sounds", toggle("7. Sounds"), ()),
+    ("run steps creatures and sounds", taps("Steps and options", "Steps", "None"), ("1. Read the game's files",)),
+    ("run step creatures", toggle("4. Creatures"), ()),
+    ("run step sounds", toggle("6. Voices and sounds"), ()),
     ("run steps chosen", tap("Done"), ("Update 1",)),
     ("run convert running", run_started("Update 1"), ("Running · ", "Queued", "Copy")),
     ("run convert to the end", run_to_the_end(), ("Finished in",)),
@@ -996,23 +1015,37 @@ def start_guard(pid: int) -> int:
     return 0
 
 
-def lend_settings() -> None:
-    """Point the settings at the fakes; the real ones wait in SAVED, watched by a `guard` that outlives a killed walk.
+def lend_settings(unanswered: bool) -> None:
+    """Point the settings at the fakes, with Distant LOD on and, when `unanswered`, no first-time answers; the real ones
+    wait in SAVED, watched by a `guard` that outlives a killed walk.
 
     See: docs/commentary/core_gui.md#walk-settings
     """
     put_back()
-    settings = {**json.loads(CONFIG.read_bytes()), **make_fakes()}
+    settings = {**json.loads(CONFIG.read_bytes()), "include.lod": True, **make_fakes()}
+    settings = {k: v for k, v in settings.items() if not (unanswered and k in ANSWERS)}
     shutil.copy2(CONFIG, SAVED)
     subprocess.run(_self("--start-guard"), cwd=REPO, check=True)
     CONFIG.write_text(json.dumps(settings, indent=2), encoding="utf-8")
 
 
+def app_command(args) -> list:
+    """What starts the app: the exe, or gui.py on a copy of the conversion records (on the real ones for `--runs`)."""
+    if args.exe:
+        return [args.exe]
+    if args.runs:
+        return [sys.executable, "gui.py"]
+    records = FAKES / STATE_FILE.name
+    if STATE_FILE.is_file():
+        shutil.copy2(STATE_FILE, records)
+    return [sys.executable, "-c", APP, str(records)]
+
+
 def walk_here(args) -> int:
     """On this desktop: start the app, walk it (or list its labels), close it, put the settings back."""
-    lend_settings()
+    lend_settings(args.unanswered)
     os.environ["APPDATA"] = str(FAKE_APPDATA)
-    win = Window([args.exe] if args.exe else [sys.executable, "gui.py"], Path(args.out) / "app_output.txt")
+    win = Window(app_command(args), Path(args.out) / "app_output.txt")
     print(f"window after {win.shown_after:.2f}s", flush=True)
     try:
         if args.list:
@@ -1098,6 +1131,7 @@ def main() -> int:
                          "then list and picture the screen as clicked.png")
     ap.add_argument("--only", nargs="+", default=[], help="run only the steps whose names contain these")
     ap.add_argument("--runs", action="store_true", help="also start real conversions from the window")
+    ap.add_argument("--unanswered", action="store_true", help="start with no game's first-time questions answered")
     ap.add_argument("--here", action="store_true", help="walk on this desktop (what the hidden run does)")
     ap.add_argument("--guard", type=int, help="wait for this walk (a pid) to end, then put the user's settings back")
     ap.add_argument("--start-guard", type=int, help="start --guard for this walk in a process tree of its own")

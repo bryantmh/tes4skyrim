@@ -14,7 +14,7 @@ from source_paths import steam_installs
 #: conversion_config.json key for the choice, and its values; absent reads as the original models.
 ITEMS_KEY = 'itemModels'
 ITEMS_ORIGINAL, ITEMS_REMASTER = 'original', 'remaster'
-#: conversion_config.json key for the groups of items redrawn, a list of GROUPS' keys; absent means every one.
+#: conversion_config.json key for the groups of items redrawn, lists of GROUPS' keys; absent means every one.
 GROUPS_KEY = 'remasterGroups'
 #: The groups in the order offered: (key, name).
 GROUPS = (('weapons', 'Weapons'), ('containers', 'Containers'), ('furniture', 'Furniture and tables'), ('plants', 'Plants'),
@@ -53,15 +53,30 @@ def find_install(config: dict) -> 'Path | None':
     return next((Path(p) for p in steam_installs() if Path(p).name == STEAM_FOLDER and install_root(p)), None)
 
 
-def wants_remaster(config: dict) -> bool:
-    """Whether the user chose the remaster's item models."""
-    return config.get(ITEMS_KEY) == ITEMS_REMASTER
+def answer(config: dict, key: str, plugin: str):
+    """What `plugin`'s game has under `key` (ITEMS_KEY, GROUPS_KEY), or None. A setting that is not {plugin: answer} is
+    for every game: one run's option, or a config from before each game had its own."""
+    value = config.get(key)
+    if not isinstance(value, dict):
+        return value
+    return next((v for name, v in value.items() if name.lower() == plugin.lower()), None)
 
 
-def chosen_groups(config: dict) -> set:
-    """The keys of the groups of items that get the remaster's models."""
-    known = {key for key, _ in GROUPS}
-    return known & set(config[GROUPS_KEY]) if config.get(GROUPS_KEY) is not None else known
+def with_answer(config: dict, key: str, plugin: str, value) -> dict:
+    """The setting `key` as {plugin: answer} once `plugin`'s game has `value`; the other game keeps its own."""
+    kept = {name: answer(config, key, name) for name in MOD_NAMES}
+    return {name: old for name, old in kept.items() if old is not None} | {plugin: value}
+
+
+def wants_remaster(config: dict, plugin: str) -> bool:
+    """Whether the user chose the remaster's item models for `plugin`'s game."""
+    return answer(config, ITEMS_KEY, plugin) == ITEMS_REMASTER
+
+
+def chosen_groups(config: dict, plugin: str) -> set:
+    """The keys of the groups of items that get the remaster's models in `plugin`'s game."""
+    known, chosen = {key for key, _ in GROUPS}, answer(config, GROUPS_KEY, plugin)
+    return known if chosen is None else known & set(chosen)
 
 
 def mod_folder(plugin: str, out_root) -> 'Path | None':
@@ -73,7 +88,7 @@ def mod_folder(plugin: str, out_root) -> 'Path | None':
 def has_work(plugin: str, config: dict, out_root) -> bool:
     """Whether the remastered items step does anything for `plugin`: build its mod, or remove one no longer wanted."""
     folder = mod_folder(plugin, out_root)
-    return folder is not None and (wants_remaster(config) or folder.is_dir())
+    return folder is not None and (wants_remaster(config, plugin) or folder.is_dir())
 
 
 def remove_items(folder: Path) -> None:

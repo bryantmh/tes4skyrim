@@ -37,10 +37,8 @@ PHASES = ("export", "meshes", "speedtrees", "creatures", "import", "sounds", "sc
 FACE_FIX_URL = "https://www.nexusmods.com/skyrimspecialedition/mods/42441"
 #: (line key, title, SKSE plugin glob, why) of each recommended SKSE plugin, in display order.
 RECOMMENDED = (
-    ("enginefixes", "SSE Engine Fixes", "EngineFixes*.dll",
-     "without its memory patch a large converted game (Fallout 3, New Vegas) can freeze on a loading screen."),
-    ("facefix", "Face Discoloration Fix", "FaceGenFixes.dll",
-     "without it converted characters' faces render dark."),
+    ("enginefixes", "SSE Engine Fixes", "EngineFixes*.dll", "Stops big games freezing on loading screens"),
+    ("facefix", "Face Discoloration Fix", "FaceGenFixes.dll", "Stops faces turning dark"),
 )
 
 
@@ -48,10 +46,10 @@ RECOMMENDED = (
 #  Lines
 # ---------------------------------------------------------------------------
 
-def item(key, title, detail="", status="", tone="idle", action="", action2="", highlight=False, mono=False) -> dict:
-    """One line, in the shape the window's CheckItem takes."""
+def item(key, title, detail="", status="", tone="idle", action="", action2="", highlight=False, why="") -> dict:
+    """One CheckItem of the window: `detail` is what was found, `why` what a missing one is for."""
     return {"key": key, "title": title, "detail": detail, "status": status, "tone": tone, "action": action,
-            "action2": action2, "highlight": highlight, "mono": mono}
+            "action2": action2, "highlight": highlight, "why": why}
 
 
 # ---------------------------------------------------------------------------
@@ -96,8 +94,8 @@ def _recommended_items(data: Path, mo2) -> list:
     out = []
     for key, title, pattern, why in RECOMMENDED:
         found = _skse_plugin_file(data, pattern, mo2)
-        out.append(item(key, title, "Recommended: " + why, "Found" if found else "Recommended",
-                        "good" if found else "warn", "" if found else "Download page"))
+        out.append(item(key, title, "", "Found" if found else "Recommended", "good" if found else "warn",
+                        "" if found else "Download page", why="" if found else why))
     return out
 
 
@@ -110,43 +108,43 @@ def _esl_items(data: Path, mo2, version: tuple) -> list:
     if not esl:
         return []
     found = _skse_plugin_file(data, esl[1], mo2)
-    return [item(esl[1], esl[0], "Required on this Skyrim version: lets it load converted plugins.",
-                 "Found" if found else "Missing", "good" if found else "bad", "" if found else "Download page",
-                 highlight=not found)]
+    return [item(esl[1], esl[0], "", "Found" if found else "Missing", "good" if found else "bad",
+                 "" if found else "Download page", highlight=not found,
+                 why="" if found else "Required on this Skyrim version: lets it load converted plugins.")]
 
 
 def skyrim_items(session, mo2) -> list:
     """Skyrim, its version, SKSE and the Address Library."""
     game, data = skyrim_folders(session.tes5)
     if game is None or not game.is_dir():
-        return [item("skyrim", "Skyrim Special Edition", "Not found. Install it from Steam and start it once.",
-                     "Not found", "bad", "Locate…", highlight=True)]
+        return [item("skyrim", "Skyrim Special Edition", "", "Not found", "bad", "Locate…", highlight=True,
+                     why="Install it from Steam and start it once.")]
     version = skyrim_version(game)
     shown = ".".join(str(n) for n in version[:3]) or "unknown"
-    out = [item("skyrim", "Skyrim Special Edition", str(game), "Found", "good", "Change", mono=True)]
+    out = [item("skyrim", "Skyrim Special Edition", str(game), "Found", "good", "Change")]
     out.append(item("version", "Game version", " · ".join(p for p in (shown, _store(game)) if p),
                     "Full support", "good", "Supported versions"))
     skse = game / "skse64_loader.exe"
     scripts = bool(find_skse_source_scripts(session.cfg))
     if not skse.is_file():
-        out.append(item("skse", "SKSE64", "Copy all of its files into your Skyrim folder.", "Missing", "bad",
-                        "Download page", highlight=True))
+        out.append(item("skse", "SKSE64", "", "Missing", "bad", "Download page", highlight=True,
+                        why="Copy all of its files into your Skyrim folder."))
     else:
-        detail = ".".join(str(n) for n in exe_version(skse)[:3]) + (" · script sources installed" if scripts else "")
-        out.append(item("skse", "SKSE64", detail if scripts else "Its script files are missing: copy ALL of "
-                        "SKSE's files, the Data folder included.", "Found" if scripts else "Incomplete",
-                        "good" if scripts else "warn", "" if scripts else "Download page", highlight=not scripts))
+        shown = ".".join(str(n) for n in exe_version(skse)[:3])
+        out.append(item("skse", "SKSE64", shown + " · script sources installed", "Found", "good") if scripts else
+                   item("skse", "SKSE64", shown, "Incomplete", "warn", "Download page", highlight=True,
+                        why="Its script files are missing: copy ALL of SKSE's files, the Data folder included."))
     if version:
         found = _skse_plugin_file(data, address_library_name(version), mo2)
         out.append(item("addresslib", "Address Library", address_library_name(version),
                         "Found" if found else "Missing", "good" if found else "bad",
-                        "" if found else "Download page", highlight=not found, mono=True))
+                        "" if found else "Download page", highlight=not found,
+                        why="" if found else "Lets SKSE plugins run on your version"))
     out += _esl_items(data, mo2, version)
     out += _recommended_items(data, mo2)
     ck = (game / "CreationKit.exe").is_file()
-    out.append(item("ck", "Creation Kit", "LipGenerator for lip sync · Papyrus script sources for Scripts",
-                    "Found" if ck else "Missing", "good" if ck else "warn", "" if ck else "Store page",
-                    highlight=not ck))
+    out.append(item("ck", "Creation Kit", "", "Found" if ck else "Missing", "good" if ck else "warn",
+                    "" if ck else "Store page", highlight=not ck, why="" if ck else "For lip sync and scripts"))
     return out
 
 
@@ -173,15 +171,13 @@ def tool_items() -> list:
     """xWMAEncode first (it can't be bundled), then anything else missing, else "all found"."""
     missing = missing_tools()
     xwma = missing.pop("xWMAEncode.exe", None)
-    out = [item("xwma", "xWMAEncode", "Needed by Sounds (voice lines). Microsoft doesn't allow it to be bundled: "
-                "Download takes it out of Microsoft's DirectX SDK installer (about 600 MB) and deletes the rest.",
-                "Missing", "warn", "Download", "Locate xWMAEncode.exe", highlight=True) if xwma else
-           item("xwma", "xWMAEncode", "Voice lines for Sounds", "Found", "good")]
+    out = [item("xwma", "xWMAEncode", "", "Missing", "warn", "Download", "Locate xWMAEncode.exe", highlight=True,
+                why="Converts voice lines") if xwma else item("xwma", "xWMAEncode", "", "Found", "good")]
     for name, (purpose, how, steps) in sorted(missing.items()):
-        out.append(item("tool:" + name, name, f"Needed by {', '.join(steps)}: {purpose}. {how.splitlines()[0]}",
-                        "Missing", "warn", highlight=True))
+        out.append(item("tool:" + name, name, "", "Missing", "warn", highlight=True,
+                        why=f"Needed by {', '.join(steps)}: {purpose}. {how.splitlines()[0]}"))
     if not missing:
-        out.append(item("bundled", "Bundled tools", "FFmpeg, Papyrus compiler, hkxcmd, LODGen", "Ready", "good"))
+        out.append(item("bundled", "Bundled tools", "", "Ready", "good"))
     return out
 
 
@@ -216,27 +212,26 @@ def place_xwma(path: str) -> bool:
 
 def enderal_item(data: str, mo2) -> dict:
     """Enderal Special Edition's line: never a blocker, since converted games play in Skyrim without it."""
-    title = "Enderal Special Edition"
+    title = "Enderal Special Edition (optional)"
     if not data:
-        return item("enderal", title, "Optional: converted games can be played inside it too.", "Not found", "idle", "Locate…")
+        return item("enderal", title, "", "Not found", "idle", "Locate…")
     game, folder = skyrim_folders(data)
     library = address_library_name(skyrim_version(game))
     missing = [name for name, there in (("SKSE64", (game / "skse64_loader.exe").is_file()),
                                         ("Address Library", _skse_plugin_file(folder, library, mo2))) if not there]
     if missing:
-        return item("enderal", title, f"{game} · needs {' and '.join(missing)}", "Incomplete", "warn", "Change", mono=True)
-    return item("enderal", title, str(game), "Found", "good", "Change", mono=True)
+        return item("enderal", title, str(game), "Incomplete", "warn", "Change", why=f"Needs {' and '.join(missing)}")
+    return item("enderal", title, str(game), "Found", "good", "Change")
 
 
 def enderal_places(session, mo2, vortex: str) -> list:
     """Enderal's own MO2 instance and Vortex staging folder."""
-    out = [item("mo2-enderal", "Mod Organizer 2 for Enderal", mo2.describe() if mo2 else "No Enderal instance found.",
-                "Found" if mo2 else "Not found", "good" if mo2 else "idle", "Change" if mo2 else "Locate…",
-                mono=bool(mo2))]
+    out = [item("mo2-enderal", "Mod Organizer 2 for Enderal", mo2.describe() if mo2 else "",
+                "Found" if mo2 else "Not found", "good" if mo2 else "idle", "Change" if mo2 else "Locate…")]
     if vortex:
         folder = install.vortex_staging(session.cfg.get(ENDERAL.staging_key, ""), ENDERAL.vortex)
-        out.append(item("staging-enderal", "Vortex staging folder for Enderal", folder or "Not set",
-                        "" if folder else "Not set", "idle", "Change", "Open" if folder else "", mono=bool(folder)))
+        out.append(item("staging-enderal", "Vortex folder for Enderal mods", folder, "" if folder else "Not set", "idle",
+                        "Change", "Open" if folder else ""))
     return out
 
 
@@ -246,17 +241,16 @@ def enderal_places(session, mo2, vortex: str) -> list:
 
 def place_items(session, mo2, vortex: str) -> list:
     """The output folder, Mod Organizer 2 and Vortex with its staging folder."""
-    out = [item("output", "Output", f"{session.out_root()} · {disk.free_gb(session.out_root()):.0f} GB free", "", "idle", "Change",
-                "Open", mono=True)]
-    out.append(item("mo2", "Mod Organizer 2", mo2.describe() if mo2 else "Not found. Point to its folder if you use it.",
-                    "Found" if mo2 else "Not found", "good" if mo2 else "idle", "Change" if mo2 else "Locate…",
-                    mono=bool(mo2)))
+    out = [item("output", "Output folder", f"{session.out_root()} · {disk.free_gb(session.out_root()):.0f} GB free", "",
+                "idle", "Change", "Open")]
+    out.append(item("mo2", "Mod Organizer 2", mo2.describe() if mo2 else "", "Found" if mo2 else "Not found",
+                    "good" if mo2 else "idle", "Change" if mo2 else "Locate…"))
     if not vortex:
-        return out + [item("vortex", "Vortex", "Not found.", "Not found", "idle")]
-    out.append(item("vortex", "Vortex", vortex, "Found", "good", mono=True))
+        return out + [item("vortex", "Vortex", "", "Not found", "idle")]
+    out.append(item("vortex", "Vortex", vortex, "Found", "good"))
     folder = install.vortex_staging(session.cfg.get("vortex.staging", ""))
-    out.append(item("staging", "Vortex staging folder", folder or "Not set", "" if folder else "Not set",
-                    "idle" if folder else "warn", "Change", "Open" if folder else "", mono=bool(folder)))
+    out.append(item("staging", "Vortex folder for Skyrim mods", folder, "" if folder else "Not set",
+                    "idle" if folder else "warn", "Change", "Open" if folder else ""))
     return out
 
 

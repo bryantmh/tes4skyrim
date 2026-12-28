@@ -89,7 +89,7 @@ def unpack_overhaul(folder: Path, models: Path) -> bool:
         record = read_record(folder)
         if (is_current(folder) and set(wanted) <= set(record['files'])
                 and all(output_files.exists(folder / rel) for rel in wanted)):
-            print(f'  Visual overhaul: {len(wanted)} files are already in place')
+            print(f'  Redguard Remastered: {len(wanted)} files are already in place')
             return True
         remove_overhaul(folder)
         for rel, member in wanted.items():
@@ -97,7 +97,7 @@ def unpack_overhaul(folder: Path, models: Path) -> bool:
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_bytes(held[member].read(member))
     write_record(folder, wanted)
-    print(f'  Visual overhaul: {len(wanted)} files in {folder}')
+    print(f'  Redguard Remastered: {len(wanted)} files in {folder}')
     return True
 
 
@@ -118,6 +118,6 @@ def apply_models(config: dict, export_dir, output_dir) -> bool:
             add_files(folder, [*write_wardrobe(folder), *write_swaps(folder, Path(output_dir) / 'Redguard.esm'), *write_performers(folder),
                                *write_lit_candles(folder)])
     elif choice == MODELS_VANILLA and (count := remove_overhaul(folder)):
-        print(f"  Redguard's own models: {count} visual overhaul files removed from {folder}")
+        print(f"  Redguard's own models: {count} Redguard Remastered files removed from {folder}")
     forget_summary(folder)
     return done

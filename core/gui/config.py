@@ -49,24 +49,16 @@ EXPORT_DIR = DATA_ROOT / "export"
 #  Pipeline steps and global actions
 # ---------------------------------------------------------------------------
 
-#: (key, cli_flag, label, description, default_on, needs_file), in run order.
+#: (key, flag, label, checklist name). See: docs/commentary/version_upgrade_planning.md#window-labels-and-checklist-names
 STEPS = [
-    ("export",             "--export-only",        "1. Export",
-     "Parse source binary into a text cache",        True,  True),
-    ("meshes",             "--meshes-only",        "2. Meshes",
-     "Convert standard NIFs and copy textures",                 True,  True),
-    ("speedtrees",         "--speedtrees-only",    "3. SpeedTrees",
-     "Convert SPT files",           True,  True),
-    ("creatures",          "--creatures-only",     "4. Creatures",
-     "Convert creature models and animations",       True,  True),
-    ("import_",            "--import-only",        "5. Import",
-     "Build TES5 ESM/ESP from text cache",       True,  True),
-    ("sounds",             "--sounds-only",        "6. Sounds",
-     "Convert voice files to XWM and copy sounds",               True,  True),
-    ("scripts",            "--scripts-only",       "7. Scripts",
-     "Convert source scripts to Papyrus",        True,  True),
-    ("remaster",           "--remaster-only",      "8. Remastered Items",
-     "Draw items and clutter with Oblivion Remastered's models", True,  True),
+    ("export", "--export-only", "1. Read the game's files", "1. Export"),
+    ("meshes", "--meshes-only", "2. Models and textures", "2. Meshes"),
+    ("speedtrees", "--speedtrees-only", "3. Trees", "3. SpeedTrees"),
+    ("creatures", "--creatures-only", "4. Creatures", "4. Creatures"),
+    ("import_", "--import-only", "5. Build the Skyrim plugin", "5. Import"),
+    ("sounds", "--sounds-only", "6. Voices and sounds", "6. Sounds"),
+    ("scripts", "--scripts-only", "7. Scripts", "7. Scripts"),
+    ("remaster", "--remaster-only", "8. Remastered items", "8. Remastered Items"),
 ]
 
 def step_names(keys) -> str:

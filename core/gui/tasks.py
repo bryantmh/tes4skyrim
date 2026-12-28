@@ -5,6 +5,7 @@ job asked for while a conversion (or another job) runs waits its turn and says s
 See: docs/commentary/core_gui.md#quiet-tasks
 """
 
+import io
 import queue
 import threading
 
@@ -13,6 +14,21 @@ from output_layout import DATA_ROOT
 
 #: The screens that reread what a finished job may have changed.
 REFRESHED = ("choose", "loadorder", "install")
+
+
+class LineSink(io.TextIOBase):
+    """A text stream handing each printed line to `log`."""
+
+    def __init__(self, log):
+        """Nothing printed yet."""
+        self.log, self.rest = log, ""
+
+    def write(self, text: str) -> int:
+        """Pass on the lines `text` completes."""
+        *lines, self.rest = (self.rest + text).split("\n")
+        for line in lines:
+            self.log(line)
+        return len(text)
 
 
 class Task:
