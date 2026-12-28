@@ -41,6 +41,7 @@ from script_convert.context_setup import (
     load_chain_records, load_records, prepare_output_dir, quest_edids_by_fid,
     service_menu_topics, topic_reveals, add_topic_call)
 from script_convert.chargen_plan import chargen_menu_plan
+from script_convert.commands_falloutnv import sign_after_race
 from script_convert.ownership import departed_owners, owner_key, write_owned
 from script_convert.message_menus import build_message_plan
 from script_convert.movie_last import movie_last
@@ -321,7 +322,7 @@ def build_script_context(export_dir: str, output_dir: str) -> dict:
                 unlock_plan['stage_reveals'], say_durations,
                 quest_script_vars, quest_edids,
                 topic_reveals(by_type, unlock_plan), message_menus,
-                bounds_cache, chargen_menu_plan(export_dir), say_topics,
+                bounds_cache, {**chargen_menu_plan(export_dir), **sign_after_race(by_type)}, say_topics,
                 _load_music_cues(output_dir), current_namespace(),
                 quest_script_delays(by_type),
                 quest_objective_indices(by_type),

@@ -441,7 +441,7 @@ press reaches them, so Papyrus `OnKeyDown` fires too. `--event Jump --dispatch` 
 (JumpHandler) and Redguard's rope leap (`TMRgMove`'s `OnKeyDown`). Measured on RGCATACOMB's walkway: a
 76-unit rise.
 
-### <a id="runtime-input"></a>Menus and the runtime's hotkeys: `open`, `close`, `press`
+### <a id="runtime-input"></a>Menus and the runtime's hotkeys: `open`, `close`, `press`, `point`, `click`, `control`
 
 **Code:** `tools/live/runtime_input.py`; subcommands of `test_instance`.
 
@@ -450,6 +450,8 @@ press reaches them, so Papyrus `OnKeyDown` fires too. `--event Jump --dispatch` 
   makes. `open StatsMenu` shows Skyrim's perks.
 - A case's `press <ticks> <control>` step (Morrowind cases too) sends the engine's own input event;
   `Right Attack/Block` is the mouse button, an attack with the weapon in hand.
+- `point X,Y` and `click X,Y` move and press the mouse at a place on the 1280 x 720 stage in the runtime's topmost menu,
+  and `control <name>` gives it a menu control (Up, Down, Left, Right, Accept, Cancel), each through its ProcessMessage.
 - `press <key>` presses a key the runtime polls. The character sheet's hotkey
   reads `GetAsyncKeyState` and checks that `GetForegroundWindow` belongs to
   the game; on a hidden desktop both say no (they answer for the user's input

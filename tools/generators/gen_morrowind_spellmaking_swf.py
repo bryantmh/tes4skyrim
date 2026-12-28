@@ -17,8 +17,9 @@ from asset_convert.ui.swf import place_object2
 from tools.generators.gen_morrowind_chargen_swf import (button_caption, list_scroll, list_sprites, list_view,
                                                         origin)
 from tools.generators.gen_morrowind_menu_swf import ALIGN_CENTER, ALIGN_RIGHT, embed_font, style_marker
-from tools.generators.gen_morrowind_stats_swf import (BAR_COLORS, BLACK, chrome_tags, cover, field, line_in, movie,
+from tools.generators.gen_morrowind_stats_swf import (BAR_COLORS, BLACK, cover, field, line_in, movie,
                                                       place_all, rect_lines, sprite)
+from tools.generators.window_chrome import chrome_tags, window_panel
 
 #: Where the plugin's copy of the layout is written, and the movie under Interface/.
 HEADER_PATH = 'tes_runtime/legacy/spellmaking_layout.h'
@@ -106,7 +107,7 @@ def plus_rect(bar: int) -> tuple:
 
 def chrome(art):
     """The window's frame, boxes and buttons as one image."""
-    panel = art.compose_frame(WINDOW_W, WINDOW_H, fill=art.background)
+    panel = window_panel(art, WINDOW_W, WINDOW_H)
     for x, y, w, h in (NAME_BOX, LIST, PARTS_BOX, EDIT_BOX):
         panel.alpha_composite(art.compose_box(w, h), (x, y))
     for x, y, w, h in BUTTONS.values():
@@ -156,7 +157,7 @@ def window_fields(art, at: tuple) -> list:
 def spellmaking_window(art):
     """The spellmaking window movie."""
     at = origin(WINDOW_W, WINDOW_H)
-    tags = chrome_tags(CHAR_BMP, chrome(art), at) + bar_tags(art, at, 2)
+    tags = chrome_tags(art, CHAR_BMP, chrome(art), at) + bar_tags(art, at, 2)
     tags += place_all(list_sprites(art, LIST, at, CHAR_LIST_FIRST), window_fields(art, at), 2 + 2 * len(BARS))
     return movie(tags + style_marker(art), embed_font(art))
 

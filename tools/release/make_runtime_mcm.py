@@ -68,6 +68,7 @@ GLOBALS = (
     ("MenuStyle", "LegacyRuntime_MenuStyle", 0x01000818),
     ("MenuIcons", "LegacyRuntime_MenuIcons", 0x01000819),
     ("BattleMusicByLand", "LegacyRuntime_BattleMusicByLand", 0x0100081A),
+    ("ClassAndBirthsign", "LegacyRuntime_ClassAndBirthsign", 0x0100081B),
 )
 
 #: The archive paths of the plugin, its .seq and the compiled script.
@@ -90,8 +91,9 @@ def build_quest() -> bytes:
     return pack_record('QUST', FID_QUST, 0, subs + player_alias(0))
 
 
-def build_plugin() -> bytes:
-    """LegacyRuntime.esp; its HEDR counts records and GRUPs, as vanilla does."""
+def build_plugin(signs: dict) -> bytes:
+    """LegacyRuntime.esp with the birthsigns' spell records `signs` (sign_spells.py); its HEDR counts records and
+    GRUPs, as vanilla does."""
     records = smith_records()
     records['QUST'] = build_quest() + records['QUST']
     perks = perk_records()
@@ -102,6 +104,8 @@ def build_plugin() -> bytes:
     records['SPEL'] = slot_records() + perks['SPEL'] + limbs['SPEL']
     records['PERK'] = perks['PERK']
     records['EFSH'] = glow_records()
+    for sig, body in signs.items():
+        records[sig] = records.get(sig, b'') + body
     groups = [pack_top_group(sig, body) for sig, body in records.items()]
     header = pack_tes4_header(['Skyrim.esm'], num_records=sum(count_records_and_groups(g) for g in groups),
                               next_object_id=(max(last_formid(), last_slot(), last_glow(), last_perk(), last_limb_form(),
@@ -111,12 +115,13 @@ def build_plugin() -> bytes:
     return header + b''.join(groups)
 
 
-def mcm_files() -> "list | None":
-    """The page as `[(archive path, bytes or file)]`; None, with the reason printed, when the script does not compile."""
+def mcm_files(signs: dict) -> "list | None":
+    """The page as `[(archive path, bytes or file)]`, its plugin with the records `signs`; None, with the reason
+    printed, when the script does not compile."""
     scripts = (MCM_SCRIPT, SMITH_SCRIPT)
     if not all(compile_standalone(load_config(), name, MCM_SOURCE.parent, WORK_DIR, (HEADERS,)) for name in scripts):
         return None
-    return [(PLUGIN_ARC, build_plugin()), (SEQ_ARC, struct.pack('<II', FID_QUST, FID_QUEST)),
+    return [(PLUGIN_ARC, build_plugin(signs)), (SEQ_ARC, struct.pack('<II', FID_QUST, FID_QUEST)),
             *glow_files(),
             *((SCRIPTS_ARC / f"{name}.pex", WORK_DIR / f"{name}.pex") for name in scripts)]
 
@@ -126,7 +131,7 @@ def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('--outdir', required=True, help='Data-folder-style output root')
     out = Path(ap.parse_args().outdir)
-    files = mcm_files()
+    files = mcm_files({})
     if files is None:
         return 1
     for arc, data in files:

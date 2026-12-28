@@ -118,6 +118,9 @@ Function VanillaStart()
   If GameHour != None
     GameHour.SetValue(7)
   EndIf
+  If Selector != None
+    Selector.AskAfterRaceMenu()
+  EndIf
   SetStage(10)
 EndFunction
 

@@ -21,6 +21,8 @@ struct StatisticRow {
     bool heading = false;
     // The crime realm whose bounty the row shows; "" for any other row.
     std::string realm;
+    // What others think of the player: reputation, fame or infamy.
+    bool standing = false;
 };
 
 // One converted game's rows under its heading.
@@ -36,6 +38,8 @@ struct FactionStanding {
     std::string rankName;
     int rank = 0;
     const FactionDef* def = nullptr;
+    // The title of the game it is in.
+    std::string game;
 };
 
 // Each loaded game with a row to show, masters first.

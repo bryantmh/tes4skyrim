@@ -254,7 +254,7 @@ class Window:
 # ---------------------------------------------------------------------------
 
 #: The rail's five steps, by their labels.
-SCREENS = ("Setup", "Choose", "Convert", "Shared mods", "Install & play")
+SCREENS = ("Settings", "Choose", "Convert", "Shared mods", "Install & play")
 
 
 def print_labels(win: Window, heading: str, before=frozenset()) -> None:
@@ -432,6 +432,19 @@ def point(label: str, dx: int, dy: int, nth: int = -1):
         win.post(WM_LBUTTONUP, 0, x, y)
         win.post(WM_LBUTTONDOWN, 1, x, y)
         win.post(WM_MOUSEMOVE, 1, x, y)
+        time.sleep(0.5)
+        return True
+    return _do
+
+
+def press(label: str, dx: int, dy: int):
+    """An action clicking at (`dx`, `dy`) from the last label `label`."""
+    def _do(win):
+        """False when the label is missing."""
+        pos = win.find(label, -1)
+        if pos is None:
+            return False
+        win.click_at(pos[0] + dx, pos[1] + dy)
         time.sleep(0.5)
         return True
     return _do
@@ -703,29 +716,32 @@ def play_in_both(win) -> bool:
 
 #: (name, action, labels expected afterwards; `!label` must be gone) for every screen, control and dialog.
 STEPS = [
-    ("start", lambda win: None, ("Setup", "Choose", "Convert", "Shared mods", "Install & play")),
-    ("setup open", tap("Setup"), ("Checked at every start.", "SKYRIM", "CONVERTING", "MENUS IN GAME")),
-    ("setup check again", tap("Check again"), ("Skyrim Special Edition", "Bundled tools")),
-    ("setup versions", tap("Supported versions"), ("Supported Skyrim versions",)),
-    ("setup versions close", tap("Done"), ("!Supported Skyrim versions",)),
-    ("setup skyrim folder picker", picker("Change", "Browse For Folder"), ("SKYRIM",)),
-    ("setup menu preview", tap("Preview menus"), ("Menu preview", "!Drawing the menus")),
-    ("setup preview look oblivion", dropdown("Look", "Oblivion"), ("!Drawing the menus",)),
-    ("setup preview screen stats", dropdown("Screen", "Character sheet"), ("!Drawing the menus",)),
-    ("setup preview hover tab", point("Screen", -153, 154), ()),
-    ("setup preview hover skill", point("Screen", -308, 251), ()),
-    ("setup preview hover attribute", point("Screen", -572, 343), ()),
-    ("setup preview look new vegas", dropdown("Look", "New Vegas (amber)"), ("!Drawing the menus",)),
-    ("setup preview hover fallout skill", point("Screen", -308, 251), ()),
-    ("setup preview icons fallout", dropdown("Icons", "Fallout"), ("!Drawing the menus",)),
-    ("setup preview look skyrim", dropdown("Look", "Skyrim"), ("!Drawing the menus",)),
-    ("setup preview screen level up", dropdown("Screen", "Level up"), ("!Drawing the menus",)),
-    ("setup preview look morrowind", dropdown("Look", "Morrowind"), ("!Drawing the menus",)),
-    ("setup preview icons morrowind", dropdown("Icons", "Morrowind"), ("!Drawing the menus",)),
-    ("setup preview close", tap("Close"), ("!Menu preview",)),
-    ("setup icons oblivion", tap("Oblivion", 0), ()),
-    ("setup icons morrowind", tap("Morrowind", 0), ()),
-    ("setup continue", tap("Continue"), ("PLUGIN", "STATUS")),
+    ("start", lambda win: None, ("Settings", "Choose", "Convert", "Shared mods", "Install & play")),
+    ("dependencies open", tap("Dependencies"), ("Checked at every start.", "SKYRIM", "CONVERTING", "OUTPUT AND MOD MANAGER")),
+    ("dependencies check again", tap("Check again"), ("Skyrim Special Edition", "Bundled tools")),
+    ("dependencies versions", tap("Supported versions"), ("Supported Skyrim versions",)),
+    ("dependencies versions close", tap("Done"), ("!Supported Skyrim versions",)),
+    ("dependencies skyrim folder picker", picker("Change", "Browse For Folder"), ("SKYRIM",)),
+    ("settings open", tap("Settings"), ("Pick a class and birthsign", "Birthsigns", "!Drawing the menus")),
+    ("settings look oblivion", dropdown("Look", "Oblivion"), ("!Drawing the menus",)),
+    ("settings screen sheet", dropdown("Screen", "Character sheet"), ("!Drawing the menus",)),
+    ("settings hover attribute", point("Screen", -838, 201), ()),
+    ("settings tab standing", press("Screen", -285, 194), ()),
+    ("settings look new vegas", dropdown("Look", "New Vegas (amber)"), ("!Drawing the menus",)),
+    ("settings icons fallout", dropdown("Icons", "Fallout"), ("!Drawing the menus",)),
+    ("settings look automatic", dropdown("Look", "Automatic"), ("Automatic look", "!Drawing the menus")),
+    ("settings icons automatic", dropdown("Icons", "Automatic"), ("Automatic:", "!Drawing the menus")),
+    ("settings screen birthsign", dropdown("Screen", "Birthsign"), ("!Drawing the menus",)),
+    ("settings signs morrowind", tap("Morrowind"), ("!Drawing the menus",)),
+    ("settings compare", tap("Compare"), ("The Lady", "The Atronach")),
+    ("settings compare close", tap("Close"), ("!The Atronach",)),
+    ("settings signs oblivion", tap("Oblivion"), ("!Drawing the menus",)),
+    ("settings class question no", tap("No"), ("Pick a class and birthsign",)),
+    ("settings class question yes", tap("Yes"), ("Pick a class and birthsign",)),
+    ("settings degradation skyrim", tap("Skyrim too"), ("Equipment degradation",)),
+    ("settings skill cap no", tap("No", 1), ("Skill cap",)),
+    ("settings quest markers yes", tap("Yes", 2), ("Quest markers in Morrowind and Redguard",)),
+    ("settings continue", tap("Continue"), ("PLUGIN", "STATUS")),
     ("choose open", tap("Choose"), ("PLUGIN", "FROM", "STATUS")),
     ("choose card oblivion", tap("Oblivion"), ("Steps and options",)),
     ("choose item models", tap("Change"), ("Item models", "Remastered items", "Save")),

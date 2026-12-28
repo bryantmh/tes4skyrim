@@ -1,0 +1,124 @@
+// Step 1: how the converted games' shared menus look, over a live preview, and how the games start out.
+
+import { ComboBox } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { Ui } from "state.slint";
+import { Btn, Box, Divider, Heading, Muted, Seg } from "widgets.slint";
+
+component Pick inherits VerticalLayout {
+    in property <string> label;
+    in property <[string]> options;
+    in property <int> current;
+    callback picked(int);
+    horizontal-stretch: 1;
+    spacing: 4px;
+    Text { text: root.label; color: Theme.muted; font-size: 12.5px; }
+    ComboBox {
+        model: root.options;
+        current-index: root.current;
+        selected => { root.picked(self.current-index); }
+    }
+}
+
+component Choice {
+    in property <string> title;
+    in property <string> detail;
+    in property <[string]> options;
+    in property <int> current;
+    in property <string> action;
+    callback selected(int);
+    callback acted();
+    vertical-stretch: 0;
+    HorizontalLayout {
+        padding: 6px;
+        padding-left: 16px;
+        padding-right: 16px;
+        spacing: 12px;
+        VerticalLayout {
+            alignment: center;
+            spacing: 2px;
+            Text { text: title; color: Theme.fg; font-weight: 600; }
+            Text { text: detail; color: Theme.muted; font-size: 12.5px; wrap: word-wrap; }
+        }
+        if action != "": Btn { text: action; clicked => { root.acted(); } }
+        Seg { width: 380px; options: options; current: current; selected(i) => { root.selected(i); } }
+    }
+}
+
+component Preview {
+    min-height: 240px;
+    vertical-stretch: 1;
+    Rectangle {
+        border-radius: Theme.r-lg;
+        background: #26292e;
+        clip: true;
+        Image {
+            property <float> aspect: self.source.width / max(1, self.source.height);
+            width: min(parent.width, parent.height * self.aspect);
+            height: self.width / max(0.001, self.aspect);
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            source: Ui.preview-image;
+            image-fit: fill;
+            TouchArea {
+                changed mouse-x => { Ui.preview-hover(self.mouse-x / self.width, self.mouse-y / self.height); }
+                changed mouse-y => { Ui.preview-hover(self.mouse-x / self.width, self.mouse-y / self.height); }
+                changed has-hover => { Ui.preview-hover(self.has-hover ? self.mouse-x / self.width : -1, self.has-hover ? self.mouse-y / self.height : -1); }
+                clicked => { Ui.preview-press(self.mouse-x / self.width, self.mouse-y / self.height); }
+            }
+        }
+        if Ui.preview-busy: Rectangle {
+            background: #00000080;
+            Text { text: "Drawing the menus…"; color: white; font-size: 16px; }
+        }
+        if Ui.preview-error != "": Text { text: Ui.preview-error; color: white; wrap: word-wrap; width: parent.width - 40px; }
+    }
+}
+
+export component MenusView {
+    VerticalLayout {
+        padding: 32px;
+        padding-top: 24px;
+        padding-bottom: 20px;
+        spacing: 12px;
+        HorizontalLayout {
+            vertical-stretch: 0;
+            spacing: 16px;
+            VerticalLayout {
+                Heading { text: "Settings"; }
+                Muted { text: "What the converted games start with. All but the birthsigns can be changed in game, under Mod Configuration."; }
+            }
+            VerticalLayout {
+                horizontal-stretch: 0;
+                alignment: start;
+                Btn { text: "Continue"; kind: "primary"; clicked => { Ui.go("choose"); } }
+            }
+        }
+        HorizontalLayout {
+            vertical-stretch: 0;
+            spacing: 12px;
+            Pick { label: "Look"; options: Ui.look-options; current: Ui.look; picked(i) => { Ui.set-menu("look", i); } }
+            Pick { label: "Icons"; options: Ui.icon-options; current: Ui.icons; picked(i) => { Ui.set-menu("icons", i); } }
+            Pick { label: "Screen"; options: Ui.preview-screens; current: Ui.preview-screen; picked(i) => { Ui.preview-pick(i); } }
+        }
+        Preview { }
+        if Ui.preview-note != "": Muted { text: Ui.preview-note; vertical-stretch: 0; }
+        Box {
+            vertical-stretch: 0;
+            VerticalLayout {
+                for row[i] in Ui.choice-rows: VerticalLayout {
+                    if i > 0: Divider { }
+                    Choice {
+                        title: row.title;
+                        detail: row.detail;
+                        options: row.options;
+                        current: row.current;
+                        action: row.action;
+                        acted => { Ui.compare-signs(); }
+                        selected(n) => { Ui.set-menu(row.key, n); }
+                    }
+                }
+            }
+        }
+    }
+}

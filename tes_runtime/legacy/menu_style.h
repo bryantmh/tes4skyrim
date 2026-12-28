@@ -15,6 +15,13 @@ int MenuIconsShipped();
 // The look and icon set chosen in the converter's window, played while the
 // player has chosen none.
 int DefaultMenuStyle();
+
+// 1 while the converter was told to have every game ask for a class and a birthsign.
+int DefaultChargenMenus();
+
+// What the converter's window chose for an ini key the player has not set;
+// `unset` without a choice.
+int ConverterChoice(const char* section, const char* key, int unset);
 int DefaultMenuIcons();
 
 // Whether `movie` is in Data\Interface, in the look it would open in.
@@ -22,5 +29,8 @@ bool MenuMovieShipped(const char* movie);
 
 // Watches the [Menus] settings and has every custom menu open in them.
 void InstallMenuStyle();
+
+// Reads which game each loaded land is from, for the Automatic look; once the data is loaded.
+void ReadLandLooks();
 
 }  // namespace tesruntime

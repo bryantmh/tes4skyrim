@@ -39,4 +39,6 @@ Event OnInit()
   If DefaultWeapon > 0 && weapon && p.GetItemCount(weapon) > 0
     p.EquipItem(weapon, False, True)
   EndIf
+  SendModEvent("LegacyRuntimeAskChargen", "Redguard.esm", 1.0)
+  SendModEvent("LegacyRuntimeAskChargen", "Redguard.esm", 2.0)
 EndEvent

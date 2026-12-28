@@ -1,5 +1,5 @@
-// The side panel's Factions page: every New Vegas faction that has heard of the
-// player, by name, with the title it gives them, and what the chosen one thinks.
+// New Vegas's reputations on the character sheet's Standing page: every faction that has heard of the player,
+// by name, with the title it gives them; its tooltip tells what it thinks.
 // See: docs/commentary/tes_runtime_side_panel.md#factions
 
 #include <algorithm>
@@ -8,10 +8,11 @@
 #include <vector>
 
 #include "dialogue_state.h"
+#include "menu_widgets.h"
 #include "script_tables.h"
-#include "side_panel.h"
+#include "sheet_page.h"
 
-namespace tesruntime::mw::side_panel {
+namespace tesruntime::mw::sheet {
 
 namespace {
 
@@ -22,8 +23,6 @@ struct Standing {
     std::string title;
     std::string description;
 };
-
-std::string g_open;
 
 float ValueOf(const FormRef& global) {
     const float* slot = Hooks().globalSlot ? Hooks().globalSlot(global.plugin, global.formId) : nullptr;
@@ -54,22 +53,14 @@ std::vector<Standing> Known() {
 
 }  // namespace
 
-bool FactionsShown() { return !Reputations().empty(); }
+bool ReputationsShown() { return !Reputations().empty(); }
 
-Page FactionsPage() {
-    Page page;
-    const std::vector<Standing> known = Known();
-    if (known.empty()) return page;
-    const Standing* open = &known.front();
-    for (const Standing& faction : known) {
-        if (faction.name == g_open) open = &faction;
+void AddReputations(Lines& out) {
+    for (const Standing& faction : Known()) {
+        Line line{faction.name, faction.title, "New Vegas", Kind::kFactions};
+        line.tip = HtmlColored(faction.description, Colors().normal);
+        out.push_back(std::move(line));
     }
-    for (const Standing& faction : known) {
-        page.rows.push_back({faction.name, faction.title, &faction == open, [name = faction.name] { g_open = name; }});
-    }
-    page.rows.push_back({});
-    for (const std::string& line : Wrapped(open->description)) page.rows.push_back({line, ""});
-    return page;
 }
 
-}  // namespace tesruntime::mw::side_panel
+}  // namespace tesruntime::mw::sheet

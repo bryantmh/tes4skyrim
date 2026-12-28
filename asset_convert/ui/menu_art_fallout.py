@@ -23,6 +23,7 @@ from asset_convert.sources import source_registry
 from asset_convert.ui.fallout_font import load as load_font
 from asset_convert.ui.game_files import FileChain, GameFiles, install_has
 from asset_convert.ui.morrowind_menu_art import HEAD_HEIGHT, SCROLL_END, SCROLL_W
+from asset_convert.ui.pictures import PICTURE, fit_picture
 from asset_convert.ui.ui_menus import to_image
 
 #: Fallout's archives, BSA version 104.
@@ -57,6 +58,20 @@ ATTRIBUTES = ('pipboyimages/s.p.e.c.i.a.l/special_strength', 'pipboyimages/s.p.e
 
 #: The level-up coin: the Nuka-Cola cap.
 COIN = 'pipboyimages/items/items_nuka_cola_cap'
+
+#: Fallout has no classes or birthsigns: a perk's Vault Boy stands for each, all of them in both games' archives.
+PERK = 'pipboyimages/perks/perk_'
+CLASS_PERKS = {
+    'acrobat': 'paralyzing palm', 'agent': 'mysterious stranger', 'archer': 'sniper', 'assassin': 'ninja',
+    'barbarian': 'nerd rage!', 'bard': 'child at heart', 'battlemage': 'ms04strength', 'crusader': 'lawbringer',
+    'healer': 'chemist', 'knight': 'action boy', 'mage': 'comprehension', 'monk': 'iron fist',
+    'nightblade': 'night_person', 'pilgrim': 'strong back', 'rogue': 'scoundrel', 'scout': 'explorer',
+    'sorcerer': 'ms04perception', 'spellsword': 'pyromaniac', 'thief': 'thief', 'warrior': 'toughness',
+    'witchhunter': 'contract killer'}
+SIGN_PERKS = {
+    'apprentice': 'educated', 'atronach': 'cyborg', 'lady': 'black_widow', 'lord': 'dream crusher', 'lover': 'lady_killer',
+    'mage': 'solar powered', 'ritual': 'life giver', 'serpent': 'animal friend', 'shadow': 'grim_reaper',
+    'steed': 'silent running', 'thief': 'scrounger', 'tower': 'infiltrator', 'warrior': 'size_matters'}
 
 
 # ---------------------------------------------------------------------------
@@ -110,9 +125,14 @@ class FalloutIcons:
         """Attribute `index`'s picture (TES3 order)."""
         return self.picture(ATTRIBUTES[index])
 
-    def class_image(self, _name: str):
-        """None: Fallout has no classes."""
-        return None
+    def perk(self, name: str):
+        """One perk's Vault Boy fitted into the class picture's shape, or None."""
+        image = self.picture(PERK + name)
+        return fit_picture(image, PICTURE) if image else None
+
+    def class_image(self, name: str):
+        """The Vault Boy that stands for class `name`, or None."""
+        return self.perk(CLASS_PERKS[name]) if name in CLASS_PERKS else None
 
     def coin(self):
         """The Nuka-Cola cap, cropped to its painted part so it fills the coin's square."""
@@ -120,8 +140,9 @@ class FalloutIcons:
         return image.crop(image.getchannel('A').getbbox() or (0, 0, *image.size)) if image else None
 
     def birthsigns(self) -> dict:
-        """None: Fallout has no birthsigns."""
-        return {}
+        """{sign key: the Vault Boy that stands for it}."""
+        found = {key: self.perk(name) for key, name in SIGN_PERKS.items()}
+        return {key: image for key, image in found.items() if image}
 
 
 # ---------------------------------------------------------------------------

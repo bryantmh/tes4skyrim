@@ -37,6 +37,17 @@ class TtfFace:
         ImageDraw.Draw(canvas).text(xy, text, font=self.font, fill=rgba)
 
 
+def outline(start: tuple, segments: list) -> tuple:
+    """`(signed area, points)` of a contour, each curve by its middle and end; a hole's area has the other sign."""
+    points = [start]
+    for segment in segments:
+        if segment[0] == 'q':
+            (x0, y0), (cx, cy, x, y) = points[-1], segment[1:]
+            points.append(((x0 + 2 * cx + x) / 4, (y0 + 2 * cy + y) / 4))
+        points.append(segment[-2:])
+    return sum(a[0] * b[1] - b[0] * a[1] for a, b in zip(points, points[1:] + points[:1])) / 2, points
+
+
 class GlyphFace:
     """A look's embedded glyphs, `(glyphs, ascent, descent, leading)` as `define_font2` takes them, at `px`."""
 
@@ -68,9 +79,10 @@ class GlyphFace:
         pen, baseline = 0.0, self.ascent * fine
         for c in text:
             advance, contours = self.glyphs.get(ord(c), self.blank)
-            for start, segments in contours:
-                points = [start] + [(seg[-2], seg[-1]) for seg in segments]
-                draw.polygon([(pen + x * fine, baseline + y * fine) for x, y in points], fill=255)
+            outlines = sorted((outline(*contour) for contour in contours), key=lambda o: -abs(o[0]))
+            for area, points in outlines:
+                draw.polygon([(pen + x * fine, baseline + y * fine) for x, y in points],
+                             fill=255 if area * outlines[0][0] > 0 else 0)
             pen += advance * fine
         small = mask.resize((max(1, width // SUPERSAMPLE), max(1, height // SUPERSAMPLE)), Image.BOX)
         layer = Image.new('RGBA', small.size, rgba[:3] + (0,))

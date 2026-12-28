@@ -42,7 +42,7 @@ class ChooseView:
     """The Choose screen."""
 
     def __init__(self, ctx, run):
-        """Wire the screen; games are read when Setup finishes."""
+        """Wire the screen; games are read once this PC is checked."""
         self.ctx = ctx
         self.run = run
         self.games = []
@@ -87,8 +87,8 @@ class ChooseView:
         ui.locate_enderal = self._locate_enderal
 
 
-    def setup_changed(self) -> None:
-        """Setup finished a check: read the games the first time (asking which to keep once), repaint after."""
+    def pc_checked(self) -> None:
+        """Dependencies finished a check: read the games the first time (asking which to keep once), repaint after."""
         if self.games:
             self.paint_game()
             return
@@ -101,7 +101,13 @@ class ChooseView:
         if found:
             self.ctx.open_pick(FoundGames(self, found))
         else:
-            self.ctx.session.save(games.GAMES_ASKED_KEY, True)
+            self.games_asked()
+
+    def games_asked(self) -> None:
+        """The first start's question is answered for good: go on to Settings, unless Dependencies has something to fix."""
+        self.ctx.session.save(games.GAMES_ASKED_KEY, True)
+        if self.ctx.ui.view == "choose":
+            self.ctx.go("menus")
 
     def reload(self, keep=None) -> None:
         """Read every game and its plugins on a worker, then show `keep` (or the last game)."""
@@ -127,6 +133,7 @@ class ChooseView:
             self.select(pick)
         self.ctx.screens["loadorder"].plugins_changed(self.all_rows())
         self.ctx.screens["install"].places_changed(self.places())
+        self.ctx.screens["menus"].games_changed()
 
     def all_rows(self) -> dict:
         """{plugin name: row} across every game."""
@@ -588,7 +595,7 @@ class ChooseView:
     def _paint_play(self) -> None:
         """The shown game's answer in its header, or the question while it is asked."""
         ui, cfg, game_id = self.ctx.ui, self.ctx.session.cfg, self.game["id"]
-        names, enderal = self._names(game_id), bool(self.ctx.screens["setup"].enderal)
+        names, enderal = self._names(game_id), bool(self.ctx.screens["dependencies"].enderal)
         ui.play_options = model(play_in.options(names, enderal))
         ui.pending_play = play_in.choice_index(cfg, game_id, names, enderal)
         ui.ask_play = self.changing_play or play_in.must_ask(cfg, game_id, names)
@@ -613,8 +620,8 @@ class ChooseView:
         self.ctx.screens["install"].aim(play_in.places(self.ctx.session.cfg, self.game["id"]))
 
     def _locate_enderal(self) -> None:
-        """Pick Enderal's folder, as Setup does, and say so when it is not there."""
-        if self.ctx.screens["setup"].pick_folder("enderal") and not enderal_data(self.ctx.session.cfg):
+        """Pick Enderal's folder, as Dependencies does, and say so when it is not there."""
+        if self.ctx.screens["dependencies"].pick_folder("enderal") and not enderal_data(self.ctx.session.cfg):
             self.ctx.info("Enderal", "That folder does not hold Enderal Special Edition. Choose the folder Steam "
                           "installs it in (steamapps\\common\\Enderal Special Edition).")
 
@@ -758,7 +765,7 @@ class ChooseView:
 # ---------------------------------------------------------------------------
 
 class FoundGames(Pick):
-    """First start: which game folders, already listed or found on this PC, to keep."""
+    """First start: which game folders, already listed or found on this PC, to keep. The Settings step comes next."""
 
     title, ok = "Games found", "Keep these"
     blurb = "Tick the games to convert from. Add a game brings back any you leave out."
@@ -781,16 +788,16 @@ class FoundGames(Pick):
         self.on = set(self.paths) if on else set()
 
     def accept(self, ctx) -> None:
-        """List the ticked folders, hide the rest, and remember the question was answered."""
+        """List the ticked folders, hide the rest, and go on."""
         ctx.ui.dialog = ""
         games.keep_game_dirs([p for p in self.paths if p in self.on], [p for p in self.paths if p not in self.on])
-        ctx.session.save(games.GAMES_ASKED_KEY, True)
+        self.view.games_asked()
         self.view.reload()
 
     def cancel(self, ctx) -> None:
         """Close without changing the games, and never ask again."""
         ctx.ui.dialog = ""
-        ctx.session.save(games.GAMES_ASKED_KEY, True)
+        self.view.games_asked()
 
 
 class MeshFolders(Pick):

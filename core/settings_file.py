@@ -14,7 +14,7 @@ TYPES = {
     **dict.fromkeys(("tes4DataPath", "tes5DataPath", "enderalDataPath", "outputDir", "mo2Path",
                      "vortex.staging", "mo2PathEnderal", "vortex.stagingEnderal", "installGame", "navmeshPinsDir",
                      "redguardSource", "remasterPath", "theme", "modManager", "lastGame", "morrowindSource",
-                     "redguardModels", "itemModels", "menuStyle", "menuIcons", "chargenSource",
+                     "redguardModels", "itemModels", "menuStyle", "menuIcons", "chargenSource", "chargenMenus",
                      "morrowindThrowAnims", "sourceEncoding", "navmeshGenerator", "twoSidedCollision"), str),
     **dict.fromkeys(("files", "masterPlugins", "remasterGroups"), list),
     **dict.fromkeys(("modGames", "lodChoice", "playIn"), dict),

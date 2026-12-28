@@ -457,59 +457,51 @@ component NavmeshDialog inherits Sheet {
     }
 }
 
-component PreviewPick inherits VerticalLayout {
-    in property <string> label;
-    in property <[string]> options;
-    in property <int> current;
-    callback picked(int);
-    spacing: 4px;
-    Text { text: root.label; color: Theme.muted; font-size: 12.5px; }
-    ComboBox {
-        model: root.options;
-        current-index: root.current;
-        selected => { root.picked(self.current-index); }
-    }
+component SignCell inherits Text {
+    color: Theme.fg;
+    font-size: 13px;
+    wrap: word-wrap;
+    horizontal-stretch: 1;
+    // The two sets' columns stay equally wide whatever they hold.
+    min-width: 0px;
+    preferred-width: 0px;
 }
 
-component MenuPreviewDialog inherits Sheet {
-    title: "Menu preview";
-    blurb: "Every shared menu, drawn as the game will show it. Pick a look and an icon set to compare them.";
+component SignsDialog inherits Sheet {
+    title: "Birthsigns compared";
+    blurb: "Classes are the same in both, except the Crusader: Strength and Willpower in Oblivion, Strength and Agility in Morrowind.";
     sheet-width: 900px;
     HorizontalLayout {
-        spacing: 12px;
-        PreviewPick { label: "Look"; options: Ui.look-options; current: Ui.preview-look; picked(i) => { Ui.preview-pick("look", i); } }
-        PreviewPick { label: "Icons"; options: Ui.icon-options; current: Ui.preview-icons; picked(i) => { Ui.preview-pick("icons", i); } }
-        PreviewPick { label: "Screen"; options: Ui.preview-screens; current: Ui.preview-screen; picked(i) => { Ui.preview-pick("screen", i); } }
+        padding-left: 12px;
+        padding-right: 24px;
+        spacing: 16px;
+        Text { text: "Sign"; width: 130px; color: Theme.muted; font-size: 13px; font-weight: 600; }
+        SignCell { text: "Oblivion"; color: Theme.muted; font-weight: 600; }
+        SignCell { text: "Morrowind"; color: Theme.muted; font-weight: 600; }
     }
-    Rectangle {
-        height: 520px;
-        border-radius: Theme.r-lg;
-        background: #26292e;
-        clip: true;
-        Image {
-            property <float> aspect: self.source.width / max(1, self.source.height);
-            width: min(parent.width, parent.height * self.aspect);
-            height: self.width / max(0.001, self.aspect);
-            x: (parent.width - self.width) / 2;
-            y: (parent.height - self.height) / 2;
-            source: Ui.preview-image;
-            image-fit: fill;
-            TouchArea {
-                changed mouse-x => { Ui.preview-hover(self.mouse-x / self.width, self.mouse-y / self.height); }
-                changed mouse-y => { Ui.preview-hover(self.mouse-x / self.width, self.mouse-y / self.height); }
-                changed has-hover => { Ui.preview-hover(self.has-hover ? self.mouse-x / self.width : -1, self.has-hover ? self.mouse-y / self.height : -1); }
+    Box {
+        height: max(200px, min(560px, root.height - 260px));
+        ScrollView {
+            width: parent.width;
+            height: parent.height;
+            VerticalLayout {
+                alignment: start;
+                for sign[i] in Ui.sign-rows: VerticalLayout {
+                    if i > 0: Divider { }
+                    HorizontalLayout {
+                        padding: 10px;
+                        padding-left: 12px;
+                        padding-right: 24px;
+                        spacing: 16px;
+                        Text { text: sign.name; width: 130px; color: Theme.fg; font-weight: 600; }
+                        SignCell { text: sign.oblivion; }
+                        SignCell { text: sign.morrowind; }
+                    }
+                }
             }
         }
-        if Ui.preview-busy: Rectangle {
-            background: #00000080;
-            Text { text: "Drawing the menus…"; color: white; font-size: 16px; }
-        }
-        if Ui.preview-error != "": Text { text: Ui.preview-error; color: white; wrap: word-wrap; width: parent.width - 40px; }
     }
-    Footer {
-        Btn { text: "Close"; clicked => { Ui.close-dialog(); } }
-        Btn { text: "Use these"; kind: "primary"; clicked => { Ui.preview-use(); } }
-    }
+    Footer { Btn { text: "Close"; kind: "primary"; clicked => { Ui.close-dialog(); } } }
 }
 
 component AboutDialog inherits Sheet {
@@ -578,5 +570,5 @@ export component Dialogs {
     if Ui.dialog == "navmesh": NavmeshDialog { width: root.width; height: root.height; }
     if Ui.dialog == "about": AboutDialog { width: root.width; height: root.height; }
     if Ui.dialog == "versions": VersionsDialog { width: root.width; height: root.height; }
-    if Ui.dialog == "menu-preview": MenuPreviewDialog { width: root.width; height: root.height; }
+    if Ui.dialog == "signs": SignsDialog { width: root.width; height: root.height; }
 }

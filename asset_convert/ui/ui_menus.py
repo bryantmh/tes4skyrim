@@ -64,6 +64,7 @@ WHAT IS NOT PORTED (and why)
   pinning a minimum would mean recompiling AS2, not patching a literal.
 """
 
+import hashlib
 import io
 import re
 import struct
@@ -399,6 +400,18 @@ def premultiplied_argb(img) -> bytes:
     rgb = (a[:, :, :3] * alpha + 127) // 255
     out = np.concatenate([alpha, rgb], axis=2).astype(np.uint8)  # ARGB
     return out.tobytes()
+
+
+#: DefineBitsLossless2 bodies past the character id, by their picture: the menus' looks and icon sets share most.
+_PICTURES: dict = {}
+
+
+def picture_tag(character_id: int, img) -> swf.Tag:
+    """DefineBitsLossless2 of a Pillow RGBA image; one picture is compressed once a run."""
+    key = (img.size, hashlib.blake2b(img.tobytes(), digest_size=16).digest())
+    if key not in _PICTURES:
+        _PICTURES[key] = swf.define_bits_lossless2(0, *img.size, premultiplied_argb(img)).data[2:]
+    return swf.Tag(swf.TAG_DEFINE_BITS_LOSSLESS_2, struct.pack('<H', character_id) + _PICTURES[key])
 
 
 def build_frame_slices(textures: dict, border: int) -> list:
@@ -1061,8 +1074,7 @@ def patch_message_box(movie_bytes: bytes, textures: dict, layout: dict,
     width = 2 * border + CENTER_BASE_W
     height = 2 * border + CENTER_BASE_H
     frame = compose_frame(slices, border, FRAME_SUPERSAMPLE)
-    movie.tags[shape_index:shape_index] = [swf.define_bits_lossless2(
-        next_id, frame.width, frame.height, premultiplied_argb(frame))]
+    movie.tags[shape_index:shape_index] = [picture_tag(next_id, frame)]
     shape_index += 1
     movie.tags[shape_index] = swf.define_shape3_bitmap_rects(
         BACKGROUND_SHAPE_ID,
@@ -1122,8 +1134,7 @@ def patch_message_box(movie_bytes: bytes, textures: dict, layout: dict,
         # frame is one bitmap.
         box, offset_x, offset_y = compose_focus_box(textures)
         arrow_index = movie.index_of_character(SELECTION_ARROW_SHAPE_ID)
-        movie.tags[arrow_index:arrow_index] = [swf.define_bits_lossless2(
-            next_id, box.width, box.height, premultiplied_argb(box))]
+        movie.tags[arrow_index:arrow_index] = [picture_tag(next_id, box)]
         movie.tags[arrow_index + 1] = swf.define_shape3_bitmap_rects(
             SELECTION_ARROW_SHAPE_ID,
             [(next_id, offset_x, offset_y, box.width, box.height)])

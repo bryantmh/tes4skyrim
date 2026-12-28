@@ -565,6 +565,7 @@ std::uint32_t CustomMenu::OnUserEvent(char* data) {
         if (mInput.cancel) mInput.cancel();
         return ids::kResultHandled;
     }
+    if (mInput.pressed && mInput.pressed(name)) return ids::kResultHandled;
     double x = 0, y = 0;
     const bool clicks = mInput.click && !mInput.typed;
     if (_stricmp(name, kAcceptEvent) == 0 && clicks && MousePosition(&x, &y)) {

@@ -29,9 +29,10 @@ from asset_convert.ui.morrowind_menu_art import SCROLL_TRACK, SCROLL_W
 from tools.generators.gen_morrowind_menu_swf import (ALIGN_CENTER, STAGE_H, STAGE_W, THUMB_H,
                                                      THUMB_W, THUMB_X, embed_font, style_marker)
 from asset_convert.ui.swf import place_object2
-from tools.generators.gen_morrowind_stats_swf import (BUTTON_INSET, CLASS_PIXELS, CLASSES,
-                                                      chrome_tags, field, line_in, movie,
+from tools.generators.gen_morrowind_stats_swf import (BUTTON_INSET, CLASSES,
+                                                      field, line_in, movie,
                                                       place_all, rect_lines, sprite)
+from tools.generators.window_chrome import chrome_tags, window_panel
 
 #: Where the plugin's copy of both layouts is written.
 HEADER_PATH = 'tes_runtime/morrowind/plugin/chargen_layout.h'
@@ -135,7 +136,7 @@ def button_caption(button: tuple) -> tuple:
 
 def compose(art, size: tuple, boxes: list, ok: tuple):
     """A window's chrome: frame, inset boxes and the OK button."""
-    panel = art.compose_frame(*size, fill=art.background)
+    panel = window_panel(art, *size)
     for bx, by, bw, bh in boxes:
         panel.alpha_composite(art.compose_box(bw, bh), (bx, by))
     panel.alpha_composite(art.compose_button(ok[2], ok[3]), ok[:2])
@@ -155,7 +156,7 @@ def list_sprites(art, box: tuple, at: tuple, first: int) -> list:
 def picture_sprites(pictures: dict, prefix: str, rect: tuple, at: tuple, first: int,
                     shift: int = 0) -> list:
     """Each picture as a sprite `<prefix><key>` stretched over `rect`, `shift` px to its left."""
-    parts = [sprite(first + 3 * i, image, prefix + key, rect, at, CLASS_PIXELS)
+    parts = [sprite(first + 3 * i, image, prefix + key, rect, at, image.size)
              for i, (key, image) in enumerate(sorted(pictures.items()))]
     return [part[:3] + [(part[3][0], part[3][1], (part[3][2][0] - shift, part[3][2][1]))]
             for part in parts]
@@ -212,7 +213,7 @@ def class_fields(colors: dict) -> list:
 def class_window(art):
     """The class menu movie."""
     at = origin(CLASS_W, CLASS_H)
-    tags = chrome_tags(CHAR_BMP, compose(art, (CLASS_W, CLASS_H), [CLASS_LIST, CLASS_IMAGE_BOX],
+    tags = chrome_tags(art, CHAR_BMP, compose(art, (CLASS_W, CLASS_H), [CLASS_LIST, CLASS_IMAGE_BOX],
                                          CLASS_OK), at)
     pictures = {name: art.icons.class_image(name) for name in CLASSES}
     sprites = (list_sprites(art, CLASS_LIST, at, CHAR_LIST_FIRST)
@@ -263,10 +264,10 @@ def icon_tags(icons: dict, at: tuple, depth: int) -> list:
 def birth_window(art, icons: dict = None):
     """The birthsign menu movie; `icons` are the effect icons, `{key: image}`."""
     at = origin(BIRTH_W, BIRTH_H)
-    tags = chrome_tags(CHAR_BMP, compose(art, (BIRTH_W, BIRTH_H),
+    tags = chrome_tags(art, CHAR_BMP, compose(art, (BIRTH_W, BIRTH_H),
                                          [BIRTH_LIST, BIRTH_IMAGE_BOX, BIRTH_TEXT], BIRTH_OK), at)
     sprites = (list_sprites(art, BIRTH_LIST, at, CHAR_LIST_FIRST)
-               + picture_sprites(art.icons.birthsigns(), 'Sign_', BIRTH_IMAGE, at,
+               + picture_sprites({**art.icons.cards, **art.icons.birthsigns()}, 'Sign_', BIRTH_IMAGE, at,
                                  CHAR_SIGN_FIRST, OFFSTAGE))
     fields = birth_fields(art.colors)
     tags += place_all(sprites, fields, 2)

@@ -15,6 +15,7 @@ See: docs/commentary/core_gui.md#mod-managers
 import datetime
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -30,6 +31,8 @@ from core.user_files import ANSI, read_lines, write_lines
 MARKER = "tesract.json"
 #: Vortex's id for Skyrim SE, the game every Vortex function here means unless told another.
 VORTEX_GAME = SKYRIM.vortex
+#: An ini line naming a setting it leaves unset, with the setting's default.
+UNSET_LINE = re.compile(r";(\w+)=(\d+)")
 #: Files between progress lines while placing a big mod.
 LOG_EVERY = 5000
 #: Vortex's state key of a mod's staging folder, the field its start-up check requires.
@@ -63,7 +66,7 @@ def same_volume(a, b) -> bool:
 
 
 def drive_notice(out_root, targets: list) -> str:
-    """Setup's warning for each (label, folder) of `targets` on another drive than `out_root`; "" when none."""
+    """Dependencies' warning for each (label, folder) of `targets` on another drive than `out_root`; "" when none."""
     out = Path(out_root)
     lines = []
     for label, folder in targets:
@@ -87,12 +90,43 @@ def is_settings(rel: str) -> bool:
     return rel.startswith("skse/plugins/") and rel.endswith(".ini")
 
 
+def _unset_lines(text: str) -> set:
+    """(section, key, value) of every `;key=number` line: a setting the ini names but leaves to the converter."""
+    section, out = "", set()
+    for line in text.splitlines():
+        if line.startswith("["):
+            section = line.strip()
+        elif found := UNSET_LINE.fullmatch(line.strip()):
+            out.add((section, *found.groups()))
+    return out
+
+
+def _free_defaults(src: Path, dst: Path) -> None:
+    """Comment out the lines of the kept ini `dst` that only repeat the default of a setting `src` now leaves to the
+    converter. A line below its own commented one is the player's and stays.
+
+    See: docs/commentary/tes_runtime_settings.md#converter-choices
+    """
+    text = dst.read_bytes().decode("utf-8", "surrogateescape")
+    named = {(section, key) for section, key, _value in _unset_lines(text)}
+    free = {entry for entry in _unset_lines(src.read_bytes().decode("utf-8", "surrogateescape")) if entry[:2] not in named}
+    section, lines = "", text.splitlines(keepends=True)
+    for i, line in enumerate(lines):
+        if line.startswith("["):
+            section = line.strip()
+        elif (section, *line.strip().partition("=")[::2]) in free:
+            lines[i] = ";" + line
+    if (freed := "".join(lines)) != text:
+        dst.write_bytes(freed.encode("utf-8", "surrogateescape"))
+
+
 def _place_settings(src: Path, dst: Path) -> None:
     """Give `dst` its own copy of settings file `src`, keeping one the player may have changed.
 
     See: docs/commentary/enderal.md#own-settings
     """
     if dst.exists() and not os.path.samefile(src, dst):
+        _free_defaults(src, dst)
         return
     dst.unlink(missing_ok=True)
     dst.parent.mkdir(parents=True, exist_ok=True)

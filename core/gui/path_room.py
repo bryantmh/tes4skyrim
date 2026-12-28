@@ -57,7 +57,7 @@ def too_deep(needs: dict, out_root) -> str:
     if extra <= 0:
         return ""
     inside = Path(root).is_relative_to(Path(EXPORT_DIR).parent)
-    fix = r"Move TESRACT to a short folder such as C:\TESRACT" if inside else "Choose a shorter output folder in Setup"
+    fix = r"Move TESRACT to a short folder such as C:\TESRACT" if inside else "Choose a shorter output folder in Dependencies"
     return (f"{'TESRACT' if inside else 'The output folder'} is too many folders deep. Windows allows {WINDOWS_LIMIT} characters "
             f"for a file's full path, and some of {plugin}'s files may need {extra} more, so they would be missing from the "
             f"game. {fix}, then convert.")

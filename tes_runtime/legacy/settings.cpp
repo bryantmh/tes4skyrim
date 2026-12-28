@@ -41,7 +41,7 @@ constexpr const IniSetting* kSettings[] = {&kSheetEnabled, &kSheetSkillCap, &kSh
                                            &kConditionRepairKey, &kGunsBashKey, &kQuestMarkers,
                                            &kPlayerVoice, &kRopeHints, &kLimbsEnabled,
                                            &kMenuStyle, &kMenuIcons, &kMenuStylesShipped,
-                                           &kMenuIconsShipped, &kBattleMusicByLand};
+                                           &kMenuIconsShipped, &kBattleMusicByLand, &kChargenMenus};
 
 std::map<const IniSetting*, void (*)(int)> g_apply;
 
@@ -116,7 +116,9 @@ SettingsSink g_sink;
 }  // namespace
 
 int SettingValue(const IniSetting& setting) {
-    return IniInt(setting.section, setting.key, setting.unset ? setting.unset() : setting.fallback);
+    const int unset = setting.unset ? setting.unset()
+                                    : ConverterChoice(setting.section, setting.key, setting.fallback);
+    return IniInt(setting.section, setting.key, unset);
 }
 
 void WatchSetting(const IniSetting& setting, void (*apply)(int value)) {

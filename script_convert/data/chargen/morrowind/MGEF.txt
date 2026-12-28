@@ -1,0 +1,340 @@
+---RECORD_BEGIN---
+Signature=MGEF
+FormID=007A6C88
+EditorID=MW013Open
+MorrowindEffectIndex=13
+FULL=Open
+DESC=This effect opens a locked container or door. The effect's magnitude is the highest lock level that can be opened.
+ICON=s\\Tx_S_open.dds
+DATA.School=0
+DATA.BaseCost=6.0
+DATA.Flags=71556
+DATA.ProjectileSpeed=1.0
+MorrowindArt.Cast=VFX_AlterationCast
+MorrowindArt.Bolt=VFX_AlterationBolt
+MorrowindArt.Hit=VFX_AlterationHit
+MorrowindArt.Area=VFX_AlterationArea
+---RECORD_END---
+
+---RECORD_BEGIN---
+Signature=MGEF
+FormID=00E1E1C3
+EditorID=MW023DamageHealth
+MorrowindEffectIndex=23
+FULL=Damage Health
+DESC=This effect lowers the value of a victim's health. Any derived attributes are recalculated. Health does not return to its original value at the end of the spell's duration; it restores normally, or may be restored with a restore health spell or potion. The magnitude is the units of health lost each second of duration.\r\n
+ICON=s\\Tx_S_Dmg_Health.dds
+DATA.School=2
+DATA.BaseCost=8.0
+DATA.Flags=2032
+DATA.ProjectileSpeed=1.0
+MorrowindArt.Cast=VFX_DestructCast
+MorrowindArt.Bolt=VFX_DestructBolt
+MorrowindArt.Hit=VFX_DestructHit
+MorrowindArt.Area=VFX_DestructArea
+---RECORD_END---
+
+---RECORD_BEGIN---
+Signature=MGEF
+FormID=00A5D363
+EditorID=MW025DamageFatigue
+MorrowindEffectIndex=25
+FULL=Damage Fatigue
+DESC=This effect lowers the value of a victim's fatigue. Any derived attributes are recalculated. Fatigue does not return to its original value at the end of the spell's duration; it restores normally, or may be restored with a restore fatigue spell or potion. The magnitude is the units of fatigue lost each second of duration.\r\n
+ICON=s\\Tx_S_Dmg_Fati.dds
+DATA.School=2
+DATA.BaseCost=4.0
+DATA.Flags=2000
+DATA.ProjectileSpeed=1.0
+MorrowindArt.Cast=VFX_DestructCast
+MorrowindArt.Bolt=VFX_DestructBolt
+MorrowindArt.Hit=VFX_DestructHit
+MorrowindArt.Area=VFX_DestructArea
+---RECORD_END---
+
+---RECORD_BEGIN---
+Signature=MGEF
+FormID=00D90140
+EditorID=MW027Poison
+MorrowindEffectIndex=27
+FULL=Poison
+DESC=This spell creates a poison spray of acid that causes damage to the health of the victim. A victim continues to lose health from the poison effect for the duration of the spell, unless the poison effect is canceled by a cure poison spell or potion.
+ICON=s\\Tx_S_poison.dds
+DATA.School=2
+DATA.BaseCost=9.0
+DATA.Flags=2032
+DATA.ProjectileSpeed=1.0
+DATA.ResistValue=67
+MorrowindArt.Cast=VFX_PoisonCast
+MorrowindArt.Bolt=VFX_PoisonBolt
+MorrowindArt.Hit=VFX_PoisonHit
+MorrowindArt.Area=VFX_PoisonArea
+---RECORD_END---
+
+---RECORD_BEGIN---
+Signature=MGEF
+FormID=00E42AB0
+EditorID=MW028WeaknesstoFire
+MorrowindEffectIndex=28
+FULL=Weakness to Fire
+DESC=This effect decreases the target's resistance to damage from elemental fire.
+ICON=s\\Tx_S_WknsToFire.dds
+DATA.School=2
+DATA.BaseCost=2.0
+DATA.Flags=6096
+DATA.ProjectileSpeed=1.0
+DATA.ResistValue=61
+MorrowindArt.Cast=VFX_DestructCast
+MorrowindArt.Bolt=VFX_DestructBolt
+MorrowindArt.Hit=VFX_DestructHit
+MorrowindArt.Area=VFX_DestructArea
+---RECORD_END---
+
+---RECORD_BEGIN---
+Signature=MGEF
+FormID=00678E28
+EditorID=MW031WeaknesstoMagicka
+MorrowindEffectIndex=31
+FULL=Weakness to Magicka
+DESC=This effect decreases the target's resistance to damage from non-elemental magical effects.
+ICON=s\\Tx_S_WknsToMagic.dds
+DATA.School=2
+DATA.BaseCost=2.0
+DATA.Flags=5968
+DATA.ProjectileSpeed=1.0
+DATA.ResistValue=64
+MorrowindArt.Cast=VFX_DestructCast
+MorrowindArt.Bolt=VFX_DestructBolt
+MorrowindArt.Hit=VFX_DestructHit
+MorrowindArt.Area=VFX_DestructArea
+---RECORD_END---
+
+---RECORD_BEGIN---
+Signature=MGEF
+FormID=0026F74F
+EditorID=MW039Invisibility
+MorrowindEffectIndex=39
+FULL=Invisibility
+DESC=This effect conceals the presence of the subject from observers. If the subject attacks, speaks, or activates an object, the effect is dispelled. This magnitude of this effect is not variable; the subject is always 100% invisible.
+ICON=s\\Tx_S_invisible.dds
+DATA.School=3
+DATA.BaseCost=20.0
+DATA.Flags=5704
+DATA.ProjectileSpeed=1.0
+MorrowindArt.Cast=VFX_IllusionCast
+MorrowindArt.Bolt=VFX_IllusionBolt
+MorrowindArt.Hit=VFX_IllusionHit
+MorrowindArt.Area=VFX_IllusionArea
+---RECORD_END---
+
+---RECORD_BEGIN---
+Signature=MGEF
+FormID=004F2A10
+EditorID=MW042Sanctuary
+MorrowindEffectIndex=42
+FULL=Sanctuary
+DESC=This effect causes the target to be harder to hit. The magnitude is the value that is added to the the target's chance to dodge attacks.
+ICON=s\\Tx_S_sanctuary.dds
+DATA.School=3
+DATA.BaseCost=1.0
+DATA.Flags=5824
+DATA.ProjectileSpeed=1.0
+MorrowindArt.Cast=VFX_IllusionCast
+MorrowindArt.Bolt=VFX_IllusionBolt
+MorrowindArt.Hit=VFX_IllusionHit
+MorrowindArt.Area=VFX_IllusionArea
+---RECORD_END---
+
+---RECORD_BEGIN---
+Signature=MGEF
+FormID=00A475A7
+EditorID=MW045Paralyze
+MorrowindEffectIndex=45
+FULL=Paralyze
+DESC=This effect renders the target unable to move.  This effect has no magnitude, only duration.
+ICON=s\\Tx_S_paralyse.dds
+DATA.School=3
+DATA.BaseCost=40.0
+DATA.Flags=6104
+DATA.ProjectileSpeed=1.0
+DATA.ResistValue=66
+MorrowindArt.Cast=VFX_IllusionCast
+MorrowindArt.Bolt=VFX_IllusionBolt
+MorrowindArt.Hit=VFX_IllusionHit
+MorrowindArt.Area=VFX_IllusionArea
+---RECORD_END---
+
+---RECORD_BEGIN---
+Signature=MGEF
+FormID=002FD391
+EditorID=MW064DetectAnimal
+MorrowindEffectIndex=64
+FULL=Detect Animal
+DESC=The caster of this effect can detect any entity animated by a spirit; they appear on the map as symbols. This effect includes all characters and all classes of monsters (creatures, humanoids, elementals, Daedra, undead, artifacts, plants, vampires). The effect's magnitude is the range in feet from the caster that animals are detected.\r\n
+ICON=s\\Tx_S_Detect_Animal.dds
+DATA.School=4
+DATA.BaseCost=0.75
+DATA.Flags=5696
+DATA.ProjectileSpeed=1.0
+MorrowindArt.Cast=VFX_MysticismCast
+MorrowindArt.Bolt=VFX_MysticismBolt
+MorrowindArt.Hit=VFX_MysticismHit
+MorrowindArt.Area=VFX_MysticismArea
+---RECORD_END---
+
+---RECORD_BEGIN---
+Signature=MGEF
+FormID=008E76D2
+EditorID=MW065DetectEnchantment
+MorrowindEffectIndex=65
+FULL=Detect Enchantment
+DESC=The caster of this effect can detect enchanted items; they appear on the map as symbols. The effect's magnitude is the range in feet from the caster that enchanted items are detected.
+ICON=s\\Tx_S_Detect_Enchtmt.dds
+DATA.School=4
+DATA.BaseCost=1.0
+DATA.Flags=5696
+DATA.ProjectileSpeed=1.0
+MorrowindArt.Cast=VFX_MysticismCast
+MorrowindArt.Bolt=VFX_MysticismBolt
+MorrowindArt.Hit=VFX_MysticismHit
+MorrowindArt.Area=VFX_MysticismArea
+---RECORD_END---
+
+---RECORD_BEGIN---
+Signature=MGEF
+FormID=005EC0B2
+EditorID=MW066DetectKey
+MorrowindEffectIndex=66
+FULL=Detect Key
+DESC=The caster of this effect can detect keys; their locations appear on the map as symbols. The effect's magnitude is the range in feet from the caster that keys are detected.
+ICON=s\\Tx_S_Detect_Key.dds
+DATA.School=4
+DATA.BaseCost=1.0
+DATA.Flags=5696
+DATA.ProjectileSpeed=1.0
+MorrowindArt.Cast=VFX_MysticismCast
+MorrowindArt.Bolt=VFX_MysticismBolt
+MorrowindArt.Hit=VFX_MysticismHit
+MorrowindArt.Area=VFX_MysticismArea
+---RECORD_END---
+
+---RECORD_BEGIN---
+Signature=MGEF
+FormID=00DFCACC
+EditorID=MW067SpellAbsorption
+MorrowindEffectIndex=67
+FULL=Spell Absorption
+DESC=This effect allows the caster to absorb an attacking spell's power as an increase to his reservoir of magicka. The magnitude is the percentage chance that an attacking spell is absorbed. If successful, the caster absorbs the attacking spell's cost in spell points as increased magicka. (The caster's magicka cannot be increased above the caster's standard magicka score.) If failed, the attacking spell takes effect normally.
+ICON=s\\Tx_S_spll_absb.dds
+DATA.School=4
+DATA.BaseCost=10.0
+DATA.Flags=5696
+DATA.ProjectileSpeed=1.0
+MorrowindArt.Cast=VFX_MysticismCast
+MorrowindArt.Bolt=VFX_MysticismBolt
+MorrowindArt.Hit=VFX_MysticismHit
+MorrowindArt.Area=VFX_MysticismArea
+---RECORD_END---
+
+---RECORD_BEGIN---
+Signature=MGEF
+FormID=00B5AC43
+EditorID=MW075RestoreHealth
+MorrowindEffectIndex=75
+FULL=Restore Health
+DESC=If a subject's health has been reduced by magical attack, the effect can restore health to its original value. The magnitude is the units of health restored for each second of duration.
+ICON=s\\Tx_S_Rstor_Health.dds
+DATA.School=5
+DATA.BaseCost=5.0
+DATA.Flags=1984
+DATA.ProjectileSpeed=1.0
+MorrowindArt.Cast=VFX_RestorationCast
+MorrowindArt.Bolt=VFX_RestoreBolt
+MorrowindArt.Hit=VFX_RestorationHit
+MorrowindArt.Area=VFX_RestorationArea
+---RECORD_END---
+
+---RECORD_BEGIN---
+Signature=MGEF
+FormID=00B31AC5
+EditorID=MW079FortifyAttribute
+MorrowindEffectIndex=79
+FULL=Fortify Attribute
+DESC=This effect temporarily increases the value of one of a subject's attributes. Only Strength, Intelligence, Willpower, Agility, Speed, Endurance, Personality, and Luck are affected. Any derived attributes are recalculated. Attributes return to their original values when the spell ends. The magnitude is the value of the increase of the attribute.
+ICON=s\\Tx_S_Ftfy_Attrib.dds
+DATA.School=5
+DATA.BaseCost=1.0
+DATA.Flags=6082
+DATA.ProjectileSpeed=1.0
+MorrowindArt.Cast=VFX_FortifyCast
+MorrowindArt.Bolt=VFX_RestoreBolt
+MorrowindArt.Hit=VFX_RestorationHit
+MorrowindArt.Area=VFX_RestorationArea
+---RECORD_END---
+
+---RECORD_BEGIN---
+Signature=MGEF
+FormID=00751122
+EditorID=MW084FortifyMagickaMultiplier
+MorrowindEffectIndex=84
+FULL=Fortify Maximum Magicka
+DESC=This effect temporarily modifies the multiplier used to derive the amount of magicka a character has.  The magnitude is multiplied by a character's Intelligence to derive magicka.  The standard multiplier is 0.5 (Intelligence * 0.5).  A magnitude of 2 produces magicka equal to the character's Intelligence * 2.\r\n
+ICON=s\\Tx_S_Ftfy_MgcMtplr.dds
+DATA.School=5
+DATA.BaseCost=4.0
+DATA.Flags=4416
+DATA.ProjectileSpeed=1.0
+MorrowindArt.Cast=VFX_FortifyCast
+MorrowindArt.Bolt=VFX_RestoreBolt
+MorrowindArt.Hit=VFX_RestorationHit
+MorrowindArt.Area=VFX_RestorationArea
+---RECORD_END---
+
+---RECORD_BEGIN---
+Signature=MGEF
+FormID=0066C796
+EditorID=MW101TurnUndead
+MorrowindEffectIndex=101
+FULL=Turn Undead
+DESC=This effect temporarily increases an undead creature's flee rating (i.e., its inclination to flee from an attacker). The effect's magnitude is the value of the increase of the flee rating.
+ICON=s\\Tx_S_turn_undead.dds
+DATA.School=1
+DATA.BaseCost=0.20000000298023224
+DATA.Flags=71568
+DATA.ProjectileSpeed=1.0
+MorrowindArt.Cast=VFX_ConjureCast
+MorrowindArt.Bolt=VFX_ConjureBolt
+MorrowindArt.Area=VFX_ConjureArea
+---RECORD_END---
+
+---RECORD_BEGIN---
+Signature=MGEF
+FormID=00660F39
+EditorID=MW117FortifyAttackBonus
+MorrowindEffectIndex=117
+FULL=Fortify Attack
+DESC=This effect raises the subject's chance of making a successful attack with a weapon or hand-to-hand attack.
+ICON=s\\Tx_S_Ftfy_Attack.dds
+DATA.School=5
+DATA.BaseCost=1.0
+DATA.Flags=5824
+DATA.ProjectileSpeed=1.0
+MorrowindArt.Cast=VFX_FortifyCast
+MorrowindArt.Bolt=VFX_RestoreBolt
+MorrowindArt.Hit=VFX_RestorationHit
+MorrowindArt.Area=VFX_RestorationArea
+---RECORD_END---
+
+---RECORD_BEGIN---
+Signature=MGEF
+FormID=00EE71A4
+EditorID=MW136StuntedMagicka
+MorrowindEffectIndex=136
+FULL=Stunted Magicka
+DESC=Prevents the target from regenerating Magicka while sleeping for the duration of the effect.
+ICON=s\\Tx_S_Dmg_Magic.dds
+DATA.School=2
+DATA.BaseCost=1.0
+DATA.Flags=4168
+DATA.ProjectileSpeed=1.0
+---RECORD_END---

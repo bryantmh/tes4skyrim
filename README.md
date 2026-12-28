@@ -151,7 +151,7 @@ Details: [docs/audits/quest_test_coverage.md](docs/audits/quest_test_coverage.md
    click **TESRACT-&lt;version&gt;.zip**, then unzip it somewhere like your Documents folder (not `Program Files`).
 5. **Double-click `TESRACT.exe`** in the unzipped folder.
 
-TESRACT opens on **Setup** while anything it needs is missing, and says what. It asks to download a free
+TESRACT opens on **Dependencies** while Skyrim, SKSE or the Address Library is missing, and says what. It asks to download a free
 Microsoft tool used for voice lines (xWMAEncode, which can't be bundled); say yes. Your conversions and
 settings live in the same folder (`export/`, `output/`, `conversion_config.json`), so keep it when you update.
 
@@ -159,11 +159,12 @@ You'll want a strong PC: it was tested with 32 GB of RAM, and converting Oblivio
 
 ### Converting
 
-TESRACT walks through five steps, down its left side:
+TESRACT walks through five steps, down its left side. **Dependencies**, below them, lists what it found on your PC
+(Skyrim, SKSE, the Creation Kit, your mod manager) and the folders it uses.
 
-1. **Setup** checks Skyrim, SKSE, the Address Library, the Creation Kit, xWMAEncode and your mod manager, and
-   picks the in-game menu look shared by every converted game. Every look is installed, so you can
-   change it (and the icons) while playing, under Mod Configuration > Legacy Runtime (needs SkyUI).
+1. **Settings** shows the in-game menus every converted game shares and lets you pick their look and icons, whether a new
+   character picks a class and a birthsign, whose birthsigns, whether equipment wears out (Skyrim's too, if you like),
+   and more. All but the birthsigns can be changed while playing, under Mod Configuration > Legacy Runtime (needs SkyUI).
 2. **Choose** the game and plugins to convert. Your Oblivion install is found automatically; add Morrowind and
    Fallout installs with **Add a game**. For Redguard, pick its install folder (or the folder holding its
    install disc image, `.cue`/`.bin`; keep the play disc image beside it for the movies) with **Add a game**; it shows as its own game with one plugin,
@@ -213,7 +214,7 @@ yet, the import says so.
 
 ### Updating
 
-When a newer release is out, the footer shows **Update available**: Setup downloads it and replaces the
+When a newer release is out, the footer shows **Update available**: Dependencies downloads it and replaces the
 program files, keeping everything you made. The plugin list then marks exactly the steps the new version
 changed, so only those run again.
 

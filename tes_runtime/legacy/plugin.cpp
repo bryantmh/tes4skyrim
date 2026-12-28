@@ -16,6 +16,7 @@
 #include <vector>
 
 #include "addresses.h"
+#include "chargen_menu.h"
 #include "engine.h"
 #include "karma_notice.h"
 #include "log.h"
@@ -56,6 +57,7 @@ void OnMessage(SKSEMessagingInterface::Message* msg) {
     if (msg->type == SKSEMessagingInterface::kMessage_PreLoadGame && msg->data) {
         g_saveName.assign(static_cast<const char*>(msg->data), msg->dataLen);
     }
+    if (msg->type == SKSEMessagingInterface::kMessage_DataLoaded) ReadLandLooks();
     for (const Part* part : Parts()) {
         if (part->message) part->message(msg);
     }
@@ -224,6 +226,7 @@ __declspec(dllexport) bool SKSEPlugin_Load(const SKSEInterface* skse) {
     mw::StartRadio();
     InstallMovementQueue();
     Log("settings: MCM events %s", InstallSettingsEvents(start.messaging) ? "installed" : "NOT installed");
+    Log("chargen: opening events %s", mw::InstallChargenEvents(start.messaging) ? "installed" : "NOT installed");
     return true;
 }
 

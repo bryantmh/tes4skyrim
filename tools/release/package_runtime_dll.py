@@ -15,14 +15,14 @@ It is written as a mod folder, output/<name>/, rooted as a Data folder, so
 Install & play installs it exactly like any converted plugin (and zips it on
 demand for a manual install).
 
-The shared menus -- the dialogue window, the stats window, the level-up dialog
+The shared menus -- the dialogue window, the character sheet, the level-up dialog
 and the rest -- are composed here in every look and icon set the registered
 installs supply, and go straight into the mod folder: the art is Bethesda's, so
 the repo never holds a built copy. The player switches between them in the MCM;
 the config's `menuStyle` and `menuIcons` (`--menu-style`, `--menu-icons`) are
 what they start with.
 So is the ONE class and birthsign table every game's menus share, from the
-exported game the config's `chargenSource` names.
+set the config's `chargenSource` names.
 See: docs/commentary/morrowind_runtime.md#menu-variants
 See: docs/commentary/morrowind_runtime.md#chargen-menus
 
@@ -40,7 +40,7 @@ from pathlib import Path
 SCRIPT_DIR = Path(__file__).resolve().parent.parent.parent
 sys.path.insert(0, str(SCRIPT_DIR))
 
-from asset_convert.ui.menu_art import (ICON_SETS, MENU_ICONS_KEY, MENU_STYLE_KEY,
+from asset_convert.ui.menu_art import (CHARGEN_MENUS_KEY, CHARGEN_OFF, ICON_SETS, MENU_ICONS_KEY, MENU_STYLE_KEY,
                                        STYLES, buildable, effect_icons, fallout_tint, menu_art, resolve)
 from asset_convert.ui.menu_art_fallout import TINTS
 from asset_convert.ui.morrowind_menu_art import MissingArtError
@@ -51,8 +51,8 @@ from asset_convert.ui.scope_falloutnv import HOST_MOVIE as SCOPE_HOST_MOVIE, hos
 from asset_convert.ui.skyrim_skills import SKILL_TABLE, skill_table_text
 from output_layout import DATA_ROOT, FINISHED_DIR_NAME, write_mod_folder
 from core import settings_file
-from core.runtime_paths import SIDECAR_DIR
-from core.chargen_source import CHARGEN_SOURCE_KEY, SHARED_CHARGEN, shared_lines
+from core.chargen_races import race_rows
+from core.chargen_source import CHARGEN_SOURCE_KEY, SETS, SHARED_CHARGEN, chosen_set, shared_lines, shared_plan
 from tools.generators.gen_morrowind_chargen_swf import (BIRTH_MOVIE, CLASS_MOVIE,
                                                         birth_window, class_window)
 from tools.generators.gen_fallout_karma_swf import MOVIE as KARMA_MOVIE, karma_images, karma_notice_movie
@@ -62,15 +62,15 @@ from tools.generators.gen_morrowind_menu_swf import dialogue_window, persuasion_
 from tools.generators.gen_morrowind_repair_swf import REPAIR_MOVIE, repair_window
 from tools.generators.gen_morrowind_spellmaking_swf import SPELLMAKING_MOVIE, spellmaking_window
 from tools.generators.gen_rope_prompt_swf import MOVIE as ROPE_MOVIE, rope_prompt_movie
+from tools.generators.gen_sheet_swf import MOVIE as SHEET_MOVIE, sheet_movie
 from tools.release.make_runtime_mcm import mcm_files
+from tools.release.sign_spells import sign_spells
 from tools.release.more_perks import config_files
-from tools.release.runtime_files import DIALOGUE_MENU, DIST_DIR, MOD_NAME, MODS, PERSUASION_MENU, variant
+from tools.release.runtime_files import DIALOGUE_MENU, DIST_DIR, MENU_DEFAULT, MOD_NAME, MODS, PERSUASION_MENU, menu_defaults, variant
 from tools.generators.gen_morrowind_stats_swf import (BUTTON_MOVIE,
                                                       LEVELUP_MOVIE,
-                                                      STATS_MOVIE,
                                                       levelup_dialog,
-                                                      perks_button,
-                                                      stats_window)
+                                                      perks_button)
 
 #: Where the pipeline's exports and the source registry live.
 EXPORT_ROOT = DATA_ROOT / "export"
@@ -85,7 +85,7 @@ LOOK_MENUS = ((DIALOGUE_MENU, dialogue_window),
               (Path("Interface") / SPELLMAKING_MOVIE, spellmaking_window))
 
 #: The menus that show icons, shipped once per look and icon set.
-ICON_MENUS = ((Path("Interface") / STATS_MOVIE, stats_window),
+ICON_MENUS = ((Path("Interface") / SHEET_MOVIE, sheet_movie),
               (Path("Interface") / LEVELUP_MOVIE, levelup_dialog),
               (Path("Interface") / CLASS_MOVIE, class_window))
 
@@ -94,9 +94,6 @@ BIRTH_MENU = Path("Interface") / BIRTH_MOVIE
 
 #: The perks menu's button, the same in every look.
 BUTTON_MENU = Path("Interface") / BUTTON_MOVIE
-
-#: The look and icons the menus open in until the player picks others; not an .ini, which an install never replaces.
-MENU_DEFAULT = Path(SIDECAR_DIR) / "menu_default.txt"
 
 
 def configured(key: str):
@@ -109,18 +106,25 @@ def configured_choice() -> tuple:
     return configured(MENU_STYLE_KEY), configured(MENU_ICONS_KEY)
 
 
-def chargen_table(export_root: Path, chosen=None) -> list:
-    """The shared class and birthsign table as `[(archive path, bytes)]`, from
-    the game `chosen` (the config's chargenSource when None); [] with no game.
+def chargen_table(export_root: Path, chosen=None, spell_rows=()) -> list:
+    """The shared class, birthsign and race start table as `[(archive path, bytes)]`, of the set `chosen`
+    (the config's when None), with sign_spells.py's `spell_rows`.
 
     See: docs/commentary/morrowind_runtime.md#chargen-menus
     """
-    source, lines, _icons = shared_lines(export_root, chosen or configured(CHARGEN_SOURCE_KEY))
-    if not lines:
-        print("  - class and birthsign table (no exported game has either, skipped)")
-        return []
+    chosen = chosen or configured(CHARGEN_SOURCE_KEY)
+    source, lines, _icons = shared_lines(export_root, chosen)
     print(f"  classes and birthsigns: {source}")
-    return [(SHARED_CHARGEN, ('\n'.join(lines) + '\n').encode('utf-8'))]
+    races = race_rows(export_root, *shared_plan(export_root, chosen)[2])
+    return [(SHARED_CHARGEN, ('\n'.join([*lines, *races, *spell_rows]) + '\n').encode('utf-8'))]
+
+
+def chargen_files(export_root: Path, chosen=None) -> list:
+    """The shared table and the plugin holding its signs' spells, as `[(archive path, bytes or file)]`."""
+    signs, spell_rows = sign_spells(export_root, chosen or configured(CHARGEN_SOURCE_KEY))
+    page = mcm_files(signs)
+    print(f"  MCM page: {'built' if page else 'the script did not compile, skipped'}")
+    return chargen_table(export_root, chosen, spell_rows) + (page or [])
 
 
 def menus_in(export_root: Path, style: str, icon_sets: tuple, effects: dict) -> list:
@@ -135,7 +139,7 @@ def menus_in(export_root: Path, style: str, icon_sets: tuple, effects: dict) -> 
 
 def shared_menus(export_root: Path, choice: tuple = (None, None), chargen=None) -> list:
     """Every shared menu as `[(archive path, bytes)]`, in each look and icon set the installs supply, with `choice`
-    as the default, and the Skyrim skill table the stats window names them by. The birthsign icons come from
+    as the default, and the Skyrim skill table the character sheet names them by. The birthsign icons come from
     the game `chargen` (as `chargen_table`). A look whose install lacks some of its art is left out.
 
     See: docs/commentary/morrowind_runtime.md#menu-variants
@@ -150,7 +154,8 @@ def shared_menus(export_root: Path, choice: tuple = (None, None), chargen=None) 
             print(f"  - {style} look ({missing}, skipped)")
     style, icons = resolve(str(export_root), *choice)
     print(f"  menus: {len(styles)} looks, {len(icon_sets)} icon sets; {style} look and {icons or 'no'} icons by default")
-    default = f"[Menus]\nStyle={STYLES.index(style)}\nIcons={ICON_SETS.index(icons) if icons else 0}\n"
+    asks = configured(CHARGEN_MENUS_KEY) != CHARGEN_OFF
+    default = menu_defaults(style, icons, asks, chosen_set(chargen or configured(CHARGEN_SOURCE_KEY)), configured)
     menus.append((MENU_DEFAULT, default.encode("ascii")))
     table = skill_table_text()
     return menus + ([(SKILL_TABLE, table.encode("utf-8"))] if table else [])
@@ -252,12 +257,9 @@ def package(out_root: Path, mod_name: str = MOD_NAME,
             print(f"  - {arc} (not built, skipped)")
     if mod_name == MOD_NAME:
         members += [(str(arc), data) for arc, data in shared_menus(export_root, choice, chargen)
-                    + chargen_table(export_root, chargen)
+                    + chargen_files(export_root, chargen)
                     + fallout_menus(export_root) + item_icon_movies() + redguard_menus()
                     + more_perks_files(export_root)]
-        mcm = mcm_files()
-        print(f"  MCM page: {'built' if mcm else 'the script did not compile, skipped'}")
-        members += [(str(arc), data) for arc, data in mcm or []]
         remove_quest_markers_mod(out_root)
     folder = write_mod_folder(out_root, mod_name, members, lambda _i, arc: print(f"  + {arc}"))
 
@@ -283,9 +285,9 @@ def main() -> int:
                     help="The look the menus start in (default: the config's menuStyle)")
     ap.add_argument("--menu-icons", choices=ICON_SETS, default=None,
                     help="The icons the menus start with (default: the config's menuIcons)")
-    ap.add_argument("--chargen-source", metavar="PLUGIN", default=None,
-                    help="The exported game whose classes and birthsigns the "
-                         "chargen menus show (default: the config's chargenSource)")
+    ap.add_argument("--chargen-source", default=None,
+                    choices=sorted(SETS), help="whose classes and birthsigns the menus show "
+                         "(default: the config's chargenSource, else oblivion)")
     args = ap.parse_args()
     out_root = (Path(args.output_dir) if args.output_dir
                 else DATA_ROOT / "output")

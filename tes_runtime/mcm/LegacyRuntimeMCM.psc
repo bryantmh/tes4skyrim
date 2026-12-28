@@ -21,6 +21,7 @@ GlobalVariable Property LimbsEnabled Auto
 GlobalVariable Property MenuStyle Auto
 GlobalVariable Property MenuIcons Auto
 GlobalVariable Property BattleMusicByLand Auto
+GlobalVariable Property ClassAndBirthsign Auto
 
 int[] optionIds
 
@@ -29,10 +30,11 @@ Event OnConfigInit()
 EndEvent
 
 Event OnPageReset(string a_page)
-	optionIds = new int[18]
+	optionIds = new int[19]
 	SetCursorFillMode(TOP_TO_BOTTOM)
 	AddHeaderOption("Gameplay")
 	AddSetting(0)
+	AddSetting(18)
 	AddSetting(1)
 	AddSetting(7)
 	AddSetting(8)
@@ -188,8 +190,14 @@ string Function ChoiceName(int i, int value)
 		return "Morrowind "
 	elseif value == 1
 		return "Oblivion"
-	elseif i == 16
+	elseif value == 16
+		return "Automatic"
+	elseif i == 16 && value == 2
 		return "Fallout"
+	elseif i == 16 && value == 3
+		return "Skyrim (gray)"
+	elseif i == 16
+		return "Skyrim (blue)"
 	elseif value == 2
 		return "Skyrim"
 	elseif value == 3
@@ -235,6 +243,8 @@ GlobalVariable Function SettingGlobal(int i)
 		return MenuIcons
 	elseif i == 17
 		return BattleMusicByLand
+	elseif i == 18
+		return ClassAndBirthsign
 	endif
 	return DeferredMovement
 EndFunction
@@ -274,6 +284,8 @@ string Function SettingName(int i)
 		return "Menus.Icons"
 	elseif i == 17
 		return "Music.BattleByLand"
+	elseif i == 18
+		return "Menus.ClassAndBirthsign"
 	endif
 	return "Stability.DeferredMovement"
 EndFunction
@@ -313,6 +325,8 @@ string Function SettingLabel(int i)
 		return "Menu Icons"
 	elseif i == 17
 		return "Battle Music by Land"
+	elseif i == 18
+		return "Class and Birthsign"
 	endif
 	return "Deferred Far-Away Movement"
 EndFunction
@@ -347,11 +361,13 @@ string Function SettingInfo(int i)
 	elseif i == 14
 		return "Hits and falls wear your limbs down, and everyone else's. A crippled leg slows, an arm weakens blows and spoils aim, a head brings concussions. Sleep, limb medicine, or healing at full health mends them."
 	elseif i == 15
-		return "The look of the menus every converted game shares: dialogue, level-up, class and birthsign, repairs and spellmaking. The next menu you open has it."
+		return "The look of the menus every converted game shares: dialogue, level-up, class and birthsign, repairs, spellmaking and the character sheet. Automatic: the look of the game whose land you are in. The next menu you open has it."
 	elseif i == 16
-		return "Whose icons and pictures those menus and the character sheet show. The next menu you open has them."
+		return "Whose icons and pictures those menus show. Automatic: those of the game whose land you are in. The next menu you open has them."
 	elseif i == 17
 		return "Off: every game's battle music takes turns in every fight, Skyrim's own included. On: a fight plays only the battle music of the game whose land you are in. The next fight has it."
+	elseif i == 18
+		return "A new character picks a class and a birthsign, in every game. Off: no game asks for either. Turned on, a character without them picks both when you leave this menu. Only with the character sheet on."
 	endif
 	return "Prevents a freeze: when more far-away NPCs move at once than Skyrim's 1024 slots hold, the extra ones move a moment later instead of inside an engine lock that one walking near the player can hang on. Off: the engine's own behavior."
 EndFunction

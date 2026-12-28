@@ -26,7 +26,6 @@ See: docs/commentary/morrowind_runtime.md#menu-styles
 """
 
 import argparse
-import functools
 import os
 import struct
 
@@ -36,11 +35,12 @@ from asset_convert.ui.menu_art_fallout import FalloutArt
 from asset_convert.ui.morrowind_menu_art import (BOX_BORDER, FONT_COLORS,
                                                  SCROLL_END, SCROLL_TRACK,
                                                  SCROLL_W)
-from asset_convert.ui.swf import (Swf, Tag, define_bits_lossless2,
+from asset_convert.ui.swf import (Swf, Tag,
                                   define_font2, define_shape3_bitmap_rects,
                                   define_shape3_solid_rects, define_sprite,
                                   pack_rect, place_object2)
-from asset_convert.ui.ui_menus import premultiplied_argb
+from asset_convert.ui.ui_menus import picture_tag
+from tools.generators.window_chrome import chrome_tags, window_panel
 
 #: Twips per pixel; every SWF coordinate is in twips.
 TWIP = 20
@@ -171,7 +171,7 @@ GOODBYE = 'Goodbye'
 PERSUASION = 'Persuasion'
 
 #: Character ids for the real menu's composed art and the two covers (shape, then its sprite).
-CHAR_WINDOW_BMP, CHAR_WINDOW_SHAPE = 20, 21
+CHAR_WINDOW_BMP = 20
 CHAR_COVER = 22
 CHAR_BAR_COVER = 26
 
@@ -214,10 +214,6 @@ SPRITE_HISTORY_THUMB = 'HistoryThumb'
 SPRITE_TOPIC_SCROLL = 'TopicScroll'
 SPRITE_TOPIC_THUMB = 'TopicThumb'
 SPRITE_TOPIC_LINE = 'TopicLine'
-
-#: OpenMW's default UI face, vendored beside its OFL license; absolute, so any working folder finds it.
-MW_FONT_PATH = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
-                            'external', 'openmw', 'files', 'data', 'fonts', 'MysticCards.ttf')
 
 #: The name the embedded font registers under.
 MW_FONT_NAME = 'MysticCards'
@@ -419,7 +415,7 @@ def compose_modal(art):
     the Cancel button. Textless, like the window.
     See: docs/commentary/morrowind_runtime.md#persuasion
     """
-    panel = art.compose_frame(MODAL_W, MODAL_H, fill=art.background)
+    panel = window_panel(art, MODAL_W, MODAL_H)
     bx, by, bw, bh = MODAL_BOX
     panel.alpha_composite(art.compose_box(bw, bh), (bx, by))
     cx, cy, cw, ch = MODAL_CANCEL
@@ -454,12 +450,9 @@ def _modal_fields(colors: dict) -> list:
 def _modal_tags(art, depth: int) -> list:
     """The modal's art sprite and fields, placed ABOVE the window from
     `depth` up. The plugin hides them until Persuasion is chosen."""
-    tags = _sprite(CHAR_MODAL_BMP, compose_modal(art), SPRITE_MODAL,
-                   (0, 0, MODAL_W, MODAL_H))
-    bitmap, shape, sprite, (char_id, name, _at) = tags
-    out = [bitmap, shape, sprite,
-           place_object2(depth=depth, character_id=char_id, name=name,
-                         translate=modal_origin())]
+    *out, window = chrome_tags(art, CHAR_MODAL_BMP, compose_modal(art), (0, 0))
+    out += [define_sprite(CHAR_MODAL_BMP + 2, [window]),
+            place_object2(depth=depth, character_id=CHAR_MODAL_BMP + 2, name=SPRITE_MODAL, translate=modal_origin())]
     for field, name in _modal_fields(art.colors):
         depth += 1
         out += [field, place_object2(depth=depth,
@@ -480,7 +473,7 @@ def compose_window(art):
     whole shape and ignores the rest.
     See: docs/commentary/morrowind_runtime.md#one-bitmap
     """
-    panel = art.compose_frame(WINDOW_W, WINDOW_H, fill=art.background)
+    panel = window_panel(art, WINDOW_W, WINDOW_H)
     ix, iy, iw, ih = INNER_FRAME
     panel.alpha_composite(art.compose_frame(iw, ih), (ix, iy))
     cx, cy, cw, ch = CAPTION
@@ -534,7 +527,7 @@ def _sprite(char_id: int, image, name: str, rect: tuple) -> list:
     x, y, _w, _h = stage_rect(rect)
     w, h = image.size
     return [
-        define_bits_lossless2(char_id, w, h, premultiplied_argb(image)),
+        picture_tag(char_id, image),
         define_shape3_bitmap_rects(char_id + 1, [(char_id, 0, 0, w, h)]),
         define_sprite(char_id + 2,
                       [place_object2(depth=1, character_id=char_id + 1)]),
@@ -607,15 +600,9 @@ def _sprites(art) -> list:
     return out
 
 
-@functools.lru_cache(maxsize=None)
-def font_metrics() -> tuple:
-    """`(glyphs, ascent, descent, leading)` of the vendored face, read once."""
-    return ttf_glyphs.load(MW_FONT_PATH)
-
-
 def art_font(art=None) -> tuple:
     """`(glyphs, ascent, descent, leading)` of the face `art`'s look carries (Fallout's Monofonto), else MysticCards."""
-    return getattr(art, 'font', None) or font_metrics()
+    return getattr(art, 'font', None) or ttf_glyphs.mystic_cards()
 
 
 def embed_font(art=None) -> Tag:
@@ -640,17 +627,7 @@ def dialogue_window(art) -> Swf:
     positions; every string is a field the plugin writes.
     See: docs/commentary/morrowind_runtime.md#the-real-menu
     """
-    window = compose_window(art)
-    ox, oy = window_origin()
-    tags = _opening_tags(art) + [
-        define_bits_lossless2(CHAR_WINDOW_BMP, WINDOW_W, WINDOW_H,
-                              premultiplied_argb(window)),
-        define_shape3_bitmap_rects(
-            CHAR_WINDOW_SHAPE,
-            [(CHAR_WINDOW_BMP, ox, oy, WINDOW_W, WINDOW_H)]),
-        place_object2(depth=1, character_id=CHAR_WINDOW_SHAPE,
-                      name='Window_mc'),
-    ]
+    tags = _opening_tags(art) + chrome_tags(art, CHAR_WINDOW_BMP, compose_window(art), window_origin())
     tags += _cover(CHAR_COVER, SPRITE_COVER, CAPTION, 2, art.cover)
     tags += _cover(CHAR_BAR_COVER, SPRITE_BAR_COVER,
                    client_rect(DISPOSITION_FILL), 3)
@@ -766,7 +743,7 @@ def _metric_lines() -> list:
     """The face's vertical metrics and, for every embedded glyph in code
     order, its code and its advance in FONT_EM units, so the plugin can lay
     text out exactly as the movie."""
-    glyphs, ascent, descent, leading = font_metrics()
+    glyphs, ascent, descent, leading = ttf_glyphs.mystic_cards()
     codes = ', '.join(str(code) for code, _adv, _contours in glyphs)
     advances = ', '.join(str(adv) for _code, adv, _contours in glyphs)
     return [f'constexpr int kFontEm = {ttf_glyphs.FONT_EM};',

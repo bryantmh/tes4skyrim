@@ -38,7 +38,7 @@ from asset_convert.lod.esm_scan import plugin_masters
 from asset_convert.sources import output_files
 from asset_convert.sources.hybrid_assets import MOD_NAME as HYBRID_MOD, is_hybrid
 from output_layout import BODY_SLOTS_PATCH, ledger_file, record_dir
-from core.chargen_source import candidates
+from core.chargen_source import SETS
 from core.runtime_paths import OLD_RUNTIMES, RUNTIME_NAME
 from core.subprocess_flags import POPEN_FLAGS
 from core.worker_budget import free_commit_mb, wait_for_commit
@@ -51,10 +51,9 @@ from tools.live.result_lines import ResultReader
 from PIL import Image
 from tools.navmesh import navmesh_rescue
 from asset_convert.ui.menu_art import ICON_SETS, STYLES
-from tools.release.package_runtime_dll import (EXPORT_ROOT, chargen_table, configured_choice,
+from tools.release.package_runtime_dll import (EXPORT_ROOT, chargen_files, configured_choice,
                                                fallout_menus, more_perks_files,
                                                redguard_menus, shared_menus)
-from tools.release.make_runtime_mcm import mcm_files
 from tools.release.runtime_files import MOD_NAME, MODS
 
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -356,7 +355,7 @@ def copy_runtime_file(src: str, dst: str) -> None:
 
 def link_runtime(data: str, plugins: list, choice: tuple = (None, None)) -> list:
     """Copies the runtime DLLs and their INIs, and writes the menus, tables and MCM page the package composes,
-    with the chargen of the first of `plugins` that has one (else the config's). An earlier build's copy of a DLL
+    with the classes and signs of Oblivion or Morrowind when loaded (else the config's). An earlier build's copy of a DLL
     LegacyRuntime replaced is deleted: while one is there LegacyRuntime stays off. Returns every path written."""
     for name in OLD_RUNTIMES:
         old = os.path.join(data, 'SKSE', 'Plugins', name + '.dll')
@@ -369,13 +368,12 @@ def link_runtime(data: str, plugins: list, choice: tuple = (None, None)) -> list
     for source, target in required + optional:
         if os.path.isfile(source):
             copy_runtime_file(str(source), os.path.join(data, str(target)))
-    games = {name.lower() for name in candidates(EXPORT_ROOT)}
-    chosen = next((name for name in plugins if name.lower() in games), None)
+    loaded = {name.lower() for name in plugins}
+    chosen = next((name for name, plugin in SETS.items() if plugin.lower() in loaded), None)
     choice = tuple(mine or configured for mine, configured in zip(choice, configured_choice()))
     composed = (shared_menus(EXPORT_ROOT, choice, chosen)
-                + chargen_table(EXPORT_ROOT, chosen) + fallout_menus(EXPORT_ROOT) + redguard_menus()
-                + more_perks_files(EXPORT_ROOT)
-                + (mcm_files() or []))
+                + chargen_files(EXPORT_ROOT, chosen) + fallout_menus(EXPORT_ROOT) + redguard_menus()
+                + more_perks_files(EXPORT_ROOT))
     written = []
     for target, payload in composed:
         path = os.path.join(data, str(target))
@@ -761,13 +759,11 @@ def close_menu(bridge: Bridge, name: str) -> None:
     runtime_input.post_menu_message(bridge, name, runtime_input.MESSAGE_FORCE_HIDE)
 
 
-def open_or_press(action: str, target: str) -> None:
-    """`open` menu `target`, or `press` key `target` as the runtime polls it; prints the menus open after."""
+def menu_input(action: str, target: str) -> None:
+    """One `runtime_input.ACTIONS` action on `target`; prints the menus open after."""
     with Bridge(pipe=PIPE, timeout=10) as bridge:
-        if action == 'open':
-            runtime_input.post_menu_message(bridge, target, runtime_input.MESSAGE_OPEN)
-        else:
-            runtime_input.press(bridge, target, BUILD.window_class)
+        ours = [menu for name, flags, menu in open_menus(bridge, with_address=True) if name == NO_RTTI_MENU and flags & 1]
+        runtime_input.act(bridge, action, target, BUILD.window_class, ours)
         time.sleep(1)
         print_menus(bridge)
 
@@ -1704,10 +1700,8 @@ def parse_args():
     _launched_parsers(sub)
     c = sub.add_parser('close', help="post the engine's close message to a menu")
     c.add_argument('menu', help='registered menu name, e.g. MessageBoxMenu')
-    sub.add_parser('open', help="post the engine's show message to a menu").add_argument(
-        'target', help='registered menu name, e.g. StatsMenu')
-    sub.add_parser('press', help='press a key the runtime polls (the character sheet hotkey)').add_argument(
-        'target', help='the key letter, e.g. C')
+    for name, (told, _act) in runtime_input.ACTIONS.items():
+        sub.add_parser(name, help=told).add_argument('target')
     launch_parser = sub.add_parser('launch')
     launch_parser.add_argument('--fast', action='store_true', help='the frame settings of a --fast case run')
     launch_parser.add_argument('--hd', action='store_true',
@@ -1744,8 +1738,7 @@ def run(args) -> int:
                'launch': lambda: launch_hd() if args.hd else launch(),
                'shot': lambda: shot(args.out or os.path.join(PROFILE, 'shot.png')), 'menus': menus, 'stop': stop,
                'close': lambda: close_named(args.menu),
-               'open': lambda: open_or_press('open', args.target),
-               'press': lambda: open_or_press('press', args.target),
+               **{name: lambda: menu_input(args.cmd, args.target) for name in runtime_input.ACTIONS},
                'speed': lambda: speed(args.cell, args.settle, args.console, args.seconds)}
     if args.cmd == 'mwtest':
         return mwtest(args)

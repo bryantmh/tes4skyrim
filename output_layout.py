@@ -132,6 +132,32 @@ def _rename_when_free(source: Path, target: Path, tries: int = 20) -> None:
             time.sleep(0.5)
 
 
+def _swap_files(part: Path, folder: Path) -> None:
+    """Make `folder` hold exactly `part`'s files, one by one: for a folder an open File Explorer window keeps from
+    being renamed.
+
+    See: docs/commentary/core_gui.md#a-mod-folder-held-open
+    """
+    new = {path.relative_to(part) for path in part.rglob("*") if path.is_file()}
+    for rel in new:
+        (folder / rel).parent.mkdir(parents=True, exist_ok=True)
+        (part / rel).replace(folder / rel)
+    for path in [p for p in folder.rglob("*") if p.is_file() and p.relative_to(folder) not in new]:
+        path.unlink()
+    shutil.rmtree(part, ignore_errors=True)
+
+
+def _swap_folder(part: Path, folder: Path, old: Path) -> None:
+    """Put `part` in `folder`'s place, whole when Windows lets the old one be renamed."""
+    try:
+        if folder.exists():
+            _rename_when_free(folder, old)
+    except PermissionError:
+        _swap_files(part, folder)
+        return
+    _rename_when_free(part, folder)
+
+
 def write_mod_folder(out_root, name: str, members, on_file=None) -> Path:
     """Write `members` -- (relative path, file path or bytes) -- as the mod folder `out_root/name`, replacing it.
 
@@ -145,9 +171,7 @@ def write_mod_folder(out_root, name: str, members, on_file=None) -> Path:
     shutil.rmtree(old, ignore_errors=True)
     try:
         _fill_folder(part, members, on_file)
-        if folder.exists():
-            _rename_when_free(folder, old)
-        _rename_when_free(part, folder)
+        _swap_folder(part, folder, old)
     except BaseException:
         if old.exists() and not folder.exists():
             old.rename(folder)

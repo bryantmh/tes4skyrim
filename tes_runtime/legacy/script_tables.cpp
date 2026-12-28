@@ -8,6 +8,7 @@
 #include <cstdlib>
 #include <cstring>
 
+#include "paths.h"
 #include "perk_trees.h"
 #include "scope.h"
 #include "store.h"
@@ -1014,8 +1015,25 @@ const std::vector<ProbeRow>& ProbeRows() { return g_probes; }
 
 const FormRef* RealmCrimeFaction() { return g_realmCrime.Find(kCrimeRow); }
 
+namespace {
+
+// The packaged chargen.txt's rows named `<prefix><key>`, parsed, by lowercase key.
+template <typename Parse>
+auto SharedRows(const std::string& prefix, Parse parse) {
+    std::map<std::string, decltype(parse(prefix))> out;
+    ForEachRow(SidecarFile("chargen.txt"), [&](const std::string& name, const std::string& value) {
+        if (name.rfind(prefix, 0) == 0) out[Lower(name.substr(prefix.size()))] = parse(value);
+    });
+    return out;
+}
+
+}  // namespace
+
 const FormRef* EffectForm(const std::string& name) {
-    return g_effectForms.Find(Lower(name));
+    static const std::map<std::string, FormRef> copies = SharedRows("signform.", ParseFormRef);
+    if (const FormRef* own = g_effectForms.Find(Lower(name))) return own;
+    const auto row = copies.find(Lower(name));
+    return row == copies.end() ? nullptr : &row->second;
 }
 
 const GmstDef* FindGmst(const std::string& name) {
@@ -1086,10 +1104,29 @@ const FormRef* StatFaction(int attribute) {
     return g_statFactions.Find(std::to_string(attribute));
 }
 
+namespace {
+
+// The shared menus' game's races: for a player in games that have none of their own (Fallout).
+const std::map<std::string, RaceDef>& SharedRaces() {
+    static const std::map<std::string, RaceDef> races = SharedRows("race.", ParseRace);
+    return races;
+}
+
+}  // namespace
+
 const RaceDef* FindRaceStart(std::uint32_t skyrimRace) {
     char key[9];
     std::snprintf(key, sizeof(key), "%08x", skyrimRace);
-    return g_races.Find(key);
+    if (const RaceDef* own = g_races.Find(key)) return own;
+    const std::map<std::string, RaceDef>& shared = SharedRaces();
+    const auto row = shared.find(key);
+    return row == shared.end() ? nullptr : &row->second;
+}
+
+const FormRef* SignSpellCopy(const std::string& spell) {
+    static const std::map<std::string, FormRef> copies = SharedRows("signspell.", ParseFormRef);
+    const auto row = copies.find(Lower(spell));
+    return row == copies.end() ? nullptr : &row->second;
 }
 
 std::size_t FactionCount() { return g_factions.size(); }
@@ -1263,6 +1300,7 @@ void ForEachTeleportEffect(
         [&fn](const std::string& effect, const RuntimeEffect& row, int) {
             fn(ParseFormRef(effect), row);
         });
+    for (const auto& [effect, row] : SharedRows("signeffect.", ParseRuntimeEffect)) fn(ParseFormRef(effect), row);
 }
 
 void ForEachWorldParent(

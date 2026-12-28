@@ -14,6 +14,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
 
 from script_convert.cross_ref import CrossRefGraph
 from script_convert.resolve import resolve_property_formid
+from script_convert.commands_falloutnv import sign_after_race
 from script_convert.converter import ScriptConverter
 from script_convert.message_menus import build_message_plan
 from script_convert.blocks import BLOCK_MAP, block_filter_guard
@@ -644,6 +645,21 @@ class TestFalloutActorValueNames:
         monkeypatch.setattr(ScriptConverter, 'fallout_source', True)
         assert conv_line(converter, line, 'Quest').strip() == (
             'TES4_Chargen.AskAttributes(TES4ChargenRequest)')
+
+    @pytest.mark.parametrize('line, kind', [('SetTagSkills 3 1', 1), ('ShowTraitMenu', 2)])
+    def test_tag_skills_and_traits_ask_for_the_shared_menus(self, converter, monkeypatch, line, kind):
+        """Tag skills ask for the class and traits for the birthsign, as every other game's opening does."""
+        monkeypatch.setattr(ScriptConverter, 'fallout_source', True)
+        assert conv_line(converter, line, 'Quest').strip() == f'TES4_Chargen.AskOnce(TES4ChargenRequest, {kind})'
+
+    def test_race_menu_asks_for_the_sign_only_without_a_trait_menu(self, converter, monkeypatch):
+        """Fallout 3, which has no trait menu, asks for the birthsign after its race menu; other games do not."""
+        assert conv_line(converter, 'ShowRaceMenu', 'Quest').strip() == 'Game.ShowRaceMenu()'
+        plain = {'SCPT': [{'SCTX': 'SetTagSkills 3'}], 'QUST': [{'Stage[0].Log[0].ResultScript': 'ShowRaceMenu'}]}
+        assert sign_after_race({**plain, 'INFO': [{'ResultScriptEnd': 'ShowTraitMenu'}]}) == {}
+        monkeypatch.setattr(converter, 'chargen_menus', sign_after_race(plain))
+        assert conv_lines(converter, 'ShowRaceMenu', 'Quest') == (
+            'Game.ShowRaceMenu()\nTES4_Chargen.AskOnce(TES4ChargenRequest, 2)')
 
     def test_unmapped_read_is_inert(self, converter):
         """Dehydration is no Skyrim actor value: the comparison folds, even against a negative."""

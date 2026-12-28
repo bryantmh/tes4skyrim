@@ -211,6 +211,49 @@ def attribute_screen(ctx, call):
     return f'TES4_Chargen.AskAttributes({CHARGEN_REQUEST_GLOBAL})'
 
 
+def _ask_once(ctx, kind: int) -> str:
+    """The shared class (1) or birthsign (2) menu, for a character with none, waited for."""
+    ctx.sc.property_refs[CHARGEN_REQUEST_GLOBAL] = 'GlobalVariable'
+    return f'TES4_Chargen.AskOnce({CHARGEN_REQUEST_GLOBAL}, {kind})'
+
+
+def tag_skills(ctx, call):
+    """Fallout's tag-skill menu (`SetTagSkills`) as the shared class menu.
+
+    See: docs/plans/character_sheet.md#redesign
+    """
+    return _ask_once(ctx, 1)
+
+
+def trait_menu(ctx, call):
+    """New Vegas's trait menu as the shared birthsign menu.
+
+    See: docs/plans/character_sheet.md#redesign
+    """
+    return _ask_once(ctx, 2)
+
+
+def race_menu(ctx, call):
+    """`ShowRaceMenu`, then the birthsign menu in a game with no trait menu; None: the row's own.
+
+    See: docs/plans/character_sheet.md#redesign
+    """
+    if not (ctx.chargen_menus or {}).get(SIGN_AFTER_RACE):
+        return None
+    return 'Game.ShowRaceMenu()\n  ' + _ask_once(ctx, 2)
+
+
+#: The chargen plan's flag for `race_menu`.
+SIGN_AFTER_RACE = 'sign_after_race'
+
+
+def sign_after_race(by_type: dict) -> dict:
+    """`{SIGN_AFTER_RACE: True}` when the plugin's own scripts pick tag skills and never open the trait menu."""
+    text = '\n'.join(value for sig in ('SCPT', 'QUST', 'INFO') for rec in by_type.get(sig, ())
+                     for key, value in rec.items() if key == 'SCTX' or 'ResultScript' in key).lower()
+    return {SIGN_AFTER_RACE: True} if 'settagskills' in text and 'showtraitmenu' not in text else {}
+
+
 #: Fallout's commands that open its SPECIAL screen, long and short names.
 _ATTRIBUTE_SCREENS = ('setspecialpoints', 'showlovetestermenuparams', 'showspecialbookmenuparams', 'ssbmp')
 
@@ -359,6 +402,9 @@ FALLOUT_HANDLERS = {'getfactionrelation': faction_relation,
                     'hasperk': has_perk,
                     'rewardkarma': reward_karma,
                     'setinchargen': set_in_chargen,
+                    'settagskills': tag_skills,
+                    'showracemenu': race_menu,
+                    'showtraitmenu': trait_menu,
                     'showrecipemenu': show_recipe_menu,
                     'showmessage': show_message,
                     'settalkingactivatoractor': set_talking_activator_actor,

@@ -4716,7 +4716,7 @@ Two more windows, built and registered exactly as the dialogue window is:
 
 | Menu name | Movie | Layout |
 |---|---|---|
-| `MorrowindStatsMenu` | `Interface/morrowind_stats.swf` | `openmw_stats_window.layout`, 500 x 342 |
+| `MorrowindStatsMenu` | `Interface/morrowind_stats.swf` | our own, 1060 x 440 ([its topics](tes_runtime_side_panel.md)) |
 | `MorrowindLevelUpMenu` | `Interface/morrowind_levelup.swf` | `openmw_levelup_dialog.layout`, 440 x 496 |
 
 **More than one menu.** `menu.cpp` now keeps each window's state in a
@@ -5097,8 +5097,8 @@ which object it is built with; the layout, the field names and the plugin's
 hit rects do not move.
 
 Two choices, made apart. Every pair is packaged, and the player switches between
-them [in the MCM](#menu-variants); the one in `conversion_config.json` (Setup,
-Menus in game) is what they start with:
+them [in the MCM](#menu-variants); the one in `conversion_config.json` (the
+window's Settings step; unset, Automatic) is what they start with:
 
 - **The look** (`menuStyle`): `morrowind` uses Morrowind's frame art (never
   committed); `skyrim` draws everything: thin light rules that fade at their
@@ -5159,6 +5159,51 @@ machine) starts with what is there: Morrowind's look and icons when found,
 else Skyrim's look and Oblivion's icons. `package_runtime_dll.py` reads both
 keys (`--menu-style`, `--menu-icons` override them).
 
+#### <a id="skyrim-frame"></a>Skyrim's frame (2026-12-27)
+
+**Code:** `asset_convert/ui/skyrim_frame.py`, `swf_shapes.py`.
+
+The Skyrim look was thin rules on a black panel. Its windows now stand in a frame made of whole pieces of Skyrim's own
+menus, read as vector shapes from the player's archives: the message box's corners and line, the journal's pair of
+dragons over the top line, and the journal's double rail between two panes. The user turned down a frame with cut
+corners, and one with knots set in the middle of the top and bottom lines.
+
+- **A shape is found by its size**, not its number: the dragons are character 538 in vanilla's `quest_journal.swf` and
+  171 in Enderal's copy of the same drawing.
+- **The line's place is measured from the corner piece.** Typed in by eye it was 2 px off, which showed at every joint.
+- **The black panel reaches the line's outer edge** along the whole frame, as in the message box. It first started
+  at the line's middle, so black showed outside the corners only (user, 2026-12-27).
+- **Only the character sheet has the dragons**; the smaller menus have the plain top line (user, 2026-12-27).
+- The frame stands outside the window it goes round, so no menu's layout moves.
+- Without Skyrim's archives the old drawn rules are used.
+
+#### <a id="skyrim-font"></a>Skyrim's own lettering (2026-12-27)
+
+**Code:** `asset_convert/ui/skyrim_font.py`, `ttf_glyphs.mystic_cards`.
+
+`Interface/fonts_en.swf` holds Futura Condensed (`$EverywhereMediumFont`) as a plain `DefineFont3`: outlines in the em
+`define_font2` writes, 16-bit codes, advances. The Skyrim look embeds those glyphs as Fallout's embeds Monofonto, and the
+`FontMetrics` field gives the plugin its advances. The face has 206 letters; a code it lacks (Cyrillic, say) keeps
+MysticCards' glyph, so no language loses its text. Without Skyrim's archives the look keeps MysticCards throughout.
+
+#### <a id="skyrim-icons"></a>Skyrim's icon set, flat and blue (2026-12-27)
+
+**Code:** `asset_convert/ui/skyrim_icons.py`, `svg_paths.py`.
+
+Skyrim has no attributes and no class or birthsign menus, so its set is put together from what it does have, read
+from the player's own archives when the menus are packaged:
+
+- **Classes:** one picture each: the perks menu's emblem of the class's foremost skill, or for the Mage, Thief and
+  Warrior the Standing Stone of that name (the Witchhunter shares the Archer's bow). All 18 lie packed in the alpha of
+  `INTConstellationImages.dds`. The perks menu's sky (`intperkskydome.nif`) says which is which: its meshes
+  `cImage00` to `cImage17` stand 20 degrees apart in the menu's own order from Enchanting, and Destruction's flaming
+  ball in a screenshot of the menu agrees. Guessed by eye, six were wrong. Each emblem is cut along its mesh's own
+  texture triangles, since their boxes overlap.
+- **Birthsigns:** the carvings of the 13 Standing Stones (`BirthSign<Name>01.dds`; the Mage's is `Wizard`). All
+  thirteen are carved into the same stone, so the median of them is the bare stone, and a carving is what is darker
+  than it. The constellation is the stone's glow map, laid over at 75%.
+- **Attributes and the coin** are drawn as path data.
+
 #### <a id="menu-variants"></a>Every look and icon set ships; the MCM picks one
 
 **Code:** `package_runtime_dll.shared_menus`, `runtime_files.variant`,
@@ -5166,8 +5211,9 @@ keys (`--menu-style`, `--menu-icons` override them).
 
 Each menu ships once per look, and once per look and icon set when it shows
 icons (`morrowind_dialogue-oblivion.swf`,
-`morrowind_levelup-oblivion-fallout.swf`). With all three games installed that
-is 97 movies, 32 MB, composed in about 9 s. The karma notice and the rad meter
+`morrowind_levelup-oblivion-fallout.swf`). With every game installed that is
+147 movies, 115 MB, composed in about 24 s: `ui_menus.picture_tag` compresses a picture once however many looks
+show it (41 s without). The karma notice and the rad meter
 ship once per look too, for their Fallout color. The perks menu's button is the
 same in every look and keeps its plain name.
 
@@ -5203,12 +5249,21 @@ carries an empty `SkyrimStyle` sprite; each menu checks for it when it opens
 matching palette. A movie and its palette therefore always agree, whichever
 style the user packaged.
 
-**The font stays MysticCards in both styles.** The plugin lays text out with
-that face's advance table (`menu_layout.h` `kAdvance`: dialogue page breaks,
-the level-up values beside their names), so a second face would need a second
-table chosen at runtime. Skyrim's own `$EverywhereMediumFont` (imported from
-`gfxfontlib.swf`, which the first probe proved draws) is the candidate if the
-look needs it.
+**Each look measures its own face.** The plugin lays text out with MysticCards' advance table (`menu_layout.h`
+`kAdvance`: dialogue page breaks, the level-up values beside their names) unless the movie carries a `FontMetrics` field,
+as the Fallout and [Skyrim](#skyrim-font) looks do.
+
+#### <a id="automatic-design"></a>Automatic: the look of the land the player is in (2026-12-27)
+
+**Code:** `menu_style.cpp` (`Here`, `MovieFor`), `tes5_import/record_types/land.py`.
+
+`Automatic` is one more choice for `Style` and for `Icons`, value 16: past every look, and low enough that the shipped
+mask survives the trip through a global's 24-bit float mantissa. Each import writes `<plugin>.land.json` with its game
+(`morrowind`, `oblivion`, `fallout3`, `falloutnv`, `redguard`) when the plugin has cells: its rules' game, but for `LAND_FILES`, whose land another game's rules play
+(Tale of Two Wastelands' Fallout 3, Morroblivion). When a menu opens, the file that owns
+the player's worldspace, or interior, picks the pair: Morrowind and Oblivion (Nehrim too) their own, Fallout 3 green,
+New Vegas amber, Redguard, Skyrim and any place no converted game made Skyrim's. A look that is not shipped falls back to
+the default. It is offered only when there is more than one look to pick from.
 
 #### <a id="menu-previews"></a>Previews without the game
 
@@ -5460,6 +5515,25 @@ Oblivion, Nehrim and Morroblivion creatures are authored above it (up to
 `tools/release/package_runtime_dll.chargen_table`; `core/gui/morrowind.menu_choices`;
 `tools/generators/gen_morrowind_chargen_swf.py`.
 
+**A game whose opening never had one of them** asks too, once per character ([the plan](../plans/character_sheet.md#redesign)):
+
+- Fallout's scripts call `TES4_Chargen.AskOnce`, which writes 4 (class) or 5 (birthsign) to the request global: for
+  `SetTagSkills`, for `ShowTraitMenu`, and after `ShowRaceMenu` in a game with no trait menu (`commands_falloutnv.sign_after_race`).
+- Nehrim (from TESGameSelect, after its race menu) and Redguard (from `TMRgStart`) send the mod event
+  `LegacyRuntimeAskChargen` with the plugin and the kind. Enderal's game picker sends none, so the Enderal progression has no class.
+- A character with a class or birthsign from another game is left alone. One picked for the same plugin is offered again,
+  as both Fallouts' exit prompts do.
+- The shared `chargen.txt` also carries the source game's `race.` rows, the starting attributes of a player whose games have no races.
+
+<a id="built-in-chargen"></a>**The two sets (2026-12-27).** `chargenSource` names one of `chargen_source.SETS`: `oblivion`
+(the default, closer to Skyrim's balance) or `morrowind`. Both are always offered:
+`script_convert/data/chargen/<set>/` holds each game's 21 classes, 13 signs, their spells and effects and its 10 races in
+the export's own format, without art or sounds, under the game's own ids; Morrowind's signs also carry their written
+lines (`Display[i]`), which otherwise come from its binaries. A set whose game is exported is read from that export, so a
+translated game keeps its words. Every row, race and spell record of both copies equals what the real export gives.
+Before, the menus showed whichever converted game's was picked from a list, and Fallout or Redguard alone had neither.
+With no Oblivion or Morrowind install the sign menu shows its spells without effect icons.
+
 Two windows of our own, built like the level-up dialog: a class menu
 (OpenMW's `PickClassDialog` and `CreateClassDialog` in one window, without
 major and minor skills) and a birthsign menu (`BirthDialog`). The console
@@ -5468,14 +5542,10 @@ opens them with `showmenu MorrowindClassMenu` / `showmenu MorrowindBirthMenu`.
 **One menu for every game.** A player can have several converted games
 installed, and there is ONE class menu and ONE birthsign menu. Their rows
 are the shared `SKSE/Plugins/MorrowindRuntime/chargen.txt`, which the
-packaged runtime carries: `package_runtime_dll` builds it from the exported
-game that `chargenSource` in conversion_config.json names (Settings ▸
-Classes and birthsigns in the GUI, listing every exported plugin whose own
-records hold a playable class or a birthsign, Fallout excluded). Unset, it is
-the first such game whose table is complete: birthsigns, and every class
-naming its favored attributes (an export from before the TES3 CLAS export
-carried them reads -1). A menu that game has none of (Nehrim has no playable
-classes) comes from the next game that has it. Each plugin's own `chargen.txt` names only its request and
+packaged runtime carries: `package_runtime_dll` builds it from the
+[set](#built-in-chargen) that `chargenSource` in conversion_config.json names (Birthsigns, on the
+window's Settings step). An export whose classes do not all name their favored attributes (one from before the TES3
+CLAS export carried them) is passed over for the copy. Each plugin's own `chargen.txt` names only its request and
 choice globals and its own entries in menu order (`class.<i>=name`), so the
 runtime can answer a script in that plugin's terms.
 
@@ -5579,6 +5649,25 @@ closing, and that close answered it: one click answered two questions.
 takes the last sign's back, as OpenMW rebuilds them. A row names each spell by
 its TES3 id, or for a TES4 sign as `Owner.esm@FormID`, the owner read off the
 sign record's own master list (a converted TES4 spell keeps its local FormID).
+
+<a id="sign-spell-copies"></a>**Copies of the signs' spells (2026-12-27).** The menus' signs come from one exported
+game, and their spells are records of its plugin. Without that plugin loaded (Fallout alone, Redguard, Oblivion with
+Morrowind's signs) The Lady showed "Fortify Endurance 25 pts" and gave nothing. `tools/release/sign_spells.py` runs
+the signs' spells through the importer's own magic converter into `LegacyRuntime.esp`, under ids hashed from their
+EditorIDs, and adds to the shared `chargen.txt`: `signspell.<id>` (the copy), `signeffect.<effect>` (what
+`teleports_formid.txt` holds for a game) and `signform.sanctuary`. `SpellForm` gives the game's own spell when its
+plugin is loaded, else the copy. The copies use Skyrim's effect art, since the source game's is in its own archives.
+
+<a id="chargen-switch"></a>**The switch (2026-12-27).** `Menus.ClassAndBirthsign` ("Class and Birthsign" in the MCM)
+turns both menus off in every game. Its default is the converter window's "Pick a class and birthsign" (config
+`chargenMenus`, written to `menu_default.txt` when the runtime is packaged); a line in the ini wins. Off, a TES3
+script goes on as with the character sheet off, and a TES4 or Fallout script gets the answer a pick its plugin does
+not list gets, so neither shows its own message pages. Fallout's attribute screen is not part of it. Turned on in
+play, it asks a player who has no class or no birthsign for what is missing, as the MCM closes.
+
+**Skyrim** has neither menu. TESGameSelect waits for the race menu of Skyrim's own opening to close and sends the
+event Nehrim and Redguard send, naming `Skyrim.esm`. Enderal's variant never asks: its talents and memory points
+stand in for a class.
 
 **The class menu.** The list holds the shared classes (by display name) and a
 last "custom class" row (`sCustomClassName`). It opens on the player's class,

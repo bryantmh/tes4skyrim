@@ -196,8 +196,9 @@ class SkyrimArt:
     background = BACKGROUND
     cover = BACKGROUND
 
-    def __init__(self, icons):
-        self.icons = icons
+    def __init__(self, icons, font=None):
+        """`font`: Skyrim's own face as `define_font2` glyphs; None keeps the shared one."""
+        self.icons, self.font = icons, font
 
     compose_frame = staticmethod(compose_frame)
     compose_box = staticmethod(compose_box)

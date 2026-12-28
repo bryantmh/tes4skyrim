@@ -18,6 +18,10 @@ Function BeginChosenGame()
   EndIf
 EndFunction
 
+; Enderal's own talents and memory points stand in for a class.
+Function AskMissingMenus(Int game)
+EndFunction
+
 ; What _00E_MQP03_Functions.SetupPlayer and ShowSkillbookTutorial give, without
 ; their tutorial messages.
 Function GiveEnderalSystem()

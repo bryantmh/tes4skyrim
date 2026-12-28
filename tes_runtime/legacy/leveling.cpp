@@ -198,6 +198,10 @@ void ChooseAttributes(const std::vector<int>& values) {
     Log("leveling: the attribute screen sets the start");
 }
 
+void NoteChargen(const std::string& note) { State().SetVar(kChargenOwner, note, 1.0f); }
+
+bool ChargenNote(const std::string& note) { return State().Var(kChargenOwner, note) != 0.0f; }
+
 bool AttributesChosen() { return State().Var(kChargenOwner, kChosenVar) != 0.0f; }
 
 void SampleLeveling() {

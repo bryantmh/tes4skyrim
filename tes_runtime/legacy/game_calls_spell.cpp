@@ -44,14 +44,14 @@ CastFn       g_cast = nullptr;
 // resolves to nothing.
 void* SpellForm(const std::string& spell) {
     const std::size_t at = spell.find('@');
+    void* form = nullptr;
     if (at != std::string::npos) {
         const FormRef ref = ParseFormRefField(spell.substr(0, at) + '|' + spell.substr(at + 1));
-        void* form = Form(&ref);
-        if (!form) ReportOnce("spell", spell);
-        return form;
+        form = Form(&ref);
+    } else if (const SpellDef* def = FindSpell(spell)) {
+        form = Form(&def->form);
     }
-    const SpellDef* def = FindSpell(spell);
-    void* form = def ? Form(&def->form) : nullptr;
+    if (!form) form = Form(SignSpellCopy(spell));
     if (!form) ReportOnce("spell", spell);
     return form;
 }

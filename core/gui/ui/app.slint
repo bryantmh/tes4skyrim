@@ -4,7 +4,8 @@
 import { Theme } from "theme.slint";
 import { Ui } from "state.slint";
 import { Btn, Divider, Pill } from "widgets.slint";
-import { SetupView } from "setup.slint";
+import { MenusView } from "menus.slint";
+import { DependenciesView } from "dependencies.slint";
 import { ChooseView } from "choose.slint";
 import { ConvertView } from "convert.slint";
 import { LoadOrderView } from "loadorder.slint";
@@ -57,14 +58,21 @@ component RailButton {
 component FootButton {
     in property <string> text;
     in property <string> note;
+    in property <bool> warn;
+    in property <bool> current;
     callback clicked();
     min-height: 32px;
-    Rectangle { border-radius: Theme.r-md; background: touch.has-hover ? Theme.sunken : transparent; }
+    Rectangle {
+        border-radius: Theme.r-md;
+        border-width: current ? 1px : 0px;
+        border-color: Theme.line;
+        background: current ? Theme.surface : (touch.has-hover ? Theme.sunken : transparent);
+    }
     HorizontalLayout {
         padding-left: 8px;
         padding-right: 8px;
         Text { text: root.text; font-size: 13px; color: Theme.fg; vertical-alignment: center; }
-        Text { text: root.note; font-size: 12px; color: Theme.muted; vertical-alignment: center; horizontal-alignment: right; }
+        Text { text: root.note; font-size: 12px; color: warn ? Theme.warn : Theme.muted; vertical-alignment: center; horizontal-alignment: right; }
     }
     touch := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
 }
@@ -127,7 +135,8 @@ export component App inherits Window {
                     }
                     Rectangle { vertical-stretch: 1; }
                     Divider { }
-                    if Ui.update-version != "": FootButton { text: "Update available"; note: Ui.update-version; clicked => { Ui.go("setup"); } }
+                    if Ui.update-version != "": FootButton { text: "Update available"; note: Ui.update-version; clicked => { Ui.go("dependencies"); } }
+                    FootButton { text: "Dependencies"; note: Ui.dependencies-note; warn: Ui.dependencies-warn; current: Ui.view == "dependencies"; clicked => { Ui.go("dependencies"); } }
                     FootButton { text: "Advanced"; note: "Steps, options"; clicked => { Ui.open-dialog("advanced"); } }
                     FootButton { text: "About"; note: Ui.version; clicked => { Ui.open-dialog("about"); } }
                     FootButton { text: "Theme"; note: Theme.mode; clicked => { root.cycle-theme(); } }
@@ -136,7 +145,8 @@ export component App inherits Window {
             }
             Rectangle {
                 background: Theme.surface;
-                if Ui.view == "setup": SetupView { width: parent.width; height: parent.height; }
+                if Ui.view == "menus": MenusView { width: parent.width; height: parent.height; }
+                if Ui.view == "dependencies": DependenciesView { width: parent.width; height: parent.height; }
                 if Ui.view == "choose": ChooseView { width: parent.width; height: parent.height; }
                 if Ui.view == "convert": ConvertView { width: parent.width; height: parent.height; }
                 if Ui.view == "loadorder": LoadOrderView { width: parent.width; height: parent.height; }

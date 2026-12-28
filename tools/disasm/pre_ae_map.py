@@ -53,6 +53,7 @@ LEGACY = Path('tes_runtime/legacy')
 HAND_PROVEN = {'kAudioManager': {SE_VERSION: 0xbee580, 'VR': 0xc29430},
                'kSoundHandlePlay': {SE_VERSION: 0xbed530, 'VR': 0xc283e0},
                'kDialogueTopicClicked': {'VR': 0x8a1a50},
+               'kPlayMenuSound': {SE_VERSION: 0x8da860, 'VR': 0x90b1d0},
                'kTrainingMenuTrain': {SE_VERSION: 0x8ce8e0, 'VR': 0x8fb9c0},
                'kArchetypeChecks': {SE_VERSION: 0x2f26050, 'VR': 0x2feab00},
                'kCombatRangedItem': {SE_VERSION: 0x7784a0, 'VR': 0x7a37f0},

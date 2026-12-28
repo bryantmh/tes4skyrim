@@ -17,11 +17,18 @@ until 3600 GetStage CG00 >= 40
 expect GetStageDone TES4MS01 80 == 0
 end
 
-# Doctor Li's gene projection: stage 60 opens the race menu; the player accepts the face.
+# Doctor Li's gene projection: stage 60 opens the race menu; the player accepts the face, then
+# picks a birthsign (Fallout 3 has no trait menu for it to stand in for).
 case cg00_gene_projection
 until 3600 GetStage CG00 >= 60
 wait 60
 close RaceSex Menu
+wait 90
+shot birthsign_menu -- the birthsign menu after the birth's race menu
+pick The Lady
+# The Lady fortifies Endurance and Personality by 25: a Nord's 50 and 30
+until 300 GetGlobalValue TES4PlayerEndurance == 75
+expect GetGlobalValue TES4PlayerPersonality == 55
 until 600 GetStage CG00 >= 62
 end
 

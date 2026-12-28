@@ -5,47 +5,6 @@
 
 namespace tesruntime::mw::stats_layout {
 
-constexpr int kCaptionX = 22;
-constexpr int kCaptionY = 144;
-constexpr int kCaptionW = 292;
-constexpr int kCaptionH = 20;
-constexpr int kSkillViewX = 30;
-constexpr int kSkillViewY = 388;
-constexpr int kSkillViewW = 260;
-constexpr int kSkillViewH = 190;
-constexpr int kSkillScrollX = 292;
-constexpr int kSkillScrollY = 388;
-constexpr int kSkillScrollW = 14;
-constexpr int kSkillScrollH = 190;
-constexpr int kAttrRowX = 30;
-constexpr int kAttrRowY = 234;
-constexpr int kAttrRowW = 276;
-constexpr int kAttrRowH = 18;
-constexpr int kLevelRowX = 30;
-constexpr int kLevelRowY = 172;
-constexpr int kLevelRowW = 276;
-constexpr int kLevelRowH = 18;
-constexpr int kCaptionPad = 8;
-constexpr int kRowH = 18;
-constexpr int kInfoRows = 3;
-constexpr int kAttributeRows = 8;
-constexpr int kSkillFields = 12;
-constexpr int kSideTabX = 334;
-constexpr int kSideTabY = 146;
-constexpr int kSideTabW = 83;
-constexpr int kSideTabH = 20;
-constexpr int kSideRowX = 342;
-constexpr int kSideRowY = 174;
-constexpr int kSideRowW = 316;
-constexpr int kSideRowH = 18;
-constexpr int kSideTabs = 4;
-constexpr int kSideRows = 21;
-constexpr int kFaces = 6;
-constexpr int kLimbBoxes[][4] = {{466, 192, 68, 74}, {455, 261, 82, 102}, {527, 261, 80, 42}, {384, 257, 77, 43}, {492, 330, 58, 90}, {425, 327, 67, 90}};
-constexpr int kLimbBars[][4] = {{468, 180, 64, 8}, {464, 290, 64, 8}, {566, 244, 64, 8}, {370, 240, 64, 8}, {538, 362, 64, 8}, {360, 362, 64, 8}};
-constexpr int kNeedleX = 433;
-constexpr int kNeedleRun = 150;
-
 constexpr int kOkX = 786;
 constexpr int kOkY = 574;
 constexpr int kOkW = 64;

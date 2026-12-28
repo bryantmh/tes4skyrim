@@ -28,12 +28,13 @@ from pathlib import Path
 
 import version as version_info
 from core import gauntlet_option, run_log
+from core.gui import morrowind
 from core.python_cmd import names_args, python_cmd
 from core.gui.config import EXPORT_DIR, GLOBAL_ACTIONS, REPO_ROOT, STEPS, load_config, navmesh_pins_dir, run_process
 from core.phase_info import STEP_BY_BANNER
 from core.process_job import RC_CANCELLED
 from output_layout import BODY_SLOTS_PATCH, DATA_ROOT, FINISHED_DIR_NAME, plugin_esm
-from tools.release.runtime_files import MOD_NAME, game_looks_packaged, packaged_state
+from tools.release.runtime_files import MOD_NAME, choices_packaged, game_looks_packaged, packaged_state
 
 # ---------------------------------------------------------------------------
 #  Classifying a log line
@@ -583,10 +584,12 @@ def _stamp_enderal_nehrim(session) -> str:
 
 
 def _stamp_runtime_dll(session) -> str:
-    """Whether each built DLL and ini matches its packaged copy, and each installed game's menu look is in."""
+    """Whether each built DLL and ini matches its packaged copy, each installed game's menu look is in, and the
+    package starts with the menu choices saved now."""
     folder = Path(session.out_root()) / MOD_NAME
     parts = [f"{arc}:{int(same)}" for arc, same in packaged_state(folder)]
-    return SEP.join(parts + [f"menus:{int(game_looks_packaged(folder, EXPORT_DIR))}"])
+    return SEP.join(parts + [f"menus:{int(game_looks_packaged(folder, EXPORT_DIR))}",
+                             f"choices:{int(choices_packaged(folder, morrowind.wanted_defaults(session.cfg)))}"])
 
 
 def _convert_ui_wanted(ui, cur, ob_dir, sk_dir) -> list:

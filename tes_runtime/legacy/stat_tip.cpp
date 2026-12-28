@@ -56,9 +56,9 @@ bool IsSkill(int av) { return av >= kFirstSkill && av < kFirstSkill + kSkills; }
 constexpr std::uint32_t kFirstSkillInfo = 0x44C;
 constexpr std::size_t kOffSkillInfoName = 0x28;
 
-// The level's and a faction row's hover keys, past the attributes'.
+// The level's and a page row's hover keys, past the attributes'.
 constexpr int kLevelKey = 200;
-constexpr int kFactionKey = 1000;
+constexpr int kTextKey = 1000;
 
 // A Skyrim skill's actor value by its name ("OneHanded"), or -1.
 int SkillValue(const char* name) {
@@ -93,7 +93,7 @@ std::string NextRankHtml(const FactionDef& def, int next) {
     std::string body = AttributeName(def.attribute[0]) + ": " + std::to_string(req.attribute1) +
                        ", " + AttributeName(def.attribute[1]) + ": " +
                        std::to_string(req.attribute2);
-    std::string html = HtmlColored("\n\n" + GmstText("sNextRank", "Next Rank:") + " " +
+    std::string html = HtmlColored(GmstText("sNextRank", "Next Rank:") + " " +
                                        def.rankNames[next], Colors().header) +
                        HtmlColored("\n" + body, Colors().normal) +
                        HtmlColored("\n\n" + GmstText("sFavoriteSkills", "Favorite Skills"),
@@ -143,6 +143,8 @@ constexpr int kMaxed = 100;
 constexpr const char* kPieces[] = {"TipTop", "TipMid", "TipBottom", "TipName",
                                    "TipText", "TipLabel", "TipProgress", "TipBar",
                                    "TipBarCover"};
+// The pieces only some boxes have.
+constexpr const char* kExtras[] = {"TipName", "TipLabel", "TipProgress", "TipBar", "TipBarCover"};
 
 std::string Path(const std::string& name, const char* property) {
     return "_root." + name + property;
@@ -226,29 +228,39 @@ void StatTip::HoverAttribute(int attribute, double x, double y) {
     Hover(on ? attribute : -1, x, y, [this, attribute]() { FillAttribute(attribute); });
 }
 
-void StatTip::HoverFaction(int row, const FactionDef* def, int rank, double x, double y) {
-    Hover(row >= 0 ? kFactionKey + row : -1, x, y,
-          [this, def, rank]() { FillFaction(def, rank); });
+void StatTip::HoverText(int row, const std::string& html, double x, double y) {
+    Hover(row >= 0 ? kTextKey + row : -1, x, y, [this, &html]() { SetText(html); });
 }
 
 void StatTip::HoverLevel(bool over, double x, double y) {
     Hover(over ? kLevelKey : -1, x, y, [this]() { FillLevel(); });
 }
 
+// From one box straight to another, the new one is laid out at once: waiting for
+// the tick, as the first one does, would leave a frame with no box.
 template <typename Fill>
 void StatTip::Hover(int key, double x, double y, Fill fill) {
-    if (key != mShown) {
-        Hide();
-        if (key < 0) return;
-        mShown = key;
-        mIcon.clear();
-        mProgress = -1;
-        fill();
+    if (key < 0) {
+        if (mShown >= 0) Hide();
+        return;
     }
-    if (mShown < 0) return;
     mX = x;
     mY = y;
     mDirty = true;
+    if (key == mShown) return;
+    const bool open = mShown >= 0;
+    if (open) HideExtras();
+    mShown = key;
+    mIcon.clear();
+    mProgress = -1;
+    fill();
+    double height = 0;
+    if (open && mMenu.GetNumber("_root.TipText.textHeight", &height)) Place(height);
+}
+
+void StatTip::HideExtras() {
+    for (const char* piece : kExtras) mMenu.SetNumber(Path(piece, "._visible").c_str(), 0);
+    if (!mIcon.empty()) mMenu.SetNumber(Path(mIcon, "._visible").c_str(), 0);
 }
 
 void StatTip::SetText(const std::string& html) {
@@ -267,22 +279,11 @@ void StatTip::FillAttribute(int attribute) {
     SetText(html);
 }
 
-// FactionToolTip's text: the name in the header color, the rank under it,
-// and what the next rank asks while there is one.
-void StatTip::FillFaction(const FactionDef* def, int rank) {
-    if (!def) {
-        SetText("");
-        return;
-    }
-    std::string html = HtmlColored(def->id, Colors().header);
-    const int ranks = static_cast<int>(def->rankNames.size());
-    if (rank >= 0 && rank < ranks) html += HtmlColored("\n" + def->rankNames[rank], Colors().normal);
+std::string FactionTip(const FactionDef* def, int rank) {
     const int next = std::max(0, rank) + 1;
-    if (next < ranks && next < static_cast<int>(std::size(def->ranks)) &&
-        !def->rankNames[next].empty()) {
-        html += NextRankHtml(*def, next);
-    }
-    SetText(html);
+    const bool more = def && next < static_cast<int>(def->rankNames.size()) &&
+                      next < static_cast<int>(std::size(def->ranks)) && !def->rankNames[next].empty();
+    return more ? NextRankHtml(*def, next) : std::string();
 }
 
 // LevelToolTip: the label and bar above, then one "Attribute xN" line per

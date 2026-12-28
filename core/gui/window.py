@@ -47,7 +47,7 @@ TOAST_SECONDS = 2.6
 LINKS = {"github": version_info.REPO_URL, "youtube": "https://www.youtube.com/@bryanthinton",
          "discord": "https://discord.gg/NTkCDfYUru"}
 #: The steps of the rail: (key, title).
-RAIL = (("setup", "Setup"), ("choose", "Choose"), ("convert", "Convert"), ("loadorder", "Shared mods"),
+RAIL = (("menus", "Settings"), ("choose", "Choose"), ("convert", "Convert"), ("loadorder", "Shared mods"),
         ("install", "Install & play"))
 #: Skyrim builds and what each supports, as the versions dialog shows them.
 VERSIONS = (("1.6 and 1.7", "Full support · Steam, GOG, Epic"),
@@ -543,11 +543,11 @@ def _tick(ctx, drops) -> None:
 def build():
     """Create the window and every screen; returns (app, ctx, timer, drops)."""
     from core.gui.choose_view import ChooseView
+    from core.gui.dependencies_view import DependenciesView
     from core.gui.install_view import InstallView
     from core.gui.loadorder_view import LoadOrderView
-    from core.gui.menu_preview_view import MenuPreview
+    from core.gui.menus_view import MenusView
     from core.gui.run_view import RunView
-    from core.gui.setup_view import SetupView
 
     app = slint.load_file(UI_FILE).App()
     write_default_config()
@@ -564,11 +564,10 @@ def build():
     _bind_common(ctx)
     run = RunView(ctx)
     choose = ChooseView(ctx, run)
-    ctx.screens.update(setup=SetupView(ctx), choose=choose, convert=run, loadorder=LoadOrderView(ctx, run),
-                       install=InstallView(ctx))
+    ctx.screens.update(menus=MenusView(ctx), choose=choose, convert=run, loadorder=LoadOrderView(ctx, run),
+                       install=InstallView(ctx), dependencies=DependenciesView(ctx))
     ctx.screens["advanced"] = Advanced(ctx, choose)
     ctx.screens["navmesh"] = Navmesh(ctx, choose.run_import_for)
-    ctx.screens["menu_preview"] = MenuPreview(ctx, ctx.screens["setup"])
     ui.open_dialog = lambda name: _open_dialog(ctx, name)
     ui.reload = lambda: _reload(ctx)
     _bind_about(ctx)
@@ -579,15 +578,17 @@ def build():
 
 
 def _start_checks(ctx) -> None:
-    """The first reads, side by side: Setup (then Choose, Install), Shared mods, the clean-up."""
-    ctx.screens["setup"].refresh(first=True)
+    """The first reads, side by side: Dependencies (then Choose, Install), Menus, Shared mods, the clean-up."""
+    ctx.screens["dependencies"].refresh(first=True)
+    ctx.screens["menus"].refresh()
     ctx.screens["loadorder"].refresh()
     ctx.work(exe_update.clean_after_update)
 
 
 def _reload(ctx) -> None:
     """Ctrl+R: reread every screen from the disk, for changes made outside the GUI."""
-    ctx.screens["setup"].refresh()
+    ctx.screens["dependencies"].refresh()
+    ctx.screens["menus"].refresh()
     ctx.screens["choose"].run_finished()
     ctx.screens["loadorder"].refresh()
     ctx.screens["install"].run_finished()

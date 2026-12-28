@@ -1724,6 +1724,12 @@ to now + `fAIGreetingTimer` (Skyrim's own setting, also 20) in game days and re-
 hold of `TES4_ForceGreetHold`. The rest is per package, not per speaker: a different force greet of the same NPC
 (Baurus's 86 then 87, the Emperor's 42 then 44) is not delayed.
 
+**The rest counts from the end of the talk (2026-12-27).** A force greet's OnEnd comes as its conversation OPENS (traced on
+New Vegas's Doc Mitchell: package end 1.9 s after its begin, already in dialogue), so a talk longer than 20 s had used up
+its rest when it closed. Doc's farewell (`VCG01DocMitchellFarewellDialogueStart`, GetStage VCG01 >= 115, 77 s) began again
+2 ticks after the menu closed and handed out its items twice, unless the timer that sets stage 200 won the race. OnEnd now
+renews the rest every second while the speaker is in dialogue with the player. `vcg01_farewell`: 3 of 3.
+
 ## Follow with a destination is FollowTo
 <a id="follow-with-a-destination-is-followto"></a>
 

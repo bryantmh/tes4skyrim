@@ -1,0 +1,18 @@
+# Skyrim from New Game (game selector button 0, with any converted game loaded beside it). MQ101 stage 10 is the cart
+# ride; stage 75 (Fragment_13) opens the race menu before the block. Skyrim has no class or birthsign menu, so
+# TESGameSelect asks for both once that menu has closed (docs/commentary/morrowind_runtime.md#chargen-switch).
+
+case helgen_class_and_birthsign
+until 36000 GetStage MQ101 >= 75
+wait 60
+close RaceSex Menu
+wait 90
+shot skyrim_class_menu -- the class menu after the race menu of Skyrim's opening
+pick Warrior
+wait 90
+shot skyrim_birthsign_menu -- the birthsign menu after the class
+pick The Lady
+# a Nord's 50, a Warrior's 10 and, on Endurance, The Lady's 25
+until 300 GetGlobalValue TES4PlayerEndurance == 85
+expect GetGlobalValue TES4PlayerStrength == 60
+end

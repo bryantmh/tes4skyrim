@@ -619,6 +619,10 @@ const std::map<int, Radio>& Radios();
 // starts from, or null.
 const RaceDef* FindRaceStart(std::uint32_t skyrimRace);
 
+// LegacyRuntime.esp's copy of a shared birthsign's spell, by the id its row names the spell with; null for any other.
+// See: docs/commentary/morrowind_runtime.md#sign-spell-copies
+const FormRef* SignSpellCopy(const std::string& spell);
+
 // Registers one faction's requirements directly, so the filter's rank rules
 // are testable without staging a sidecar.
 void AddFactionForTest(const std::string& faction, const FactionDef& def);

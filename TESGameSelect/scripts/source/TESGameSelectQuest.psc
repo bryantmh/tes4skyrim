@@ -376,7 +376,32 @@ Function BeginChosenGame()
     Utility.Wait(0.5)
     Game.ShowRaceMenu()
   EndIf
+  AskMissingMenus(ChosenGame)
 EndFunction
+
+; Nehrim asks for a birthsign and never for a class. The wait ends once no menu
+; pauses the game: after the race menu, on a new game.
+; See: docs/plans/character_sheet.md#redesign
+Function AskMissingMenus(Int game)
+  If game == GAME_NEHRIM
+    Utility.Wait(0.5)
+    SendModEvent("LegacyRuntimeAskChargen", NehrimPlugin, 1.0)
+  EndIf
+EndFunction
+
+; Skyrim has neither menu: both follow the race menu its opening shows, once.
+; The runtime leaves a character who has one from another game alone.
+; See: docs/plans/character_sheet.md#redesign
+Function AskAfterRaceMenu()
+  RegisterForMenu("RaceSex Menu")
+EndFunction
+
+Event OnMenuClose(String menuName)
+  UnregisterForMenu("RaceSex Menu")
+  Utility.Wait(0.5)
+  SendModEvent("LegacyRuntimeAskChargen", "Skyrim.esm", 1.0)
+  SendModEvent("LegacyRuntimeAskChargen", "Skyrim.esm", 2.0)
+EndEvent
 
 ; Start one converted game; false when its plugin or entry point is missing.
 Bool Function BeginGame(Int game)

@@ -30,8 +30,8 @@ IN_PLACE = frozenset({"installed", "update"})
 #: Way of installing -> the folder button's text.
 FOLDER_LABELS = {"mo2": "Open mods folder", "vortex": "Open staging folder", "zips": "Open Finished Mods"}
 #: Way of installing -> what the folder line says when that manager was not found.
-NOT_FOUND = {"mo2": "Mod Organizer 2 not found for {game}: set its folder in Setup",
-             "vortex": "Vortex's folder for {game} not found: set it in Setup"}
+NOT_FOUND = {"mo2": "Mod Organizer 2 not found for {game}: set its folder in Dependencies",
+             "vortex": "Vortex's folder for {game} not found: set it in Dependencies"}
 
 
 @dataclass
@@ -117,7 +117,7 @@ class InstallView:
     offered = (SKYRIM,)
 
     def __init__(self, ctx):
-        """Wire the screen; rows are read when Setup has found the managers."""
+        """Wire the screen; rows are read when Dependencies has found the managers."""
         self.ctx = ctx
         self.rows = []
         self.others = {}
@@ -145,13 +145,13 @@ class InstallView:
         """The chosen way of installing."""
         return MANAGERS[self.index][0]
 
-    def _setup(self):
-        """Setup's screen, which found MO2 and Vortex."""
-        return self.ctx.screens["setup"]
+    def _pc(self):
+        """The Dependencies screen, which found MO2 and Vortex."""
+        return self.ctx.screens["dependencies"]
 
     def _mo2(self, game=None):
         """The MO2 instance of `game` (the chosen one when None), or None."""
-        return self._setup().mo2 if (game or self.game) is SKYRIM else self._setup().mo2_enderal
+        return self._pc().mo2 if (game or self.game) is SKYRIM else self._pc().mo2_enderal
 
     def target(self, game=None) -> str:
         """The folder `game`'s mods go into (the chosen one's when None), or "" when the chosen manager was not found
@@ -164,9 +164,9 @@ class InstallView:
             return install.vortex_staging(self.ctx.session.cfg.get(game.staging_key, ""), game.vortex)
         return ""
 
-    def setup_changed(self) -> None:
-        """Setup checked again: offer Enderal when it is installed, and reread the rows."""
-        ui, enderal = self.ctx.ui, bool(self._setup().enderal)
+    def pc_checked(self) -> None:
+        """Dependencies checked again: offer Enderal when it is installed, and reread the rows."""
+        ui, enderal = self.ctx.ui, bool(self._pc().enderal)
         self.offered = DESTINATIONS if enderal else (SKYRIM,)
         self.game = by_key(self.ctx.session.cfg.get(GAME_CONFIG_KEY, "")) if enderal else SKYRIM
         ui.install_games = model(d.label for d in self.offered) if enderal else model([])
@@ -334,7 +334,7 @@ class InstallView:
 
     def _manager_exe(self):
         """MO2 or Vortex as found, or a false value."""
-        return {"mo2": self._mo2(), "vortex": self._setup().vortex}.get(self.key())
+        return {"mo2": self._mo2(), "vortex": self._pc().vortex}.get(self.key())
 
     def rail_state(self) -> tuple:
         """(state, summary) for the rail."""
@@ -375,7 +375,7 @@ class InstallView:
         """The function that does the install for the chosen way, taking a log callable."""
         key, target, session = self.key(), self.target(), self.ctx.session
         everything, out_root = [r.mod for r in self.rows], session.out_root()
-        mo2, exe, game = self._mo2(), self._setup().vortex, self.game.vortex
+        mo2, exe, game = self._mo2(), self._pc().vortex, self.game.vortex
         if key == "mo2":
             return lambda log: install.mo2_install(mo2, wanted, everything, out_root, log)
         if key == "zips":
@@ -422,8 +422,8 @@ class InstallView:
         if self.key() == "mo2":
             if not install.mo2_launch(self._mo2()):
                 self.ctx.toast("Mod Organizer 2's program was not found")
-        elif self._setup().vortex:
-            install.vortex_launch(self._setup().vortex, self.game.vortex)
+        elif self._pc().vortex:
+            install.vortex_launch(self._pc().vortex, self.game.vortex)
 
     def _uninstall(self, index: int) -> None:
         """Remove one installed mod from the chosen manager, after asking."""
@@ -436,8 +436,8 @@ class InstallView:
 
     def _start_uninstall(self, key: str, target: str, name: str) -> None:
         """Run the uninstall as a task; the output is untouched, so only the install states are reread."""
-        data = str(checks.skyrim_folders(self.ctx.session.tes5)[1] or "") if self.game is SKYRIM else self._setup().enderal
-        found = (self._mo2(), self._setup().vortex, data, self.game.vortex)
+        data = str(checks.skyrim_folders(self.ctx.session.tes5)[1] or "") if self.game is SKYRIM else self._pc().enderal
+        found = (self._mo2(), self._pc().vortex, data, self.game.vortex)
         self.ctx.screens["convert"].start_task(f"Uninstalling {name}",
                                                lambda log: self._remove(key, target, name, found, log),
                                                self._uninstalled)

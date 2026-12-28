@@ -18,7 +18,7 @@
 #include "main_thread.h"
 #include "radio_talk.h"
 #include "script_tables.h"
-#include "side_panel.h"
+#include "sheet_page.h"
 
 namespace tesruntime::mw {
 
@@ -151,24 +151,24 @@ void StartRadio() {
     if (!StartMainThreadTick(kTickMs, Tick)) Log("radio: no task interface, no station is found");
 }
 
-namespace side_panel {
+namespace sheet {
 
 bool RadioShown() { return !Radios().empty(); }
 
-Page RadioPage() {
-    Page page;
+// The stations found, the one tuned to marked, one out of reach faint; a click tunes to one or turns it off.
+void AddRadio(Lines& out) {
     std::lock_guard<std::mutex> held(g_lock);
     for (const Listed& station : g_listed) {
         const auto radio = Radios().find(station.layer);
         const float* tuned = radio == Radios().end() ? nullptr : Slot(radio->second.tuned);
-        Row row{station.name, "", tuned && std::fabs(*tuned) == static_cast<float>(station.number)};
-        row.faint = !station.heard;
-        if (station.heard) row.click = [layer = station.layer, number = station.number] { Toggle(layer, number); };
-        page.rows.push_back(std::move(row));
+        Line line{station.name};
+        line.lit = tuned && std::fabs(*tuned) == static_cast<float>(station.number);
+        line.faint = !station.heard;
+        if (station.heard) line.click = [layer = station.layer, number = station.number] { Toggle(layer, number); };
+        out.push_back(std::move(line));
     }
-    return page;
 }
 
-}  // namespace side_panel
+}  // namespace sheet
 
 }  // namespace tesruntime::mw

@@ -35,6 +35,7 @@ struct MenuInput {
     void (*typed)(std::uint32_t character) = nullptr;
     void (*wheel)(double x, double y, double delta) = nullptr;
     void (*cancel)() = nullptr;
+    bool (*pressed)(const char* event) = nullptr;    // any other menu control, by user event; true when taken
     void (*opened)() = nullptr;
     void (*closed)() = nullptr;
     void (*tick)() = nullptr;

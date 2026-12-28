@@ -1,13 +1,13 @@
 """
-Author the Morrowind stats window and level-up dialog SWFs, and their layout header.
+Author the level-up dialog's and the perks menu buttons' SWFs, and their layout header (`gen_sheet_swf` has the
+character sheet's own).
 
-Two standalone movies, each a menu of its own, drawn exactly like the dialogue
+Each is a standalone movie, a menu of its own, drawn exactly like the dialogue
 window (`gen_morrowind_menu_swf.py`): the art object's chrome composed into one
 bitmap, OpenMW's embedded face, and every string a dynamic field the plugin
 writes. Rows are single-line fields the plugin places, so a list's pitch is the
 layout's, not the font's.
 
-- `morrowind_stats.swf`: a narrow Skyrim-style panel at the screen's left edge, whatever the look.
 - `morrowind_levelup.swf`: `openmw_levelup_dialog.layout`, with every class
   image as a hidden sprite and the gold coins.
 
@@ -21,32 +21,27 @@ See: docs/commentary/morrowind_runtime.md#menu-styles
 import argparse
 import os
 import struct
-import sys
 
 from PIL import Image, ImageDraw
 
 from asset_convert.ui.menu_art import ICON_SETS, STYLES, fit_picture, menu_art
-from asset_convert.ui.morrowind_menu_art import SCROLL_TRACK, SCROLL_W
-from asset_convert.ui.skyrim_menu_art import SkyrimArt
 from asset_convert.ui import avm1
-from asset_convert.ui.swf import (Swf, Tag, define_bits_lossless2, do_action,
+from asset_convert.ui.swf import (Swf, Tag, do_action,
                                   define_shape3_bitmap_rects,
                                   define_shape3_solid_rects, define_sprite,
                                   drop_shadow, pack_rect, place_object2,
                                   place_object3)
-from asset_convert.ui.ui_menus import premultiplied_argb
+from asset_convert.ui.ui_menus import picture_tag
 from tools.generators.gen_morrowind_menu_swf import (
-    ALIGN_CENTER, ALIGN_LEFT, ALIGN_RIGHT, BODY_HEIGHT_TWIPS, CAPTION_PAD,
-    CHAR_FONT, CHAR_MW_FONT, STAGE_H, STAGE_W, TAG_END, TAG_FILE_ATTRIBUTES,
-    TAG_SET_BACKGROUND_COLOR, TAG_SHOW_FRAME, THUMB_H, THUMB_W, THUMB_X, TWIP,
+    ALIGN_CENTER, ALIGN_LEFT, BODY_HEIGHT_TWIPS, CHAR_FONT, CHAR_MW_FONT, STAGE_H, STAGE_W, TAG_END, TAG_FILE_ATTRIBUTES,
+    TAG_SET_BACKGROUND_COLOR, TAG_SHOW_FRAME, TWIP,
     define_edit_text, embed_font, import_font, style_marker, text_top)
-from tools.generators.stats_side_panel import panel_lines, panel_tags
+from tools.generators.window_chrome import chrome_tags, window_panel
 
 #: Where the plugin's copy of both layouts is written.
 HEADER_PATH = 'tes_runtime/legacy/stats_layout.h'
 
 #: The movies, as the game loads them under Interface/.
-STATS_MOVIE = 'morrowind_stats.swf'
 LEVELUP_MOVIE = 'morrowind_levelup.swf'
 BUTTON_MOVIE = 'morrowind_perks_button.swf'
 
@@ -59,41 +54,11 @@ BAR_OUTLINE, BAR_OUTLINE_STRENGTH = 1.0, 6.0
 #: Field height past a row's, as Flash cuts off the descenders of Skyrim's face without it.
 LINE_ROOM = 6
 
-#: The hairline between the sheet's panes.
-PANE_LINE = (150, 150, 150, 110)
-
 #: The cover over a bar's empty part when the look names no `track` color of its own.
 BLACK = (0, 0, 0, 255)
 
-#: The sheet's size, its place on the stage (left edge, between Skyrim's plates and bars), caption and client origin.
-STATS_W, STATS_H = 300, 450
-STATS_AT = (18, 140)
-CAPTION = (4, 4, STATS_W - 8, 20)
-CLIENT = (8, 28)
-
-#: The panes top to bottom, in CLIENT space: level, class and birthsign; the attributes; karma, factions, statistics.
-INFO_BOX = (0, 0, 284, 62)
-ATTRIBUTE_BOX = (0, 62, 284, 154)
-SKILL_BOX = (0, 216, 284, 198)
-
-#: Row pitch, and the gap between a pane's edge and its rows.
-BOX_PAD = 4
-ROW_H = 18
-
-#: The info pane's rows: Level, Class and Birth Sign.
-INFO_ROWS = (4, 22, 40)
-
 #: The eight attributes.
 ATTRIBUTE_ROWS = 8
-
-#: Row fields kept for the skill list; the plugin places each, and a partly shown row is hidden.
-SKILL_FIELDS = 12
-
-#: Character ids for the stats movie: chrome, the caption cover, sprites, fields.
-CHAR_STATS_BMP = 20
-CHAR_COVER = 22
-CHAR_STATS_SPRITE_FIRST = 60
-CHAR_STATS_FIELD_FIRST = 100
 
 #: MW_Dialog's size: 10 px padding around a 420 px column, children 8 px apart.
 DIALOG_W = 440
@@ -199,19 +164,9 @@ CHAR_BUTTON_FIRST = 700
 # Shared pieces
 # ---------------------------------------------------------------------------
 
-def stats_origin() -> tuple:
-    """The stats window's top-left on the stage."""
-    return STATS_AT
-
-
 def dialog_origin() -> tuple:
     """The level-up dialog's top-left on the stage: centered."""
     return ((STAGE_W - DIALOG_W) // 2, (STAGE_H - DIALOG_H) // 2)
-
-
-def client(rect: tuple) -> tuple:
-    """A CLIENT-space rect of the stats window moved into WINDOW space."""
-    return (rect[0] + CLIENT[0], rect[1] + CLIENT[1], rect[2], rect[3])
 
 
 def on_stage(rect: tuple, origin: tuple) -> tuple:
@@ -244,7 +199,7 @@ def sprite(char_id: int, image, name: str, rect: tuple, origin: tuple,
     iw, ih = image.size
     piece = (char_id, 0, 0, w, h, pixels) if pixels else (char_id, 0, 0, iw, ih)
     return [
-        define_bits_lossless2(char_id, iw, ih, premultiplied_argb(image)),
+        picture_tag(char_id, image),
         define_shape3_bitmap_rects(char_id + 1, [piece]),
         define_sprite(char_id + 2,
                       [place_object2(depth=1, character_id=char_id + 1)]),
@@ -262,17 +217,6 @@ def cover(char_id: int, name: str, rect: tuple, origin: tuple,
         define_sprite(char_id + 1, [place_object2(depth=1, character_id=char_id)]),
         place_object2(depth=depth, character_id=char_id + 1, name=name,
                       translate=(x, y)),
-    ]
-
-
-def chrome_tags(char_bmp: int, image, origin: tuple) -> list:
-    """The composed chrome as one bitmap shape at depth 1."""
-    w, h = image.size
-    return [
-        define_bits_lossless2(char_bmp, w, h, premultiplied_argb(image)),
-        define_shape3_bitmap_rects(char_bmp + 1,
-                                   [(char_bmp, origin[0], origin[1], w, h)]),
-        place_object2(depth=1, character_id=char_bmp + 1, name='Window_mc'),
     ]
 
 
@@ -332,10 +276,11 @@ def tip_sprites(art) -> list:
     """The tooltip box as top, a 1 px middle the plugin stretches, and bottom;
     each attribute icon a game supplies; the level progress bar.
 
-    All at the stage origin: the plugin moves every piece beside the pointer.
+    All at the stage origin: the plugin moves every piece beside the pointer. Solid, or the text under it shows
+    through and the pieces' joints with it.
     See: docs/commentary/morrowind_runtime.md#attribute-tooltips
     """
-    box = art.compose_box(TIP_W, TIP_TOP + 1 + TIP_PAD, fill=art.background)
+    box = art.compose_box(TIP_W, TIP_TOP + 1 + TIP_PAD, fill=(*art.background[:3], 255))
     pieces = [(box.crop((0, 0, TIP_W, TIP_TOP)), 'TipTop'),
               (box.crop((0, TIP_TOP, TIP_W, TIP_TOP + 1)), 'TipMid'),
               (box.crop((0, TIP_TOP + 1, TIP_W, TIP_TOP + 1 + TIP_PAD)), 'TipBottom')]
@@ -388,95 +333,6 @@ def movie(tags: list, font: Tag = None) -> Swf:
 
 
 # ---------------------------------------------------------------------------
-# Stats window
-# ---------------------------------------------------------------------------
-
-def row_rect(box: tuple, offset: int) -> tuple:
-    """A full-width row `offset` px down a CLIENT-space box, in WINDOW space."""
-    x, y, w, _h = client(box)
-    return (x + BOX_PAD, y + offset, w - 2 * BOX_PAD, ROW_H)
-
-
-def skill_view() -> tuple:
-    """The skill list's rows area, beside its scrollbar, in WINDOW space."""
-    x, y, w, h = client(SKILL_BOX)
-    return (x + BOX_PAD, y + BOX_PAD, w - 2 * BOX_PAD - SCROLL_W - 2,
-            h - 2 * BOX_PAD)
-
-
-def skill_scroll() -> tuple:
-    """The skill list's scrollbar, at the box's inner right edge, in WINDOW space."""
-    x, y, w, h = client(SKILL_BOX)
-    return (x + w - BOX_PAD - SCROLL_W, y + BOX_PAD, SCROLL_W, h - 2 * BOX_PAD)
-
-
-def compose_stats(art):
-    """The sheet's chrome: one panel, the caption plate, and a line between panes."""
-    panel = art.compose_frame(STATS_W, STATS_H, fill=art.background)
-    cx, cy, cw, ch = CAPTION
-    panel.alpha_composite(art.compose_head(cw, ch), (cx, cy))
-    for box in (ATTRIBUTE_BOX, SKILL_BOX):
-        x, y, w, _h = client(box)
-        ImageDraw.Draw(panel).line((x, y, x + w - 1, y), fill=PANE_LINE)
-    return panel
-
-
-def paired_rows(ids, rects: list, name: str, colors: dict) -> list:
-    """A name field and a right-aligned value field per rect: `Name<i>`, `Value<i>`."""
-    origin, out = stats_origin(), []
-    for row, rect in enumerate(rects):
-        out.append((field(next(ids), line_in(rect), origin, colors), f'{name}Name{row}'))
-        out.append((field(next(ids), line_in(rect), origin, colors, 'header',
-                          ALIGN_RIGHT), f'{name}Value{row}'))
-    return out
-
-
-def stats_fields(colors: dict) -> list:
-    """Every stats-window field as `(tag, instance_name)`."""
-    origin = stats_origin()
-    ids = iter(range(CHAR_STATS_FIELD_FIRST, CHAR_STATS_FIELD_FIRST + 200))
-    out = [(field(next(ids), line_in(CAPTION), origin, colors, 'header', ALIGN_CENTER),
-            'Title')]
-    out += paired_rows(ids, [row_rect(INFO_BOX, y) for y in INFO_ROWS], 'Info', colors)
-    out += paired_rows(ids, [row_rect(ATTRIBUTE_BOX, BOX_PAD + r * ROW_H)
-                             for r in range(ATTRIBUTE_ROWS)], 'Attr', colors)
-    x, y, w, _h = skill_view()
-    return out + paired_rows(ids, [(x, y + r * ROW_H, w, ROW_H)
-                                   for r in range(SKILL_FIELDS)], 'Skill', colors)
-
-
-def stats_sprites(art) -> list:
-    """The caption caps, the skill scrollbar and its thumb."""
-    origin, bar = stats_origin(), skill_scroll()
-    parts = [
-        (art.compose_cap('right'), 'CapLeft', CAPTION),
-        (art.compose_cap('left'), 'CapRight', CAPTION),
-        (art.compose_scrollbar(bar[3]), 'SkillScroll', bar),
-        (art.compose_thumb(THUMB_W, THUMB_H), 'SkillThumb',
-         (bar[0] + THUMB_X, bar[1] + SCROLL_TRACK[0], THUMB_W, THUMB_H)),
-    ]
-    return [sprite(CHAR_STATS_SPRITE_FIRST + 3 * i, image, name, rect, origin)
-            for i, (image, name, rect) in enumerate(parts)]
-
-
-def stats_window(art) -> Swf:
-    """The stats window movie, in Skyrim's look and face with `art`'s icons.
-
-    See: docs/plans/more_perks.md#sheet
-    """
-    art, origin = SkyrimArt(art.icons), stats_origin()
-    tags = chrome_tags(CHAR_STATS_BMP, compose_stats(art), origin)
-    tags += cover(CHAR_COVER, 'Cover', CAPTION, origin, 2, art.cover)
-    sprites, fields, depth = stats_sprites(art), stats_fields(art.colors), 3
-    tags += place_all(sprites, fields, depth)
-    depth += len(sprites) + len(fields)
-    tags += panel_tags(art, depth, sys.modules[__name__])
-    tags += tip_tags(art, depth + 1)
-    tags += outline_script(art, ('TipProgress',))
-    return movie(tags + style_marker(art), import_font(char_id=CHAR_MW_FONT))
-
-
-# ---------------------------------------------------------------------------
 # Level-up dialog
 # ---------------------------------------------------------------------------
 
@@ -488,7 +344,7 @@ def grid_row(attribute: int) -> tuple:
 
 def compose_dialog(art):
     """The level-up dialog's chrome: frame, the image box and the OK button."""
-    panel = art.compose_frame(DIALOG_W, DIALOG_H, fill=art.background)
+    panel = window_panel(art, DIALOG_W, DIALOG_H)
     bx, by, bw, bh = IMAGE_BOX
     panel.alpha_composite(art.compose_box(bw, bh), (bx, by))
     ox, oy, ow, oh = OK_BUTTON
@@ -541,7 +397,7 @@ def dialog_sprites(art) -> list:
         image = art.icons.class_image(name)
         if image:
             out.append(sprite(CHAR_CLASS_FIRST + 3 * i, image, f'Class_{name}',
-                              IMAGE, origin, CLASS_PIXELS))
+                              IMAGE, origin, image.size))
     if len(out) > COINS:
         return out
     for i in range(ATTRIBUTES):
@@ -557,7 +413,7 @@ def levelup_dialog(art) -> Swf:
 
     See: docs/plans/character_sheet.md#m2-swf
     """
-    tags = chrome_tags(CHAR_DIALOG_BMP, compose_dialog(art), dialog_origin())
+    tags = chrome_tags(art, CHAR_DIALOG_BMP, compose_dialog(art), dialog_origin())
     sprites, fields = dialog_sprites(art), dialog_fields(art.colors)
     tags += place_all(sprites, fields, 2)
     tags += tip_tags(art, 2 + len(sprites) + len(fields)) + outline_script(art, ('TipProgress',))
@@ -594,9 +450,9 @@ def perks_button(_art) -> Swf:
     first = CHAR_BUTTON_FIRST
     key = rounded(BUTTON_KEY, (190, 190, 190, 255))
     glow = rounded(BUTTON_GLOW, (255, 255, 255, 38))
-    tags = [define_bits_lossless2(first, *key.size, premultiplied_argb(key)),
+    tags = [picture_tag(first, key),
             define_shape3_bitmap_rects(first + 1, [(first, *BUTTON_KEY, key.size)]),
-            define_bits_lossless2(first + 2, *glow.size, premultiplied_argb(glow)),
+            picture_tag(first + 2, glow),
             define_shape3_bitmap_rects(first + 3, [(first + 2, *BUTTON_GLOW, glow.size)]),
             define_sprite(first + 4, [place_object2(depth=1, character_id=first + 3)]),
             button_text(first + 5, BUTTON_KEY, BUTTON_KEY_PX, BUTTON_INK, ALIGN_CENTER),
@@ -617,21 +473,6 @@ def rect_lines(prefix: str, rect: tuple, origin: tuple) -> list:
     """Four `constexpr int` lines for one window-space rect, on the stage."""
     return [f'constexpr int k{prefix}{axis} = {value};'
             for axis, value in zip('XYWH', on_stage(rect, origin))]
-
-
-def stats_lines() -> list:
-    """The stats window's rects, row counts and pitch."""
-    origin = stats_origin()
-    lines = rect_lines('Caption', CAPTION, origin)
-    lines += rect_lines('SkillView', skill_view(), origin)
-    lines += rect_lines('SkillScroll', skill_scroll(), origin)
-    lines += rect_lines('AttrRow', row_rect(ATTRIBUTE_BOX, BOX_PAD), origin)
-    lines += rect_lines('LevelRow', row_rect(INFO_BOX, INFO_ROWS[0]), origin)
-    return lines + [f'constexpr int kCaptionPad = {CAPTION_PAD};',
-                    f'constexpr int kRowH = {ROW_H};',
-                    f'constexpr int kInfoRows = {len(INFO_ROWS)};',
-                    f'constexpr int kAttributeRows = {ATTRIBUTE_ROWS};',
-                    f'constexpr int kSkillFields = {SKILL_FIELDS};'] + panel_lines(rect_lines)
 
 
 def dialog_lines() -> list:
@@ -688,7 +529,7 @@ def layout_header() -> str:
     lines = ['// GENERATED by tools/generators/gen_morrowind_stats_swf.py.',
              '// Edit the generator, not this file.', '', '#pragma once', '',
              'namespace tesruntime::mw::stats_layout {', '']
-    lines += stats_lines() + [''] + dialog_lines() + [''] + tip_lines() + [''] + button_lines()
+    lines += dialog_lines() + [''] + tip_lines() + [''] + button_lines()
     lines += ['', '}  // namespace tesruntime::mw::stats_layout', '']
     return '\n'.join(lines)
 
@@ -697,8 +538,7 @@ def write_movies(art, out_dir: str, compress: bool = True) -> list:
     """Every movie in `art`'s look into `out_dir`; returns the paths written."""
     os.makedirs(out_dir, exist_ok=True)
     written = []
-    for name, build in ((STATS_MOVIE, stats_window),
-                        (LEVELUP_MOVIE, levelup_dialog),
+    for name, build in ((LEVELUP_MOVIE, levelup_dialog),
                         (BUTTON_MOVIE, perks_button)):
         path = os.path.join(out_dir, name)
         with open(path, 'wb') as fh:

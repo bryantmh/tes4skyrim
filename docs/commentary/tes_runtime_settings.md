@@ -54,6 +54,16 @@ a compile-only stub declaring just the API calls the page makes with SkyUI's own
 SkyUI's repository grants no license for its headers, so they are not vendored. The stub is
 an import path only, never compiled or shipped: SkyUI's real script runs in game.
 
+## <a id="converter-choices"></a>What the converter's window chooses
+
+`CharacterSheet.SkillCap`, `Condition.Enabled`, `Condition.SkyrimWeapons` and `QuestMarkers.Enabled` ship commented out.
+Unset, a setting reads `menu_default.txt` beside the ini (`ConverterChoice`), which packaging writes from the window's
+Settings step, then `settings.h`'s fallback. A value in the ini, so any the MCM wrote, wins.
+
+An install keeps the player's ini, and older ones had these lines set. `install._free_defaults` comments out a kept line
+that only repeats the default, so the converter's choice reaches that player. It does so once: a line below its own
+commented one was written by the MCM since, and stays.
+
 ## <a id="applied-live"></a>Applied the moment it changes
 
 A feature registers each setting it reads with `WatchSetting`, which applies the value at

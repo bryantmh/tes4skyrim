@@ -203,7 +203,7 @@ def _share_mods(weapons: dict, lists: dict, families: list) -> None:
                 lists[f'mods {family[0]}'] = family
 
 
-def _source_game(by_type: dict, tes3: bool, fallout: bool, gmsts: list) -> tuple:
+def source_game(by_type: dict, tes3: bool, fallout: bool, gmsts: list) -> tuple:
     """(rules name, settings): New Vegas is the Fallout whose masters or self set `fDamageToWeaponValue`."""
     if tes3:
         return 'morrowind', {}
@@ -219,7 +219,7 @@ def write_condition_sidecar(by_type: dict, writer, output_path: str, tes3: bool,
     """Write `<plugin>.condition.json` when the plugin has weapons or repair tools. Files written."""
     plugin = os.path.basename(output_path)
     gmsts = values_of(master_export, 'GMST') + by_type.get('GMST', [])
-    game, settings = _source_game(by_type, tes3, fallout, gmsts)
+    game, settings = source_game(by_type, tes3, fallout, gmsts)
 
     def ref(fid: int) -> str:
         return form_ref(fid, plugin, writer.masters)

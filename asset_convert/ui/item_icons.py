@@ -14,7 +14,7 @@ from PIL import Image
 from asset_convert.ui import swf
 from asset_convert.ui.avm1 import (UNDEFINED, Register, assemble, assign, call, get,
                                    local, ret, set_member, text)
-from asset_convert.ui.ui_menus import premultiplied_argb
+from asset_convert.ui.ui_menus import picture_tag
 
 #: Side of every icon frame's square, in pixels.
 ICON_PX = 128
@@ -112,7 +112,7 @@ def square_icon(image) -> Image.Image:
 def _frame_definitions(index: int, image) -> list:
     """Bitmap, shape and sprite tags of frame `index`; the sprite id is 3 * index + 3."""
     bitmap, shape, sprite = 3 * index + 1, 3 * index + 2, 3 * index + 3
-    return [swf.define_bits_lossless2(bitmap, ICON_PX, ICON_PX, premultiplied_argb(square_icon(image))),
+    return [picture_tag(bitmap, square_icon(image)),
             swf.define_shape3_bitmap_rects(shape, [(bitmap, 0, 0, ICON_PX, ICON_PX)]),
             swf.define_sprite(sprite, [swf.place_object2(1, shape)])]
 

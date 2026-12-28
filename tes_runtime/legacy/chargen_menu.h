@@ -13,6 +13,8 @@
 
 #include <string>
 
+#include "skse_abi.h"
+
 namespace tesruntime::mw {
 
 // Registers both menus and the TES3 request hook. False when the engine's
@@ -23,6 +25,9 @@ bool InstallChargenMenus();
 // waiting menu once no other menu holds the game. True while a menu is open
 // or waiting, when nothing else should open.
 bool TickChargen();
+
+// Listens for an opening that asks for the menus its game never had.
+bool InstallChargenEvents(SKSEMessagingInterface* messaging);
 
 // Whether either menu is open, or the class choice before them is under way.
 bool ChargenMenuOpen();

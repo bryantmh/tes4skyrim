@@ -6,7 +6,7 @@ It reads the subset the menu generators write -- DefineBitsLossless2, the
 bitmap- and solid-rect DefineShape3, DefineSprite, PlaceObject2 and
 DefineEditText -- and draws text in the look's face (`face`: MysticCards, or
 a look's own glyphs such as Fallout's Monofonto). A STATE stands in for the plugin: per instance name, `text`,
-`x`, `y`, `visible`, `width`, `height` and `color`, as the plugin sets them.
+`x`, `y`, `visible`, `width`, `height`, `color` and `alpha`, as the plugin sets them.
 
     python tools/generators/menu_preview.py --out DIR [--style morrowind|skyrim] [--icons morrowind|oblivion]
 
@@ -21,19 +21,24 @@ import os
 import struct
 import sys
 import zlib
+from typing import NamedTuple
 
 import numpy as np
 from PIL import Image, ImageChops, ImageFilter
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 
-from asset_convert.ui.skyrim_menu_art import SkyrimArt
+
 from asset_convert.ui.menu_art import ICON_SETS, STYLES, effect_icons, menu_art
 from asset_convert.ui.swf import TWIPS, BitReader
+from asset_convert.ui import ttf_glyphs
 from asset_convert.ui.text_faces import GlyphFace, TtfFace
+from core.chargen_source import SETS, built_in_signs
 from tools.generators import gen_morrowind_chargen_swf as cg
 from tools.generators import gen_morrowind_menu_swf as dlg
+from tools.generators import gen_sheet_swf as sh
 from tools.generators import gen_morrowind_stats_swf as st
+from tools.generators import sheet_doll as doll
 
 #: The tags drawn; anything else (the font, the frame tags) is skipped.
 TAG_BITS, TAG_SHAPE, TAG_SPRITE, TAG_PLACE, TAG_TEXT = 36, 32, 39, 26, 37
@@ -301,7 +306,7 @@ class Renderer:
             room = inner - self.font.getlength(line)
             dx = (0, room, room / 2)[field['align']]
             self.font.draw(layer, (x + dlg.TEXT_GUTTER + dx, y + dlg.TEXT_GUTTER + i * pitch),
-                           line, (*rgb, 255))
+                           line, (*rgb, state.get('alpha', 255)))
         if outline:
             canvas.alpha_composite(shadow_of(layer, *outline))
             canvas.alpha_composite(layer)
@@ -319,7 +324,7 @@ def shadow_of(layer, rgba: tuple, blur: float, strength: float, dx: int, dy: int
 def face(art):
     """The face `art`'s look draws text in: its own glyphs (Fallout's Monofonto), else MysticCards."""
     own = getattr(art, 'font', None)
-    return GlyphFace(own, dlg.FONT_PX) if own else TtfFace(dlg.MW_FONT_PATH, dlg.FONT_PX)
+    return GlyphFace(own, dlg.FONT_PX) if own else TtfFace(ttf_glyphs.MYSTIC_CARDS, dlg.FONT_PX)
 
 
 def render(movie, state: dict, font):
@@ -382,27 +387,123 @@ def tip_box(tip: dict, at: tuple, font) -> tuple:
     return text_h, (left, top, st.TIP_W, h)
 
 
-#: The stats window's sample character.
+#: The sheet's sample character.
 ATTRIBUTES = (('Strength', 45), ('Intelligence', 52), ('Willpower', 38), ('Agility', 41),
               ('Speed', 50), ('Endurance', 44), ('Personality', 30), ('Luck', 40))
-#: The sheet's sample rows: its identity pane, then karma, factions and statistics (None marks a heading).
 INFO = (('Level', 3), ('Class', 'Battlemage'), ('Birth Sign', 'The Lady'))
-SHEET_ROWS = (('Karma', 120), ('', None), ('Faction', None), ('House Telvanni', 'Oathman'), ('', None),
-              ('Oblivion', None), ('Bounty', 40), ('Fame', 3), ('Oblivion Gates Shut', 4), ('', None))
 
 
-def stats_state(art, tip: dict, font) -> dict:
-    """The stats window with a sample character, and `tip` over it."""
-    state = caption(st.stats_origin(), st.CAPTION, 'Nerevar', font)
-    state['Title'] = {'text': 'Nerevar'}
-    for pane, rows in (('Info', INFO), ('Attr', ATTRIBUTES)):
-        for row, (name, value) in enumerate(rows):
-            state[f'{pane}Name{row}'], state[f'{pane}Value{row}'] = {'text': name}, {'text': str(value)}
-    for row, (name, value) in enumerate(SHEET_ROWS):
-        state[f'SkillName{row}'] = {'text': name}
-        state[f'SkillValue{row}'] = {'text': '' if value is None else str(value)}
-        if value is None:
-            state[f'SkillName{row}']['color'] = art.colors['header']
+class Row(NamedTuple):
+    """One line of a sample page, as `sheet_page.h` has a Line; `look` is heading, lit, faint or plain ("")."""
+
+    name: str
+    value: str = ''
+    look: str = ''
+    meter: float = -1.0
+    #: Whether a click on it does something, so it lights under the pointer.
+    click: bool = False
+
+
+def heading(name: str, value: str = '-', click: bool = True) -> Row:
+    """A heading, one that opens and closes unless `click` is off."""
+    return Row(name, value, 'heading', click=click)
+
+
+#: The sheet's topics, each with its sample lines.
+SHEET_PAGES = {
+    'Condition': (heading('Medicine', '', False), Row('Stimpak', '4', 'lit', click=True), Row("Doctor's Bag", '1', click=True),
+                  heading('Radiation', 'Minor Radiation Poisoning', False), Row('Rads', '240', meter=0.24),
+                  Row('Radiation Resistance', '12%'), Row('RadAway', '2', click=True), Row('Rad-X', '1', click=True)),
+    'Standing': (heading('Reputation'), Row('Karma', '120'), Row('Fame', '3'), heading('Factions'),
+                 Row('House Telvanni', 'Oathman'), Row('Fighters Guild', 'Apprentice'), heading('Bounty'), Row('Oblivion', '40')),
+    'Records': (heading('Oblivion'), Row('Quests Completed', '14'), Row('Locks Picked', '32'), Row('Creatures Killed', '87'),
+                heading('New Vegas'), Row('Quests Completed', '5'), Row('Locations Discovered', '21'), Row('Locks Picked', '9')),
+    'Radio': (Row('Radio New Vegas', look='lit', click=True), Row('Mojave Music Radio', click=True),
+              Row('Black Mountain Radio', look='faint'))}
+
+#: The topics only a Fallout game fills.
+FALLOUT_TOPICS = ('Condition', 'Radio')
+
+#: Each limb's condition on the Condition page, in limb order: two hurt, one crippled.
+LIMBS = (100, 80, 100, 45, 0, 100)
+
+#: A faint line's opacity, `sheet_view.cpp`'s kFaint.
+FAINT_ALPHA = 102
+
+
+def sheet_topics() -> tuple:
+    """The topics the sheet has a tab for: without a Fallout install, those no other game fills are left out."""
+    return tuple(t for t in SHEET_PAGES if doll.vault_boy() or t not in FALLOUT_TOPICS)
+
+
+def sheet_tabs(art, chosen: str) -> dict:
+    """The sheet's tabs, centered over the page as `DrawTabs` centers them, `chosen` lit."""
+    topics, step, wide = sheet_topics(), sh.TAB_STEP, sh.TAB[0]
+    left = sh.SHEET[0] + sh.RIGHT[0] + (sh.RIGHT[2] - (len(topics) * step - (step - wide))) // 2
+    state = hidden(*[f'{part}{i}' for part in ('TabBack', 'TabName') for i in range(len(topics), sh.TABS)])
+    for i, name in enumerate(topics):
+        state[f'TabBack{i}'] = {'x': left + i * step}
+        state[f'TabName{i}'] = {'x': left + i * step, 'text': name,
+                                'color': art.colors['header' if name == chosen else 'disabled']}
+    return state
+
+
+def page_left(topic: str) -> int:
+    """Where the page's rows start on the stage: past the Vault Boy on his page, as `Indent` moves them."""
+    return sh.SHEET[0] + sh.page_row(0)[0] + (doll.SIZE[0] if topic == 'Condition' and doll.vault_boy() else 0)
+
+
+def row_top(row: int) -> int:
+    """Page row `row`'s top on the stage."""
+    return sh.SHEET[1] + sh.page_row(row)[1]
+
+
+def page_state(art, topic: str) -> dict:
+    """`topic`'s page as `DrawPage` draws it, with nothing highlighted."""
+    left, right, font = page_left(topic), sh.SHEET[0] + sh.page_row(0)[0] + sh.page_row(0)[2], face(art)
+    state = hidden('Highlight', 'PageScroll', 'PageThumb', 'Mark', 'PageTrack', 'PageFill')
+    for i, row in enumerate(SHEET_PAGES[topic]):
+        lit, head = row.look == 'lit', row.look == 'heading'
+        state[f'RowName{i}'] = {'text': row.name, 'color': art.colors['header' if head or lit else 'normal'],
+                                'x': left + sh.TEXT_X + (sh.MARK + sh.TEXT_X // 2 if lit else 0),
+                                'alpha': FAINT_ALPHA if row.look == 'faint' else 255}
+        state[f'RowValue{i}'] = {'text': row.value}
+        state[f'RowLine{i}'] = {'visible': head, 'x': left, 'width': right - left}
+        if lit:
+            state['Mark'] = {'x': left + sh.TEXT_X, 'y': row_top(i) + (sh.ROW_H - sh.MARK) / 2}
+        if row.meter >= 0:
+            at = {'x': left + 4 * sh.TEXT_X + font.getlength(row.name), 'y': row_top(i) + (sh.ROW_H - sh.METER_H) / 2}
+            state.update(PageTrack=at, PageFill={**at, 'width': sh.PAGE_METER_W * row.meter})
+    for i in range(len(SHEET_PAGES[topic]), sh.PAGE_ROWS):
+        state[f'RowName{i}'] = state[f'RowValue{i}'] = {'text': ''}
+        state[f'RowLine{i}'] = {'visible': False}
+    return state
+
+
+def limb_state(shown: bool) -> dict:
+    """The Vault Boy with LIMBS as `DrawVaultBoy` draws him, or hidden."""
+    state = hidden(*[f'Face{i}' for i in range(int(shown), len(doll.FACES))])
+    at = [a + b for a, b in zip(sh.SHEET, sh.doll_at())]
+    for i, ((x, _y, w, _h), left) in enumerate(zip(doll.bar_rects(at), LIMBS)):
+        gone = (w - 4) * (100 - left) / 100
+        whole, broken = {'visible': shown and left > 0}, {'visible': shown and left == 0}
+        state.update({f'Whole{i}': whole, f'Bar{i}': whole, f'Broken{i}': broken,
+                      f'Crippled{i}': {'text': 'CRIPPLED' if broken['visible'] else ''},
+                      f'BarCover{i}': {'visible': whole['visible'] and gone > 0, 'x': x + w - 2 - gone, 'width': gone}})
+    return state
+
+
+def sheet_state(art, tip: dict, topic: str = 'Standing') -> dict:
+    """The character sheet with a sample character on its `topic` page, and `tip` over it."""
+    state = sheet_tabs(art, topic)
+    for row, (name, value) in enumerate(INFO):
+        state[f'InfoName{row}'], state[f'InfoValue{row}'] = {'text': name}, {'text': str(value)}
+    for row, (name, value) in enumerate(ATTRIBUTES):
+        state[f'AttrName{row}'], state[f'AttrValue{row}'] = {'text': name}, {'text': str(value)}
+        state[f'AttrFill{row}'] = {'width': sh.METER_W * value / 100}
+        state[f'AttrGain{row}'], state[f'AttrUp{row}'] = {'text': str(GAINS.get(row, ''))}, {'visible': row in GAINS}
+    state.update(page_state(art, topic))
+    state.update(limb_state(topic == 'Condition'))
     state.update(tip)
     return state
 
@@ -515,21 +616,20 @@ def class_state(art, custom: bool) -> dict:
     return state
 
 
-#: The Lady's lines as the shared table writes them for Morrowind, and the icon they show.
-LADY_LINES = (('h', '', 'Abilities:'), ('s', '', "Lady's Favor"),
-              ('e', 'icons_s_tx_s_ftfy_attrib', 'Fortify Personality 25 pts'),
-              ('s', '', "Lady's Grace"),
-              ('e', 'icons_s_tx_s_ftfy_attrib', 'Fortify Endurance 25 pts'))
-LADY_ICONS = {'icons_s_tx_s_ftfy_attrib': 'icons\\s\\Tx_S_Ftfy_Attrib.dds'}
+def lady(signs: str) -> tuple:
+    """(The Lady's lines in sign set `signs`, `{icon key: install path}` of the icons they show)."""
+    rows, icons = built_in_signs(signs)
+    lines = next(row['display'] for row in rows if row['name'] == 'The Lady')
+    return lines, {key: icons[key] for _kind, key, _text in lines if key}
 
 
-def birth_state(art) -> dict:
-    """The birthsign menu on The Lady, its lines placed as the plugin places them."""
+def birth_state(art, lines: list) -> dict:
+    """The birthsign menu on The Lady, whose `lines` (`lady`) are placed as the plugin places them."""
     state = list_state(art, SIGN_ROWS, 2)
     birth = cg.origin(cg.BIRTH_W, cg.BIRTH_H)
     state['Sign_lady'] = {'x': birth[0] + cg.BIRTH_IMAGE[0]}
     left = birth[0] + cg.birth_line(0)[0]
-    for row, (kind, key, text) in enumerate(LADY_LINES):
+    for row, (kind, key, text) in enumerate(lines):
         color = art.colors['header'] if kind == 'h' else art.colors['normal']
         shift = cg.ICON_INDENT if kind == 'e' else 0
         state[f'Line{row}'] = {'text': text, 'color': color, 'x': left + shift}
@@ -552,21 +652,19 @@ def scenes(art, export_root: str) -> list:
     """`(file name, movie, state)` for every sample this writes; the birthsign
     menu's effect icon comes from whichever install holds it."""
     font = face(art)
-    stats, classes = st.stats_window(art), cg.class_window(art)
-    plain = SkyrimArt(art.icons)
-    sheet_font = face(plain)
-    attr_x, attr_y, _w, _h = st.on_stage(st.row_rect(st.ATTRIBUTE_BOX, st.BOX_PAD),
-                                         st.stats_origin())
+    lines, icons = lady(next(iter(SETS)))
+    sheet, classes = sh.sheet_movie(art), cg.class_window(art)
+    attr_x, attr_y, _w, _h = st.on_stage(sh.attribute_row(1), sh.SHEET)
     attribute_tip = tip_shown({'icon': 'TipIcon1', 'name': 'Intelligence', 'text': 'Affects your maximum amount of Magicka.'},
-                              (attr_x + 40, attr_y + st.ROW_H + 9), sheet_font)
+                              (attr_x + 40, attr_y + sh.ATTR_H), font)
     return [('dialogue.png', dlg.dialogue_window(art), dialogue_state(font)),
-            ('stats.png', stats, stats_state(plain, tip_hidden(), sheet_font)),
-            ('stats_attribute_tip.png', stats, stats_state(plain, attribute_tip, sheet_font)),
+            ('stats.png', sheet, sheet_state(art, tip_hidden())),
+            ('stats_attribute_tip.png', sheet, sheet_state(art, attribute_tip)),
             ('levelup.png', st.levelup_dialog(art), levelup_state(font)),
             ('class.png', classes, class_state(art, False)),
             ('class_custom.png', classes, class_state(art, True)),
-            ('birthsign.png', cg.birth_window(art, effect_icons(export_root, LADY_ICONS)),
-             birth_state(art)),
+            ('birthsign.png', cg.birth_window(art, effect_icons(export_root, icons)),
+             birth_state(art, lines)),
             ('perks_button.png', st.perks_button(art), button_state(False, False)),
             ('perks_button_back_hover.png', st.perks_button(art), button_state(True, True))]
 

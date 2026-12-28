@@ -98,10 +98,10 @@ std::vector<StatisticRow> GameRows(std::set<std::string>& shown, const StatsTabl
         }
     }
     if (FirstSight(shown, table.fame)) {
-        game.push_back({StatLabel(kFameSetting, "Fame", table.layer), GlobalText(table.fame)});
+        game.push_back({StatLabel(kFameSetting, "Fame", table.layer), GlobalText(table.fame), false, "", true});
     }
     if (FirstSight(shown, table.infamy)) {
-        game.push_back({StatLabel(kInfamySetting, "Infamy", table.layer), GlobalText(table.infamy)});
+        game.push_back({StatLabel(kInfamySetting, "Infamy", table.layer), GlobalText(table.infamy), false, "", true});
     }
     for (const MiscStatRow& stat : table.misc) {
         if (!FirstSight(shown, stat.global)) continue;
@@ -115,7 +115,7 @@ std::vector<StatisticRow> GameRows(std::set<std::string>& shown, const StatsTabl
 }
 
 StatisticRow ReputationRow() {
-    return {GmstText("sReputation", "Reputation"), std::to_string(State().reputation)};
+    return {GmstText("sReputation", "Reputation"), std::to_string(State().reputation), false, "", true};
 }
 
 // One game's rows; Reputation leads a Morrowind game's, once.
@@ -195,7 +195,7 @@ std::vector<FactionStanding> PlayerFactions() {
         factions.push_back({def && !def->id.empty() ? def->id : id,
                             ranked ? def->rankNames[membership.rank]
                                    : std::to_string(membership.rank + 1),
-                            membership.rank, def});
+                            membership.rank, def, LoadedMorrowindGame()});
     }
     return factions;
 }

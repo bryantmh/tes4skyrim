@@ -429,3 +429,4 @@ kActorRestoreModifier
 kActorDropSpeeds
 kActorWorkOutSpeeds
 kIsGodMode
+kPlayMenuSound

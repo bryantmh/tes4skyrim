@@ -10,7 +10,8 @@
 - [Settings and the current choices](#session)
 - [Damaged files: settings, records, added mods](#damaged-files)
 - [Odd setups: the window on made-up PCs](#odd-setups)
-- [Step 1, Setup](#setup)
+- [Step 1, Settings](#menus)
+- [Dependencies](#dependencies)
 - [Step 2, Choose: games and plugins](#choose)
 - [Games: data folders and added mods](#games)
 - [Step 3, Convert](#convert)
@@ -29,7 +30,7 @@ pip installs an exactly pinned pre-release without `--pre`). The look lives in `
 `theme.slint` (colors for light and dark, fonts), `widgets.slint` (buttons, pills, ticks, segmented
 switches), `state.slint` (one global, `Ui`, holding every value a screen shows and every callback it
 raises), one file per step and `dialogs.slint`. The `.slint` files hold no logic. The Python controllers
-(`setup_view`, `choose_view`, `run_view`, `loadorder_view`, `install_view`) set `Ui`'s properties and
+(`menus_view`, `dependencies_view`, `choose_view`, `run_view`, `loadorder_view`, `install_view`) set `Ui`'s properties and
 answer its callbacks; the modules without `_view` (`checks`, `games`, `mods`, `loadorder`, `install`,
 `runner`, ...) read and write the disk and know nothing of Slint, so tests call them directly.
 
@@ -77,7 +78,7 @@ reading Vortex's state once collected a cycle holding a Slint struct and killed 
 collects new objects every tick and does a full pass every `FULL_GC_TICKS` (a full pass measured 9 ms
 unfrozen, 0.2 ms frozen).
 
-The first checks (Setup's `refresh` and the old-version clean-up) start from a one-shot timer once the
+The first checks (Dependencies' and Settings' `refresh`, and the old-version clean-up) start from a one-shot timer once the
 event loop runs, not inside `build()`: a worker started earlier competes for the GIL with the first
 frame, and Nuitka-compiled code hands the GIL over far less often than the interpreter does. Measured
 2026-11-23: the window took 10.7 s to appear from TESRACT.exe while the Vortex read below decompressed
@@ -143,9 +144,9 @@ Both are per-monitor DPI aware before their first window (the launcher by its ma
 in scaled coordinates, then Slint made the process DPI aware and the splash jumped aside.
 
 `window.run_window` builds the window hidden, starts the first checks, and runs posted work itself until
-every job `Ctx.work` started has finished and nothing is left to run (`Ctx.busy`), so Setup, Choose,
-Shared mods and Install are painted before the window is shown. Setup and Shared mods read side by side;
-Choose and Install follow Setup. The update check is not counted (`Ctx.work(..., counted=False)`): its
+every job `Ctx.work` started has finished and nothing is left to run (`Ctx.busy`), so Settings, Choose,
+Shared mods and Install are painted before the window is shown. Dependencies, Settings and Shared mods read side by side;
+Choose and Install follow Dependencies. The update check is not counted (`Ctx.work(..., counted=False)`): its
 footer notice may arrive after the window, but a slow network never holds it back. Uncounted jobs start
 once the first counted ones are done (`Ctx.held`): Choose's time estimate beside them stretched the 2 s
 Shared mods read to 14 s. The release table is
@@ -188,6 +189,13 @@ key by key through `Session.save`) and the choices that last until the window cl
 LOD worldspaces, the masters to flag, the body-patch plugins, the Oblivion UI menus, the mesh
 folders, and the steps when the user overrides the automatic plan). A load-order mod is included when
 its `include.<key>` setting says so; body patch, start mod and journal are included unless turned off.
+
+## <a id="a-mod-folder-held-open"></a>A mod folder held open
+
+A mod folder is built as `<name>.part` and swapped in by renaming. Windows refuses to rename a folder while a File
+Explorer window shows one of its subfolders, and packaging TESRuntime then ended with "Access is denied"
+(2026-12-27). After the 10 seconds a virus scan is given, `write_mod_folder` now puts the finished files in place one
+by one and deletes the ones the new build does not have.
 
 ## <a id="downloads"></a>Downloads: stalls, drops and resuming
 
@@ -237,28 +245,45 @@ that is gone, 600 plugins, broken Mod Organizer 2 and Vortex files. `TESRACT_DAT
 nothing of this checkout is touched. A setup fails when no window appears, an error shows, an expected label is
 missing, or it opens slower than `--limit`. `--code DIR` runs an older checkout, for a before picture. A new report of a setup that breaks TESRACT becomes a new entry there.
 
-## <a id="setup"></a>Step 1, Setup
+## <a id="menus"></a>Step 1, Settings
+
+`menus_view.MenusView`, `ui/menus.slint`. One page round a live [preview](#menu-preview): the look, the icons, the
+screen shown, whether every game asks for a class and a birthsign, and whose birthsigns (Oblivion's or Morrowind's,
+with a table comparing all 13), and what else of the in-game settings a new game should start with: equipment
+degradation (off, converted games, Skyrim's too), the skill cap, and quest markers in the games that never had them
+(`runtime_files.PLAY_CHOICES`; [how the runtime reads them](tes_runtime_settings.md#converter-choices)). The user asked
+for these on 2026-12-28, and the step, until then "Menus", became "Settings". A pick saves at once and serves every converted game. Unset, the look and icons are
+**Automatic** (`menu_art.resolve`): in game each land has its own game's. A PC whose installs allow one look only
+gets that one.
+
+<a id="first-start"></a>**The first start** goes Games found, Settings, Choose (`ChooseView.games_asked`, on Keep these,
+Cancel, or when no game is found). With Skyrim, SKSE or the Address Library missing it stays on
+[Dependencies](#dependencies), whose Continue goes on to Settings. Later starts open on Choose. Before 2026-12-27 the
+menu choices sat under the PC checks in a step named Setup, which a PC with everything installed never showed.
+
+The choices are read beside the first checks, and again when a game folder is added or removed
+(`games_changed`): what the installs hold decides the looks, and `menu_art` keeps what it read of them until
+`forget_installs`.
+
+## <a id="dependencies"></a>Dependencies
 
 Checked on every start on a worker (`checks.py`): Skyrim's folder and version, SKSE64, the Address
 Library for that exact version (also inside MO2's mods), the Creation Kit, xWMAEncode and the bundled
-tools, the output folder, MO2 and Vortex. The window opens on Setup while Skyrim, SKSE or the Address
-Library is missing, and on Choose otherwise. Every build has full support: 1.6 and 1.7, and SE 1.5.97
-and VR 1.4.15, where Setup adds a line for the ESL-support mod they need to load converted plugins
+tools, the output folder, MO2 and Vortex. It is no step: a button under the steps opens it and says "All found" or
+how many things there are to fix. The window opens on it by itself only while Skyrim, SKSE or the Address
+Library is missing. Every build has full support: 1.6 and 1.7, and SE 1.5.97
+and VR 1.4.15, where it adds a line for the ESL-support mod they need to load converted plugins
 ([older builds](core_setup_check.md#older-skyrim)); a missing one is a problem, not a blocker.
 
 When the output folder is on a different drive than Mod Organizer 2's mods folder or Vortex's staging
 folder (`install.drive_notice`, from the paths found above), a notice at the top of "Output and mod
 manager" says installing will copy instead of hardlink and which drive the output folder should be on.
 
-The shared in-game menus (look, icons, classes and birthsigns) are chosen here, because one choice
-serves every converted game. A choice with more than three options (classes and birthsigns lists every
-converted game) is a dropdown: a segmented row does not wrap and ran off the window.
-
 ### <a id="recommended-plugins"></a>Recommended SKSE plugins, never required
 
 `checks._recommended_items` adds one line per entry of `checks.RECOMMENDED` after the Address Library:
 "Found" when its DLL is in `SKSE/Plugins` of Data or of an MO2 mod, else "Recommended" (tone warn, not
-highlighted, a "Download page" button). None keeps the window on Setup.
+highlighted, a "Download page" button). None keeps the window on Dependencies.
 
 - **SSE Engine Fixes** (`EngineFixes*.dll`): the engine's 2 GB default heap fills at a cell load in a large
   converted plugin ([measured](headless_testing.md#default-heap-exhaustion)); its memory patch replaces it.
@@ -267,29 +292,31 @@ highlighted, a "Download page" button). None keeps the window on Setup.
 
 ### <a id="menu-preview"></a>The menu preview
 
-"Preview menus" opens a dialog (`menu_preview_view.MenuPreview`) with its own Look, Icons and Screen
-picks, so any pair can be compared before a conversion builds it. Each pair is built once per window,
-in the GUI's own process, on a worker thread: `tools/generators/menu_preview_screens.screens` makes each
-menu movie with the real generators and parses it once (`menu_preview.Renderer`). A cold pair takes
-0.5-0.9 s; the screens never touch the disk. (The old design ran `menu_preview.py` as a subprocess per
+The [Settings](#menus) page draws the picked screen in the picked look and icons, so any pair can be compared before a
+conversion builds it. Each screen of a pair is built once per window, when it is first shown,
+in the GUI's own process, on a worker thread: `tools/generators/menu_preview_screens.screen` makes the
+menu movie with the real generators and parses it once (`menu_preview.Renderer`). The five screens of a cold pair took
+0.5-0.9 s together; they never touch the disk. Automatic is drawn as Skyrim's, with a line saying so. (The old design ran `menu_preview.py` as a subprocess per
 pair, 3.3-5.5 s, and could not run inside TESRACT.exe at all: that module was not in its run list.)
 
-The dialog is interactive. The image reports the pointer as fractions of itself (`preview-hover`,
+The preview is interactive. The image reports the pointer as fractions of itself (`preview-hover`,
 also when the pointer enters without moving), which map back to stage pixels through the screen's crop.
 Each `Screen` hit-tests the movie's own text fields, where the sample state puts them, and redraws
 (4-21 ms) only when what is under the pointer changes, or as a tooltip follows it:
 
 - the rows, topics, tabs, picks, OK and Goodbye that the runtime lights turn `normalOver`; a pressed
   one keeps its color, as `PushTabs` and the chargen lists do;
-- attributes (character sheet, level up) and skill rows (character sheet) show `StatTip`, placed as
+- the character sheet's tabs open their pages: Condition with Fallout's Vault Boy, Standing, Records and Radio.
+  Without a Fallout install there is no Condition or Radio, as in game;
+- attributes, the lines a click does something on, and limbs show the sheet's highlight or tooltip;
+- attributes (character sheet, level up) show `StatTip`, placed as
   `StatTip::Place` places it (32 px under the pointer, shifted by its share of the stage, kept on the
-  stage, flipped above it at the bottom edge). A skill tip shows Skyrim's name and description and a
-  sample progress, but no governing attribute: the runtime reads that from a loaded Morrowind plugin's
-  SKIL rows, which the preview has no plugin for.
+  stage, flipped above it at the bottom edge);
+- the birthsign menu shows The Lady of the set picked (`menu_preview.lady`).
 
 Each screen is cropped to its menu plus every tooltip it can show, so the picture never jumps. Text
 is drawn in the look's own face (`menu_preview.face`): Monofonto's glyphs for the Fallout looks,
-MysticCards otherwise. "Use these" saves the pair as the Setup choices.
+MysticCards otherwise.
 
 What made a cold pair fast: `menu_preview.py`, Morrowind look and icons, cold process, in order.
 
@@ -905,10 +932,10 @@ listed path that would leave the mod folder is refused.
   runs through it), so with MO2 closed this is the whole uninstall, deployed or not.
 - Vortex: when the staging folder is Vortex's own, `install.vortex_uninstall` first takes the mod's deployed
   files out of the game's Data folder ([vortex-deployed-uninstall](#vortex-deployed-uninstall)), then removes
-  the staging files and unregisters the mod. A folder picked in Setup that Vortex does not use only loses the
+  the staging files and unregisters the mod. A folder picked in Dependencies that Vortex does not use only loses the
   files.
 
-MO2 is found from the folder saved in Setup, else beside the `nxm:` handler MO2 registers, with the
+MO2 is found from the folder saved in Dependencies, else beside the `nxm:` handler MO2 registers, with the
 instance in its own folder (portable) or `%LOCALAPPDATA%\ModOrganizer\<instance>` whose `gameName` is
 Skyrim Special Edition.
 
@@ -978,7 +1005,7 @@ about 2 s per setting on a real 2,612-block state, twice per start; the indexed 
 both. The staging
 folder is the value of `settings###mods###installPath###skyrimse`, with `{game}`, `{GAME}` and
 `{USERDATA}` expanded. Vortex holds the `.log` open while it runs, so a running Vortex's newest
-change may not be readable yet; the `.ldb` tables always are. A folder chosen in Setup overrides it. A game whose
+change may not be readable yet; the `.ldb` tables always are. A folder chosen in Dependencies overrides it. A game whose
 folder was never changed has no such value (Enderal's, on the PC this was found on): Vortex then uses
 `%APPDATA%\Vortex\<game>\mods`, taken when it exists.
 
@@ -1009,6 +1036,18 @@ the files. Unverified against a live Vortex: the argument shapes are unit-tested
 against a real state (a test run against a temporary user-data folder opened Vortex on the real profile, so
 it was stopped); the first real install is the check. The user enables and deploys the mods in Vortex.
 
+### <a id="vortex-breaks-its-own-record"></a>Vortex can break a record itself
+
+Not every "Application state is invalid" is ours. On 2026-12-27 the bad record was
+`falloutnv` / `FNVLODGen Resources-58562-1-1`, a Nexus mod, holding an `archiveId` and Nexus ids but no
+`installationPath`. `vortex.log` shows the order: switching to New Vegas, Vortex found five listed mods whose
+staging folders were gone (`manual mod changed`, `removedMods`) and dropped their records. Six seconds later its
+archive check (`archive referenced in mod doesn't exist`, `reassigning to archive`) wrote a new `archiveId` onto
+one of the five, which re-created it as a shell. What had removed the folders is unknown; no session
+transcript names them. The start-up check's Repair (`sanitizing application state`) did not reach the disk: the
+record still had no `installationPath` after Vortex closed. Vortex's `--del persistent.mods.<game>.<id>` (Vortex
+closed) removed it, checked by reading the database back.
+
 ## <a id="vortex-deployed-uninstall"></a>Uninstalling a mod Vortex has deployed
 
 Vortex deploys by placing each enabled mod's files in the game's Data folder (hardlinks by default) and
@@ -1029,7 +1068,7 @@ source (github.com/Nexus-Mods/Vortex, master, read 2026-11-24), not guessed:
   way here, and the msgpack copy with a small encoder (`vortex_deploy.msgpack`), so a later "Restore from
   backup" (`getManifestImpl`) never brings our entries back.
 - **Which Data folder.** Vortex's state key `settings###gameMode###discovered###skyrimse###path` (the
-  `discovered` selector in `gamemode_management/selectors.ts`) plus `Data`, falling back to Setup's Skyrim
+  `discovered` selector in `gamemode_management/selectors.ts`) plus `Data`, falling back to Dependencies' Skyrim
   Data folder. The manifest is used only when its `gameId` is `skyrimse` and its `stagingPath` is the
   staging folder we installed into.
 - **Is the file still ours.** A file is removed only when it is still the one Vortex placed from our

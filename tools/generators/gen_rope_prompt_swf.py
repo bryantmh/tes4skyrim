@@ -8,9 +8,9 @@ is, so no game art ships. LegacyRuntime (`redguard_rope_prompt.cpp`) picks them 
 See: docs/commentary/tes4_export_redguard.md#rope-prompt
 """
 
-from asset_convert.ui.swf import (TAG_SHOW_FRAME, Swf, Tag, define_bits_lossless2, define_shape3_bitmap_rects,
+from asset_convert.ui.swf import (TAG_SHOW_FRAME, Swf, Tag, define_shape3_bitmap_rects,
                                   define_sprite, do_action, drop_shadow, place_object2, place_object3, remove_object2)
-from asset_convert.ui.ui_menus import premultiplied_argb
+from asset_convert.ui.ui_menus import picture_tag
 from tools.generators.gen_morrowind_menu_swf import ALIGN_LEFT, import_assets, import_font
 from tools.generators.gen_morrowind_stats_swf import (BUTTON_INK, BUTTON_KEY_PX, BUTTON_LABEL_PX, BUTTON_SUPERSAMPLE,
                                                       button_text, movie, rounded)
@@ -56,7 +56,7 @@ _CHAR_KEY, _CHAR_LABEL, _CHAR_HINT, _CHAR_ROW, _CHAR_ICON, _CHAR_ICONS = 50, 51,
 
 def _cap_piece(first: int, image, width: int) -> list:
     """Bitmap, shape and sprite of a cap piece `width` wide, its origin at its top left."""
-    return [define_bits_lossless2(first, *image.size, premultiplied_argb(image)),
+    return [picture_tag(first, image),
             define_shape3_bitmap_rects(first + 1, [(first, 0, 0, width, CAP_H, image.size)]),
             define_sprite(first + 2, [place_object2(depth=1, character_id=first + 1)])]
 

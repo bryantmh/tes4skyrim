@@ -36,6 +36,50 @@ on by default, whose off reads every attribute as 100
 The player's kept skills still read their Skyrim stand-ins: nothing grows
 them yet.
 
+## <a id="redesign"></a>Redesign (approved 2026-12-27, being built)
+
+**Mockup:** <https://claude.ai/artifact/VZXcto2YaADXiN7hUi1nfL>. It replaces the 21-row side panel, whose later
+rows are dropped without a word, and overrides older decisions below where they differ.
+
+| Part | Decision |
+|---|---|
+| Side of the sheet | Topic tabs: Condition, Standing, Records, Radio. An empty tab is hidden; a long one scrolls |
+| Content | Each feature registers sections of generic blocks (heading, row, bar, text, picture). One layout places, scrolls and clicks them; the pause menu's statistics page reads the same sections |
+| Standing | Grouped by kind: Reputation, Factions, Bounty. A row names its game only when another game has a row of the same name |
+| Text | Short. Hover is Morrowind's tooltip at the pointer, never a strip; nothing self-explanatory is explained. A small arrow and number shows an attribute's gain at the next level |
+| Designs | The sheet and the class and birthsign menus follow the MCM's design and icon set: Morrowind, Oblivion, Skyrim, Fallout (green, amber, white) |
+| Skyrim design | Built from whole pieces of Skyrim's own menus: the message box's corners and lines, the journal's dragons above the top line, its rail as the divider. No cut corners, no center knots |
+| Automatic design | An MCM choice: the design of the game whose land the player is in |
+| Icons | Real game art or traces of it. New Skyrim set, flat and blue |
+
+**Icons by set:**
+
+| | Morrowind, Oblivion | Fallout | Skyrim |
+|---|---|---|---|
+| Classes (21) | their paintings | Vault Boy perks | one of Skyrim's perk emblems, or the class's own Standing Stone |
+| Birthsigns (13) | their paintings | Vault Boy perks | traced from the Standing Stones' carvings |
+| Coin | gold | bottle cap | traced septim |
+
+Every Vault Boy picture must be in both Fallout 3 and New Vegas. Nehrim's own four signs (Krieger, Magier, Paladin,
+Schurke) show their own cards in every set, with the German title cropped off.
+
+**The same progression in every game:** attributes from race, +10 on the class's two favored attributes, a class and a
+birthsign. A character who has them from another game is not asked again.
+One MCM switch, whose default the converter asks for, turns both menus off in every game
+([the switch](../commentary/morrowind_runtime.md#chargen-switch)).
+
+| Game | Attributes | Class | Birthsign |
+|---|---|---|---|
+| Morrowind, Arktwend, Oblivion | as authored | as authored | as authored |
+| New Vegas | Vigor Tester | where `SetTagSkills` stood | where `ShowTraitMenu` stood |
+| Fallout 3 | the SPECIAL book | where the G.O.A.T.'s `SetTagSkills` stood | after the birth's race menu |
+| Nehrim | race | at the start; none with `Nehrim Enderal Progression` | Merzul's menu, MQ03 stage 10 |
+| Redguard | race | at the start, hardcoded | at the start, hardcoded |
+| Skyrim | race | after the opening's race menu, with TESGameSelect | the same |
+
+Fallout's attribute screen starts from the race's values with **no** free points (this replaces "40 with 10 free" in
+[SPECIAL](#special)). Fallout's exit prompts (`Vault101ExitScript`, `VCG04ActivatorScript`) offer class and birthsign again.
+
 ## <a id="decisions"></a>Settled decisions
 
 | Question | Decision |
@@ -65,9 +109,9 @@ sheet shows only Morrowind's eight attributes, in every game.
   today. A Morrowind start totals **330**: every race 310 over the eight
   (the runtime's `RACE.txt`), plus +10 on each of the class's two favored
   attributes (OpenMW `mechanicsmanagerimp.cpp`).
-- **A Fallout start** opens an attribute screen where the SPECIAL book opened.
-  Every attribute starts at 40 with 10 free points, so 330 too, never more than
-  a Morrowind start. The player may lower one attribute to raise another, each
+- **A Fallout start** opens an attribute screen where the SPECIAL book opened,
+  on the race's own attributes with no free points (40 with 10 free until
+  2026-12-27). The player may lower one attribute to raise another, each
   between 10 and 100: Fallout's own 1 to 10 per stat
   (`specialbookmenu.cpp` `HandleSpecialBookKey`).
 - **Fallout content reads ×10:** SPECIAL 1-10 is attribute 0-100, so the scales

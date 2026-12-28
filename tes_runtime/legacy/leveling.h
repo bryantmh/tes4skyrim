@@ -46,6 +46,10 @@ void ChooseAttributes(const std::vector<int>& values);
 // Whether the attribute screen has set the player's start.
 bool AttributesChosen();
 
+// A fact about the character's creation, kept in the save: noted, and whether it was.
+void NoteChargen(const std::string& note);
+bool ChargenNote(const std::string& note);
+
 // Level-ups whose attribute step has not been taken yet.
 int PendingLevelUps();
 

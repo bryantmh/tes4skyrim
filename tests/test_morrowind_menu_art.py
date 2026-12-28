@@ -16,7 +16,7 @@ from PIL import Image
 from asset_convert.ui import morrowind_font as mwfont
 from asset_convert.ui.menu_art import (ICONS_FALLOUT, ICONS_MORROWIND, ICONS_OBLIVION, STYLE_MORROWIND,
                                        STYLE_SKYRIM, NoIcons, art_sources, resolve)
-from asset_convert.ui import menu_art
+from asset_convert.ui import menu_art, skyrim_icons
 from asset_convert.ui.skyrim_menu_art import SkyrimArt
 from asset_convert.ui.menu_art_fallout import FalloutArt
 from asset_convert.ui.oblivion_menu_art import OblivionArt
@@ -28,6 +28,7 @@ from asset_convert.ui.morrowind_menu_art import (BORDER, BOX_BORDER,
 from tools.generators import gen_morrowind_chargen_swf as chargen_swf
 from tools.generators import gen_morrowind_stats_swf as stats_swf
 from tools.generators import menu_preview
+from tools.generators.gen_sheet_swf import sheet_movie
 from tools.generators.gen_morrowind_menu_swf import (
     SPRITE_MODAL, STYLE_MARKERS, dialogue_window, persuasion_window)
 from tools.release import package_runtime_dll as pkg
@@ -140,26 +141,30 @@ def _menu_default(tmp_path) -> list:
 
 @pytest.mark.parametrize('style', [None, STYLE_MORROWIND])
 def test_packaging_without_an_install_ships_the_drawn_looks(tmp_path, style):
-    """No game registered, whatever look is asked for: every drawn look, Skyrim's by default, and no game's.
+    """No game registered, whatever look is asked for: every drawn look, Automatic by default, and no game's.
 
     See: docs/commentary/morrowind_runtime.md#menu-variants
     """
     names = _packaged(tmp_path, (style, None))
     assert 'SKSE/Plugins/LegacyRuntime.dll' in names and pkg.BUTTON_MENU.as_posix() in names
     menus = [arc for arc in _menu_paths() if arc != pkg.BUTTON_MENU]
-    assert all(variant(arc, look).as_posix() in names for arc in menus for look in DRAWN)
+    icons = [s for s in (menu_art.ICONS_SKYRIM, menu_art.ICONS_SKYRIM_BLUE) if skyrim_icons.available()] or [None]
+    files = [variant(arc, look, i) for arc in menus for look in DRAWN for i in (icons if arc in _icon_menus() else [None])]
+    assert all(file.as_posix() in names for file in files)
     assert not any('-morrowind' in name or '-oblivion' in name for name in names)
-    assert _menu_default(tmp_path) == ['[Menus]', 'Style=2', 'Icons=0']
+    assert _menu_default(tmp_path)[:2] == ['[Menus]', 'Style=16']
 
 
 @needs_install
-def test_every_look_and_icon_set_is_shipped_with_the_chosen_default():
-    """Each look the installs supply is there, its icon menus once per icon set, and the config's pair is the default."""
+def test_every_look_and_icon_set_is_shipped_with_the_chosen_default(monkeypatch):
+    """Each look the installs supply is there, its icon menus once per icon set, and the config's choices the defaults."""
+    monkeypatch.setattr(pkg, 'configured', {menu_art.CHARGEN_MENUS_KEY: menu_art.CHARGEN_OFF, 'degradation': 'all'}.get)
     styles, sets = menu_art.buildable(EXPORT_ROOT)
     built = dict(pkg.shared_menus(Path(EXPORT_ROOT), ('fallout_amber', sets[-1])))
     assert {variant(arc, look) for arc, _b in pkg.LOOK_MENUS for look in styles} <= set(built)
     assert {variant(arc, look, icons) for arc in _icon_menus() for look in styles for icons in sets} <= set(built)
-    assert built[pkg.MENU_DEFAULT].decode() == f'[Menus]\nStyle=4\nIcons={menu_art.ICON_SETS.index(sets[-1])}\n'
+    assert built[pkg.MENU_DEFAULT].decode() == f'[Menus]\nStyle=4\nIcons={menu_art.ICON_SETS.index(sets[-1])}\nClassAndBirthsign=0\nSigns=oblivion\n' \
+        '[Condition]\nEnabled=1\nSkyrimWeapons=1\n[CharacterSheet]\nSkillCap=1\n[QuestMarkers]\nEnabled=0\n'
 
 
 def test_the_runtime_and_the_mcm_number_the_looks_as_the_packager_does():
@@ -171,12 +176,12 @@ def test_the_runtime_and_the_mcm_number_the_looks_as_the_packager_does():
 
 
 def test_the_character_sheet_ships_turned_on(tmp_path):
-    """The TESRuntime mod carries LegacyRuntime.ini: the sheet and its skill cap on, on C."""
+    """The TESRuntime mod carries LegacyRuntime.ini: the sheet on, on C, and the skill cap left to the converter."""
     arc = 'SKSE/Plugins/LegacyRuntime/LegacyRuntime.ini'
     assert arc in _packaged(tmp_path)
     lines = (tmp_path / 'TESRuntime' / arc).read_text(encoding='ascii').splitlines()
     assert '[CharacterSheet]' in lines and 'Hotkey=67' in lines
-    assert 'Enabled=1' in lines and 'SkillCap=1' in lines
+    assert 'Enabled=1' in lines and ';SkillCap=1' in lines
 
 
 def test_stats_layout_header_is_the_generators():
@@ -342,14 +347,13 @@ def test_oblivion_builds_every_menu_and_offers_every_part():
         assert any(tag.code == 26 and marker in tag.data for tag in build(art).tags)
 
 
-def test_the_sheet_is_in_skyrims_look_whatever_the_style():
-    """The character sheet lies over Skyrim's perks, so it takes that menu's look in every style.
+def test_the_sheet_takes_the_chosen_look():
+    """The character sheet is composed in the look the MCM names, like every other shared menu.
 
-    See: docs/plans/more_perks.md#sheet
+    See: docs/plans/character_sheet.md#redesign
     """
-    marker = STYLE_MARKERS['skyrim'].encode()
-    movie = stats_swf.stats_window(FalloutArt('green', NoIcons()))
-    assert any(tag.code == 26 and marker in tag.data for tag in movie.tags)
+    marker = STYLE_MARKERS['fallout_green'].encode()
+    assert any(tag.code == 26 and marker in tag.data for tag in sheet_movie(FalloutArt('green', NoIcons())).tags)
 
 
 def test_oblivion_without_an_install_says_so():
@@ -373,32 +377,36 @@ def test_the_persuasion_modal_is_its_own_movie():
     assert not _places(dialogue_window(art), SPRITE_MODAL)
 
 
-def _with_art(monkeypatch, morrowind: bool, oblivion: bool, fallout: bool = False) -> None:
+def _with_art(monkeypatch, morrowind: bool, oblivion: bool, fallout: bool = False, skyrim: bool = False) -> None:
     """Pretend the registered installs hold only the named games' menu art."""
     monkeypatch.setattr(menu_art, 'available', lambda _root: {
-        ICONS_MORROWIND: morrowind, ICONS_OBLIVION: oblivion, ICONS_FALLOUT: fallout})
+        ICONS_MORROWIND: morrowind, ICONS_OBLIVION: oblivion, ICONS_FALLOUT: fallout,
+        menu_art.ICONS_SKYRIM: skyrim, menu_art.ICONS_SKYRIM_BLUE: skyrim})
 
 
-def test_unset_choices_follow_the_installed_art(monkeypatch):
-    """Morrowind's look and icons when its art is installed, else Skyrim's and Oblivion's.
+def test_unset_choices_are_automatic(monkeypatch):
+    """With several looks or icon sets the unset choice is Automatic; with one, that one.
 
-    See: docs/commentary/morrowind_runtime.md#menu-styles
+    See: docs/commentary/core_gui.md#menus
     """
     _with_art(monkeypatch, True, True)
-    assert resolve(EXPORT_ROOT) == (STYLE_MORROWIND, ICONS_MORROWIND)
-    _with_art(monkeypatch, False, True)
-    assert resolve(EXPORT_ROOT) == (STYLE_SKYRIM, ICONS_OBLIVION)
-    _with_art(monkeypatch, False, False, True)
-    assert resolve(EXPORT_ROOT) == (STYLE_SKYRIM, ICONS_FALLOUT)
+    assert resolve(EXPORT_ROOT) == (menu_art.AUTOMATIC, menu_art.AUTOMATIC)
+    assert resolve(EXPORT_ROOT, STYLE_SKYRIM, ICONS_OBLIVION) == (STYLE_SKYRIM, ICONS_OBLIVION)
+    _with_art(monkeypatch, False, False, skyrim=True)
+    assert resolve(EXPORT_ROOT) == (menu_art.AUTOMATIC, menu_art.AUTOMATIC)
     _with_art(monkeypatch, False, False)
-    assert resolve(EXPORT_ROOT) == (STYLE_SKYRIM, None)
+    assert resolve(EXPORT_ROOT) == (menu_art.AUTOMATIC, None)
 
 
-def test_icons_no_install_has_fall_to_the_other_set(monkeypatch):
-    """Oblivion's icons asked for with only Morrowind's installed: Morrowind's."""
+def test_one_movie_is_drawn_in_a_look_there_is(monkeypatch):
+    """Automatic is drawn as Skyrim's; unset, or in art no install has, as the first there is."""
+    _with_art(monkeypatch, True, True, skyrim=True)
+    assert menu_art.drawn(EXPORT_ROOT, menu_art.AUTOMATIC, menu_art.AUTOMATIC) == (STYLE_SKYRIM, menu_art.ICONS_SKYRIM)
+    assert menu_art.drawn(EXPORT_ROOT) == (STYLE_MORROWIND, ICONS_MORROWIND)
+    _with_art(monkeypatch, False, True)
+    assert menu_art.drawn(EXPORT_ROOT) == (STYLE_SKYRIM, ICONS_OBLIVION)
     _with_art(monkeypatch, True, False)
-    assert resolve(EXPORT_ROOT, STYLE_SKYRIM, ICONS_OBLIVION) == (STYLE_SKYRIM, ICONS_MORROWIND)
-    assert resolve(EXPORT_ROOT, STYLE_SKYRIM, ICONS_MORROWIND) == (STYLE_SKYRIM, ICONS_MORROWIND)
+    assert menu_art.drawn(EXPORT_ROOT, STYLE_SKYRIM, ICONS_OBLIVION) == (STYLE_SKYRIM, ICONS_MORROWIND)
 
 
 def test_skyrim_rules_fade_at_their_ends():

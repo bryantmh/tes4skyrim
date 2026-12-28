@@ -115,6 +115,7 @@ constexpr IdRva kBuild1597[] = {
     {52518, 0x8c0b80},  // kPerksCanProcess
     {52662, 0x8ce590},  // kTrainingMenuTrainCaller
     {52667, 0x8ce8e0},  // kTrainingMenuTrain
+    {52939, 0x8da860},  // kPlayMenuSound
     {53966, 0x925f60},  // kVmContainerProcess
     {53967, 0x9263b0},  // kVmDeathProcess
     {53974, 0x9271e0},  // kVmHitProcess
@@ -413,6 +414,7 @@ constexpr IdRva kBuildVR[] = {
     {52518, 0x8ed870},  // kPerksCanProcess
     {52662, 0x8fb660},  // kTrainingMenuTrainCaller
     {52667, 0x8fb9c0},  // kTrainingMenuTrain
+    {52939, 0x90b1d0},  // kPlayMenuSound
     {53966, 0x9609b0},  // kVmContainerProcess
     {53967, 0x960e00},  // kVmDeathProcess
     {53974, 0x961c30},  // kVmHitProcess

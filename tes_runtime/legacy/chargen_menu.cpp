@@ -6,7 +6,9 @@
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
+#include <deque>
 #include <iterator>
+#include <mutex>
 #include <string>
 #include <vector>
 
@@ -24,8 +26,11 @@
 #include "main_thread.h"
 #include "menu.h"
 #include "menu_widgets.h"
+#include "mod_event.h"
 #include "script_tables.h"
+#include "settings.h"
 #include "stat_tip.h"
+#include "sheet_layout.h"
 #include "stats_layout.h"
 #include "ui_message.h"
 
@@ -298,7 +303,7 @@ std::string Utf8(char32_t c) {
 // Adds `piece` to the custom name while the name still fits beside its label
 // in the stats window; a leading space is not taken.
 void AppendToName(const std::string& piece) {
-    const double room = stats_layout::kAttrRowW - TextWidth(GmstText("sClass", "Class")) - kNameGap;
+    const double room = sheet_layout::kInfoRowW - 2 * sheet_layout::kTextX - TextWidth(GmstText("sClass", "Class")) - kNameGap;
     if ((piece == " " && g_customName.empty()) || TextWidth(g_customName + piece) > room) return;
     g_customName += piece;
 }
@@ -374,10 +379,16 @@ float* Slot(const FormRef& ref) {
                                                     : Hooks().globalSlot(ref.plugin, ref.formId);
 }
 
+// The note that the character's class or birthsign was picked for `plugin`.
+std::string AnsweredKey(int kind, const std::string& plugin) {
+    return (kind == kClassKind ? "class for " : "sign for ") + plugin;
+}
+
 // Answers the asking TES4 script with its own index of `name` + 1, or
 // kNotListed when its plugin has no such entry; then the request clears.
 void Answer(const FormRef& choice, const std::vector<std::string>& names, const std::string& name) {
     if (!g_asked.table) return;
+    NoteChargen(AnsweredKey(g_asked.kind, g_asked.table->plugin));
     const int index = IndexOfName(names, name);
     if (float* slot = Slot(choice)) *slot = index >= 0 ? static_cast<float>(index + 1) : kNotListed;
     if (float* slot = Slot(g_asked.table->request)) *slot = 0.0f;
@@ -565,6 +576,29 @@ bool HasRows(int kind) {
     return kind == kClassKind ? !MenuClasses().empty() : !MenuSigns().empty();
 }
 
+// Asks for a class (4) or birthsign (5) only of a character with none, or
+// whose last one was picked for the same plugin, which may offer it again.
+constexpr int kOnce = 3;
+
+// The MCM's switch for both menus, in every game.
+// See: docs/commentary/morrowind_runtime.md#chargen-switch
+std::atomic<bool> g_menusOn{true};
+
+// Answers a script's class or birthsign request with no pick, as a menu's pick its plugin does not list is answered.
+void AnswerSwitchedOff(int kind, bool once, const ChargenTable& table) {
+    if (!once) {
+        if (float* slot = Slot(kind == kClassKind ? table.classChoice : table.signChoice)) *slot = kNotListed;
+    }
+    *Slot(table.request) = 0.0f;
+    Log("chargen: %s's %s menu skipped -- switched off", table.plugin.c_str(), kind == kClassKind ? "class" : "birthsign");
+}
+
+// Whether `table`'s game leaves the character's class or birthsign as another game gave it.
+bool Settled(int kind, const ChargenTable& table) {
+    const bool has = !(kind == kClassKind ? ChosenClass() : ChosenBirthsign()).empty();
+    return !SheetEnabled() || (has && !ChargenNote(AnsweredKey(kind, table.plugin)));
+}
+
 // A converted script's request: 1 or 2 asks; minus that is one already taken,
 // which after a load no menu is open for any more. 3 asks for the attribute
 // screen, which needs no answer.
@@ -572,7 +606,19 @@ void TakeRequest() {
     for (const ChargenTable& table : ChargenTables()) {
         float* slot = Slot(table.request);
         const int value = slot ? static_cast<int>(*slot) : 0;
-        const int kind = std::abs(value);
+        const bool once = value == kClassKind + kOnce || value == kSignKind + kOnce;
+        const int kind = once ? value - kOnce : std::abs(value);
+        if (value > 0 && (kind == kClassKind || kind == kSignKind) && !g_menusOn) {
+            AnswerSwitchedOff(kind, once, table);
+            continue;
+        }
+        if (!once && !SheetEnabled()) continue;
+        if (once && Settled(kind, table)) {
+            *slot = 0.0f;
+            Log("chargen: %s's %s menu skipped -- the character has one, or the sheet is off", table.plugin.c_str(),
+                kind == kClassKind ? "class" : "birthsign");
+            continue;
+        }
         if (kind == kAttributesKind) {
             *slot = 0.0f;
             Log("chargen: %s asks for the attribute screen", table.plugin.c_str());
@@ -589,6 +635,87 @@ void TakeRequest() {
         g_asked = {kind, &table, false};
         return;
     }
+}
+
+// A mod event from a game whose opening never had these menus (Nehrim, which
+// has no class menu; Redguard and Skyrim, which have neither): the plugin's file name, and
+// 1 for the class or 2 for the birthsign. Served in turn, once the world is
+// there to open a menu over.
+// See: docs/plans/character_sheet.md#redesign
+constexpr const char* kIntroEvent = "LegacyRuntimeAskChargen";
+constexpr const char* kKeepRaceEvent = "LegacyRuntimeKeepRace";
+
+// TESNPC's race before a script's SetRace (skse64's overlayRace), the same on AE, SE and VR: while it is set, the race
+// is passing (a vampire lord's), and the head drawn is the race's default, not the player's own head parts.
+constexpr std::size_t kNpcRaceBefore = 0x1E8;
+
+// Makes the race a script gave the player his own.
+// See: docs/commentary/tes4_export_redguard.md#new-character
+void KeepRace() {
+    auto* base = reinterpret_cast<char*>(FormFromFile(ids::kSkyrimMaster, ids::kPlayerBaseFormId));
+    if (!base) return;
+    *reinterpret_cast<void**>(base + kNpcRaceBefore) = nullptr;
+    Log("chargen: the player's race is kept");
+}
+
+struct Intro {
+    std::string plugin;
+    int kind;
+};
+std::mutex g_introLock;
+std::deque<Intro> g_intros;
+
+class IntroSink : public ModEventSink {
+public:
+    int ReceiveEvent(const ModEvent* event, void*) override {
+        if (event && event->eventName && std::strcmp(event->eventName, kKeepRaceEvent) == 0) KeepRace();
+        if (!event || !event->eventName || !event->strArg || std::strcmp(event->eventName, kIntroEvent) != 0) return 0;
+        const int kind = static_cast<int>(event->numArg);
+        if (kind != kClassKind && kind != kSignKind) return 0;
+        const std::lock_guard<std::mutex> lock(g_introLock);
+        g_intros.push_back({event->strArg, kind});
+        return 0;
+    }
+};
+IntroSink g_introSink;
+
+// The switch's new value. Turned on in play, it asks a player who was never asked; the menus open as the MCM closes.
+void SwitchMenus(int value) {
+    const bool on = value != 0;
+    if (g_menusOn.exchange(on) || !on) return;
+    const std::lock_guard<std::mutex> lock(g_introLock);
+    g_intros.push_back({"", kClassKind});
+    g_intros.push_back({"", kSignKind});
+}
+
+// The table of a loaded converted game, or of Skyrim, which has no rows of its own; null for any other plugin.
+const ChargenTable* TableOf(const std::string& plugin) {
+    static const ChargenTable skyrim{ids::kSkyrimMaster};
+    if (_stricmp(plugin.c_str(), ids::kSkyrimMaster) == 0) return &skyrim;
+    for (const ChargenTable& table : ChargenTables()) {
+        if (_stricmp(table.request.plugin.c_str(), plugin.c_str()) == 0) return &table;
+    }
+    return nullptr;
+}
+
+// Whether a player whose switch was just turned on still lacks the class or birthsign.
+bool Lacks(int kind) {
+    return SheetEnabled() && (kind == kClassKind ? ChosenClass() : ChosenBirthsign()).empty();
+}
+
+void TakeIntro() {
+    if (Hooks().gamePaused && Hooks().gamePaused()) return;
+    const std::lock_guard<std::mutex> lock(g_introLock);
+    if (g_intros.empty()) return;
+    const Intro intro = g_intros.front();
+    g_intros.pop_front();
+    const bool switched = intro.plugin.empty();
+    const ChargenTable* table = switched ? nullptr : TableOf(intro.plugin);
+    const bool wanted = switched ? Lacks(intro.kind) : table && !Settled(intro.kind, *table);
+    const bool asks = g_menusOn && HasRows(intro.kind) && wanted;
+    Log("chargen: %s %s the %s menu", switched ? "the switch" : intro.plugin.c_str(), asks ? "asks for" : "skips",
+        intro.kind == kClassKind ? "class" : "birthsign");
+    if (asks) g_asked = {intro.kind, table, false};
 }
 
 // ------------------------------------------------------------- the class choice
@@ -796,7 +923,7 @@ void TickChoice() {
 }
 
 void RequestFromScript(int kind) {
-    if (g_asked.kind || g_choice != Choice::kNone || !SheetEnabled()) return;
+    if (g_asked.kind || g_choice != Choice::kNone || !SheetEnabled() || !g_menusOn) return;
     if (!HasRows(kind)) {
         Log("chargen: the runtime's menu table lists no %s", kind == kClassKind ? "class" : "birthsign");
         return;
@@ -930,7 +1057,8 @@ bool TickChargen() {
         g_waitTicks = 0;
         return true;
     }
-    if (!g_asked.kind && SheetEnabled()) TakeRequest();
+    if (!g_asked.kind) TakeRequest();
+    if (!g_asked.kind) TakeIntro();
     if (TickAttributeScreen()) return true;
     if (!g_asked.kind) return false;
     if (g_asked.open) {
@@ -944,6 +1072,11 @@ bool TickChargen() {
     }
     if (!ConversationOpen()) OpenAsked();
     return true;
+}
+
+bool InstallChargenEvents(SKSEMessagingInterface* messaging) {
+    WatchSetting(kChargenMenus, SwitchMenus);
+    return AddModEventSink(messaging, &g_introSink, "chargen");
 }
 
 bool ChargenMenuOpen() {

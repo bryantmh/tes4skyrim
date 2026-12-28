@@ -1305,6 +1305,8 @@ constexpr std::uint64_t kActorWorkOutSpeeds = 37941;
 constexpr std::uint64_t kActorRestoreModifier = 38468;
 // bool IsGodMode() (0x737910): the byte `tgm` sets.
 constexpr std::uint64_t kIsGodMode = 40501;
+// void PlayMenuSound(const char* editorId) (0x90b1d0 on VR): a sound descriptor, by its EditorID, at once.
+constexpr std::uint64_t kPlayMenuSound = 52939;
 // A reference's handle, written to what the first argument points at (0x179050); null writes the empty one. The
 // explosion constructor (0x7cf150) calls it for who caused the blast.
 constexpr std::uint64_t kHandleOfRef = 12326;

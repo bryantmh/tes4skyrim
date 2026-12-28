@@ -1,20 +1,20 @@
-"""Step 1, Setup: what this PC has, the shared menus, and where things go.
+"""Dependencies: what this PC has, the tools the steps need, and where things go.
 
-Checked on every start on a worker thread. The window opens on Setup until Skyrim, SKSE and the
-Address Library are found; after that it opens on Choose.
-See: docs/commentary/core_gui.md#setup
+Checked on every start on a worker thread. The window opens here only while Skyrim, SKSE or the Address Library is
+missing; a button under the steps opens it, and says how much there is to fix.
+See: docs/commentary/core_gui.md#dependencies
 """
 
 import version as version_info
 import slint
 
-from core.gui import checks, exe_update, install, morrowind, native
+from core.gui import checks, exe_update, install, native
 from core.gui.destinations import ENDERAL, SKYRIM, enderal_data
-from core.gui.window import model, paint_rail
+from core.gui.window import model
 from core.mo2 import find_mo2
 from source_paths import data_folder
 
-#: Setup lines whose problems keep the window opening on Setup.
+#: Lines whose problems make the window open here.
 BLOCKING = frozenset({"skyrim", "skse", "addresslib"})
 #: Folder line -> (the setting it is saved as, what the folder picker asks for).
 FOLDERS = {"skyrim": ("tes5DataPath", "Skyrim Special Edition's folder"),
@@ -26,8 +26,8 @@ FOLDERS = {"skyrim": ("tes5DataPath", "Skyrim Special Edition's folder"),
            "staging-enderal": (ENDERAL.staging_key, "Vortex's staging folder for Enderal SE")}
 
 
-class SetupView:
-    """The Setup screen and what it found, for the other screens to read."""
+class DependenciesView:
+    """The Dependencies screen and what it found, for the other screens to read."""
 
     def __init__(self, ctx):
         """Wire the screen; nothing is checked until `refresh`."""
@@ -36,22 +36,18 @@ class SetupView:
         self.mo2_enderal = None
         self.enderal = ""
         self.vortex = ""
-        self.problems = 0
-        self.menus = {}
         ui = ctx.ui
-        ui.setup_act = self._act
+        ui.dependency_act = self._act
+        ui.dependencies_done = lambda: ctx.go("menus" if ctx.screens["menus"].due else "choose")
         ui.recheck = lambda: self.refresh()
-        ui.set_look = lambda i: self.choose_menu("look", i)
-        ui.set_icons = lambda i: self.choose_menu("icons", i)
-        ui.set_chargen = lambda i: self.choose_menu("chargen", i)
 
     def refresh(self, first: bool = False) -> None:
-        """Check everything on a worker, then paint (and on the first run, pick the opening step)."""
+        """Check everything on a worker, then paint (and at the start, pick the opening screen)."""
         self.ctx.ui.status_step = "Checking this PC…"
         self.ctx.work(self._check, lambda found: self._paint(found, first))
 
     def _check(self) -> dict:
-        """Every Setup line, read from the disk."""
+        """Every line, read from the disk."""
         session = self.ctx.session
         mo2 = find_mo2(session.cfg.get("mo2Path", ""))
         enderal = enderal_data(session.cfg)
@@ -65,8 +61,7 @@ class SetupView:
         return {"skyrim": checks.skyrim_items(session, mo2) + [checks.enderal_item(enderal, mo2_enderal)],
                 "tools": checks.tool_items(), "places": places, "mo2": mo2, "vortex": vortex,
                 "enderal": enderal, "mo2_enderal": mo2_enderal,
-                "drive": install.drive_notice(session.out_root(), targets),
-                "menus": morrowind.menu_choices(session.cfg)}
+                "drive": install.drive_notice(session.out_root(), targets)}
 
     def _paint(self, found: dict, first: bool) -> None:
         """Show what was found."""
@@ -77,35 +72,18 @@ class SetupView:
         ui.skyrim_checks = model(found["skyrim"])
         ui.tool_checks = model(found["tools"])
         ui.place_checks = model(found["places"])
-        self.menus = found["menus"]
-        ui.look_options, ui.look = model(self.menus["look"][0]), self.menus["look"][1]
-        ui.icon_options, ui.icons = model(self.menus["icons"][0]), self.menus["icons"][1]
-        ui.chargen_options, ui.chargen = model(self.menus["chargen"][0]), self.menus["chargen"][1]
         lines = found["skyrim"] + found["tools"]
-        self.problems = sum(1 for line in lines if line["highlight"])
+        problems = sum(1 for line in lines if line["highlight"])
+        ui.dependencies_note, ui.dependencies_warn = f"{problems} to fix" if problems else "All found", problems > 0
         blocked = any(line["highlight"] and line["key"] in BLOCKING for line in lines)
         ui.status_step = "Ready"
         for screen in ("install", "choose"):
-            self.ctx.screens[screen].setup_changed()
+            self.ctx.screens[screen].pc_checked()
         if first:
-            self.ctx.go("setup" if blocked else "choose")
-        paint_rail(self.ctx)
-
-    def rail_state(self) -> tuple:
-        """(state, summary) for the rail."""
-        if self.problems:
-            return "warn", f"{self.problems} to fix"
-        return "done", "All found"
-
-    def choose_menu(self, name: str, index: int) -> None:
-        """Save one shared-menu choice."""
-        values = self.menus.get(name, ([], 0, []))[2]
-        if 0 <= index < len(values):
-            self.ctx.session.save(morrowind.MENU_KEYS[name], values[index])
-            setattr(self.ctx.ui, name, index)
+            self.ctx.go("dependencies" if blocked else "choose")
 
     def _act(self, key: str, button: int) -> None:
-        """A button on a Setup line was pressed (1 is the right-hand one, 2 the one beside it)."""
+        """A button on a line was pressed (1 is the right-hand one, 2 the one beside it)."""
         if key == "update" and button == 1 and exe_update.can_update():
             self._update()
             return
@@ -156,7 +134,7 @@ class SetupView:
             self.refresh()
 
     def _folder(self, key: str, button: int) -> None:
-        """Change or open one of the folders Setup lists."""
+        """Change or open one of the folders listed."""
         session = self.ctx.session
         current = {"output": str(session.out_root()),
                    **{key: install.vortex_staging(session.cfg.get(game.staging_key, ""), game.vortex)

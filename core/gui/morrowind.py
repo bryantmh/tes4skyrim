@@ -13,15 +13,17 @@ import os
 from asset_convert.havok.thrown_source import (THROW_ANIMS_KEY, THROW_MORROWIND, THROW_NEW_VEGAS,
                                                has_thrown_weapons, new_vegas_archive)
 from asset_convert.sources import source_registry
-from asset_convert.ui.menu_art import (ICONS_FALLOUT, ICONS_MORROWIND, ICONS_OBLIVION, MENU_ICONS_KEY, MENU_STYLE_KEY,
+from asset_convert.ui.menu_art import (AUTOMATIC, CHARGEN_MENUS_KEY, CHARGEN_OFF, ICONS_FALLOUT, ICONS_MORROWIND,
+                                       ICONS_OBLIVION, ICONS_SKYRIM, ICONS_SKYRIM_BLUE, MENU_ICONS_KEY, MENU_STYLE_KEY,
                                        STYLE_FALLOUT_AMBER, STYLE_FALLOUT_GREEN, STYLE_FALLOUT_WHITE,
                                        STYLE_MORROWIND, STYLE_OBLIVION, STYLE_SKYRIM, buildable, resolve)
-from core.chargen_source import CHARGEN_SOURCE_KEY, candidates, chosen_source
+from core.chargen_source import CHARGEN_SOURCE_KEY, SETS, chosen_set
 from core.python_cmd import python_cmd
 from convert_cli import PATCH_STEPS
 from core.gui.config import EXPORT_DIR, REPO_ROOT, STEPS
 from core.plugin_masters import get_masters_from_binary
 from core.morrowind_options import MORROWIND_SOURCE_KEY, SOURCE_HYBRID, SOURCE_MORROBLIVION, SOURCE_VANILLA
+from tools.release.runtime_files import PLAY_CHOICES, menu_defaults, play_choice
 from tes4_export.morroblivion import MORROBLIVION_PREFIX, morroblivion_exports
 from version import forget_step
 from tes4_export.morrowind_patch import PATCH_NAME, PATCH_SOURCES, patch_exists, source_dir, source_paths
@@ -56,10 +58,18 @@ DIALOG_BLURB = "Every Morrowind plugin converts in the same mode. Converted ones
 #: The name of each menu look, and of each icon set, by config value; the MCM page uses the same names.
 LOOKS = {STYLE_MORROWIND: "Morrowind", STYLE_OBLIVION: "Oblivion", STYLE_SKYRIM: "Skyrim",
          STYLE_FALLOUT_GREEN: "Fallout 3 (green)", STYLE_FALLOUT_AMBER: "New Vegas (amber)",
-         STYLE_FALLOUT_WHITE: "Fallout (white)"}
-ICONS = {ICONS_MORROWIND: "Morrowind", ICONS_OBLIVION: "Oblivion", ICONS_FALLOUT: "Fallout"}
+         STYLE_FALLOUT_WHITE: "Fallout (white)", AUTOMATIC: "Automatic"}
+ICONS = {ICONS_MORROWIND: "Morrowind", ICONS_OBLIVION: "Oblivion", ICONS_FALLOUT: "Fallout",
+         ICONS_SKYRIM: "Skyrim (gray)", ICONS_SKYRIM_BLUE: "Skyrim (blue)",
+         AUTOMATIC: "Automatic"}
 #: Which config key each shared-menu choice is saved under.
-MENU_KEYS = {"look": MENU_STYLE_KEY, "icons": MENU_ICONS_KEY, "chargen": CHARGEN_SOURCE_KEY}
+MENU_KEYS = {"look": MENU_STYLE_KEY, "icons": MENU_ICONS_KEY, "signs": CHARGEN_SOURCE_KEY, "ask": CHARGEN_MENUS_KEY,
+             **{name: key for name, (key, _default, _values) in PLAY_CHOICES.items()}}
+#: Each gameplay choice's options by config value, in the order shown.
+PLAY_OPTIONS = {"wear": {"off": "Off", "converted": "Converted games", "all": "Skyrim too"},
+                "cap": {"on": "Yes", "off": "No"}, "markers": {"on": "Yes", "off": "No"}}
+#: Whether every game asks a new character for a class and a birthsign: (labels, config values).
+ASKS = (["Yes", "No"], ["on", CHARGEN_OFF])
 
 # ---------------------------------------------------------------------------
 #  The mode
@@ -235,17 +245,27 @@ def hybrid_export_item(session, data_dir: str) -> tuple:
 # ---------------------------------------------------------------------------
 
 def menu_choices(cfg: dict) -> dict:
-    """{"look"|"icons"|"chargen": (labels, current index, config values)}.
+    """{a name of MENU_KEYS: (labels, current index, config values)}.
 
-    A look or icon set whose art no registered install has is left out; classes and birthsigns
-    list the converted games that have them.
+    A look or icon set whose art no registered install has is left out; with several there is Automatic too, first.
     """
     styles, sets = buildable(EXPORT_DIR)
     look, icons = resolve(EXPORT_DIR, cfg.get(MENU_STYLE_KEY), cfg.get(MENU_ICONS_KEY))
     out = {}
     for name, labels, values, current in (("look", LOOKS, styles, look), ("icons", ICONS, sets, icons)):
-        out[name] = ([labels[v] for v in values], values.index(current) if current in values else 0, list(values))
-    names = candidates(EXPORT_DIR)
-    pick = chosen_source(EXPORT_DIR, names, cfg.get(CHARGEN_SOURCE_KEY))
-    out["chargen"] = (names, names.index(pick) if pick in names else 0, names)
+        values = [AUTOMATIC, *values] if len(values) > 1 else list(values)
+        out[name] = ([labels[v] for v in values], values.index(current) if current in values else 0, values)
+    signs = list(SETS)
+    out["signs"] = ([name.capitalize() for name in signs], signs.index(chosen_set(cfg.get(CHARGEN_SOURCE_KEY))), signs)
+    out["ask"] = (ASKS[0], int(cfg.get(CHARGEN_MENUS_KEY) == CHARGEN_OFF), ASKS[1])
+    for name, options in PLAY_OPTIONS.items():
+        values = list(options)
+        out[name] = (list(options.values()), values.index(play_choice(name, cfg.get(MENU_KEYS[name]))), values)
     return out
+
+
+def wanted_defaults(cfg: dict) -> str:
+    """The menu choices a package made now would start with (`runtime_files.menu_defaults`)."""
+    look, icons = resolve(EXPORT_DIR, cfg.get(MENU_STYLE_KEY), cfg.get(MENU_ICONS_KEY))
+    return menu_defaults(look, icons, cfg.get(CHARGEN_MENUS_KEY) != CHARGEN_OFF, chosen_set(cfg.get(CHARGEN_SOURCE_KEY)),
+                         cfg.get)

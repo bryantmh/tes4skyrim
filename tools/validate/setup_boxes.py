@@ -38,7 +38,7 @@ DEEP = 170
 #: The setups that run on `limited_python`.
 LIMITED = ("deep_folder",)
 #: What the window's rail always shows.
-RAIL = ("Setup", "Choose", "Install & play")
+RAIL = ("Settings", "Choose", "Install & play")
 
 # ---------------------------------------------------------------------------
 #  A sandbox
@@ -66,7 +66,7 @@ class Box:
     """One sandboxed PC under `folder`, made fresh with a healthy small game and settings naming it."""
 
     def __init__(self, folder: Path):
-        """Create the folders, two plugins and the settings a user who finished Setup has."""
+        """Create the folders, two plugins and the settings a user past the first start has."""
         self.unlock_all(folder)
         shutil.rmtree(folder, ignore_errors=True)
         self.root = folder / ODD_NAME
@@ -138,7 +138,7 @@ class Box:
 
 
 def healthy(box):
-    """A finished Setup with a small game."""
+    """A PC past its first start with a small game."""
     box.make_mo2()
 
 
@@ -433,6 +433,12 @@ def limited_python(folder: Path) -> Path:
     return folder / "python.exe"
 
 
+def first_questions(box):
+    """The first start on a PC with a game: which games to keep, then the settings."""
+    del box.settings["gamesAsked"]
+    box.save()
+
+
 def close_while_running(box):
     """The window's close button pressed during a conversion, which waits in the build queue this process holds."""
     kernel = ctypes.windll.kernel32
@@ -473,6 +479,10 @@ SETUPS = {f.__name__: (f, *rest) for f, *rest in (
     (mo2_plugins, RAIL, ("Shared mods", ("Distant LOD",)), ("Plugins", ("Body slot patch", "SkyUI_SE.esp", "Armor Pack.esp"))),
     (vortex_garbage, (*RAIL, "Small Mod.esp")),
     (deep_folder, (*RAIL, "Oblivion.esm"), ("Convert 1", ("Folder path too long", "Move TESRACT"))),
+    (first_questions, (*RAIL, "Keep these", "!Pick a class and birthsign"),
+     ("Keep these", ("!Keep these", "Equipment degradation", "Birthsigns", "!Drawing the menus")),
+     ("Compare", ("The Lady",)), ("Close", ("!The Lady",)), ("Continue", ("PLUGIN",)),
+     ("Dependencies", ("Checked at every start.",))),
     (close_while_running, RAIL, ("Convert 1", ("Converting Oblivion.esm",)),
      ("close", ("Stop the conversion?",)), ("Keep running", ("!Stop the conversion?", "Converting Oblivion.esm"))),
     (drop_password, RAIL, ("drop:Locked.7z", ("Can't add this mod", "needs a password"))),

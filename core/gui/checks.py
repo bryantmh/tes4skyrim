@@ -1,9 +1,9 @@
-"""What Setup shows: Skyrim and its version, SKSE and the Address Library, the tools each step
+"""What Dependencies shows: Skyrim and its version, SKSE and the Address Library, the tools each step
 needs, the output folder and the mod managers. Every check reads the disk; none runs anything.
 
 Every Skyrim build is supported: 1.6 and 1.7, and SE 1.5.97 and VR 1.4.15 with the ESL-support mod
 that loads converted plugins.
-See: docs/commentary/core_gui.md#setup
+See: docs/commentary/core_gui.md#dependencies
 """
 
 import shutil
@@ -30,12 +30,12 @@ DXSDK_SIZE = 599455936
 DXSDK_MEMBER = r"DXSDK\Utilities\bin\x86\xWMAEncode.exe"
 #: Where a located xWMAEncode.exe is copied, so every step finds it.
 XWMA_TARGET = XWMAENCODE
-#: The phases whose tools Setup reports, in run order.
+#: The phases whose tools Dependencies reports, in run order.
 PHASES = ("export", "meshes", "speedtrees", "creatures", "import", "sounds", "scripts", "lod",
           "pack_bsa", "remaster", "pack_zip")
 #: Face Discoloration Fix: converted NPCs ship no FaceGen, and without it the engine draws their faces dark.
 FACE_FIX_URL = "https://www.nexusmods.com/skyrimspecialedition/mods/42441"
-#: (Setup key, title, SKSE plugin glob, why) of each recommended SKSE plugin, in display order.
+#: (line key, title, SKSE plugin glob, why) of each recommended SKSE plugin, in display order.
 RECOMMENDED = (
     ("enginefixes", "SSE Engine Fixes", "EngineFixes*.dll",
      "without its memory patch a large converted game (Fallout 3, New Vegas) can freeze on a loading screen."),
@@ -49,7 +49,7 @@ RECOMMENDED = (
 # ---------------------------------------------------------------------------
 
 def item(key, title, detail="", status="", tone="idle", action="", action2="", highlight=False, mono=False) -> dict:
-    """One Setup line, in the shape the window's CheckItem takes."""
+    """One line, in the shape the window's CheckItem takes."""
     return {"key": key, "title": title, "detail": detail, "status": status, "tone": tone, "action": action,
             "action2": action2, "highlight": highlight, "mono": mono}
 
@@ -150,7 +150,7 @@ def skyrim_items(session, mo2) -> list:
     return out
 
 
-#: Setup line key -> the page its download button opens.
+#: Line key -> the page its download button opens.
 PAGES = {"skse": SKSE_URL, "addresslib": ADDRESS_LIBRARY_URL, "enginefixes": ENGINE_FIXES_URL,
          "facefix": FACE_FIX_URL, "ck": CK_URL, **{dll: url for _name, dll, url in ESL_SUPPORT.values()}}
 

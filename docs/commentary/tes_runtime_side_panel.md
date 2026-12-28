@@ -1,12 +1,25 @@
-# The Fallout panel beside the character sheet
+# The character sheet's page of topics
 
-**Code:** `tes_runtime/legacy/side_panel.cpp` (tabs, rows, radiation), `legacy/limb_page.cpp` (the Vault
-Boy), `legacy/factions_page.cpp`, `legacy/radio.cpp`, `tools/generators/stats_side_panel.py` (its part of `Interface/morrowind_stats.swf`), rows from
+**Code:** `tes_runtime/legacy/sheet_page.cpp` (what each topic says), `legacy/sheet_view.cpp` (drawing, mouse and keys),
+`legacy/limb_page.cpp` (the Vault Boy), `legacy/factions_page.cpp`, `legacy/radio.cpp`, `tools/generators/gen_sheet_swf.py`
+and `sheet_doll.py` (`Interface/morrowind_stats.swf` and `legacy/sheet_layout.h`), rows from
 `tes5_import/actors/custom_skill_items.py` and `tes5_import/actors/reputation_falloutnv.py`.
 
-There is no Pip-Boy in the converted games. What its Status pages told stands right of the character
-sheet instead, a tab each. A tab shows only where its data is loaded, so a game without Fallout has no
-panel at all. The pages carry no "click here" labels: Fallout's own do not (user, 2026-12-26).
+Left are the attributes, level, class and birthsign; right is a page with a tab a topic: Condition, Standing, Records,
+Radio. The design and its reasons are [the plan's](../plans/character_sheet.md#redesign).
+
+## <a id="page"></a>One page every feature fills
+
+A feature adds `Line`s (name, value, tip, meter, click) to a topic in `kSources`; it draws nothing itself. The view shows
+12 lines, scrolls the rest, lights a line that does or tells something, and hides a topic with nothing in it. The page
+before it had 21 fixed rows and dropped the rest without a word.
+
+- **Standing** is grouped by kind: Reputation, Factions, Bounty. A line names its game only when another game has one of
+  the same name.
+- **Records** is grouped by game when more than one has any. A heading opens and closes on a click.
+- **Everything shown is compared as text ten times a second** and drawn again only when it differs.
+- **Up, Down, Left and Right** (the arrow keys and the D-pad) move the highlight, whose box hangs from its row; Accept
+  uses the highlighted line, or clicks at the pointer once the mouse has moved again.
 
 ## <a id="limbs"></a>Limbs
 
@@ -15,7 +28,12 @@ out as `menus/main/stats_menu.xml` places it, at 0.8 scale: a whole and a broken
 condition bar, "CRIPPLED" across a limb at nothing. His face is the health lost, in fifths (faces 0 to
 4), and face 10 while a withdrawal (SPEL type 10) runs.
 
-A click on a limb uses the chosen medicine on it, as on the Pip-Boy; a click on a medicine in the list
+**A limb answers the pointer exactly when the Pip-Boy's does** (`StatsMenu::DoEnter` 0x007dc1b0, `SetTileFlashing`
+0x007dc040): only while its condition is under 100% and a medicine for it is carried. At full health nothing
+happens, in New Vegas either. Pointing at it flashes the limb and its meter (opacity full to none and back, once
+a second) and plays `UIPipBoyHighlight`; moving off stops it. The meters themselves are not targets.
+
+A click on that limb uses the chosen medicine on it; a click on a medicine in the list
 below chooses it, or uses it where it cannot be aimed (Hydra). What the limbs do is
 [tes_runtime_limbs.md](tes_runtime_limbs.md).
 
@@ -28,7 +46,7 @@ uses one. The numbers are [tes_runtime_radiation.md](tes_runtime_radiation.md)'s
 ## <a id="factions"></a>Factions
 
 Every New Vegas reputation with any fame or infamy, by name, as the Pip-Boy lists them, each with its
-title; a click opens one, with what it thinks of the player. The values are
+title and, pointed at, what it thinks of the player. The values are
 [tes5_import_reputation_falloutnv.md](tes5_import_reputation_falloutnv.md)'s. Fallout 3 has none.
 
 ## <a id="radio"></a>Radio

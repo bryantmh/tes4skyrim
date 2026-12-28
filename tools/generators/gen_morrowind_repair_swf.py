@@ -17,8 +17,9 @@ from asset_convert.ui.swf import place_object2
 from tools.generators.gen_morrowind_chargen_swf import (compose, list_scroll, list_sprites, list_view, ok_field,
                                                         origin)
 from tools.generators.gen_morrowind_menu_swf import ALIGN_CENTER, ALIGN_RIGHT, embed_font, style_marker
-from tools.generators.gen_morrowind_stats_swf import (BAR_COLORS, BLACK, bar_number, chrome_tags, cover, field,
+from tools.generators.gen_morrowind_stats_swf import (BAR_COLORS, BLACK, bar_number, cover, field,
                                                       line_in, movie, outline_script, place_all, rect_lines, sprite)
+from tools.generators.window_chrome import chrome_tags
 
 #: Where the plugin's copy of the layout is written, and the movie under Interface/.
 HEADER_PATH = 'tes_runtime/legacy/repair_layout.h'
@@ -102,7 +103,7 @@ def repair_fields(art, at: tuple) -> list:
 def repair_window(art):
     """The repair window movie."""
     at = origin(WINDOW_W, WINDOW_H)
-    tags = chrome_tags(CHAR_BMP, compose(art, (WINDOW_W, WINDOW_H), [LIST], OK), at)
+    tags = chrome_tags(art, CHAR_BMP, compose(art, (WINDOW_W, WINDOW_H), [LIST], OK), at)
     tags += bar_tags(art, at, 2)
     tags += place_all(list_sprites(art, LIST, at, CHAR_LIST_FIRST), repair_fields(art, at), 2 + 2 * LIST_ROWS)
     tags += outline_script(art, tuple(f'Points{row}' for row in range(LIST_ROWS)))

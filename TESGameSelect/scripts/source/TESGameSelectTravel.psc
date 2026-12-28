@@ -271,5 +271,9 @@ Bool Function BeginGame(Int game)
     EndIf
     Return opening.BeginSkyrim()
   EndIf
-  Return Selector.BeginGame(game)
+  Bool begun = Selector.BeginGame(game)
+  If begun
+    Selector.AskMissingMenus(game)
+  EndIf
+  Return begun
 EndFunction

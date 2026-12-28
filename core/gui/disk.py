@@ -37,7 +37,7 @@ def too_little(out_root, whole_game: bool) -> str:
         free = free_gb(folder)
         if free < need:
             return (f"Only {free:.1f} GB is free for {folder}, and {'a whole game' if whole_game else 'this'} can need "
-                    f"{need} GB. Free some space first, or choose another output folder in Setup.")
+                    f"{need} GB. Free some space first, or choose another output folder in Dependencies.")
     return ""
 
 

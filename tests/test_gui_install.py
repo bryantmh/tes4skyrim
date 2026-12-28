@@ -12,6 +12,7 @@ import time
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
+import output_layout
 from core.gui import install, vortex_state
 from core.gui import install_mods as mods
 from core.mo2 import find_mo2
@@ -107,6 +108,21 @@ def test_a_mod_folder_is_swapped_in_whole_and_retires_the_old_zip(tmp_path):
     assert [e[0] for e in mods.files(_by_name(out)["TESRuntime"])] == ["SKSE/Plugins/TESRuntime.dll", "a.ini"]
     assert (folder / "SKSE" / "Plugins" / "TESRuntime.dll").read_bytes() == b"new"
     assert not stale.exists() and sorted(p.name for p in out.iterdir()) == ["Finished Mods", "TESRuntime"]
+
+
+def test_a_mod_folder_held_open_is_updated_file_by_file(tmp_path, monkeypatch):
+    """A folder Windows will not rename still ends up with exactly the new files."""
+    write_mod_folder(tmp_path, "M", [("a/keep.txt", b"old"), ("a/gone.txt", b"old")])
+
+    def _refuse(source, _target, tries=20):
+        """Windows' answer while a File Explorer window shows a subfolder."""
+        raise PermissionError(source)
+
+    monkeypatch.setattr(output_layout, "_rename_when_free", _refuse)
+    folder = write_mod_folder(tmp_path, "M", [("a/keep.txt", b"new"), ("b/more.txt", b"new")])
+    assert {p.relative_to(folder).as_posix(): p.read_bytes() for p in folder.rglob("*") if p.is_file()} == {
+        "a/keep.txt": b"new", "b/more.txt": b"new"}
+    assert not (tmp_path / "M.part").exists()
 
 
 def test_an_interrupted_mod_folder_leaves_the_old_one(tmp_path):
@@ -333,6 +349,19 @@ def test_manual_install_zips_a_load_order_mod_from_its_folder(tmp_path):
         assert mods.build_zip(mod, entries, out, lambda _line: None) == finished_dir(out) / f"{name}.zip"
         assert mods.zip_state(mod, mods.summarize(entries)) == "ready"
         assert mods._zip_names(mod.zip) == [e[0] for e in entries]
+
+
+def test_a_kept_ini_leaves_its_old_defaults_to_the_converter(tmp_path):
+    """A kept line repeating a default the new ini leaves unset is commented out, once; a changed line stays."""
+    new, kept = tmp_path / "new.ini", tmp_path / "kept.ini"
+    new.write_bytes(b"[Condition]\r\n;Enabled=1\r\n;SkyrimWeapons=0\r\n[Other]\r\nEnabled=1\r\n")
+    kept.write_bytes(b"[Condition]\r\nEnabled=0\r\nSkyrimWeapons=0\r\n[Other]\r\nEnabled=1\r\n")
+    install._place_settings(new, kept)
+    freed = b"[Condition]\r\nEnabled=0\r\n;SkyrimWeapons=0\r\n[Other]\r\nEnabled=1\r\n"
+    assert kept.read_bytes() == freed
+    kept.write_bytes(freed.replace(b"[Other]", b"SkyrimWeapons=0\r\n[Other]"))
+    install._place_settings(new, kept)
+    assert b"\nSkyrimWeapons=0\r\n" in kept.read_bytes()
 
 
 def test_each_install_has_its_own_settings_file(tmp_path):

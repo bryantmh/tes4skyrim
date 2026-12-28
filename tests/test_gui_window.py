@@ -44,6 +44,46 @@ def test_the_window_imports_no_scipy():
     assert out.stdout.strip() == "False", out.stdout + out.stderr
 
 
+def test_the_class_and_birthsign_question_starts_at_yes():
+    """Unset, every game asks; the saved 'off' shows as No."""
+    from core.gui.morrowind import MENU_KEYS, menu_choices
+
+    assert menu_choices({})["ask"] == (["Yes", "No"], 0, ["on", "off"])
+    assert menu_choices({MENU_KEYS["ask"]: "off"})["ask"][1] == 1
+    assert menu_choices({})["look"][0][0] == "Automatic" and menu_choices({})["look"][1] == 0
+    assert menu_choices({})["wear"] == (["Off", "Converted games", "Skyrim too"], 1, ["off", "converted", "all"])
+    assert menu_choices({MENU_KEYS["wear"]: "all", MENU_KEYS["markers"]: "on"})["wear"][1] == 2
+    assert [menu_choices({})[name][1] for name in ("cap", "markers")] == [0, 1]
+    assert menu_choices({})["signs"] == (["Oblivion", "Morrowind"], 0, ["oblivion", "morrowind"])
+
+
+def test_the_first_start_goes_on_to_the_menus(monkeypatch):
+    """Keep these and Cancel both open Menus from Choose, and stay on Dependencies while it has something to fix."""
+    from core.gui import choose_view
+
+    monkeypatch.setattr(choose_view.games, "keep_game_dirs", lambda *_: None)
+    for answer, view, opened in (("accept", "choose", ["menus"]), ("cancel", "choose", ["menus"]), ("accept", "dependencies", [])):
+        went, saved = [], []
+        ctx = SimpleNamespace(ui=SimpleNamespace(dialog="pick", view=view), go=went.append,
+                              session=SimpleNamespace(save=lambda *pair, to=saved: to.append(pair)))
+        owner = SimpleNamespace(ctx=ctx, reload=lambda: None)
+        owner.games_asked = lambda view=owner: choose_view.ChooseView.games_asked(view)
+        getattr(choose_view.FoundGames(owner, ["C:/Game/Data"]), answer)(ctx)
+        assert went == opened and saved == [(choose_view.games.GAMES_ASKED_KEY, True)] and ctx.ui.dialog == ""
+
+
+def test_the_sheets_tabs_open_in_the_preview():
+    """A click on a tab of the previewed character sheet opens its page; one beside the tabs changes nothing."""
+    from asset_convert.ui.menu_art import STYLE_SKYRIM, menu_art
+    from tools.generators.menu_preview_screens import LABELS, screen
+
+    sheet = screen(menu_art("no such folder", STYLE_SKYRIM), "no such folder", LABELS.index("Character sheet"), "oblivion")
+    name, (x, y, w, h), _hover = next(t for t in sheet.pages[0].targets if t[0] == "TabName1")
+    before = sheet.frame().tobytes()
+    assert sheet.press((x + w / 2, y + h / 2)) and sheet.at == 1 and sheet.frame().tobytes() != before
+    assert not sheet.press((x + w / 2, y + h / 2)) and not sheet.press((5, 5)) and name
+
+
 def test_uncounted_work_waits_for_the_first_counted_jobs_only():
     """At startup an uncounted job starts once the counted ones end; after that it starts at once."""
     from core.gui.window import Ctx
@@ -542,7 +582,8 @@ def test_the_runtime_reads_out_of_date_when_any_built_dll_is_newer_than_its_pack
         shutil.copy2(src, out / runtime_files.MOD_NAME / arc)
     monkeypatch.setitem(runtime_files.MODS, runtime_files.MOD_NAME, (tuple(files), ()))
     monkeypatch.setattr(runtime_files.source_registry, "directory_for", lambda *_a: None)
-    session = SimpleNamespace(out_root=lambda: out)
+    monkeypatch.setattr(runner, "choices_packaged", lambda *_a: True)
+    session = SimpleNamespace(out_root=lambda: out, cfg={})
     assert runner.global_is_current(session, "package_runtime_dll", {})
     files[1][0].write_bytes(b"rebuilt")
     assert not runner.global_is_current(session, "package_runtime_dll", {})

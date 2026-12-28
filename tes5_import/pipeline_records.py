@@ -104,7 +104,8 @@ from core.plugin_masters import master_dirs
 from .record_types import weather_effect
 from .record_types.enchanted_items import write_enchanted_sidecar
 from .record_types.spellmaking import write_spellmaking_sidecar
-from .record_types.weapon_condition import write_condition_sidecar
+from .record_types.weapon_condition import source_game, write_condition_sidecar
+from .record_types.land import write_land_sidecar
 from .packages.own_copies import own_copy_records
 from .packages.continue_in_combat_falloutnv import combat_copy_records
 
@@ -164,6 +165,9 @@ def _stage_runtime_sidecars(st, export_dir: str) -> None:
     staged += write_player_voice_sidecar(export_dir, st.output_path)
     staged += write_condition_sidecar(st.by_type, st.writer, st.output_path, tes3, is_fallout_source(),
                                       getattr(st.ctx, 'master_export', None))
+    gmsts = values_of(getattr(st.ctx, 'master_export', None), 'GMST') + st.by_type.get('GMST', [])
+    staged += write_land_sidecar(st.by_type, st.output_path, export_dir, st.writer.masters,
+                                 source_game(st.by_type, tes3, is_fallout_source(), gmsts)[0])
     staged += write_enchanted_sidecar(st.by_type, st.writer, st.output_path, getattr(st.ctx, 'master_export', None))
     staged += write_spellmaking_sidecar(st.by_type.get('MGEF', []), st.writer, st.output_path, tes3,
                                         is_fallout_source())
