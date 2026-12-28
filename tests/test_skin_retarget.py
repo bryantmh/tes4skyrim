@@ -29,6 +29,7 @@ import pytest
 if not hasattr(time, "clock"):
     time.clock = time.perf_counter
 
+from asset_convert.character import equipment_rig, skin_retarget
 from asset_convert.nif.nifcore import NifFormat
 
 # ---------------------------------------------------------------------------
@@ -1299,3 +1300,35 @@ def test_bind_pose_bake_applies_a_bones_skin_scale():
     assert bake_geoms_to_bind_pose([(shape, False, None)], root) == 1
     vert = geom.vertices[0]
     assert (vert.x, vert.y, vert.z) == pytest.approx((3.0, 0.0, 10.0))
+
+
+def test_an_empty_bone_sphere_is_fitted_around_its_vertices():
+    """Nehrim's goggles hang on one bone with an empty sphere, by which Skyrim culled the whole shape."""
+    block, skin = NifFormat.NiTriShape(), NifFormat.NiSkinInstance()
+    block.data, block.skin_instance, skin.data = NifFormat.NiTriShapeData(), skin, NifFormat.NiSkinData()
+    block.data.num_vertices = 2
+    block.data.has_vertices = True
+    block.data.vertices.update_size()
+    block.data.vertices[1].x = 6.0
+    skin.data.num_bones = 1
+    skin.data.has_vertex_weights = 1
+    skin.data.bone_list.update_size()
+    entry = skin.data.bone_list[0]
+    entry.skin_transform.scale = 1.0
+    entry.skin_transform.rotation.set_identity()
+    entry.num_vertices = 2
+    entry.vertex_weights.update_size()
+    for i, weight in enumerate(entry.vertex_weights):
+        weight.index, weight.weight = i, 1.0
+    skin_retarget._fit_bone_spheres(block)
+    assert (entry.bounding_sphere_offset.x, entry.bounding_sphere_radius) == (3.0, 3.0)
+
+
+def test_only_ring_slot_pieces_of_a_plain_head_are_seated_by_the_nose(monkeypatch):
+    """Eyewear uses the nose-first head pair; a helmet, and a plugin with its own source head, keep their fit."""
+    monkeypatch.setattr(equipment_rig.head_fit, 'face_pack', lambda female: 'face')
+    monkeypatch.setattr(equipment_rig, 'mesh_source_head', lambda female: None)
+    assert equipment_rig._face_race('goggles.nif', 36) == 'face'
+    assert equipment_rig._face_race('helmet.nif', 31) is None
+    monkeypatch.setattr(equipment_rig, 'mesh_source_head', lambda female: 'own head')
+    assert equipment_rig._face_race('goggles.nif', 36) is None

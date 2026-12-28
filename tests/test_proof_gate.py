@@ -128,6 +128,14 @@ def test_the_users_screenshot_is_a_before_only(store, tmp_path):
         store('add', *item, '--phase', 'after')
 
 
+def test_a_proof_command_makes_its_task_the_active_one():
+    """`check` names the task only in the command; the help text's `<task>` is no task."""
+    state = session_state.load('none')
+    session_state.note_command(state, 'python -m tools.live.proof check --task suits', 'PROOF INCOMPLETE:')
+    session_state.note_command(state, 'python -m tools.live.proof --help', 'files go in temp/<task>/proof/')
+    assert state['proof'] == 'suits'
+
+
 def test_a_web_image_link_is_no_missing_file(turn):
     """A link to a page on the web is not looked for on disk; a missing local file still blocks."""
     assert turn('ls', '', 'See [map](https://example.com/wiki/File:Map.jpg).') == 0

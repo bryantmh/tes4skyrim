@@ -10,8 +10,10 @@ import re
 
 from PIL import Image
 
+from asset_convert.nif.nif_converter_morrowind import moved_twin
 from asset_convert.sources import output_files
 from asset_convert.sources.bsa_extract import list_entries, read_bsa_files
+from tes5_import.record_types.script_moved import twin_path
 
 ROOT = Path(__file__).resolve().parents[3]
 ARCHIVE = ROOT / "output/Redguard.esm/Redguard.bsa"
@@ -49,8 +51,18 @@ def source_image(stem, folder="island"):
         return image.convert("RGB")
 
 
+def movable_twins(files, archived):
+    """{twin path: NIF bytes} for each mesh of `files` whose converted model has a movable twin in `archived`.
+
+    See: docs/commentary/asset_convert_collision.md#moved-twin
+    """
+    return {twin_path(rel): moved_twin(raw) for rel, raw in files.items()
+            if twin_path(Path(rel).as_posix().lower()) in archived}
+
+
 def publish(output, files, names):
-    """Write `files` ({relative path: bytes}) under `output`, first deleting the models' meshes no longer built."""
+    """Write `files` ({relative path: bytes}) and their movable twins under `output`, first deleting the models' meshes no longer built."""
+    files = files | movable_twins(files, {name.lower().replace(chr(92), "/") for name, *_ in list_entries(ARCHIVE)[2]})
     patterns = [model_path(name) for name in names]
     keep = {Path(rel).as_posix().lower() for rel in files}
     meshes = Path(output) / "meshes"

@@ -44,7 +44,7 @@ def convert_HDPT(rec: dict) -> bytes:
         extra.append(part)
         i += 1
     subs = seated_part(edid, get_str(rec, 'FULL') or edid, kind, PureWindowsPath(model).name, extra=tuple(extra))
-    texture = get_formid(rec, 'MODS[0].TextureSet')
+    texture = get_formid(rec, 'Model.MODS[0].TextureSet')
     if texture:
         subs += pack_formid_subrecord('TNAM', texture)
     subs += pack_formid_subrecord('RNAM', VALID_RACES)

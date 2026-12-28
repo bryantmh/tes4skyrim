@@ -1334,3 +1334,19 @@ both.
 
 The value-modifier effects (172 in New Vegas) name their value the same way
 ([Fallout's effects name their own value](tes5_import_magic.md#fallout-values)).
+
+## <a id="alternate-textures"></a>Alternate textures: one mesh, many looks
+
+**Code:** `tes4_export/record_types/texture_swaps_falloutnv.py`, `tes5_import/record_types/texture_swaps_falloutnv.py`,
+`asset_convert/nif/shape_order.py`
+
+A FO3/FNV record can put a texture set (TXST) on named shapes of its model. All vault suits share one mesh that says 101; the Vault 21
+suit swaps in its own texture. The subrecord is a count, then per shape: name, texture set, index. An item has four
+(MODS male worn, MO2S male world, MO3S female worn, MO4S female world); every other record has MODS. Nothing exported them, so every
+suit read 101. FalloutNV.esm holds 614 of them: STAT 299, ARMO 162, HDPT 26, DOOR 21, TERM 14, ACTI 12, ARMA 7, WEAP 2 and others.
+
+Skyrim has the same subrecords (ARMA: MO2S male, MO3S female, MO4S and MO5S their first-person copies; ARMO: MO2S and MO4S ground).
+Its engine reads only the **index**: the shape's place when the model is walked depth first, counting shapes and particle systems
+(1.6.1170 `+0x1e8a20` counts and looks the place up; the name plays no part). A converted mesh can hold its shapes in another order or
+lose one, and the first-person copy keeps only arm shapes, so the importer finds each authored name in the converted mesh and writes
+the place it has there. A shape that is not in the mesh loses its swap; a mesh that is not built yet keeps the authored index.

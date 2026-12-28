@@ -298,10 +298,11 @@ def records_of(comp, ncomp, piece):
     return (out, [set(v) for v in votes]) if len(set(out)) == ncomp else None
 
 
-def same_neighbours(recs, door_refs, link_fids):
-    """True when a re-cut piece keeps the doors and outside links of the records it replaces."""
+def same_neighbours(recs, door_refs, link_fids, merged):
+    """True when a re-cut piece keeps the doors and outside links of the records it replaces; a link to a record
+    in `merged` (`{FormID: the FormID it became part of}`) counts as one to what it became."""
     mine = {r.fid for r in recs}
-    old_links = {lk[1] for r in recs for lk in r.nv.links} - mine
+    old_links = {merged.get(lk[1], lk[1]) for r in recs for lk in r.nv.links} - mine
     old_doors = sorted({fid for r in recs for (_t, fid) in r.nv.doors})
     return door_refs == old_doors and set(link_fids) - mine == old_links
 
@@ -324,12 +325,13 @@ def split_edits(found, verts, tris, ledges):
     for ti, c in enumerate(comp):
         members[c].append(ti)
     tri_local = {ti: k for m in members for k, ti in enumerate(m)}
+    merged = {found[r].fid: found[rec_of[c]].fid for c, rs in enumerate(covers) for r in rs if r not in rec_of}
     edits, placed = [], {}
     for c, m in enumerate(members):
         rec = found[rec_of[c]]
         blob, _center, links, refs, door_local = pack_component_nvnm(
             nv, m, tri_local, fid_of_tri, found[0].fid)
-        if not same_neighbours([found[r] for r in covers[c]], refs, links):
+        if not same_neighbours([found[r] for r in covers[c]], refs, links, merged):
             return ('the edit moved a door or drop-down link between NAVM %08X '
                     'and its siblings' % rec.fid)
         placed.update((fid, (rec.fid, ti)) for fid, ti in door_local.items())

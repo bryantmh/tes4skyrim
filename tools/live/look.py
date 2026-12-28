@@ -22,7 +22,7 @@ MAIN, OFF_FREEZE_TIME = 403449, 0x16
 OFF_STATE, OFF_POSE = 0x28, 0x30
 #: Views: degrees around the subject from its facing, horizontal distance, eye height, aim height above its feet.
 VIEWS = {'front': (0, 230, 110, 90), 'side': (90, 260, 110, 80), 'back': (180, 230, 110, 90),
-         'top': (180, 120, 420, 60)}
+         'top': (180, 120, 420, 60), 'face': (0, 45, 120, 118)}
 #: The player's eye above the feet in first person (measured on a bottle 200 away, 2026-12-27).
 EYE_HEIGHT = 112.0
 #: Farther than this from the player, a reference is outside the loaded area (another cell or worldspace).

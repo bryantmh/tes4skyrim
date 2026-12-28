@@ -1863,6 +1863,15 @@ stage writes beside the original with a keyframed root body. The base, its mesh 
 and the navmesh still reads the export's own base. A base whose source mesh has no rigid body (`XMarkerHeading`, a light
 beam) takes no twin. Census: Nehrim 28 placements, Oblivion 4 (`GrommiteStatue`).
 
+**A placement the export marks counts too (2026-12-28).** `moved_among_others` first counted only placements a script
+names, so Redguard's `ScriptMoved=1` ones were left on the STAT when their base also stood unmoved elsewhere. The rack
+gate of the catacomb's round room (`CTRAKDOR`) shares `ctdoorc1.nif` with a sealed door: it swung open on screen while
+its collision stayed shut, and a player pushing into the open gate stopped at (-2800, 2056), one body radius short of
+it. The mark alone gives a base its twin, with no look at the source mesh: Redguard's are NetImmerse files, whose
+shapes are their collision. Census: 15 bases, 221 placements (two of the observatory's doors, the necromancer's isle
+planks and ropes, lanterns, awnings); every other export unchanged. `Redguard Visual Overhaul` redraws all 15, so its
+`publish` writes a twin of the remodeled mesh wherever the converted archive holds one.
+
 **A moved activator names the twin mesh itself.** The cavern's second lift (`MQ16Lift03`, `elevator01.nif`) is an ACTI
 moved with `MQ16Lift02Ref.SetPos`. It rose from 5,195 to 10,131, and after it had settled there a player dropped onto it
 fell through to 5,195, where its collision still was; the first lift's mesh, already keyframed, carries its rider. An

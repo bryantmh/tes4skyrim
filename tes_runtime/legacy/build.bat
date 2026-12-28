@@ -67,9 +67,9 @@ for %%D in (morrowind tes fallout common legacy) do del /q obj\%%D\*.obj 2>nul
 echo [build] compiling the shared part...
 pushd "%RT%\tes"
 cl %FLAGS% /I"%RT%\tes" /I"%RT%\legacy" ^
-   tes_part.cpp crime.cpp "%RT%\legacy\journal_objectives.cpp" journal_log.cpp ^
-   "%RT%\legacy\crafting.cpp" alchemy.cpp "%RT%\legacy\alchemy_hooks.cpp" "%RT%\legacy\inventory_use.cpp" "%RT%\legacy\condition_ui.cpp" "%RT%\legacy\spin.cpp" "%RT%\legacy\test_camera.cpp" "%RT%\legacy\test_game.cpp" "%RT%\legacy\player_voice.cpp" "%RT%\legacy\player_sound.cpp" "%RT%\legacy\player_remarks.cpp" "%RT%\legacy\test_list_locks.cpp" "%RT%\legacy\test_menu_clock.cpp" "%RT%\legacy\test_path_queue.cpp" "%RT%\legacy\test_voices.cpp" "%RT%\legacy\anim_playing.cpp" exit_hold.cpp "%RT%\legacy\movie.cpp" ^
-   no_rumors.cpp "%RT%\legacy\item_icons.cpp" "%RT%\legacy\movement_queue.cpp" "%RT%\legacy\lock_spells.cpp" /Fo:"%~dp0obj\tes\\"
+   tes_part.cpp crime.cpp ..\legacy\journal_objectives.cpp journal_log.cpp ^
+   ..\legacy\crafting.cpp alchemy.cpp ..\legacy\alchemy_hooks.cpp ..\legacy\inventory_use.cpp ..\legacy\condition_ui.cpp ..\legacy\spin.cpp ..\legacy\test_camera.cpp ..\legacy\test_game.cpp ..\legacy\player_voice.cpp ..\legacy\player_sound.cpp ..\legacy\player_remarks.cpp ..\legacy\test_list_locks.cpp ..\legacy\test_menu_clock.cpp ..\legacy\test_path_queue.cpp ..\legacy\test_voices.cpp ..\legacy\anim_playing.cpp exit_hold.cpp ..\legacy\movie.cpp ^
+   no_rumors.cpp ..\legacy\item_icons.cpp ..\legacy\movement_queue.cpp ..\legacy\lock_spells.cpp /Fo:"%~dp0obj\tes\\"
 set ERR=%errorlevel%
 popd
 if not "%ERR%"=="0" (
@@ -80,8 +80,8 @@ if not "%ERR%"=="0" (
 echo [build] compiling the Fallout part...
 pushd "%RT%\fallout"
 cl %FLAGS% /I"%RT%\fallout" /I"%RT%\legacy" ^
-   "%RT%\legacy\fallout_part.cpp" "%RT%\legacy\guns.cpp" "%RT%\legacy\fire.cpp" "%RT%\legacy\hud.cpp" "%RT%\legacy\parts.cpp" "%RT%\legacy\zoom.cpp" "%RT%\legacy\camera_frame.cpp" "%RT%\legacy\gun_scope.cpp" "%RT%\legacy\gun_spread.cpp" "%RT%\legacy\gun_jam.cpp" "%RT%\legacy\gun_npc_aim.cpp" "%RT%\legacy\gun_npc_fire.cpp" "%RT%\legacy\gun_bash.cpp" "%RT%\legacy\gun_casing.cpp" "%RT%\legacy\gun_script.cpp" "%RT%\legacy\shot_ray.cpp" "%RT%\legacy\sleeping_items.cpp" "%RT%\legacy\gun_pair.cpp" "%RT%\legacy\gun_pair_ammo.cpp" "%RT%\legacy\gun_holster.cpp" "%RT%\legacy\gun_pitch.cpp" "%RT%\legacy\held_collision.cpp" "%RT%\legacy\attack_loop.cpp" "%RT%\legacy\sever.cpp" "%RT%\legacy\sever_effects.cpp" "%RT%\legacy\sever_limb.cpp" "%RT%\legacy\sever_mesh.cpp" "%RT%\legacy\hit_hook.cpp" ^
-   "%RT%\legacy\terminal.cpp" "%RT%\legacy\terminal_hack.cpp" "%RT%\legacy\terminal_lock.cpp" terminal_sound.cpp "%RT%\legacy\mines.cpp" "%RT%\legacy\thrown.cpp" "%RT%\legacy\beam.cpp" "%RT%\legacy\pipboy.cpp" ^
+   ..\legacy\fallout_part.cpp ..\legacy\guns.cpp ..\legacy\fire.cpp ..\legacy\hud.cpp ..\legacy\parts.cpp ..\legacy\zoom.cpp ..\legacy\camera_frame.cpp ..\legacy\gun_scope.cpp ..\legacy\gun_spread.cpp ..\legacy\gun_jam.cpp ..\legacy\gun_npc_aim.cpp ..\legacy\gun_npc_fire.cpp ..\legacy\gun_bash.cpp ..\legacy\gun_casing.cpp ..\legacy\gun_script.cpp ..\legacy\shot_ray.cpp ..\legacy\sleeping_items.cpp ..\legacy\gun_pair.cpp ..\legacy\gun_pair_ammo.cpp ..\legacy\gun_holster.cpp ..\legacy\gun_pitch.cpp ..\legacy\held_collision.cpp ..\legacy\attack_loop.cpp ..\legacy\sever.cpp ..\legacy\sever_effects.cpp ..\legacy\sever_limb.cpp ..\legacy\sever_mesh.cpp ..\legacy\hit_hook.cpp ^
+   ..\legacy\terminal.cpp ..\legacy\terminal_hack.cpp ..\legacy\terminal_lock.cpp terminal_sound.cpp ..\legacy\mines.cpp ..\legacy\thrown.cpp ..\legacy\beam.cpp ..\legacy\pipboy.cpp ^
    /Fo:"%~dp0obj\fallout\\"
 set ERR=%errorlevel%
 popd
@@ -92,10 +92,10 @@ if not "%ERR%"=="0" (
 
 echo [build] compiling common...
 cl %FLAGS% ^
-   "%COMMON%\addresses.cpp" "%COMMON%\version_db.cpp" "%COMMON%\custom_menu.cpp" "%COMMON%\engine.cpp" "%COMMON%\gamebryo_sequence.cpp" ^
-   "%COMMON%\glide.cpp" "%COMMON%\hook.cpp" "%COMMON%\json.cpp" "%COMMON%\log.cpp" "%COMMON%\main_tick.cpp" ^
-   "%COMMON%\mod_event.cpp" "%COMMON%\paths.cpp" "%COMMON%\peers.cpp" "%COMMON%\ref_handle.cpp" ^
-   "%COMMON%\scaleform_log.cpp" "%COMMON%\test_runner.cpp" "%COMMON%\ui_message.cpp" /Fo:obj\common\
+   ..\common\addresses.cpp ..\common\version_db.cpp ..\common\custom_menu.cpp ..\common\engine.cpp ..\common\gamebryo_sequence.cpp ^
+   ..\common\glide.cpp ..\common\hook.cpp ..\common\json.cpp ..\common\log.cpp ..\common\main_tick.cpp ^
+   ..\common\mod_event.cpp ..\common\paths.cpp ..\common\peers.cpp ..\common\ref_handle.cpp ^
+   ..\common\scaleform_log.cpp ..\common\test_runner.cpp ..\common\ui_message.cpp /Fo:obj\common\
 if errorlevel 1 (
     echo [build] ERROR: common failed to compile
     exit /b 1
@@ -112,42 +112,43 @@ REM Named rather than *.cpp: the *_test.cpp files carry a main() and are built
 REM only by `build.bat test`.
 echo [build] compiling the Morrowind part...
 cl %MWFLAGS% %MWINCLUDES% /I"%MWP%" /I"%RT%\legacy" ^
-   "%RT%\legacy\morrowind_part.cpp" "%MWP%\store.cpp" "%MWP%\scope.cpp" ^
-   "%MWP%\menu.cpp" "%RT%\legacy\menu_widgets.cpp" "%MWP%\attribute_buffs.cpp" ^
-   "%RT%\legacy\karma.cpp" "%RT%\legacy\stat_tip.cpp" "%RT%\legacy\stats_sheet.cpp" ^
-   "%RT%\legacy\stat_rows.cpp" "%RT%\legacy\journal_stats.cpp" "%RT%\legacy\perks_button.cpp" "%RT%\legacy\hero_menu.cpp" "%MWP%\perks_skills.cpp" "%RT%\legacy\levelup_menu.cpp" ^
-   "%MWP%\chargen_tables.cpp" "%MWP%\topic_events.cpp" "%MWP%\skyrim_persuasion.cpp" ^
-   "%MWP%\filter.cpp" "%MWP%\session.cpp" "%RT%\legacy\activation.cpp" "%MWP%\game_actor.cpp" ^
-   "%RT%\legacy\conversation.cpp" "%MWP%\script_context.cpp" "%MWP%\dialogue_state.cpp" "%MWP%\script_runner.cpp" ^
-   "%MWP%\script_ops_world.cpp" "%MWP%\script_ops_events.cpp" "%MWP%\script_ops_sound.cpp" ^
-   "%MWP%\script_ops_move.cpp" "%MWP%\script_ops_ai.cpp" "%MWP%\script_ops_query.cpp" ^
-   "%MWP%\script_ops_stats.cpp" "%MWP%\script_ops_spell.cpp" "%MWP%\script_ops_control.cpp" ^
-   "%MWP%\script_ops_anim.cpp" "%MWP%\object_script.cpp" "%MWP%\npc_anim.cpp" "%MWP%\object_tick.cpp" ^
-   "%RT%\legacy\test_backend.cpp" "%RT%\legacy\script_tables.cpp" "%MWP%\persuasion.cpp" ^
-   "%MWP%\conversation_persuasion.cpp" "%MWP%\conversation_modal.cpp" "%MWP%\conversation_travel.cpp" ^
-   "%MWP%\travel.cpp" "%RT%\legacy\game_calls.cpp" "%RT%\legacy\game_calls_move.cpp" "%RT%\legacy\game_calls_ai.cpp" ^
-   "%RT%\legacy\game_calls_query.cpp" "%RT%\legacy\game_calls_spell.cpp" "%RT%\legacy\game_calls_message.cpp" ^
-   "%MWP%\game_calls_control.cpp" "%MWP%\game_calls_state.cpp" "%RT%\legacy\game_calls_crime.cpp" ^
-   "%MWP%\game_calls_combat.cpp" "%RT%\legacy\game_calls_teleport.cpp" "%RT%\legacy\game_calls_flight.cpp" ^
-   "%RT%\legacy\game_calls_jump.cpp" "%RT%\legacy\test_jump.cpp" "%MWP%\game_calls_still.cpp" ^
-   "%MWP%\game_calls_preload.cpp" "%MWP%\game_calls_sanctuary.cpp" "%MWP%\game_calls_anim.cpp" ^
-   "%MWP%\game_calls_owner.cpp" "%RT%\legacy\game_calls_skills.cpp" ^
-   "%MWP%\game_calls_werewolf.cpp" "%RT%\legacy\game_calls_brawl.cpp" "%MWP%\game_calls_weather.cpp" ^
-   "%MWP%\cosave.cpp" "%MWP%\main_thread.cpp" /Fo:obj\morrowind\
+   morrowind_part.cpp ..\morrowind\plugin\store.cpp ..\morrowind\plugin\scope.cpp ^
+   ..\morrowind\plugin\menu.cpp menu_widgets.cpp ..\morrowind\plugin\attribute_buffs.cpp ^
+   karma.cpp stat_tip.cpp stats_sheet.cpp ^
+   stat_rows.cpp journal_stats.cpp perks_button.cpp hero_menu.cpp ..\morrowind\plugin\perks_skills.cpp levelup_menu.cpp ^
+   ..\morrowind\plugin\chargen_tables.cpp ..\morrowind\plugin\topic_events.cpp ..\morrowind\plugin\skyrim_persuasion.cpp ^
+   ..\morrowind\plugin\filter.cpp ..\morrowind\plugin\session.cpp activation.cpp ..\morrowind\plugin\game_actor.cpp ^
+   conversation.cpp ..\morrowind\plugin\script_context.cpp ..\morrowind\plugin\dialogue_state.cpp ..\morrowind\plugin\script_runner.cpp ^
+   ..\morrowind\plugin\script_ops_world.cpp ..\morrowind\plugin\script_ops_events.cpp ..\morrowind\plugin\script_ops_sound.cpp ^
+   ..\morrowind\plugin\script_ops_move.cpp ..\morrowind\plugin\script_ops_ai.cpp ..\morrowind\plugin\script_ops_query.cpp ^
+   ..\morrowind\plugin\script_ops_stats.cpp ..\morrowind\plugin\script_ops_spell.cpp ..\morrowind\plugin\script_ops_control.cpp ^
+   ..\morrowind\plugin\script_ops_anim.cpp ..\morrowind\plugin\object_script.cpp ..\morrowind\plugin\npc_anim.cpp ..\morrowind\plugin\object_tick.cpp ^
+   test_backend.cpp script_tables.cpp ..\morrowind\plugin\persuasion.cpp ^
+   ..\morrowind\plugin\conversation_persuasion.cpp ..\morrowind\plugin\conversation_modal.cpp ..\morrowind\plugin\conversation_travel.cpp ^
+   ..\morrowind\plugin\travel.cpp game_calls.cpp game_calls_move.cpp game_calls_ai.cpp ^
+   game_calls_query.cpp game_calls_spell.cpp game_calls_message.cpp ^
+   ..\morrowind\plugin\game_calls_control.cpp ..\morrowind\plugin\game_calls_state.cpp game_calls_crime.cpp ^
+   ..\morrowind\plugin\game_calls_combat.cpp game_calls_teleport.cpp game_calls_flight.cpp ^
+   game_calls_jump.cpp test_jump.cpp ..\morrowind\plugin\game_calls_still.cpp ^
+   ..\morrowind\plugin\game_calls_preload.cpp ..\morrowind\plugin\game_calls_sanctuary.cpp ..\morrowind\plugin\game_calls_anim.cpp ^
+   ..\morrowind\plugin\game_calls_owner.cpp game_calls_skills.cpp ^
+   ..\morrowind\plugin\game_calls_werewolf.cpp game_calls_brawl.cpp ..\morrowind\plugin\game_calls_weather.cpp ^
+   ..\morrowind\plugin\cosave.cpp ..\morrowind\plugin\main_thread.cpp /Fo:obj\morrowind\
 if errorlevel 1 (
     echo [build] ERROR: the Morrowind part failed to compile
     exit /b 1
 )
 
-REM Its own step: one more file on the list above passes cmd's 8191-character line limit.
+REM Sources are named relative to the step's folder: cmd cuts a command at 8191 characters, and an absolute
+REM path in each name made the length depend on where the project lies (tests/test_runtime_build.py).
 echo [build] compiling radiation and the character sheet's legacy files...
 cl %MWFLAGS% %MWINCLUDES% /I"%MWP%" /I"%RT%\legacy" ^
-   "%RT%\legacy\radiation.cpp" "%RT%\legacy\radiation_math.cpp" "%RT%\legacy\radiation_meter.cpp" ^
-   "%RT%\legacy\radiation_water.cpp" "%RT%\legacy\radiation_burst.cpp" ^
-   "%RT%\legacy\leveling.cpp" "%RT%\legacy\custom_skills.cpp" "%RT%\legacy\chargen_menu.cpp" ^
-   "%RT%\legacy\game_calls_attributes.cpp" "%RT%\legacy\attribute_screen.cpp" "%RT%\legacy\settings.cpp" "%RT%\legacy\menu_style.cpp" "%RT%\legacy\redguard_rope.cpp" "%RT%\legacy\redguard_bounce.cpp" "%RT%\legacy\redguard_rope_anim.cpp" "%RT%\legacy\redguard_rope_prompt.cpp" ^
-   "%RT%\legacy\redguard_motion.cpp" "%RT%\legacy\redguard_motion_math.cpp" "%RT%\legacy\traps.cpp" ^
-   "%RT%\legacy\cell_refs.cpp" "%RT%\legacy\game_calls_detect.cpp" "%RT%\legacy\game_calls_wear.cpp" "%RT%\legacy\used_items.cpp" ^
+   radiation.cpp radiation_math.cpp radiation_meter.cpp ^
+   radiation_water.cpp radiation_burst.cpp ^
+   leveling.cpp custom_skills.cpp chargen_menu.cpp ^
+   game_calls_attributes.cpp attribute_screen.cpp settings.cpp menu_style.cpp redguard_rope.cpp redguard_bounce.cpp redguard_rope_anim.cpp redguard_rope_prompt.cpp ^
+   redguard_motion.cpp redguard_motion_math.cpp traps.cpp ^
+   cell_refs.cpp game_calls_detect.cpp game_calls_wear.cpp used_items.cpp ^
    /Fo:obj\morrowind\
 if errorlevel 1 (
     echo [build] ERROR: radiation or the character sheet's legacy files failed to compile
@@ -156,8 +157,8 @@ if errorlevel 1 (
 
 echo [build] compiling weapon condition, quest markers and limbs...
 cl %MWFLAGS% %MWINCLUDES% /I"%MWP%" /I"%RT%\legacy" ^
-   "%RT%\legacy\condition.cpp" "%RT%\legacy\condition_rules.cpp" "%RT%\legacy\condition_math.cpp" ^
-   "%RT%\legacy\gun_mods.cpp" "%RT%\legacy\repair.cpp" "%RT%\legacy\repair_menu.cpp" "%RT%\legacy\quest_markers.cpp" "%RT%\legacy\battle_music.cpp" "%RT%\legacy\limbs.cpp" "%RT%\legacy\limb_page.cpp" "%RT%\legacy\factions_page.cpp" "%RT%\legacy\sheet_page.cpp" "%RT%\legacy\sheet_view.cpp" "%RT%\legacy\radio.cpp" "%RT%\legacy\radio_talk.cpp" "%RT%\legacy\radio_wave.cpp" ^
+   condition.cpp condition_rules.cpp condition_math.cpp ^
+   gun_mods.cpp repair.cpp repair_menu.cpp quest_markers.cpp battle_music.cpp limbs.cpp limb_page.cpp factions_page.cpp sheet_page.cpp sheet_view.cpp radio.cpp radio_talk.cpp radio_wave.cpp ^
    /Fo:obj\morrowind\
 if errorlevel 1 (
     echo [build] ERROR: weapon condition, quest markers or limbs failed to compile
@@ -166,7 +167,7 @@ if errorlevel 1 (
 
 echo [build] compiling More Perks...
 cl %MWFLAGS% %MWINCLUDES% /I"%MWP%" /I"%RT%\legacy" ^
-   "%RT%\legacy\more_perks.cpp" "%RT%\legacy\perk_tiles.cpp" "%RT%\legacy\perk_trees.cpp" "%RT%\legacy\perk_powers.cpp" "%RT%\legacy\living_anatomy.cpp" "%RT%\legacy\game_calls_perks.cpp" "%RT%\legacy\perk_menu.cpp" "%RT%\legacy\perk_ring.cpp" "%RT%\legacy\vr_perk_hints.cpp" "%RT%\legacy\held_screen.cpp" "%RT%\legacy\own_level_tree.cpp" /Fo:obj\morrowind\
+   more_perks.cpp perk_tiles.cpp perk_trees.cpp perk_powers.cpp living_anatomy.cpp game_calls_perks.cpp perk_menu.cpp perk_ring.cpp vr_perk_hints.cpp held_screen.cpp own_level_tree.cpp /Fo:obj\morrowind\
 if errorlevel 1 (
     echo [build] ERROR: More Perks failed to compile
     exit /b 1
@@ -174,8 +175,8 @@ if errorlevel 1 (
 
 echo [build] compiling spellmaking...
 cl %MWFLAGS% %MWINCLUDES% /I"%MWP%" /I"%RT%\legacy" ^
-   "%RT%\legacy\spellmaking.cpp" "%RT%\legacy\spellmaking_forms.cpp" "%RT%\legacy\spellmaking_math.cpp" ^
-   "%RT%\legacy\spellmaking_menu.cpp" "%RT%\legacy\enchanting.cpp" /Fo:obj\morrowind\
+   spellmaking.cpp spellmaking_forms.cpp spellmaking_math.cpp ^
+   spellmaking_menu.cpp enchanting.cpp /Fo:obj\morrowind\
 if errorlevel 1 (
     echo [build] ERROR: spellmaking failed to compile
     exit /b 1

@@ -721,3 +721,19 @@ state a condition of this plugin tests gets a global `TES4Obj<Done|Shown>_<quest
 `GetGlobalValue(global)` with the same comparison, and every converted SetObjectiveCompleted /
 SetObjectiveDisplayed of that objective also writes the global. CompleteAllObjectives does not
 write them yet.
+
+## <a id="hardcore-only-effects"></a>Effects for Hardcore mode only
+
+**Code:** `hardcore_only` in `tes5_import/base/conditions_falloutnv.py`, read by `equipment._pack_effects`
+
+New Vegas gives one item two sets of effects and picks between them with `IsHardcore` (function 586). A Stimpak heals 30 at once
+when it is 0 and 5 a second for 6 seconds when it is 1. Skyrim has no such mode, and the condition used to be dropped, so both sets
+ran: one Stimpak healed 60. Hardcore mode is off for good here, so an effect is left out when one of its OR groups holds nothing but
+`IsHardcore` tests that are false at 0. The other half keeps its effect.
+
+Anywhere else the test is settled instead of dropped (`_settle_hardcore`): `GetRandomPercent < 0` where it fails with the mode off,
+`GetRandomPercent >= 0` where it holds. Dead Money has the only two, both Elijah's (01013A1E, 01013A23): with the condition dropped
+he told every player that the Cloud wears their health away, which it does in Hardcore mode only.
+
+Census of the condition (effect lists of ALCH and SPEL, 12-28): FalloutNV 191 (184 leave their effect out), Dead Money 34, Honest
+Hearts 11, Old World Blues 13, Lonesome Road 25, TaleOfTwoWastelands 421, YUPTTW 50, Fallout 3 none.

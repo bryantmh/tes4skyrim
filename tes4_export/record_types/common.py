@@ -9,6 +9,7 @@ string extraction, and other commonly-reused patterns.
 import struct
 
 from ..tes4_reader import Record, Subrecord, get_all_subrecords, get_formid_str, get_string, get_subrecord
+from .texture_swaps_falloutnv import emit_texture_swaps
 
 
 def escape_value(value: str) -> str:
@@ -93,6 +94,7 @@ def emit_model(lines: list, prefix: str, rec: Record, sig_modl: str = "MODL",
     if modl:
         path = get_string(modl)
         lines.append(f"{prefix}.MODL={escape_value(path)}")
+        emit_texture_swaps(lines, f'{prefix}.MODS', rec, sig_modl[:3] + 'S')
     modb = get_subrecord(rec, sig_modb)
     if modb and len(modb.data) >= 4:
         val = struct.unpack_from("<f", modb.data, 0)[0]

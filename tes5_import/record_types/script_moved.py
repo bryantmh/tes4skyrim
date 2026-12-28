@@ -58,6 +58,11 @@ def register_script_moved_statics(by_type: dict, export_dir: str) -> int:
     return len(_MOVED_BASES)
 
 
+def _is_moved(ref: dict, names: set) -> bool:
+    """Whether a script moves this placement: one of `names` is its EditorID, or its export marks it."""
+    return ref.get('EditorID', '').lower() in names or ref.get('ScriptMoved') == '1'
+
+
 def moved_bases(names: set, stats: dict, refs) -> set:
     """The keys of `stats` (FormID -> STAT record) whose every placement in `refs` a script moves."""
     placed, moved = Counter(), Counter()
@@ -65,25 +70,29 @@ def moved_bases(names: set, stats: dict, refs) -> set:
         base = ref.get('NAME', '').upper()
         if base in stats:
             placed[base] += 1
-            moved[base] += ref.get('EditorID', '').lower() in names or ref.get('ScriptMoved') == '1'
+            moved[base] += _is_moved(ref, names)
     for base, rec in stats.items():
         moved[base] += rec.get('EditorID', '').lower() in names
     return {base for base, count in placed.items() if moved[base] >= count}
 
 
-def moved_among_others(names: set, stats: dict, refs) -> dict:
-    """Base FormID -> the FormIDs of its placements a script names, for a base that also stands unmoved elsewhere.
+def moved_among_others(names: set, stats: dict, refs, mesh_roots: list) -> dict:
+    """Base FormID -> the FormIDs of its placements a script moves, for a base that also stands unmoved elsewhere.
+    The mesh must hold a body, unless the export marks the placement moved.
 
     See: docs/commentary/asset_convert_collision.md#moved-twin
     """
-    named, placed = {}, Counter()
+    named, placed, marked = {}, Counter(), set()
     for ref in refs:
         base = ref.get('NAME', '').upper()
         if base in stats:
             placed[base] += 1
-            if ref.get('EditorID', '').lower() in names:
+            if _is_moved(ref, names):
                 named.setdefault(base, []).append(ref.get('FormID', '').upper())
-    return {base: fids for base, fids in named.items() if len(fids) < placed[base]}
+            if ref.get('ScriptMoved') == '1':
+                marked.add(base)
+    return {base: fids for base, fids in named.items() if len(fids) < placed[base]
+            and (base in marked or has_body(stats[base].get('Model.MODL', ''), mesh_roots))}
 
 
 def self_moving_scripts(export_dir: str) -> set:
@@ -114,11 +123,12 @@ def twin_models(export_dir: str, mesh_roots: list) -> set:
     names = moved_names(export_dir)
     stats, activators = ({rec.get('FormID', '').upper(): rec for rec in export_records(
         os.path.join(export_dir, f'{sig}.txt'), ('FormID', 'SCRI', 'Model.MODL'))} for sig in ('STAT', 'ACTI'))
-    refs = list(export_records(os.path.join(export_dir, 'REFR.txt'), ('FormID', 'NAME', 'EditorID')))
-    models = {stats[base].get('Model.MODL', '') for base in moved_among_others(names, stats, refs)}
-    models |= {activators[base].get('Model.MODL', '')
-               for base in moved_activators(names, self_moving_scripts(export_dir), activators, refs)}
-    return {model for model in models if model and has_body(model, mesh_roots)}
+    refs = list(export_records(os.path.join(export_dir, 'REFR.txt'), ('FormID', 'NAME', 'EditorID', 'ScriptMoved')))
+    models = {activators[base].get('Model.MODL', '')
+              for base in moved_activators(names, self_moving_scripts(export_dir), activators, refs)}
+    models = {model for model in models if model and has_body(model, mesh_roots)}
+    return models | {stats[base].get('Model.MODL', '')
+                     for base in moved_among_others(names, stats, refs, mesh_roots)} - {''}
 
 
 def moved_models(export_dir: str) -> set:

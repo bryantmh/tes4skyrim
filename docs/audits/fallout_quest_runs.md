@@ -407,10 +407,11 @@ one-off `shot` misses it; a 0.5 s capture loop during the run caught it). CASES:
   and 1,180) never watches a fight; ours may. Dropping the bit there did not bring Amata back in cg04_leave_vault: she
   already watched from her earlier package, which allows it, and `evp` did not end that.
 - 12-28 (TTW, not fixed): 62 lines that TaleOfTwoWastelands moves to another quest stay under the old quest.
-- 12-26 (FNV items, cause proven, not fixed): `IsHardcore` (586) has no Skyrim function, so a condition on it is dropped
-  and an effect meant for hardcore mode alone also runs. A Stimpak heals 30 at once and 5 a second for 6 s: 60 in all,
-  not 30. The 191 conditions are all on item (179) and spell (12) effects; hardcore mode is never on here, so an effect
-  that asks for `IsHardcore == 1` should not be written.
+- 12-26 (FNV items, FIXED 12-28): a Stimpak healed 60, not 30, as its Hardcore-mode half ran too; effects only that
+  mode runs are left out ([hardcore](../commentary/tes5_import_conditions.md#hardcore-only-effects); proof
+  `fnv_stimpak`: Health 100 to 130).
+- 12-28 (FNV, FIXED): every vault suit read 101: alternate textures (`MO2S`..`MO4S`) were not exported
+  ([alternate textures](../commentary/tes4_export_falloutnv.md#alternate-textures); proof `fnv_vault_suits`).
 - 12-28 (FNV, not fixed): an Ambush's own trigger location (`PLD2`, 22 packages: Black Mountain's road blocks, Hoover
   Dam's snipers) is not read; only a Dialogue package's is. Black Mountain's one shout "I won't let you have my Raul!"
   is not heard (`StartRadioConversation` naming a topic); the station still goes off the air as authored.
@@ -418,8 +419,10 @@ one-off `shot` misses it; a 0.5 s capture loop during the run caught it). CASES:
   000BAC8F's begin fragment several times a second from Doc's house, each time `Say(None)`: its `AvoidThreat` topic
   property cannot be bound (4,368 Papyrus errors in one run).
 - 12-23 (FNV text, not investigated): a curly apostrophe shows as a box in message boxes, `&sUActnMenumode;` is not
-  replaced in the Pip-Boy tip, and `{actor notes}` in braces are spoken text. 86 NV INFOs that call ShowBarterMenu
-  are not converted.
+  replaced in the Pip-Boy tip, and `{actor notes}` in braces are spoken text.
+- 12-23 (FNV, FIXED 12-28): 90 INFOs that call `ShowBarterMenu` now open the shop, at the prices every game here shares:
+  the number some pass, a discount, is not used ([barter](../commentary/script_convert.md#show-barter-menu); case
+  `chet_sells` in `features/falloutnv_barter.tes4test`, 3 of 3).
 - 12-18 (raiders, not investigated): FFEU18 raiders (Aggression 1) read `GetFactionRelation` 1 (Enemy) toward the
   player and attack them, though Fallout3.esm's RaiderFaction has no relation to PlayerFaction.
 - 12-12 (dismemberment, not investigated): a corpse showed a long stretched brown strand from the head (likely

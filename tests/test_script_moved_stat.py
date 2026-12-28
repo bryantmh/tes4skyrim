@@ -62,13 +62,22 @@ def test_a_base_moved_in_places_gets_a_twin_for_those(tmp_path, monkeypatch):
     (tmp_path / 'SCPT.txt').write_text(_SCRIPT.replace('Shared_wall', 'WallRef'), encoding='utf-8')
     by_type = _by_type()
     by_type['REFR'][1]['EditorID'] = 'WallRef'
-    monkeypatch.setattr(moved_twins, 'has_body', lambda _model, _roots: True)
+    monkeypatch.setattr(script_moved, 'has_body', lambda _model, _roots: True)
     written = []
     writer = SimpleNamespace(derive_formid=lambda site, key: 0x01ABCDEF, add_record=lambda sig, rec: written.append((sig, rec)))
     assert moved_twins.register_moved_twins(by_type, str(tmp_path), writer, []) == 1
     assert moved_twins.moved_twin(by_type['REFR'][1]) == 0x01ABCDEF
     assert not moved_twins.moved_twin(by_type['REFR'][2]) and not moved_twins.moved_twin(by_type['REFR'][0])
     assert written[0][0] == 'MSTT' and b'door_dwrv_main00_moved.nif' in written[0][1]
+
+
+def test_a_marked_placement_of_a_shared_base_gets_a_twin(tmp_path):
+    """Redguard's rack gate shares its base with a sealed door: the export's mark alone gives it the twin."""
+    stats = {'0A': {'Model.MODL': 'ctdoorc1.nif'}}
+    refs = [{'FormID': '01', 'NAME': '0A', 'ScriptMoved': '1'}, {'FormID': '02', 'NAME': '0A'}]
+    assert script_moved.moved_among_others(set(), stats, refs, []) == {'0A': ['01']}
+    assert not script_moved.moved_among_others({'gate'}, stats, [{**refs[0], 'ScriptMoved': '', 'EditorID': 'Gate'},
+                                                                refs[1]], [])
 
 
 def test_an_activator_a_script_moves_names_the_twin_mesh(tmp_path, monkeypatch):

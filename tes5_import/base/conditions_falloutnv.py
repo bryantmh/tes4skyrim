@@ -8,6 +8,7 @@ index-keyed lookup.
 See: docs/commentary/tes5_import_conditions.md#fallout-ctda
 """
 
+import operator
 import struct
 
 from ..actors.radiation_falloutnv import exposure_global, radiation_global
@@ -128,13 +129,13 @@ RUN_ON_REFERENCE = 2
 
 
 def fallout_ctda(raw: bytes) -> bytes:
-    """`raw`, zero-padded to 28 bytes when the source is FO3/FNV.
+    """`raw`, zero-padded to 28 bytes when the source is FO3/FNV, an IsHardcore test settled.
 
     See: docs/commentary/tes5_import_conditions.md#fallout-short-ctda
     """
-    if len(raw) < FALLOUT_CTDA_SIZE and is_fallout_source():
-        return raw.ljust(FALLOUT_CTDA_SIZE, b'\0')
-    return raw
+    if not is_fallout_source():
+        return raw
+    return _settle_hardcore(raw.ljust(FALLOUT_CTDA_SIZE, b'\0'))
 
 
 #: GetIsVoiceType in Fallout's own numbering (Skyrim's is 426).
@@ -165,6 +166,52 @@ def fallout_function(func_idx: int) -> 'int | None':
     if func_idx in FNV_FUNC_ABSENT and func_idx != _GET_DISPOSITION:
         return None
     return FNV_FUNC_REMAP.get(func_idx, func_idx)
+
+
+#: GetRandomPercent, the same number in Skyrim.
+_GET_RANDOM_PERCENT = 77
+
+#: IsHardcore, and the type byte's OR bit, comparison and "comparand is a global" bit.
+_IS_HARDCORE, _OR, _USE_GLOBAL = 586, 0x01, 0x04
+_COMPARE = {0x00: operator.eq, 0x20: operator.ne, 0x40: operator.gt, 0x60: operator.ge, 0x80: operator.lt, 0xA0: operator.le}
+
+
+def _hardcore_fails(raw: bytes) -> bool:
+    """Whether `raw` is an IsHardcore test that is false with Hardcore mode off."""
+    if len(raw) < 10 or struct.unpack_from('<H', raw, 8)[0] != _IS_HARDCORE or raw[0] & _USE_GLOBAL:
+        return False
+    return not _COMPARE.get(raw[0] & 0xE0, operator.eq)(0.0, struct.unpack_from('<f', raw, 4)[0])
+
+
+def _settle_hardcore(raw: bytes) -> bytes:
+    """An IsHardcore test as a random percent that is always below 0 (it fails) or never is (it holds), else `raw`.
+
+    See: docs/commentary/tes5_import_conditions.md#hardcore-only-effects
+    """
+    if struct.unpack_from('<H', raw, 8)[0] != _IS_HARDCORE or raw[0] & _USE_GLOBAL:
+        return raw
+    compare = 0x80 if _hardcore_fails(raw) else 0x60
+    return struct.pack('<B3xfHH', compare | raw[0] & _OR, 0.0, _GET_RANDOM_PERCENT, 0).ljust(len(raw), b'\0')
+
+
+def hardcore_only(rec: dict, prefix: str) -> bool:
+    """Whether the conditions under `prefix` hold only in New Vegas's Hardcore mode, which Skyrim never turns on:
+    one OR group is nothing but failing IsHardcore tests.
+
+    See: docs/commentary/tes5_import_conditions.md#hardcore-only-effects
+    """
+    if not is_fallout_source():
+        return False
+    fails, i = True, 0
+    while (raw_hex := rec.get(f'{prefix}Condition[{i}].Raw')) is not None:
+        raw, i = bytes.fromhex(raw_hex), i + 1
+        fails = fails and _hardcore_fails(raw)
+        if raw and raw[0] & _OR:
+            continue
+        if fails:
+            return True
+        fails = True
+    return False
 
 
 def fallout_run_on(raw: bytes, remap) -> tuple:

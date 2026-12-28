@@ -17,9 +17,10 @@ from tools.live import case_ledger, case_reach
 
 ROOT = os.environ.get('CLAUDE_PROJECT_DIR', os.getcwd())
 STATE_DIR = os.path.join(ROOT, 'temp', 'session_state')
-#: A proof command, and the task folder its output names (it becomes the session's active task).
+#: A proof command, and the task folder its output names, never the help's `<task>` (it becomes the session's active task).
 PROOF_COMMAND = re.compile(r'tools[./\\]live[./\\]proof\b')
-PROOF_TASK = re.compile(r'temp[\\/]([^\\/\s]+)[\\/]proof')
+PROOF_TASK_ARG = re.compile(r'\s--task[ =]([\w.-]+)')
+PROOF_TASK = re.compile(r'temp[\\/]([^\\/\s<>]+)[\\/]proof')
 #: A case run's command: the case folder, and its --from / --to.
 CASES = re.compile(r'\b(?:questtest|mwtest|repeat_case)\b.*?--cases\s+("[^"]+"|\S+)')
 FROM, TO = re.compile(r'--from\s+(\S+)'), re.compile(r'--to\s+(\S+)')
@@ -83,7 +84,7 @@ def response_text(event: dict) -> str:
 
 def note_command(state: dict, command: str, output: str) -> None:
     """Records a case run, a proof start or an unfreeze that a shell command made."""
-    named = PROOF_TASK.search(output) if PROOF_COMMAND.search(command) else None
+    named = (PROOF_TASK.search(output) or PROOF_TASK_ARG.search(command)) if PROOF_COMMAND.search(command) else None
     if named:
         state['proof'] = named.group(1)
         state.setdefault('proofs', {}).setdefault(named.group(1), [])

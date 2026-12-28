@@ -589,19 +589,17 @@ greeting at every opening; 14 more people heard once each, the four pirates' gen
   each on its own interval, and one of the three shows every ~0.5 s. The rune's pickup holds Cyrus on the ring (where
   the claws sweep; traced: feet -566, claw -566, 69 from its pivot) for 0.9 s, so he dies (adjustHealth -1000 kill).
   `rune_two_lines` (0730) fails on it; it sits after the center path, which does not need it.
-- 🔴 NAVMESH (rg-78, 12-18): RGCATACOMB's circular room D and its north landing are separate NAVMs (`0x123d6b8` z
-  266-480 with hallway C; `0x14d2a92` z 477-480 with the north hallway and E), with no edge link: the north stair
-  flight (about (-3150, 3080) z 266 up to (-2850, 3240) z 480, bearing 48) carries no navmesh, and Redguard's own walk
-  map stops at its top too. A `walk` from C to E ends at the dead-end door CTDOORC1 (-4803, 3474), the nearest point
-  of C's mesh. Guards in D cannot follow a player up to E. Pictures: `temp/redguard_equipment/walk_wide.png`,
-  `dnorth.png`. Needs a generator look (stairs between two floors) with the user in cellview. D's SOUTH flight (floor z 266 up to the rack gate CTRAKDOR at
-  (-2746, 2031), the hall's mesh `0x1e313d4` starting past it at (-2800, 1800) z 395) is the same: no walk leaves D
-  (rg-84). Cases place Cyrus at the top of each flight (timed presses hit the bent flight's walls, rg-81).
-- 🔴 NAVMESH (rg-85, 12-18): Redguard's scripted doors (statics that swing open by script, `ScriptMoved=1` in the
-  export: the Great Hall's CTDOORAL/AR and the rest) are baked into the navmesh shut, so each splits it: past door A
-  is NAVM `0x14ab3a0`, the hall `0x1e313d4`. No NPC paths through an opened one. PROPOSED (not built; a navmesh
-  change for the user to review in cellview): generate without a script-moved door's collision and give its base
-  Skyrim's Obstacle flag, as `RemovesItself` props are ([hidden objects](../commentary/tes4_export_redguard.md#hidden-objects)).
+- NAVMESH (rg-78, rg-84, rg-85; FIXED 12-28 with pins, generator untouched): RGCATACOMB's round room D had no mesh on
+  its north and south stairs, and Redguard's script-swung doors are baked shut, so each cut the mesh in two. Pins now
+  carry both flights and every scripted door that had mesh on both sides. Pieces: RGCATACOMB 30 -> 21, RGDRINT 18 -> 16,
+  RGPALACE 12 -> 10. Case `features/redguard_catacomb_walks.tes4test` (`north_stairs`, `south_stairs`,
+  `great_hall_door`) 3 of 3; proof `redguard_navmesh`. The observatory and palace doors are checked on the mesh only.
+  A shut door does not cut the mesh, so an NPC may walk up to one. Still open: DR_DORC at (-3671, -5276) and DR_DORE
+  have mesh on one side only.
+- PLAYER BLOCKER (12-28, FIXED): the rack gate CTRAKDOR (-2746, 2031) swung open on screen but its collision stayed
+  shut: its base also stands unmoved elsewhere, so it stayed a STAT. The cases placed Cyrus past it, which hid this.
+  Such placements get a movable twin ([twin](../commentary/asset_convert_collision.md#moved-twin)): 15 bases, 221
+  placements, two of the observatory's doors among them.
 - 🔴 PLAYER BLOCKER (rg-29, measured on the kept game): a conversation the SPEAKER starts (its own code reaches
   `PlayerLineUp`, N'Gasta block 31) runs as silent soup code beside Skyrim's dialogue. Its lines are
   `Line(-1, "")` no-ops, its `menuProc` is `S_None`, and `menuSelection` stays -1. After Cyrus's conversation

@@ -49,8 +49,10 @@ from ..actors.custom_skill_items import FALLOUT_SKILL_AV_BASE, book_custom_skill
 from ..actors.disease_contact import contact_effect
 from ..actors.perks_falloutnv import food_doses, weapon_perk_keywords
 from ..base.conditions import convert_ctda_list
+from ..base.conditions_falloutnv import hardcore_only
 from ..base.conditions_falloutnv import FALLOUT_AV_TO_TES5
 from ..actors.vampirism_morrowind import vampire_disease_effects
+from .texture_swaps_falloutnv import pack_swaps
 from .world_falloutnv import is_fallout_source
 from .item_ui_keywords import item_keywords
 from .weapon_anim_falloutnv import anim_keywords
@@ -441,7 +443,7 @@ def _pack_effects(rec: dict, count_key: str = 'EffectCount', pad_to: int = 0,
     for i in range(get_int(rec, count_key)):
         if pad_to and len(effects) >= pad_to:
             break
-        if self_only and get_str(rec, f'Effect[{i}].Type') not in ('', 'Self'):
+        if (self_only and get_str(rec, f'Effect[{i}].Type') not in ('', 'Self')) or hardcore_only(rec, f'Effect[{i}].'):
             continue
         code = get_str(rec, f'Effect[{i}].EFID')
         mgef_fid = skyrim_form(code) or authored_effect(rec, i, writer, owner[0]) or (slot_mgef(rec, i, code, writer, spell_type, owner) if code else 0)
@@ -819,12 +821,16 @@ def _arma_models(rec: dict, beast_race, use_slider: bool) -> bytes:
 
     male_model = get_str(rec, 'Male.BipedModel.MODL')
     female_model = get_str(rec, 'Female.BipedModel.MODL') or male_model
-    models = (('MOD2', male_model, beast_race), ('MOD3', female_model, beast_race),
-              ('MOD4', male_model, None), ('MOD5', female_model, None))
-    return b''.join(
-        pack_string_subrecord(sig, first_person_path(_weighted(path, beast))
-                              if sig in ('MOD4', 'MOD5') else _weighted(path, beast))
-        for sig, path, beast in models if path)
+    female = 'Female.BipedModel' if get_str(rec, 'Female.BipedModel.MODL') else 'Male.BipedModel'
+    models = (('MOD2', male_model, beast_race, 'Male.BipedModel'), ('MOD3', female_model, beast_race, female),
+              ('MOD4', male_model, None, 'Male.BipedModel'), ('MOD5', female_model, None, female))
+    subs = b''
+    for sig, path, beast, key in models:
+        if path:
+            worn = _weighted(path, beast)
+            worn = first_person_path(worn) if sig in ('MOD4', 'MOD5') else worn
+            subs += pack_string_subrecord(sig, worn) + pack_swaps(rec, key, f'MO{sig[3]}S', worn)
+    return subs
 
 
 def _arma_races(beast_race, exclude_beast_races: bool) -> bytes:

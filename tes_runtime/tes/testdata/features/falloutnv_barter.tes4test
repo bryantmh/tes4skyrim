@@ -1,0 +1,14 @@
+# A New Vegas shopkeeper's "Show me what you have for sale" opens Skyrim's barter menu, as ShowBarterMenu does
+# (docs/commentary/script_convert.md#show-barter-menu). Chet runs the Goodsprings General Store.
+# Run: python -m tools.live.test_instance questtest --cases <this file> --fast
+
+case chet_sells
+run
+coc GSGeneralStore
+wait 200
+talk GSChetRef
+ask "Show me what you have for sale."
+wait 180
+shot chet_shop -- what Chet offers when asked for his wares
+close BarterMenu
+end

@@ -8554,3 +8554,12 @@ Each entry (parsed out of JailQuest, TutorialEnchanting and MQSkyHavenSparring i
 - ScriptPropertyObject: U16 unused, S16 alias id, U32 FormID of the **quest**, not of the alias's target
 - S16 version 5, S16 object format 2
 - S16 script count, then that many ordinary script entries
+
+## <a id="show-barter-menu"></a>ShowBarterMenu is Skyrim's one barter menu
+
+**Code:** `show_barter_menu` in `script_convert/commands_falloutnv.py`
+
+A New Vegas or Fallout 3 shopkeeper's line opens the shop from its result script (90 lines in FalloutNV.esm). Nothing converted the
+command, so the line was spoken and no shop opened. It is now `(akSpeakerRef as Actor).ShowBarterMenu()`, the call Oblivion's and
+Skyrim's own barter lines make. The optional number, a price change in percent (`ShowBarterMenu 30` in Novac), is ignored on purpose:
+prices follow one system in every converted game (user, 12-28).

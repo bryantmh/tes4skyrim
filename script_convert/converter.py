@@ -1169,6 +1169,7 @@ class ScriptConverter:
         emitter and a one-action scene per topic whose INFOs name that NPC as
         their speaker, registered under the SAME name derived here from the same
         authored tokens (tes5_import/dialogue/speak_as.py).
+        The speaker's own property is an ActorBase, which a base record binds.
         See: docs/commentary/tes5_import_dialogue.md#speaker-activator-construction
         """
         parsed = _speak_as_tokens(pparts, fname_low) if ref_name else None
@@ -1178,6 +1179,9 @@ class ScriptConverter:
         scene = safe_property_name(
             f'TES4Scene_{ref_name.lower()}_{voice.lower()}_{topic.lower()}')
         self.sc.property_refs[scene] = 'Scene'
+        if self.xref:
+            speaker = self.xref.formid_to_edid.get(self.xref.edid_to_formid.get(voice.lower(), ''), voice)
+            self.sc.property_refs[safe_property_name(speaker)] = 'ActorBase'
         return scene
 
     def _is_speak_as_identity(self, topic: str, voice: str) -> bool:

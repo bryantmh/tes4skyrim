@@ -32,9 +32,7 @@ def register_moved_twins(by_type: dict, export_dir: str, writer, mesh_roots: lis
     _MOVED_ACTIVATORS.clear()
     names, refs = moved_names(export_dir), by_type.get('REFR', [])
     stats = {rec.get('FormID', '').upper(): rec for rec in by_type.get('STAT', [])}
-    for base, placements in moved_among_others(names, stats, refs).items():
-        if not has_body(get_str(stats[base], 'Model.MODL'), mesh_roots):
-            continue
+    for base, placements in moved_among_others(names, stats, refs, mesh_roots).items():
         twin = writer.derive_formid('MSTT_MOVED', base)
         writer.add_record('MSTT', _twin_record(stats[base], twin))
         _TWIN_OF.update(dict.fromkeys(placements, twin))

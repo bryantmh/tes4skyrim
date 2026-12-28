@@ -3147,6 +3147,7 @@ class TestSayTimerConversion:
             'Quest', 'TestPoll')
         assert ('TES4Polyfill.SpeakAs(Announcer, '
                 'TES4Scene_arenamatchplayerref_arenamouth_announcer, True)') in poll
+        assert dict(converter.sc.property_refs)['ArenaMouth'] == 'ActorBase'
         callback = converter.convert_standalone(
             'TestAct', 'scn TestAct\nbegin OnActivate\n' + say + 'end\n',
             'ObjectReference', 'TestAct')

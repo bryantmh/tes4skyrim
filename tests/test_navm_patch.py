@@ -11,7 +11,7 @@ from tes5_import.navmesh.navi import PATHING_DOOR_CRC
 from tes5_import.base.navmesh_islands import pack_outline
 from tools.navmesh.navm_patch import (
     carry_doors, carry_water_flags, drop_links_to, enclosing_groups,
-    grid_of, nvmi_relinked, records_of, remap, seam_plane, splice, xndp_edits,
+    grid_of, nvmi_relinked, records_of, remap, same_neighbours, seam_plane, splice, xndp_edits,
     TRI_FLAG_WATER,
 )
 
@@ -260,3 +260,12 @@ def test_a_patched_island_gets_its_new_outline_and_can_become_the_main_mesh():
     assert island == plain[:4] + struct.pack('<I', 0x20) + plain[8:-5] + bytes([1]) + pack_outline(_SQUARE) + b'tail'
     assert nvmi_relinked(island, {5: meta}, {5}) == island
     assert nvmi_relinked(island, {5: meta}, set()) == plain
+
+
+def test_a_link_to_a_merged_record_follows_it():
+    """A piece linked to a record that became part of another now links to that other one, and to no third."""
+    from types import SimpleNamespace as Rec
+    piece = Rec(fid=1, nv=Rec(links=[(0, 2, 0)], doors=[]))
+    assert same_neighbours([piece], [], [3], {2: 3})
+    assert not same_neighbours([piece], [], [4], {2: 3})
+    assert not same_neighbours([piece], [], [3], {})

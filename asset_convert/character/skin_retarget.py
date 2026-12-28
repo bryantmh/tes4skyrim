@@ -1153,13 +1153,14 @@ def _bind(block, prn_bone_name, skel_root, targets, frames=None) -> None:
         elif sk_name is not None:
             _bake_shape_into_bone_frame(block, W_sk)
     manual_update_bind_position(block, block.skin_instance, skel_root)
-    if prn_bone_name and frames is not None:
-        _fit_bone_spheres(block)
+    _fit_bone_spheres(block)
 
 
 def _fit_bone_spheres(block) -> None:
     """Refit each bone's bounding sphere around its weighted verts in bone space: the engine culls a skinned
-    shape by these."""
+    shape by these, and the source may leave them empty.
+    See: docs/commentary/asset_convert_armor.md#empty-bone-bounds
+    """
     skin_data = block.skin_instance.data
     verts = np.array([[v.x, v.y, v.z, 1.0] for v in block.data.vertices], dtype=np.float64)
     for entry in skin_data.bone_list:
@@ -1184,15 +1185,11 @@ def _rebind(skinned_geoms, skel_root, targets, prn_out, authored) -> int:
 
     `targets` is (Skyrim skeleton, source bone map); `authored` is
     (authored body part, allowed body parts, `_bind`'s Prn frames or None).
-    Without frames (Morrowind) every shape's bone spheres are refit: its parts
-    were moved and reweighted, and the engine culls by those spheres.
     """
     for block, is_prn, prn_bone_name in skinned_geoms:
         if is_prn and prn_out is not None:
             prn_out.add(id(block))
         _bind(block, prn_bone_name if is_prn else None, skel_root, targets, authored[2])
-        if authored[2] is None:
-            _fit_bone_spheres(block)
         regen_skin_partition(block, block.skin_instance, get_block_name(block), bone_name=prn_bone_name,
                              authored_body_part=authored[0], authored_allowed=authored[1])
     return len(skinned_geoms)

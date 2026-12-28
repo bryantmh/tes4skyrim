@@ -809,7 +809,8 @@ Nehrim). Build: `build --mod Nehrim.esm --mod TESGameSelect`.
 - mq28_harbor: Kim hangs at -46540 -93282 2087, the top of the plank ramp in `OstianTorW` (mesh triangles of 48 to 55 degrees, the ramp itself). Same place and same triangles with and without the persistent-ref cuts (1 fail old; 1 fail, 1 pass after 5 minutes new).
 - mq21_south (1 of 2): after a random fight Callisto took the track by the cave door 0021EA63 and stood at -38 -77431; the planner names a 54-wide pinch at -241 -77414. Mesh there unchanged by the cuts.
 - Oblivion, not run since 12-22, now fail on the plugin of 12-25 11:29 and on the current one alike: mq16_to_temple_district (MQ16 stays at 27), se06_battle (SE06Battle never 90), se08_passwall (SE08 never 20). Cause not looked for.
-- (12-22, Knights.esp) `ND01PelinalGhost` (06000F88) fails to bind on NDPilgrim ("is not the right type"), cause not looked at. The six
+- (12-22, Knights.esp) `ND01PelinalGhost` (06000F88) did not bind on NDPilgrim ("is not the right type"): the voice of a speak-as `Say` is
+  an actor base, its property was typed with the ghost's own script. FIXED 12-28 (`_say_speak_as` types it `ActorBase`). The six
   Anvil altars that did not bind either are fixed ([persistent overrides](../commentary/tes5_import_override.md#override-reference-flags)).
 - (12-22, Better Cities, all fixed) Jarl's report: Cheydinhal's wooden wall roofs flew off ([motion 0](../commentary/asset_convert_collision.md#mosysfixed-statics-simulated-as-clutter), 12-27), the missing window
   glass ([rest visibility](../commentary/asset_convert_nif.md#rest-visibility)) and floors ([two-sided](../commentary/asset_convert_collision.md#better-cities-floors)) are fixed.

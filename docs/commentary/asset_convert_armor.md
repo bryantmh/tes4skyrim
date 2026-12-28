@@ -307,6 +307,27 @@ z 105.4..127.9. Read as face space, that threw every pair of glasses about 117
 units down. `read_head` subtracts the place the shape's own bind puts the head
 bone, which is ~0 for the vanilla heads.
 
+### <a id="empty-bone-bounds"></a>A worn shape's bone bounds are always refitted (2026-12-28)
+
+**Code:** `_fit_bone_spheres`, `_bind` in `skin_retarget.py`
+
+Skyrim culls a skinned shape by the bounding spheres of its bones. Nehrim's goggles and spectacles hang on one bone
+whose sphere is empty in the source file (center 0, radius 0), so the whole shape had no size and never drew: the item
+read as worn (`GetEquipped` 1) and nothing was on the face. Of the test variants made of one pair of goggles, only the
+one with fitted spheres drew. A monocle on two bones drew all along, because two empty spheres at different places
+still span something. Every worn mesh now gets its spheres fitted around the vertices each bone moves; before, only
+Morrowind pieces did. Census of worn meshes with a shape on a single empty sphere: Nehrim 58, Oblivion 0, New Vegas 0.
+
+### <a id="eyewear-seat"></a>Eyewear is seated by the nose (2026-12-28)
+
+**Code:** `_face_race` in `equipment_rig.py`, `face_pack` in `head_fit.py`
+
+A piece in Oblivion's ring slot that hangs on the head is eyewear (Nehrim's goggles, spectacles and monocles). The head
+fit aligns the two heads by the skull, which left the lenses about two units above Skyrim's eyes. These pieces use a
+head pair whose noses are met first, the rule Fallout's glasses already follow
+([below](#source-head-nose-shift)). A plugin that brings its own source head keeps its own fit. Helmets keep the skull
+fit: they sit on the skull, not on the nose.
+
 ### The source head is shifted to meet the target's nose first
 <a id="source-head-nose-shift"></a>
 

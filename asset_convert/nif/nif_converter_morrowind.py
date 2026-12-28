@@ -470,6 +470,16 @@ def keyframe_moved(data, stats=None) -> bool:
     return moved
 
 
+def moved_twin(blob: bytes) -> bytes:
+    """The converted mesh `blob` with every body keyframed."""
+    data = NifFormat.Data()
+    data.read(io.BytesIO(blob))
+    keyframe_every_body(data)
+    out = io.BytesIO()
+    data.write(out)
+    return out.getvalue()
+
+
 def write_moved_twin(blob: bytes, dst_path: str) -> bool:
     """Write the converted mesh `blob` with a keyframed body beside `dst_path`, for the placements a script moves.
 
@@ -477,11 +487,8 @@ def write_moved_twin(blob: bytes, dst_path: str) -> bool:
     """
     if not mesh_takes_moved_twin():
         return False
-    data = NifFormat.Data()
-    data.read(io.BytesIO(blob))
-    keyframe_every_body(data)
     with open(twin_path(dst_path), 'wb') as f:
-        data.write(f)
+        f.write(moved_twin(blob))
     return True
 
 

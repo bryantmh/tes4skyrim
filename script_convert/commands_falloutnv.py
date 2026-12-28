@@ -427,6 +427,14 @@ def has_perk(ctx, call):
     return ctx.note(f'NE: HasPerk {call.source(0) if len(call) else ""} - on no perk tree (read as 0)')
 
 
+def show_barter_menu(ctx, call):
+    """`ShowBarterMenu [<discount>]`: Skyrim's menu at the shared prices, no discount.
+
+    See: docs/commentary/script_convert.md#show-barter-menu
+    """
+    return f'{ctx._resolve_self_ref(call.ref, call.extends, actor_func=True)}.ShowBarterMenu()'
+
+
 #: TES4 command name -> handler, merged into `commands.REGISTRY`.
 FALLOUT_HANDLERS = {'getfactionrelation': faction_relation,
                     'addnote': add_note,
@@ -436,6 +444,7 @@ FALLOUT_HANDLERS = {'getfactionrelation': faction_relation,
                     'rewardkarma': reward_karma,
                     'setinchargen': set_in_chargen,
                     'settagskills': tag_skills,
+                    'showbartermenu': show_barter_menu,
                     'showracemenu': race_menu,
                     'showtraitmenu': trait_menu,
                     'showrecipemenu': show_recipe_menu,

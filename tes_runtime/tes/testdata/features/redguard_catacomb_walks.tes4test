@@ -1,0 +1,37 @@
+# Cyrus is walked by the engine's own NPC pathing (`walk`), so each case fails where the navmesh has a gap.
+# See: docs/audits/redguard_quest_runs.md, "NAVMESH" under Open.
+case north_stairs
+run
+coc RGCATACOMB
+wait 120
+defend
+place -3260 3120 278
+wait 30
+walk -2850 3240 490
+expect player.GetPos z > 440
+shot north_stairs -- where the walk up the round room's north stairs ends
+end
+
+case south_stairs
+run
+set RGFlagCatacombsFoundStuff to 1
+until 600 0066EDC7.GetAngle z > 350
+place -3240 2230 278
+wait 30
+walk -2800 1800 410
+expect player.GetPos y < 1950
+shot south_stairs -- where the walk up the south stairs and through the rack gate ends
+end
+
+case great_hall_door
+run
+set RGFlagctpad01 to 1
+set RGFlagctpad03 to 1
+until 600 00DBDAC7.GetAngle z < 40
+until 600 0072B793.GetAngle z > 350
+place -7372 -1900 -484
+wait 30
+walk -7440 -2420 -490
+expect player.GetPos y < -2200
+shot hall_door -- where the walk through the opened Great Hall door ends
+end

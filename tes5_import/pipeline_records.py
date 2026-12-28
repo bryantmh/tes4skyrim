@@ -56,6 +56,7 @@ from .actors.attribute_tables import (write_attribute_tables, write_chargen_tabl
 from .record_types.bodypart_falloutnv import write_falloutnv_sidecars
 from .record_types.destruction import with_destruction
 from .record_types.equipment_falloutnv import register_biped_addons
+from .record_types.texture_swaps_falloutnv import load_swap_meshes, with_texture_swaps
 from .record_types.navm_falloutnv import join_authored_navmeshes
 from .record_types.world_falloutnv import is_fallout_source
 from .record_types.sound import convert_SOUN, note_attack_loops
@@ -202,6 +203,7 @@ def _phase1_simple_records(st, export_dir: str, phase_done, skip_types) -> None:
                   for rec in st.by_type[sig]]
     _record_climates(st)
     register_biped_addons(st.by_type, getattr(st.ctx, 'master_export', None))
+    load_swap_meshes(st.output_root or os.path.dirname(st.plugin_out_dir))
     record_default_water(st.by_type, getattr(st.ctx, 'master_export', None), st.writer,
                          find_skyrim_data())
 
@@ -222,7 +224,7 @@ def _phase1_simple_records(st, export_dir: str, phase_done, skip_types) -> None:
                     record_bytes = converter(rec)
             if not record_bytes:
                 continue
-            record_bytes = with_destruction(rec, record_bytes)
+            record_bytes = with_destruction(rec, with_texture_swaps(rec, record_bytes))
             st.writer.add_record(record_bytes[:4].decode('ascii', 'replace'),
                               record_bytes)
             st.converted += 1

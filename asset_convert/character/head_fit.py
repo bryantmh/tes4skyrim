@@ -1203,6 +1203,15 @@ def register_source_pack(female: bool, key: str, src_v, src_t, race=None,
     return key
 
 
+def face_pack(female: bool):
+    """The `race` key fitting a piece worn on the face: the shipped source head, its nose first met with Skyrim's.
+
+    See: docs/commentary/asset_convert_armor.md#eyewear-seat
+    """
+    fit = _get(female)
+    return register_source_pack(female, 'face', fit.human.v, fit.human.t) if fit else None
+
+
 def field_deltas(P, female: bool, race=None, field=None):
     """Per-vertex field deltas for head-LOCAL points P, or None.
 

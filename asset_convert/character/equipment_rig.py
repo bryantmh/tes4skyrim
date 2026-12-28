@@ -18,6 +18,7 @@ import os
 import numpy as np
 
 from asset_convert import paths
+from asset_convert.character import head_fit
 from asset_convert.character.body_wrap import wrap_available, wrap_has_head
 from asset_convert.character.bow_rig import add_bow_rig
 from asset_convert.character.fist_weapon_falloutnv import fist_seat
@@ -35,7 +36,7 @@ from asset_convert.character.skin_replacement import (apply_armor_offset,
                                                       collect_skin_info,
                                                       strip_body_skin_geometry)
 from asset_convert.character.wearable_plan import (HELD_PRN, mesh_is_ammo, mesh_is_childs, mesh_is_female, mesh_is_fist_weapon,
-                                                   mesh_weapon_prn)
+                                                   mesh_source_head, mesh_weapon_prn)
 from asset_convert.character.skin_retarget import (dominant_body_part, local_for_world, m44_to_np,
                                                    regen_skin_partition,
                                                    retarget_skin_to_skyrim)
@@ -688,6 +689,18 @@ def _apply_head_and_offsets(data, src_path, piece_type, prn_block_ids,
         apply_armor_offset(data, cfg_prn, only_block_ids=legacy)
 
 
+def _face_race(src_path, authored_bp):
+    """The head-fit key of a ring-slot piece: whatever of it hangs on the head is eyewear, seated by the nose.
+
+    A plugin whose races author their own head is fitted from that head, nose first, already.
+    See: docs/commentary/asset_convert_armor.md#eyewear-seat
+    """
+    female = mesh_is_female(src_path)
+    if authored_bp != SBP_36_RING or mesh_source_head(female):
+        return None
+    return head_fit.face_pack(female)
+
+
 def retarget_worn_armor(data, stats, src_path, weight, race, hair, has_skin,
                         authored_bp, authored_allowed, single_slot,
                         slot_for_offset, morrowind=False):
@@ -705,6 +718,7 @@ def retarget_worn_armor(data, stats, src_path, weight, race, hair, has_skin,
                                    authored_allowed)
     piece_type = _BP_TO_PIECE.get(slot_for_offset, 'default')
 
+    race = race or _face_race(src_path, authored_bp)
     prn_block_ids = set()
     retarget_skin_to_skyrim(data, src_path=src_path, prn_out=prn_block_ids,
                             weight=weight, authored_body_part=authored_bp,

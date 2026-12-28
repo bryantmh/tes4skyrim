@@ -18,6 +18,7 @@ from .common import (
     emit_string,
     escape_value,
 )
+from .texture_swaps_falloutnv import emit_texture_swaps
 
 
 #: FO3/FNV BMDT: u32 biped flags, u8 general flags, 3 unused (xEdit wbBMDT); TES4's is u16, u8, 1 unused.
@@ -70,6 +71,7 @@ def export_ARMO(rec: Record) -> list:
     modl2 = get_subrecord(rec, "MOD2")
     if modl2:
         lines.append(f"Male.WorldModel.MODL={escape_value(get_string(modl2))}")
+        emit_texture_swaps(lines, 'Male.WorldModel.MODS', rec, 'MO2S')
         mo2b = get_subrecord(rec, "MO2B")
         if mo2b and len(mo2b.data) >= 4:
             lines.append(f"Male.WorldModel.MODB={struct.unpack_from('<f', mo2b.data, 0)[0]}")
@@ -78,6 +80,7 @@ def export_ARMO(rec: Record) -> list:
     modl3 = get_subrecord(rec, "MOD3")
     if modl3:
         lines.append(f"Female.BipedModel.MODL={escape_value(get_string(modl3))}")
+        emit_texture_swaps(lines, 'Female.BipedModel.MODS', rec, 'MO3S')
         mo3b = get_subrecord(rec, "MO3B")
         if mo3b and len(mo3b.data) >= 4:
             lines.append(f"Female.BipedModel.MODB={struct.unpack_from('<f', mo3b.data, 0)[0]}")
@@ -85,6 +88,7 @@ def export_ARMO(rec: Record) -> list:
     modl4 = get_subrecord(rec, "MOD4")
     if modl4:
         lines.append(f"Female.WorldModel.MODL={escape_value(get_string(modl4))}")
+        emit_texture_swaps(lines, 'Female.WorldModel.MODS', rec, 'MO4S')
     emit_icon(lines, "Female.Icon", rec, "ICO2")
     data = get_subrecord(rec, "DATA")
     if data and len(data.data) >= 14:
@@ -108,13 +112,16 @@ def export_CLOT(rec: Record) -> list:
     modl2 = get_subrecord(rec, "MOD2")
     if modl2:
         lines.append(f"Male.WorldModel.MODL={escape_value(get_string(modl2))}")
+        emit_texture_swaps(lines, 'Male.WorldModel.MODS', rec, 'MO2S')
     emit_icon(lines, "Male.Icon", rec, "ICON")
     modl3 = get_subrecord(rec, "MOD3")
     if modl3:
         lines.append(f"Female.BipedModel.MODL={escape_value(get_string(modl3))}")
+        emit_texture_swaps(lines, 'Female.BipedModel.MODS', rec, 'MO3S')
     modl4 = get_subrecord(rec, "MOD4")
     if modl4:
         lines.append(f"Female.WorldModel.MODL={escape_value(get_string(modl4))}")
+        emit_texture_swaps(lines, 'Female.WorldModel.MODS', rec, 'MO4S')
     emit_icon(lines, "Female.Icon", rec, "ICO2")
     data = get_subrecord(rec, "DATA")
     if data and len(data.data) >= 8:
