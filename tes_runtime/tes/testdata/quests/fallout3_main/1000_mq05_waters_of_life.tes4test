@@ -178,13 +178,17 @@ end
 # scene runs (ColonelAutumnScript) and Dad dies in the purifier. Then Doctor Li (DoctorLiScript: LiGreet once Dad is
 # dead) force-greets: "James... he's gone..." (0001CC78) -> "Lead the way. Let's not waste any time." (80). Her
 # force greet needs her to see the player, who watches from the control room behind glass, so the player goes down
-# to her (DoctorLiRef 00019FC5) once Dad is dead.
+# to her (DoctorLiRef 00019FC5) once Dad is dead, to a set spot on her catwalk: `approach` puts the player before her,
+# and when she faced the edge the player fell 240 to the floor and she never spoke (12-28).
 case mq05_autumn
 bye if open
 until 600 GetStage MQ05 >= 75
 player.moveto MQ05ControlRoomMarker
 until 3600 MQDadRef.GetDead == 1
-approach 00019FC5
+run
+player.setpos x 2571
+player.setpos y 406
+player.setpos z 8215
 hear 1800 DoctorLiRef James
 ask Lead the way. Let's not waste any time.
 until 600 GetStage MQ05 >= 80
@@ -282,6 +286,9 @@ activate 0001B625
 wait 300
 # Her arrival needs the player within 800 of MQ05LiEndMarker too, so the player waits at the exit for it.
 until 3600 MQ05.LiEnd >= 2
+# She talks the gate open over the intercom (GateOpen 1), and the player waits for that. The trigger's stage 200 starts
+# MQ06, whose walk into the Citadel ranks above the intercom in her own package list: entered early, she left it (12-28).
+until 3600 MQ05.GateOpen == 1
 # The trigger is a thin box (56 half-depth across y = -52182) in front of the closed gate: a walk to its centre
 # stopped 93 short (fo3 m6_9) and one past it ran into the gate (m6_10), so the player is placed in it.
 approach 0005AE3F

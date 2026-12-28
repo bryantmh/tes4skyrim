@@ -55,11 +55,12 @@ end
 # guns; a mutant still standing after that is finished by the player (kill stands in for the fight). Sarah waits at
 # her marker (MQ01SarahSceneAGreetPlayer: a Dialogue package at 0001D434, the player within 350) until the player
 # walks over after the squad's banter (58: Vargas's "Scared, stupid kid..."), then greets: "Look, I don't know who you are but you don't belong here." (GREETING 000228A0, sets 60).
-# `coc ChevyChaseOrigin` lands the player in different spots (55742 -17290, 54635 -18565), and a walk to the box's
-# centre stalled on debris with no navmesh, so the player is placed on the box (its cell is loaded by then).
+# The player arrives at MQ01AmbushMarker01 (0001D434), then is placed on the box (a walk to its centre stalled on
+# debris with no navmesh). A first `coc ChevyChaseOrigin` lands in different spots, sometimes inside the checkpoint's
+# box (57341 -20535), whose script sets MQ01 60 "in case player ran past Sarah": her greeting never came (12-28).
 case mq01_city_ambush
 bye if open
-console coc ChevyChaseOrigin
+player.moveto MQ01AmbushMarker01
 wait 120
 player.moveto 0001D4DE
 until 600 GetStage MQ01LD >= 45

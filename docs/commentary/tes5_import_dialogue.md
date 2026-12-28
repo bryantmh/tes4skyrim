@@ -2654,6 +2654,18 @@ package VMAD names): a quest running in a save made before its scene existed
 never fills the new aliases, and the 2026-09-30 play-test on an older save
 skipped Jonas's intercom line for that reason.
 
+### <a id="a-lost-scene-start"></a>A scene start can be lost
+
+**Code:** `script_convert/static_scripts/TES4_ConversationStart.psc`
+
+`Scene.Start()` asked for while the same actors' last scene is still ending does nothing, and nothing repeats it.
+Fallout 3 MQ05 (12-28, 2 runs in 5): `MQ05AutumnInterrogateDad` ends with Janice shot, `evp` puts Autumn on
+`MQ05AutumnInterrogateDad2`, and its OnBegin starts the second scene. In the stalled game Autumn ran that package, the
+scene did not play (`ConvVar` 3), and Dad's death never came; `evp` changed nothing, while `resetai` ran the OnBegin
+again and the scene played. So the fragment asks again each second while the scene does not play and the speaker still
+holds the package. A scene that played moves its speaker onto the scene's own package, and one whose talk is over has
+its package's counter or stage guard false, so neither is started twice.
+
 ### <a id="conversation-place"></a>A conversation with a place waits there for its listener 
 
 A FO3/FNV conversation package that names a placed reference as its location

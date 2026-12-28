@@ -5,7 +5,9 @@ that plays the conversation lines (tes5_import/dialogue/conversation_scenes_fall
 A scene already playing is left alone, so re-entering the package never
 restarts the conversation mid-line. A cast alias left empty, as on a save made
 before the scene existed (a running quest never fills a new alias), is filled
-with its reference first.}
+with its reference first. A Start asked for while the actors' last scene is
+ending is lost, so it is asked for again while the speaker holds this package.
+See: docs/commentary/tes5_import_dialogue.md#a-lost-scene-start}
 
 Scene Property ConversationScene Auto
 Int Property SpeakerAlias = -1 Auto
@@ -19,6 +21,11 @@ Function Fragment_0(Actor akActor)
     TES4Cast(owner, SpeakerAlias, SpeakerRef)
     TES4Cast(owner, TargetAlias, TargetRef)
     ConversationScene.Start()
+    Utility.Wait(1.0)
+    While !ConversationScene.IsPlaying() && akActor.GetCurrentPackage() == Self
+      ConversationScene.Start()
+      Utility.Wait(1.0)
+    EndWhile
   EndIf
 EndFunction
 
