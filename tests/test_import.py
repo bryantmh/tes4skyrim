@@ -6664,6 +6664,18 @@ class TestMgefConversion:
         assert struct.unpack_from('<II', data, 276) == (4, 2) and struct.unpack_from('<I', data, 244) == (0,)
         assert len(data) == 400
 
+    def test_efsh_without_a_particle_texture_draws_no_particles(self):
+        """The borrowed textures bring no particles to a shader that names no particle texture.
+
+        See: docs/commentary/tes5_import_magic.md#effect-shader-no-particles
+        """
+        from tes5_import.record_types.world import convert_EFSH
+
+        for texture, flags, wanted in (('', 0, 8), ('', 16, 24), ('', 8, 8), ('Effects\\Fire.dds', 0, 0)):
+            rec = {'EditorID': 'effectFireShield', 'FormID': '00001234', 'ICO2': texture, 'DATA.Flags': str(flags)}
+            data = _find_subrecord(convert_EFSH(rec), b'DATA')
+            assert (data[0], struct.unpack_from('<I', data, 384)[0]) == (wanted, wanted), (texture, flags)
+
 
 class _RecordingWriter:
     """Writer double: derived FormIDs stable per (site, key), records kept in order."""

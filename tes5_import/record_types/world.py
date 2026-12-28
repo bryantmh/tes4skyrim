@@ -1564,9 +1564,22 @@ def _shader_data(rec: dict, flags: int) -> bytes:
     return bytes(data)
 
 
+#: EFSH flag bit 3 in both games: "No Particle Shader".
+_NO_PARTICLES = 0x08
+
+
+def _shader_flags(rec: dict) -> int:
+    """An EFSH's flags; one that names no particle texture draws no particles, whatever its flag says.
+
+    See: docs/commentary/tes5_import_magic.md#effect-shader-no-particles
+    """
+    flags = get_int(rec, 'DATA.Flags')
+    return flags if get_str(rec, 'ICO2') else flags | _NO_PARTICLES
+
+
 def convert_EFSH(rec: dict) -> bytes:
     """EFSH: an effect shader. Vanilla's DATA is 400 bytes and TES4's 224 are its prefix, so fields keep their offsets."""
-    edid, flags = get_str(rec, 'EditorID'), get_int(rec, 'DATA.Flags')
+    edid, flags = get_str(rec, 'EditorID'), _shader_flags(rec)
     subs = pack_string_subrecord('EDID', edid) if edid else b''
     subs += _shader_textures(rec, edid, flags) + pack_subrecord('DATA', _shader_data(rec, flags))
     return pack_record('EFSH', get_formid(rec, 'FormID'), get_int(rec, 'RecordFlags'), subs)
