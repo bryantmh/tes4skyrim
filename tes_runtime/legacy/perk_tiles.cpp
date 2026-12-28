@@ -17,6 +17,8 @@
 #include "log.h"
 #include "main_thread.h"
 #include "main_tick.h"
+#include "own_level_tree.h"
+#include "perk_calls.h"
 #include "perk_trees.h"
 #include "sever.h"
 
@@ -32,7 +34,7 @@ constexpr const char* kModels[] = {"Interface/INTPerkSkydome.nif", "Interface/IN
                                    "Interface/INTPerkLine01.nif"};
 constexpr const char* kOurStar = "Interface/LegacyPerks/star.nif";
 constexpr const char* kOurLine = "Interface/LegacyPerks/line.nif";
-constexpr int kStar = 1, kLine = 2;
+constexpr int kSky = 0, kStar = 1, kLine = 2;
 
 // StatsMenu: whether a tree is entered, the tree turned to, the node chosen in it, and every node (a BSTArray).
 // Read by the menu's own node search, at the same places on 1.5.97, 1.6.1170 and 1.7.104 (0x8c7920, 0x967ef0,
@@ -48,6 +50,7 @@ constexpr std::size_t kNodeKind = 0x40, kNodeNumber = 0x48, kNodeStar = 0x50, kN
 constexpr std::uint32_t kMostNodes = 512;
 
 constexpr std::size_t kObjectName = 0x10, kParent = 0x30, kLocalX = 0x6c, kLocalY = 0x70, kLocalHeight = 0x74, kLocalScale = 0x78;
+constexpr std::size_t kLocalPlace = kLocalX, kWorldTurn = 0x7c, kWorldScale = 0xac;
 constexpr std::size_t kMaterialUvOffset = 0x0c;
 constexpr std::size_t kVtSetAlpha = 0x31;
 constexpr int kAtlasSide = 8;
@@ -60,18 +63,23 @@ constexpr float kChosenSize = 0.49f, kChosenRaise = 0.2f, kInTreeSize = 0.74f;
 
 constexpr float kOpenSeconds = 0.45f, kEnterSeconds = 1.0f, kFrameSeconds = 0.18f;
 constexpr float kPulseSeconds = 1.4f;
-// Where the menu writes skill <n>'s name, in its movie's units: the framework slides the names as the ring turns.
+// Where the menu writes skill <n>'s name, in its movie's units: the names slide as the ring turns.
 constexpr const char* kNamePlace = "_root.StatsMenuBaseInstance.AnimatingSkillTextInstance.SkillText%d._x";
+constexpr const char* kNamesFade = "_root.StatsMenuBaseInstance._alpha";
 constexpr float kMiddle = 640.0f;
 // The least the names beside the chosen one stand from it, and the glass's units to one of the movie's.
 constexpr float kNextName = 230.0f, kSheetScale = 4.16f;
 // The camera is still far off in this first share of the way into a tree, so the tiles keep the ring's size.
 constexpr float kFlight = 0.4f;
 constexpr float kSignLight = 0.55f;
+// The glass as it stands round VR's ring of skills, in the world's size, and the node the player looks from there.
+constexpr float kGlassSizeVr = 2.0f;
+constexpr const char* kEyesVr = "StatsModel Follow";
 // How much later than the root each unit of height unfolds, as a share of the tree's opening.
 constexpr float kUnfoldLag = 0.13f, kLongestLag = 0.65f;
 
 using SetAlphaFn = void (*)(void* shader, float alpha);
+using SetMaterialFn = void (*)(void* shader, void* material, bool own);
 
 struct Tile {
     void* node = nullptr;   // the StatsNode
@@ -92,14 +100,19 @@ struct Tree {
 };
 
 const char** g_models = nullptr;
+SetMaterialFn g_setMaterial = nullptr;
 std::string g_menu;
 void* g_live = nullptr;
 std::uint32_t g_seen = 0;
 std::vector<Tile> g_tiles;
 std::vector<Tree> g_trees;
 void* g_view = nullptr;   // the menu's movie
+void* g_glassShape = nullptr;
+void* g_eyes = nullptr;   // in VR
 void* g_glass[3] = {};    // the shaders of the glass, its shade and its scan lines
 float g_lit = 0;          // how much of Unarmored's sky the glass covers
+float g_openSky = 1;      // how much Unarmored is turned to
+bool g_ring = true;       // whether the ring of skills turns, not the way into a tree or out of it
 float g_entered = 0, g_pulse = 0;
 long long g_last = 0;
 
@@ -149,6 +162,13 @@ void Light(void* shader, float alpha) {
     if (shader) VCall<SetAlphaFn>(shader, kVtSetAlpha)(shader, alpha);
 }
 
+// The tiles' frames, all alike, share one material until each has its own; only then is one lit alone.
+void* OwnLight(void* shader) {
+    void* material = shader ? At<void*>(shader, kShaderMaterial) : nullptr;
+    if (material && g_setMaterial) g_setMaterial(shader, material, true);
+    return shader;
+}
+
 std::string Numbered(const char* name, int number) {
     char text[16];
     std::snprintf(text, sizeof(text), "%s%02d", name, number);
@@ -169,12 +189,22 @@ void* SkyOf(void* point) {
     return at;
 }
 
+void* NodeAbove(void* node, const char* wanted) {
+    for (; node; node = At<void*>(node, kParent)) {
+        const char* name = At<const char*>(node, kObjectName);
+        if (name && std::strcmp(name, wanted) == 0) break;
+    }
+    return node;
+}
+
 std::size_t TreeOf(void* point, int number) {
     for (std::size_t i = 0; i < g_trees.size(); ++i) {
         if (g_trees[i].number == number) return i;
     }
     void* sky = SkyOf(point);
     if (sky && !g_glass[0]) {
+        g_glassShape = FindNode(sky, "Glass");
+        g_eyes = IsVr() ? NodeAbove(sky, kEyesVr) : nullptr;
         g_glass[0] = ShaderNamed(sky, "Glass");
         g_glass[1] = ShaderNamed(sky, "GlassShade");
         g_glass[2] = ShaderNamed(sky, "GlassLines");
@@ -195,6 +225,23 @@ void ShowPicture(void* star, int cell) {
     }
 }
 
+// The picture for a man or a woman, as the player is, where they differ.
+int CellForPlayer(int cell) {
+    for (const auto& [star, sexed] : SexedPerks()) {
+        if (sexed.cells[0] == cell) return sexed.cells[PlayerIsWoman() ? 1 : 0];
+    }
+    return cell;
+}
+
+// VR turns its stars' far side to the player, so there a tile's layers stand in the opposite order.
+void TurnLayers(void* size) {
+    void* tile = FindNode(size, "Tile");
+    void** layers = tile ? NodeChildren(tile) : nullptr;
+    for (int i = 0; layers && i < NodeChildCount(tile); ++i) {
+        if (layers[i]) At<float>(layers[i], kLocalHeight) *= -1.0f;
+    }
+}
+
 // Makes a tile of a new node when it is a perk of a Fallout tree.
 void Dress(void* node) {
     void* star = At<void*>(node, kNodeStar);
@@ -208,10 +255,11 @@ void Dress(void* node) {
     for (const char* part : {"Plane01", "Glow", "Glow01"}) {
         if (void* old = FindNode(star, part)) SetNodeHidden(old, true);
     }
-    ShowPicture(star, (*cells)[perk]);
+    ShowPicture(star, CellForPlayer((*cells)[perk]));
+    if (IsVr()) TurnLayers(size);
     SetNodeHidden(size, false);
     const float height = (At<float>(star, kLocalHeight) - kFloor) / kPerHeight;
-    g_tiles.push_back({node, star, size, ShaderNamed(star, "TileFrame:0"), height, 0.0f, 0, TreeOf(point, number)});
+    g_tiles.push_back({node, star, size, OwnLight(ShaderNamed(star, "TileFrame:0")), height, 0.0f, 0, TreeOf(point, number)});
 }
 
 // The lines a star has been given since it was last looked at become wires.
@@ -229,8 +277,9 @@ void DressLinks(Tile& tile) {
 
 // ------------------------------------------------------------- every frame
 
-// How far to the right of the middle skill `number`'s name stands.
+// How far to the right of the middle skill `number`'s name stands. VR's names stand still, each under its own tree.
 float NameAside(int number) {
+    if (IsVr()) return 0.0f;
     char path[96];
     std::snprintf(path, sizeof(path), kNamePlace, number);
     double x = kMiddle;
@@ -241,17 +290,24 @@ float NameAside(int number) {
 // 0 for a name in the middle, 1 for one as far off as the next.
 float Aside(float x) { return Eased(std::min(1.0f, std::fabs(x) / kNextName)); }
 
+float FadedIn() {
+    double alpha = 100.0;
+    MovieGetNumber(g_view, kNamesFade, &alpha);
+    return static_cast<float>(alpha) / 100.0f;
+}
+
 // Keeps a tree's sign over its name; the one turned to has its tiles instead.
 void MoveSign(const Tree& tree) {
     if (!tree.sign) return;
     const float x = NameAside(tree.number);
     At<float>(tree.sign, kLocalX) = x * kSheetScale;
-    Light(GeometryEffect(tree.sign), kSignLight * Aside(x) * g_lit * (1.0f - Eased(g_entered)));
+    Light(GeometryEffect(tree.sign), kSignLight * Aside(x) * g_lit * FadedIn() * (1.0f - Eased(g_entered)));
 }
 
-// A tree is only its skill's sign until it is turned to, then unfolds from its root.
+// A tree is only its skill's sign until it is turned to, then unfolds from its root. In VR, where the player stands
+// among them and looks around, every tree is open, and no sign shows on the sheet that follows the view.
 void MoveTree(Tree& tree, int turnedTo, float seconds) {
-    tree.open = Toward(tree.open, tree.number == turnedTo ? 1.0f : 0.0f, seconds / kOpenSeconds);
+    tree.open = Toward(tree.open, IsVr() || tree.number == turnedTo ? 1.0f : 0.0f, seconds / kOpenSeconds);
     SetNodeHidden(tree.point, tree.open <= 0.0f);
     MoveSign(tree);
 }
@@ -269,20 +325,47 @@ void MoveTile(Tile& tile, void* chosen, float seconds) {
     Light(tile.frame, tile.framed * (0.8f + 0.2f * std::cos(g_pulse / kPulseSeconds * 6.2831853f)));
 }
 
+// VR enters a tree by swelling the whole sky and moving it past the player, which would take the glass beyond what a
+// room shows. It stays round the player at one size instead.
+void HoldGlass() {
+    void* sky = g_glassShape && g_eyes ? At<void*>(g_glassShape, kParent) : nullptr;
+    const float scale = sky ? At<float>(sky, kWorldScale) : 0.0f;
+    if (scale <= 0.0f) return;
+    const auto* turn = &At<float>(sky, kWorldTurn);
+    const auto* from = &At<float>(sky, kWorldTranslate);
+    const auto* to = &At<float>(g_eyes, kWorldTranslate);
+    auto* place = &At<float>(g_glassShape, kLocalPlace);
+    for (int axis = 0; axis < 3; ++axis) {
+        place[axis] = 0.0f;
+        for (int i = 0; i < 3; ++i) place[axis] += turn[i * 3 + axis] * (to[i] - from[i]) / scale;
+    }
+    At<float>(g_glassShape, kLocalScale) = kGlassSizeVr / scale;
+}
+
 // Unarmored, the first tree where Morrowind is played, stands under an open sky, which the glass covers as the ring
-// turns away from it.
+// turns away from it. The names move on the way into a tree too, and in VR they stand still: there only the tree counts.
 void MoveGlass() {
-    g_lit = PerkCells(g_menu, 0) ? 1.0f : Aside(NameAside(0));
+    const bool byName = g_ring && g_entered <= 0.0f && !IsVr();
+    g_lit = PerkCells(g_menu, 0) ? 1.0f : byName ? Aside(NameAside(0)) : 1.0f - Eased(g_openSky);
     for (void* layer : g_glass) Light(layer, g_lit);
+    if (IsVr()) HoldGlass();
 }
 
 void Forget() {
     std::fill(std::begin(g_glass), std::end(g_glass), nullptr);
+    g_glassShape = g_eyes = nullptr;
     g_tiles.clear();
     g_trees.clear();
     g_live = nullptr;
     g_seen = 0;
     g_entered = 0;
+}
+
+// The tree of the player's own level, which stands last of Fallout's.
+int OwnLevelTree() {
+    int last = 1;
+    while (PerkCells(g_menu, last + 1)) ++last;
+    return last;
 }
 
 void Tick() {
@@ -302,8 +385,12 @@ void Tick() {
     if (g_tiles.empty()) return;
     g_pulse = std::fmod(g_pulse + seconds, kPulseSeconds);
     g_entered = Toward(g_entered, At<std::uint32_t>(menu, at.entered) == 1 ? 1.0f : 0.0f, seconds / kEnterSeconds);
+    g_openSky = Toward(g_openSky, At<int>(menu, at.tree) == 0 ? 1.0f : 0.0f, seconds / kOpenSeconds);
+    g_ring = At<std::uint32_t>(menu, at.entered) == 0;
     MoveGlass();
     for (Tree& tree : g_trees) MoveTree(tree, At<int>(menu, at.tree), seconds);
+    const int own = OwnLevelTree();
+    NameOwnLevelTree(own, At<std::uint32_t>(menu, at.entered) == 1 && At<int>(menu, at.tree) == own);
     void* chosen = At<void*>(menu, at.chosen);
     for (Tile& tile : g_tiles) MoveTile(tile, chosen, seconds);
 }
@@ -312,6 +399,7 @@ void Tick() {
 
 bool InstallPerkTiles() {
     g_models = FindModels();
+    g_setMaterial = reinterpret_cast<SetMaterialFn>(Resolve("SetShaderMaterial", ids::kSetShaderMaterial, nullptr));
     const bool on = g_models && CanPostToMainThread() && StartTick(PostToUiThread, kTickMs, Tick);
     if (!on) g_models = nullptr;
     Log("perks: Fallout's tiles %s", on ? "ready" : "MISSING; its trees stay stars");
@@ -326,5 +414,14 @@ void UsePerkTiles(const std::string& menu) {
     g_menu = ours ? menu : std::string();
     Forget();
 }
+
+void UsePerkSky(const std::string& model) {
+    static std::string kept;
+    if (!g_models) return;
+    kept = model;
+    g_models[kSky] = kept.empty() ? kModels[kSky] : kept.c_str();
+}
+
+void ForgetPerkMenu() { Forget(); }
 
 }  // namespace tesruntime::mw

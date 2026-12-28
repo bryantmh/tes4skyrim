@@ -29,13 +29,11 @@ FOLDER = 'interface/legacyperks'
 #: Star -> the picture its PERK record names (ICON), below `interface/icons`; a DLC's keeps its own folder.
 PICTURES = {
     'GunNut': 'pipboyimages/perks/perk_gun nut', 'RapidReload': 'pipboyimages/perks/perk_rapid_reload',
-    'Commando': 'pipboyimages/perks/perk_commando', 'SizeMatters': 'pipboyimages/perks/perk_size_matters',
     'Cowboy': 'pipboyimages/perks/perk_cowboy', 'Finesse': 'pipboyimages/perks/perk_finesse',
-    'Sniper': 'pipboyimages/perks/perk_sniper', 'HandLoader': 'pipboyimages/perks/perk_hand_loader',
+    'HandLoader': 'pipboyimages/perks/perk_hand_loader',
     'NVDLC01AndStayBack': 'nvdlc01/interface/icons/nvdlc01perk_and_stay_back',
     'BetterCriticals': 'pipboyimages/perks/perk_better criticals',
     'SetLasersForFunPerk': 'pipboyimages/perks/perk_challenge', 'RunNGun': 'pipboyimages/perks/perk_run_n_gun',
-    'PlasmaSpaz': 'pipboyimages/perks/perk_plasma_spaz',
     'VigilantRecycler': 'pipboyimages/perks/perk_vigilant_recycler',
     'LaserCommander': 'pipboyimages/perks/perk_laser_commander',
     'DemolitionExpert': 'pipboyimages/perks/perk_demolition expert', 'HeaveHo': 'stats/skills_throwing',
@@ -49,20 +47,48 @@ PICTURES = {
     'FastMetabolism': 'pipboyimages/perks/perk_fast_metabolism', 'LeadBelly': 'pipboyimages/perks/perk_lead belly',
     'RadResistance': 'pipboyimages/perks/perk_rad resistance', 'LifeGiver': 'pipboyimages/perks/perk_life giver',
     'Cyborg': 'pipboyimages/perks/perk_cyborg', 'LivingAnatomy': 'pipboyimages/perks/perk_living_anatomy',
-    'DLC03RadAbsorption': 'dlc03/interface/icons/perk_radabsorp'}
+    'DLC03RadAbsorption': 'dlc03/interface/icons/perk_radabsorp',
+    'LadyKiller': 'pipboyimages/perks/perk_lady_killer', 'BlackWidow': 'pipboyimages/perks/perk_black_widow',
+    'ConfirmedBachelor': 'pipboyimages/perks/perk_confirmed_bachelor',
+    'CherchezLaFemme': 'pipboyimages/perks/perk_cherchez_la_femme',
+    'ChildAtHeart': 'pipboyimages/perks/perk_child at heart',
+    'Entomologist': 'pipboyimages/perks/perk_entomologist', 'BloodyMess': 'pipboyimages/perks/perk_bloody_mess',
+    'StrongBack': 'pipboyimages/perks/perk_strong back',
+    'NVTerrifyingPresence': 'pipboyimages/perks/perk_terrifying_presence',
+    'AnimalFriend': 'pipboyimages/perks/perk_animal friend',
+    'NVDLC02HomeOnTheRange': 'nvdlc02/interface/icons/nvdlc02perk_home_on_the_range',
+    'Lawbringer': 'pipboyimages/perks/perk_lawbringer',
+    'ContractKiller': 'pipboyimages/perks/perk_contract killer',
+    'AdamantiumSkeleton': 'pipboyimages/perks/perk_adamantium_skeleton',
+    'RadChild': 'pipboyimages/perks/perk_rad_child',
+    'NVDLC03ThemsGoodEatingPerk': 'nvdlc03/interface/icons/nvdlc03perk_thems_good_eating',
+    'DLC03NuclearAnomaly': 'dlc03/interface/icons/perk_nuclear',
+    'NVDLC04ThoughtYouForDeadPerk': 'nvdlc04/interface/icons/nvdlc04perk_thought_you_for_dead',
+    'NVDLC04JustLuckyImAlivePerk': 'nvdlc04/interface/icons/nvdlc04perk_just_lucky_im_alive',
+    'NVDLC04AintLikeThatNowPerk': 'nvdlc04/interface/icons/nvdlc04perk_aint_like_that_now',
+    'ShotgunSurgeon': 'pipboyimages/perks/perk_shotgun_surgeon',
+    'SplashDamage': 'pipboyimages/perks/perk_splash_damage', 'Meltdown': 'pipboyimages/perks/perk_meltdown',
+    'ChemResistant': 'pipboyimages/perks/perk_chem_resistant',
+    'TheProfessional': 'pipboyimages/perks/perk_the_professional',
+    'NVDLC01JunkRounds': 'nvdlc01/interface/icons/nvdlc01perk_junk_rounds',
+    'NVDLC02Grunt': 'nvdlc02/interface/icons/nvdlc02perk_grunt',
+    'NVDLC02EyeForEye': 'nvdlc02/interface/icons/nvdlc02perk_eye_for_an_eye',
+    'NVDLC04CertifiedTechPerk': 'nvdlc04/interface/icons/nvdlc04perk_certified_tech',
+    'NVDLC05MadBomber': 'nvdlc05/interface/icons/nvdlc05perk_mad_bomber'}
 
 #: Fallout 3's own picture for each New Vegas perk, for a player with no New Vegas to read the perk's from.
 STAND_INS = {
     'RapidReload': 'pipboyimages/weapons/weapons_10mm_pistol', 'RunNGun': 'pipboyimages/perks/perk_silent running',
     'SetLasersForFunPerk': 'pipboyimages/weapons/weapons_laser_pistol',
-    'PlasmaSpaz': 'pipboyimages/weapons/weapons_plasma_rifle',
     'VigilantRecycler': 'pipboyimages/items/items_energy_cell',
     'LaserCommander': 'pipboyimages/weapons/weapons_laser_rifle', 'HitTheDeck': 'pipboyimages/weapons/weapons_mine',
     'Retention': 'pipboyimages/items/items_skill_books', 'LivingAnatomy': 'stats/skills_medicine'}
 
-#: The atlas is this many cells a side; a star's cell is its place among the Fallout stars.
+#: The atlas is this many cells a side; a star's cell is its place among the Fallout stars, women's perks last.
 ATLAS_SIDE, _CELL, _CELL_ART = 8, 256, 216
-CELLS = {star.key: i for i, star in enumerate(star for star in STARS if star.skill != 'Unarmored')}
+_SEXED = [star for star in STARS if star.woman[0]]
+CELLS = {key: i for i, key in enumerate([star.key for star in STARS if star.skill != 'Unarmored']
+                                        + [star.woman[0] for star in _SEXED])}
 
 #: Phosphor green, as emissive color, and the near-black a bought perk's picture turns on its lit tile.
 _GREEN = tuple(c / 255 for c in TINTS['green'])
@@ -399,6 +425,9 @@ def tile_files(export_root: str) -> list:
 
 
 def cell_rows(menus: dict) -> list:
-    """`cells.<menu>.<tree>=`: the atlas cells of a Fallout tree's perks, in the menu's order."""
-    return [f'cells.{menu.lower()}.{tree}=' + ','.join(str(CELLS[node]) for node in nodes)
+    """`cells.<menu>.<tree>=`: the atlas cells of a Fallout tree's perks, in the menu's order; `sexed.<star>=` a man's
+    and a woman's name of a perk, and their cells."""
+    sexed = [f'sexed.{star.key.lower()}={star.name}|{star.woman[1]}|{CELLS[star.key]}|'
+             f'{CELLS[star.woman[0] or star.key]}' for star in STARS if star.woman[1]]
+    return sexed + [f'cells.{menu.lower()}.{tree}=' + ','.join(str(CELLS[node]) for node in nodes)
             for menu, trees in menus.items() for tree, nodes in enumerate(trees) if nodes[0] in CELLS]

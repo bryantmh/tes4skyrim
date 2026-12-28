@@ -23,6 +23,7 @@ from .radiation_falloutnv import (emit_activator_deltas, emit_mgef_deltas, emit_
 from .recipe_falloutnv import export_RCCT, export_RCPE
 from .terminal_falloutnv import emit_terminal
 from .combat_style_falloutnv import emit_combat_style_deltas
+from .perk_falloutnv import export_PERK
 from .weapon_falloutnv import emit_ammo_effects, emit_weapon_upkeep, export_AMMO_EFFECT
 from .common import (emit_float, emit_formid, emit_model, emit_raw_hex, escape_value,
                      emit_script, emit_string, emit_u8, emit_u16, emit_u32)
@@ -308,6 +309,9 @@ def _emit_ammo_deltas(lines: list, rec: Record):
         lines.append(f"DAT2.Projectile="
                      f"{get_formid_str(struct.unpack_from('<I', d, 4)[0])}")
         lines.append(f"DATA.Weight={struct.unpack_from('<f', d, 8)[0]}")
+    if dat2 and len(dat2.data) >= 20:
+        lines.append(f"DAT2.ConsumedAmmo={get_formid_str(struct.unpack_from('<I', dat2.data, 12)[0])}")
+        lines.append(f"DAT2.ConsumedPercent={struct.unpack_from('<f', dat2.data, 16)[0]}")
     emit_ammo_effects(lines, rec)
 
 
@@ -1082,6 +1086,7 @@ def export_REPUTATION(rec: Record) -> list:
 
 
 FALLOUT_BASE_EXPORTERS = {
+    "PERK": export_PERK,
     "ARMA": export_ARMO,
     "AVIF": export_ACTOR_VALUE,
     "BPTD": export_BODYPARTDATA,

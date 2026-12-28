@@ -22,6 +22,7 @@
 #include "mod_event.h"
 #include "part.h"
 #include "peers.h"
+#include "perk_powers.h"
 #include "ref_handle.h"
 #include "repair.h"
 #include "script_tables.h"
@@ -350,18 +351,35 @@ const Ammo& HitAmmo(void* hitData, const Kind* kind) {
     return ammo;
 }
 
+// What perks make of `threshold` for a hit by `attacker` with `weapon`, in New Vegas's order.
+float PerkThreshold(float threshold, void* target, void* attacker, void* weapon) {
+    return std::max(0.0f, threshold - mw::ThresholdIgnored(attacker, weapon) + mw::ThresholdAdded(target, weapon));
+}
+
+// The damage threshold of what `actor` wears and has on them; `rules`, when given, those of the armor. None while
+// weapon condition is off.
+float OwnThreshold(void* actor, const Rules** rules) {
+    if (!Enabled()) return 0.0f;
+    float threshold = mw::gamecalls::ActiveMagnitude(actor, kThresholdEffect);
+    for (const Carried& item : WornArmor(actor)) {
+        if (item.kind->threshold <= 0.0f) continue;
+        if (rules) *rules = item.kind->rules;
+        threshold += item.kind->threshold * ArmorFactor(*item.kind->rules, item.condition);
+    }
+    return threshold;
+}
+
 // New Vegas's damage threshold, which Skyrim has no place for: every worn piece's, by its condition, and what
 // effects add to it come off the hit before it lands, by the round's rules. The part of it that wears the armor.
 // See: docs/commentary/tes_runtime_condition.md#ammunition
 float TakeThreshold(void* actor, void* hitData) {
-    float threshold = mw::gamecalls::ActiveMagnitude(actor, kThresholdEffect), stopped = 0.0f;
-    const Kind* kind = KindOf(At<void*>(hitData, kHitWeapon));
+    void* weapon = At<void*>(hitData, kHitWeapon);
+    const Kind* kind = KindOf(weapon);
     const Rules* rules = kind && kind->rules->game == Game::kFallout ? kind->rules : nullptr;
-    for (const Carried& item : WornArmor(actor)) {
-        if (item.kind->threshold <= 0.0f) continue;
-        rules = item.kind->rules;
-        threshold += item.kind->threshold * ArmorFactor(*rules, item.condition);
-    }
+    void* attacker = RefFromHandle(At<std::uint32_t>(hitData, kHitAggressor));
+    const float threshold = PerkThreshold(OwnThreshold(actor, &rules), actor, attacker, weapon);
+    if (attacker) ReleaseRef(attacker);
+    float stopped = 0.0f;
     float& damage = At<float>(hitData, kHitTotalDamage);
     if ((!rules && threshold <= 0.0f) || damage <= 0.0f) return 0.0f;
     const Ammo& ammo = HitAmmo(hitData, kind);
@@ -376,7 +394,8 @@ float TakeThreshold(void* actor, void* hitData) {
 }
 
 void PostArmorWear(void* actor, void* hitData) {
-    const float stopped = At<float>(hitData, kHitResisted) + TakeThreshold(actor, hitData);
+    const float ofThreshold = TakeThreshold(actor, hitData);
+    const float stopped = At<float>(hitData, kHitResisted) + ofThreshold;
     const float share = At<float>(hitData, kHitBlocked);
     const float landed = stopped + At<float>(hitData, kHitTotalDamage);
     const float blocked = share > 0.0f && share < 1.0f ? landed * share / (1.0f - share) : 0.0f;
@@ -387,8 +406,12 @@ void PostArmorWear(void* actor, void* hitData) {
     PostToMainThread([=] { WearArmor(actorId, stopped, blocked, armed); });
 }
 
+// With weapon condition off no armor has a threshold, but the player's perks still give theirs.
 void OnHit(void* actor, void* hitData) {
-    if (!Enabled()) return;
+    if (!Enabled()) {
+        if (actor == PlayerRef()) TakeThreshold(actor, hitData);
+        return;
+    }
     if (actor && At<std::uint8_t>(actor, kFormType) == kFormTypeActor) PostArmorWear(actor, hitData);
     void* weapon = At<void*>(hitData, kHitWeapon);
     const Kind* kind = KindOf(weapon);
@@ -534,7 +557,18 @@ void Tick() {
     }
 }
 
+// The player keeps the round's case or drained cell by its own chance, as New Vegas rolls it: 0 to 99, once a shot.
+// See: docs/commentary/tes_runtime_condition.md#cases
+void SaveCase(void* weapon, const Ammo& ammo) {
+    if (!ammo.spent || ammo.spentChance <= 0.0f) return;
+    static std::mt19937 engine{std::random_device{}()};
+    const float chance = ammo.spentChance * mw::CaseChanceScale(weapon);
+    if (static_cast<float>(std::uniform_int_distribution<int>(0, 99)(engine)) > chance) return;
+    PostToMainThread([form = ammo.spent] { mw::gamecalls::GiveQuietly(form); });
+}
+
 void OnShot(void* actor, void* weapon, bool left) {
+    if (actor == PlayerRef()) SaveCase(weapon, AmmoOf(CurrentAmmo(actor)));
     const Kind* kind = KindOf(weapon);
     if (kind) PostWear(actor, weapon, left, AmmoOf(CurrentAmmo(actor)).wear(kind->weapon.use));
 }
@@ -661,6 +695,10 @@ static bool Identify(void* ref, void* form, void* list, std::uint32_t* owner, st
     g_engine.getIdentity(list, id, owner);
     Log("condition: %s of %08X is now item #%u of %08X", ItemName({form, list}).c_str(), mw::FormIdOf(ref), *id, *owner);
     return *id != 0;
+}
+
+float ShownThreshold(void* actor, void* weapon) {
+    return PerkThreshold(OwnThreshold(actor, nullptr), actor, PlayerRef(), weapon);
 }
 
 void SetCondition(void* ref, const Carried& item, float condition) {

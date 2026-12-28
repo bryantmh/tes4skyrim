@@ -100,6 +100,8 @@ constexpr std::size_t kScaleformAllocSlot = 0x50;
 // and lost 247 px top and bottom -- measured as a 1580 px wide window running
 // off the bottom of the screen. kShowAll fits the whole stage, aspect kept.
 constexpr int kScaleModeShowAll = 1;
+// VR draws a menu into a square view that its plane then widens, so each of its own menus fits the stage exactly.
+constexpr int kScaleModeExactFit = 2;
 
 // UIMessage::type values, read off the base IMenu::ProcessMessage (0xf21bd0
 // on 1.6.659): it forwards ONLY type 6, whose data is a BSUIScaleformData

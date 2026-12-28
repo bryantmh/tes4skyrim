@@ -27,6 +27,7 @@
 #include "paths.h"
 #include "peers.h"
 #include "perk_calls.h"
+#include "perk_powers.h"
 #include "past_follower.h"
 #include "player_strike.h"
 #include "redguard_motion.h"

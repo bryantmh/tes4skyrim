@@ -46,6 +46,7 @@ struct Peers {
     bool (*falloutForm)(std::uint32_t form) = nullptr;
     // How many ranks of a More Perks star (its lowercase key) the player holds.
     int (*perkHeld)(const char* star) = nullptr;
+    // The points a perk adds to an actor's skill with `weapon` (legacy/perk_powers.h).
     // Fallout's karma notice with its icon (legacy/karma_notice.h): shown,
     // false when it cannot be; and closed once its time is up.
     bool (*karmaNotice)(int kind, const char* text) = nullptr;

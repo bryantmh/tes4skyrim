@@ -82,6 +82,12 @@ struct FixedString {
     FixedString& operator=(const FixedString&) = delete;
 };
 
+// SE and VR have no string table while SKSE loads plugins, and making a string there crashes the load. Between
+// these two calls -- the start of the load and the Papyrus VM's arrival -- a FixedString holds null and waits.
+// See: docs/commentary/morrowind_runtime.md#strings-at-load
+void DeferFixedStrings();
+void MakeDeferredFixedStrings();
+
 struct EngineApi {
     FixedStringCtorFn fixedStringCtor = nullptr;
     FixedStringDtorFn fixedStringDtor = nullptr;

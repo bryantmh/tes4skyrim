@@ -71,6 +71,9 @@ GLOBALS = (
     ("ClassAndBirthsign", "LegacyRuntime_ClassAndBirthsign", 0x0100081B),
 )
 
+#: The fragment of Robotics Expert's choice, which a Fallout plugin's perk names (perks_falloutnv.py).
+ROBOT_SCRIPT = 'LegacyRobotShutdown'
+
 #: The archive paths of the plugin, its .seq and the compiled script.
 PLUGIN_ARC = Path(PLUGIN_NAME)
 SEQ_ARC = Path("Seq") / f"{Path(PLUGIN_NAME).stem}.seq"
@@ -118,7 +121,7 @@ def build_plugin(signs: dict) -> bytes:
 def mcm_files(signs: dict) -> "list | None":
     """The page as `[(archive path, bytes or file)]`, its plugin with the records `signs`; None, with the reason
     printed, when the script does not compile."""
-    scripts = (MCM_SCRIPT, SMITH_SCRIPT)
+    scripts = (MCM_SCRIPT, SMITH_SCRIPT, ROBOT_SCRIPT)
     if not all(compile_standalone(load_config(), name, MCM_SOURCE.parent, WORK_DIR, (HEADERS,)) for name in scripts):
         return None
     return [(PLUGIN_ARC, build_plugin(signs)), (SEQ_ARC, struct.pack('<II', FID_QUST, FID_QUEST)),

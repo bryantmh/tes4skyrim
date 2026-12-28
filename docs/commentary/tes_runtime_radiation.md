@@ -32,8 +32,9 @@ unknown type, and XRAD was not read, so every rad effect was an inert Value Modi
 - **A stage** is an ability `TES4RadStage<RADS EditorID>`, named after the stage's spell (FULL, e.g. "Minor Rad
   Poison."). Its effects: a Recover+Detrimental Value Modifier on Health (max health down) of the stage spell's
   Endurance loss × `fAVDHealthEnduranceMult` (FNV 20: Minor -1 END = -20, Advanced -40, Critical/Deadly -60), and a
-  Detrimental Value Modifier on Health for its Health damage (Fatal: 10000, death). The spell's other effects
-  (Agility, Strength, Regen) stay on the converted source spell, which nothing gives the player.
+  Detrimental Value Modifier on Health for its Health damage (Fatal: 10000, death). New Vegas's Regen
+  on it (2 to 8 a second, for a holder of Rad Child) becomes a healing effect under the same HasPerk condition. The
+  spell's other effects (Agility, Strength) stay on the converted source spell, which nothing gives the player.
 - **LegacyRuntime gives the stage**, as `OnActorValueStageChange` (FNV 0x008c5350) does: the stage is the last
   whose threshold the rads reach (`GetStageForLevel`, 0x00592220); on a change the old ability goes, the new one
   comes, and two notices show: `sRadiationIncrease`/`sRadiationDecrease`, then `sRadiationSick` + the stage name or
@@ -201,6 +202,14 @@ not a volume to stand in. Each source gets `TES4_WaterSource` (after any script 
 `OnActivate` by the player casts the water's spell on the player; the rads go through `TES4_RadiationEffect` like
 any other rad effect. Not ported: `fDrinkRepeatRate` (1 s between drinks while the key is held) and a "Drink"
 prompt (`sTargetTypeDrink` is not readable from Fallout3.exe); Skyrim's own activate prompt shows.
+
+## <a id="lead-belly"></a>Lead Belly
+
+New Vegas's Lead Belly multiplies the Rad Level a food's effect adds by 0.5 (perk entry 44, read by
+`MagicCaster` only for an ALCH with the Food Item flag, `ENIT` flags 0x02). So `perks_falloutnv.food_doses` writes each
+such effect twice: whole for who lacks the perk, half for who has it. A water source casts a spell, not a food, and is
+not halved, as in New Vegas (Fallout 3's own perk, entry 26, halved those instead; New Vegas's rule is used for both).
+Until 2026-12-28 the runtime halved wading and swimming, which neither game does.
 
 ## <a id="explosions"></a>Explosions
 

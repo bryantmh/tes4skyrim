@@ -20,6 +20,7 @@
 #include "log.h"
 #include "main_thread.h"
 #include "peers.h"
+#include "perk_powers.h"
 #include "settings.h"
 
 namespace tesruntime::limbs {
@@ -52,10 +53,10 @@ using ActorRestoreFn = void (*)(void* actor, int modifier, int av, float by, voi
 
 // FalloutNV.exe 1.4.0.525's own settings, by name (docs/commentary/tes_runtime_limbs.md#numbers).
 constexpr float kPlayerShare = 0.5f;               // fCombatPlayerLimbDamageMult
+constexpr float kAdamantium = 0.5f;                // what the perk Adamantium Skeleton leaves
 constexpr float kArmBase = 0.2f, kArmMult = 0.8f;  // fDamageArmConditionBase, fDamageArmConditionMult
 constexpr float kArm1H = 0.2f, kArms1H = 0.4f;     // the spread one and both crippled arms add to a one-handed gun
 constexpr float kArm2H = 0.4f, kArms2H = 0.6f;     // and to a two-handed one
-constexpr float kSkillSteadies = 0.5f;             // fWobbleToSkillConversion
 constexpr int kTorsoFlinchChance = 50;             // iCombatCrippledTorsoHitStaggerChance
 constexpr int kFallChance = 50;                    // iFallLegDamageChance
 constexpr float kFallShare = 0.5f;                 // fFallLegDamageMult
@@ -168,10 +169,10 @@ void Move(void* actor, int limb, float points) {
     if (by != 0.0f) Virtual<RestoreFn>(owner, kVtRestore)(owner, kDamageModifier, ValueOf(limb), by);
 }
 
-// What of `points` a limb of the actor's loses: the player's half.
+// What of `points` a limb of the actor's loses: the player's half, and half of that with Adamantium Skeleton.
 float Taken(void* actor, float points) {
     if (actor != PlayerRef()) return points;
-    return points * kPlayerShare;
+    return points * kPlayerShare * (mw::PlayerHasPower(mw::PerkPower::AdamantiumSkeleton) ? kAdamantium : 1.0f);
 }
 
 void HealAll(void* actor) {
@@ -462,13 +463,12 @@ float BlowShare(void* attacker, void* weapon) {
     return arms >= 1.0f || Ignores(attacker) ? 1.0f : kArmBase + kArmMult * arms;
 }
 
-float ArmSpread(void* actor, bool twoHanded, float skill) {
+float ArmSpread(void* actor, bool twoHanded) {
     if (!g_on || !actor) return 0.0f;
     const bool left = Crippled(actor, kLeftArm), right = Crippled(actor, kRightArm);
     if ((!left && !right) || Ignores(actor)) return 0.0f;
     const float one = twoHanded ? kArm2H : (right ? kArm1H : 0.0f);
-    const float added = left && right ? (twoHanded ? kArms2H : kArms1H) : one;
-    return added * (1.0f - skill * kSkillSteadies * 0.01f);
+    return left && right ? (twoHanded ? kArms2H : kArms1H) : one;
 }
 
 const char* Name(int limb) { return IsLimb(limb) ? kNames[limb - kHead] : ""; }

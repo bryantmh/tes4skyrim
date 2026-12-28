@@ -252,6 +252,19 @@ As in `HitData_ReduceDamage`, the round is the one in the attacker's gun when th
 `fMinDamMultiplier` of what it had before either change. Fallout 3 has no `AMEF`. No ammunition uses type 1
 (Damage Resistance).
 
+### <a id="cases"></a>Cases and drained cells
+
+An AMMO names what a round leaves behind and the percent chance of it (`DAT2` at 12 and 16; 52 of FalloutNV.esm's 92
+rounds, 20 to 35%). As in `TESObjectWEAP::Fire`, each shot of the player's rolls 0 to 99 and, at the chance or below,
+puts one in the inventory without a notice (`case` in the sidecar's `ammo`, `SaveCase` in `condition.cpp`). Hand Loader
+doubles the chance for Guns and Vigilant Recycler for Energy Weapons (perk entry 57).
+
+### <a id="perk-threshold"></a>Perks and the threshold
+
+A hit meets the target's own threshold, less Shotgun Surgeon's 10, plus Hit the Deck's 25 (weapons of the Explosives
+skill) and Nerd Rage!'s 15, never below 0: `HitData_ReduceDamage`'s order. The perks' part also counts with weapon
+condition switched off, when armor has no threshold.
+
 Sources: OpenMW `files/data-mw/scripts/omw/combat/local.lua`; `Oblivion.exe` 0x547260, 0x5e5a00, 0x5f3870 and
 0x5ffc1b; the New Vegas decompilation (`CombatFormulas_CalcDamageToArmor`, `HitData_ReduceDamage`,
 `Actor_GetRandomWornArmor`).

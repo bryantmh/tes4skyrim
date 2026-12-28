@@ -106,6 +106,13 @@ def test_armor_wears_in_every_game_and_names_what_mends_it():
         str(0x01000002): {'health': 100, 'means': SPARE, 'repair_list': str(0x01000009), 'threshold': 12.0}}
 
 
+def test_a_round_names_the_case_it_may_leave():
+    """What a round leaves behind keeps its authored chance, on a round with no other effect too."""
+    rounds = [{'FormID': '00000812', 'DAT2.ConsumedAmmo': '00000900', 'DAT2.ConsumedPercent': '25.0'},
+              {'FormID': '00000813', 'DAT2.ConsumedAmmo': '00000000', 'DAT2.ConsumedPercent': '0.0'}]
+    assert ammo_rows(rounds, [], lambda fid: f'{fid & 0xFFFFFF:X}') == {'812': {'case': ['900', 25.0]}}
+
+
 def test_ammunition_multiplies_before_it_adds():
     """Each AMEF of a round lands under what it changes; plain rounds and unknown types leave no row."""
     effects = [{'FormID': f'0000080{i}', 'DATA.Type': str(kind), 'DATA.Operation': str(op), 'DATA.Value': str(value)}

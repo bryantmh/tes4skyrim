@@ -47,7 +47,7 @@ from .split_summon import summon_and_strike
 from .touch_reach import at_touch_reach
 from ..actors.custom_skill_items import FALLOUT_SKILL_AV_BASE, book_custom_skill, note_skill_effect
 from ..actors.disease_contact import contact_effect
-from ..actors.perks_falloutnv import weapon_perk_keywords
+from ..actors.perks_falloutnv import food_doses, weapon_perk_keywords
 from ..base.conditions import convert_ctda_list
 from ..base.conditions_falloutnv import FALLOUT_AV_TO_TES5
 from ..actors.vampirism_morrowind import vampire_disease_effects
@@ -448,12 +448,12 @@ def _pack_effects(rec: dict, count_key: str = 'EffectCount', pad_to: int = 0,
         if mgef_fid and disease:
             mgef_fid = contact_effect(mgef_fid, disease, len(effects),
                                       effects[0][0] if effects else 0, writer)
-        if mgef_fid:
-            effects.append((mgef_fid, slot_magnitude(rec, i) * magnitude_scale(code),
+        for share, holder in food_doses(rec, code) if mgef_fid else ():
+            effects.append((mgef_fid, slot_magnitude(rec, i) * magnitude_scale(code) * share,
                             slot_area(rec, i, owner[1]),
                             effect_duration(code, mw_duration(rec, i, owner[0]), owner[0]),
                             b''.join(pack_subrecord('CTDA', ctda)
-                                     for ctda in convert_ctda_list(rec, prefix=f'Effect[{i}].'))
+                                     for ctda in [*holder, *convert_ctda_list(rec, prefix=f'Effect[{i}].')])
                             + level_cap(rec, i)))
 
     used = {fid for fid, *_ in effects}

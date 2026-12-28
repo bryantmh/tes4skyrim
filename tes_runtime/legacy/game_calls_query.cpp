@@ -22,6 +22,7 @@
 #include "object_script.h"
 #include "object_tick.h"
 #include "peers.h"
+#include "perk_powers.h"
 #include "test_runner.h"
 
 namespace tesruntime::mw {
@@ -366,6 +367,7 @@ int DeathHook(void* sink, const void* event, void* source) {
             NoteEngineDeath(FormIdOf(actor));
             NoteDeathSpot(actor);
             if (PeerCalls().actorDying) PeerCalls().actorDying(actor);
+            NotePerkKill(actor, killer);
         }
     }
     return g_death(sink, event, source);

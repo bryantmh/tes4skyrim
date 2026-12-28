@@ -192,9 +192,13 @@ void ResolveAmmo(const Sidecar& side) {
     for (const auto& row : side.ammo) {
         void* form = FormFromRef(row.first);
         if (!form) continue;
-        g_ammo[IdOf(form)] = {ReadChange(row.second["damage"]), ReadChange(row.second["threshold"]),
-                              ReadChange(row.second["spread"]), ReadChange(row.second["wear"]),
-                              ReadChange(row.second["fatigue"])};
+        Ammo& ammo = g_ammo[IdOf(form)];
+        ammo = {ReadChange(row.second["damage"]), ReadChange(row.second["threshold"]), ReadChange(row.second["spread"]),
+                ReadChange(row.second["wear"]), ReadChange(row.second["fatigue"])};
+        const auto& left = row.second["case"].items();
+        if (left.size() != 2) continue;
+        ammo.spent = IdOf(FormFromRef(left[0].asString()));
+        ammo.spentChance = static_cast<float>(left[1].asNumber());
     }
 }
 

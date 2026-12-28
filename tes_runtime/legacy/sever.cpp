@@ -23,6 +23,7 @@
 #include "log.h"
 #include "paths.h"
 #include "peers.h"
+#include "perk_powers.h"
 #include "ref_handle.h"
 #include "settings.h"
 #include "sever_effects.h"
@@ -172,6 +173,7 @@ struct LastHit {
     int onHit = kOnHitNormal;
     int part = -1;            // the hit part's type, -1 when the hit found none
     int blastParts[kBlastParts] = {-1, -1};  // an explosion's hit: the types of the parts it struck
+    bool byPlayer = false;
 };
 
 // What one hit does to a body, worked out before it lands as HitData::SetTargetedLimb
@@ -209,6 +211,12 @@ std::map<std::string, std::vector<DebrisModel>> g_debris;
 std::map<std::string, PendingSpray> g_pendingSprays;                // the IPDS ref -> its blood
 int g_dismemberChance = kDefaultDismemberChance;
 int g_explodeChance = kDefaultExplodeChance;
+// Bloody Mess's GMSTs: the torso's chance to burst, a whole limb's to come off, and what is added to the chance that
+// the struck, a crippled and a whole limb bursts. The defaults are what both games' files set.
+struct Mess {
+    int torso = 10, intact = 15, struckBonus = 0, crippledBonus = 25, intactBonus = 25;
+};
+Mess g_mess;
 // The sidecars' cap bodies, male then female: where a capless body borrows its gore caps.
 std::string g_capBodies[2];
 std::mutex g_mutex;
@@ -280,6 +288,14 @@ void LoadSidecar(const std::string& name, const Json& doc) {
     limbs::ReadSidecar(doc);
     const Json& settings = doc["settings"];
     if (settings.has("dismember_chance")) g_dismemberChance = settings["dismember_chance"].asInt();
+    const auto take = [&settings](const char* key, int* into) {
+        if (settings.has(key)) *into = settings[key].asInt();
+    };
+    take("mess_torso", &g_mess.torso);
+    take("mess_intact", &g_mess.intact);
+    take("mess_struck_bonus", &g_mess.struckBonus);
+    take("mess_crippled_bonus", &g_mess.crippledBonus);
+    take("mess_intact_bonus", &g_mess.intactBonus);
     if (settings.has("explode_chance")) g_explodeChance = settings["explode_chance"].asInt();
     for (const auto& w : doc["weapons"].items()) {
         const Weapon weapon{w["on_hit"].asInt(), static_cast<float>(w["limb_damage_mult"].asNumber(1.0)),
@@ -712,12 +728,42 @@ void DismemberBlast(void* actor, void* root, const HitPlan& plan, int onHit) {
     }
 }
 
-// Actor::DismemberLimbs, without Bloody Mess, on a dead body: the struck part
+// The percent chance that a part bursts rather than comes off.
+int BurstChance(const Part& part) {
+    if (!part.explodable) return 0;
+    return part.explodeAbsolute ? part.explodeChance : static_cast<int>(g_explodeChance * (part.explodeChance * 0.01));
+}
+
+// Actor::DismemberLimbs for a killer with Bloody Mess: the struck limb and every crippled one come off, a whole one
+// now and then, and all of them when the torso bursts, which goes last with the head.
+void MakeMess(void* actor, void* root, const HitPlan& plan) {
+    const auto struck = [&plan](const Part& p) {
+        return plan.part == &p || std::find(std::begin(plan.blastParts), std::end(plan.blastParts), &p) != std::end(plan.blastParts);
+    };
+    std::vector<const Part*> limbs, last;
+    bool burst = false;
+    for (const Part& p : *PartsOf(actor)) {
+        if (p.actorValue < 0) continue;
+        if (p.type == kTorso) burst = struck(p) && p.explodable && RandomBelow(100) < g_mess.torso;
+        (p.type == kTorso || p.actorValue == limbs::kHead ? last : limbs).push_back(&p);
+    }
+    limbs.insert(limbs.end(), last.begin(), last.end());
+    Log("sever: %08X, a bloody mess%s", At<std::uint32_t>(actor, kFormID), burst ? ", the torso bursts" : "");
+    for (const Part* p : limbs) {
+        const bool crippled = limbs::Condition(actor, p->actorValue) <= 0;
+        const bool off = burst || (p->type != kTorso && (struck(*p) || crippled || RandomBelow(100) < g_mess.intact));
+        const int bonus = struck(*p) ? g_mess.struckBonus : crippled ? g_mess.crippledBonus : g_mess.intactBonus;
+        if (off) CutLimb(actor, root, *p, burst || RandomBelow(100) < BurstChance(*p) + bonus);
+    }
+}
+
+// Actor::DismemberLimbs on a dead body whose killer has no Bloody Mess: the struck part
 // comes off when its limb is crippled (the torso only when it always explodes)
 // and the hit's roll came up, with every other part on that limb's condition.
-void Dismember(void* actor, const HitPlan& plan, int onHit) {
+void Dismember(void* actor, const HitPlan& plan, int onHit, bool byPlayer) {
     const Part* struck = plan.part;
     void* root = VCall<Get3DFn>(actor, kVtGet3D)(actor);
+    if (root && byPlayer && mw::PlayerHasPower(mw::PerkPower::BloodyMess)) return MakeMess(actor, root, plan);
     if (root && plan.blast) DismemberBlast(actor, root, plan, onHit);
     if (!struck || !root || struck->actorValue < 0) return;
     const std::uint32_t id = At<std::uint32_t>(actor, kFormID);
@@ -745,7 +791,7 @@ void DecideDeath(void* actor) {
         plan.explode = AlwaysExplodes(*plan.part);
         if (!plan.explode) RollOutcome(*plan.part, it->second.onHit, &plan.dismember, &plan.explode);
     }
-    Dismember(actor, plan, it->second.onHit);
+    Dismember(actor, plan, it->second.onHit, it->second.byPlayer);
 }
 
 // The shared death sink's call as `actor` begins dying (a fatal blow, a
@@ -770,15 +816,17 @@ void LandHit(void* actor, void* attacker, const HitPlan& plan, const Weapon* wea
         if (plan.blastParts[i]) limbs::Damage(actor, plan.blastParts[i]->actorValue, plan.blastDamage[i], attacker);
     }
     if (!g_enabled) return;
+    const bool byPlayer = attacker && At<std::uint32_t>(attacker, kFormID) == kPlayerRef;
     if (weapon) {
         LastHit& last = g_lastHit[id];
         last = {weapon->onHit, plan.part ? plan.part->type : -1};
+        last.byPlayer = byPlayer;
         for (int i = 0; i < kBlastParts; ++i) last.blastParts[i] = plan.blastParts[i] ? plan.blastParts[i]->type : -1;
     } else {
         g_lastHit.erase(id);
     }
     const bool dead = t_diedInHit || (g_engine.isDead && g_engine.isDead(g_api.vm, 0, actor));
-    if (weapon && dead) Dismember(actor, plan, weapon->onHit);
+    if (weapon && dead) Dismember(actor, plan, weapon->onHit, byPlayer);
 }
 
 // A hit that cripples a limb staggers (Actor::HitMe).

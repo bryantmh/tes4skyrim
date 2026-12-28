@@ -58,6 +58,9 @@ doesn't apply to you, STOP.
 - **A mechanism the user names is the lead:** build it completely, as described.
   No cheaper substitute or own design; cost is never a reason, only correctness.
   If it truly can't work, prove it with a measurement. State reservations up front.
+- 🛑 **Every design decision you made alone is listed when the turn ends**, under "Decisions I made without you": what
+  the source has, what you did instead, why (a changed effect, number, requirement, wording, name or look; anything
+  left out). Never a passing phrase, never only in docs.
 - **Do the task at the size asked**; don't inflate it by what you don't know (a UI
   change is not an investigation of the subsystem behind it).
 - Language: whitelist/blacklist (no newspeak); American spelling ("center");

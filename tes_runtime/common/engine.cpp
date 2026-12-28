@@ -2,6 +2,7 @@
 
 #include <windows.h>
 
+#include <algorithm>
 #include <cstdlib>
 #include <fstream>
 #include <functional>
@@ -9,6 +10,7 @@
 #include <sstream>
 #include <unordered_map>
 #include <utility>
+#include <vector>
 
 #include "addresses.h"
 #include "engine_ids.h"
@@ -21,8 +23,36 @@ namespace tesruntime {
 
 EngineApi g_api;
 
-FixedString::FixedString(const char* text) { g_api.fixedStringCtor(&ptr, text); }
-FixedString::~FixedString() { g_api.fixedStringDtor(&ptr); }
+namespace {
+
+// The strings made while the engine's table is not there yet, with their texts; null once it is.
+std::vector<std::pair<FixedString*, std::string>>* g_waiting = nullptr;
+
+}  // namespace
+
+void DeferFixedStrings() {
+    if (!g_waiting) g_waiting = new std::vector<std::pair<FixedString*, std::string>>();
+}
+
+void MakeDeferredFixedStrings() {
+    if (!g_waiting) return;
+    for (const auto& [string, text] : *g_waiting) g_api.fixedStringCtor(&string->ptr, text.c_str());
+    Log("engine: %zu string(s) made since the load", g_waiting->size());
+    delete g_waiting;
+    g_waiting = nullptr;
+}
+
+FixedString::FixedString(const char* text) {
+    if (g_waiting) g_waiting->emplace_back(this, text);
+    else g_api.fixedStringCtor(&ptr, text);
+}
+
+FixedString::~FixedString() {
+    if (ptr) g_api.fixedStringDtor(&ptr);
+    if (!g_waiting) return;
+    const auto mine = [this](const auto& entry) { return entry.first == this; };
+    g_waiting->erase(std::remove_if(g_waiting->begin(), g_waiting->end(), mine), g_waiting->end());
+}
 
 namespace {
 

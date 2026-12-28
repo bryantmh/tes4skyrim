@@ -95,6 +95,7 @@ kActorRemoveSpell
 kActorRestoreValue
 kActorAddPerk
 kActorHasPerk
+kActorRemovePerk
 kHandleOfRef
 kPickTopicLine
 kTopicInfoEvent
@@ -133,6 +134,7 @@ kQuestGetAlias
 kQuestIsRunning
 kRefActivate
 kRefAddItem
+kRefPushActorAway
 kRefDelete
 kRefDisable
 kRefDropObject
@@ -430,3 +432,22 @@ kActorDropSpeeds
 kActorWorkOutSpeeds
 kIsGodMode
 kPlayMenuSound
+
+# More Perks in Skyrim's own perks menu (tes_runtime/legacy/perk_menu.cpp), and one menu melting into the next
+# (held_screen.cpp): the fade on VR, the D3D11 device on every other build.
+kSkillProgress
+kPerkRequirements
+kActorValueDescription
+kCountLegendary
+kActorValueTable
+kPerksInitSkills
+kPerksDescriptionCard
+kFadeOutGame
+kD3dDevice
+kSetShaderMaterial
+
+# The ring of the flat perks menu (tes_runtime/legacy/perk_ring.cpp); VR's counts its trees itself.
+kPerksTurn
+kPerksTurnSlowness
+kPerksInFront
+kPerksAngle

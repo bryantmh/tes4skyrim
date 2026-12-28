@@ -49,6 +49,17 @@ void Announce(const KarmaChange& change) {
     if (sound && Hooks().playSoundForm) Hooks().playSoundForm(sound->plugin, sound->formId);
 }
 
+// Makes `value` the player's karma, in the state and in every game's global.
+void Settle(float value) {
+    State().SetVar(kOwner, kValue, value);
+    for (const FormRef& global : KarmaGlobals()) {
+        float* slot = Hooks().globalSlot(global.plugin, global.formId);
+        if (!slot) continue;
+        *slot = value;
+        State().SetVar(kGlobalOwner, GlobalKey(global), value);
+    }
+}
+
 }  // namespace
 
 KarmaSettings LoadKarmaSettings() {
@@ -102,13 +113,11 @@ void SyncKarma() {
         current = change.value;
         Announce(change);
     }
-    State().SetVar(kOwner, kValue, current);
-    for (const FormRef& global : KarmaGlobals()) {
-        float* slot = Hooks().globalSlot(global.plugin, global.formId);
-        if (!slot) continue;
-        *slot = current;
-        State().SetVar(kGlobalOwner, GlobalKey(global), current);
-    }
+    Settle(current);
+}
+
+void ResetKarma() {
+    if (KarmaActive() && Hooks().globalSlot) Settle(0.0f);
 }
 
 }  // namespace tesruntime::mw

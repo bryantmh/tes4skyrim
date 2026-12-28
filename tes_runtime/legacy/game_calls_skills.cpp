@@ -34,6 +34,7 @@
 #include "log.h"
 #include "main_thread.h"
 #include "perk_calls.h"
+#include "perk_powers.h"
 #include "script_tables.h"
 
 namespace tesruntime::mw {
@@ -44,9 +45,11 @@ namespace {
 constexpr CustomSkill kFalloutSkills[] = {CustomSkill::Guns, CustomSkill::EnergyWeapons, CustomSkill::Explosives,
                                           CustomSkill::Science, CustomSkill::Medicine};
 
-// Daddy's Boy: points of Science and Medicine per rank. Comprehension: a skill book's second point.
-// perk_stars.py's texts give the same numbers.
-constexpr float kDaddysBoy = 5.0f;
+// Points per rank of Daddy's Boy in Science and Medicine and of Gun Nut in Guns and Smithing, and Cyborg's in Energy
+// Weapons. Comprehension: a skill book's second point. perk_stars.py's texts give the same numbers.
+constexpr float kDaddysBoy = 5.0f, kGunNut = 5.0f, kCyborgEnergy = 10.0f;
+constexpr const char* kSmithingValue = "Smithing";
+// No skill passes this.
 
 // What Unarmored's armor rating is held under, in the co-save.
 constexpr const char* kHoldOwner = "customskill|hold";
@@ -160,6 +163,10 @@ void HoldSkillEffects(void* player) {
     const float raised = kDaddysBoy * static_cast<float>(PerkRanksHeld("daddysboy"));
     bonus[static_cast<int>(CustomSkill::Science)] += raised;
     bonus[static_cast<int>(CustomSkill::Medicine)] += raised;
+    const float guns = kGunNut * static_cast<float>(PerkRanksHeld("gunnut"));
+    bonus[static_cast<int>(CustomSkill::Guns)] += guns;
+    HoldPlayerModifier(kHoldOwner, kSmithingValue, guns);
+    if (PerkRanksHeld("cyborg")) bonus[static_cast<int>(CustomSkill::EnergyWeapons)] += kCyborgEnergy;
     for (int i = 0; i < kCustomSkillCount; ++i) SetCustomSkillBonus(static_cast<CustomSkill>(i), bonus[i]);
 }
 

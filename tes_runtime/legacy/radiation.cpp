@@ -143,7 +143,7 @@ float SumOf(const std::vector<FormRef>& globals) {
 
 // The perks against radiation (perk_stars.py's texts give the same numbers): points of resistance, the
 // share of water's radiation that is left, and rads lost a second.
-constexpr float kRadResistance = 25.0f, kCyborg = 10.0f, kLeadBelly = 0.5f, kRadAbsorption = 1.0f / 20.0f;
+constexpr float kRadResistance = 25.0f, kCyborg = 10.0f, kRadAbsorption = 1.0f / 20.0f;
 
 float Resistance() {
     return SumOf(g_config.resist) + (PerkRanksHeld("radresistance") ? kRadResistance : 0.0f) +
@@ -300,8 +300,7 @@ void Tick() {
     }
     if (g_config.rads.empty() || (Hooks().gamePaused && Hooks().gamePaused())) return;
     const float sources = Exposure(step);
-    const float water = WaterRadiation() * ResistanceMultiplier(Resistance(), g_config.maxResist) *
-                        (PerkRanksHeld("leadbelly") ? kLeadBelly : 1.0f);
+    const float water = WaterRadiation() * ResistanceMultiplier(Resistance(), g_config.maxResist);
     const float exposure = sources + water;
     for (const FormRef& g : g_config.exposure) {
         if (float* slot = Hooks().globalSlot(g.plugin, g.formId)) *slot = exposure;
@@ -339,6 +338,10 @@ RadiationView CurrentRadiation() {
         if (slot) now.rads = std::max(0.0f, now.rads + *slot - g_view.rads);
     }
     return now;
+}
+
+void ClearRads() {
+    if (!g_config.rads.empty()) State().SetVar(kOwner, kValue, 0.0f);
 }
 
 void StartRadiation(SKSEMessagingInterface* messaging) {

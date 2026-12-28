@@ -5,6 +5,8 @@
 
 #pragma once
 
+#include <cstdint>
+
 namespace tesruntime::condition {
 
 enum class Game { kMorrowind, kOblivion, kFallout };
@@ -56,9 +58,11 @@ struct Change {
 };
 
 // A round's effects on its shot: the damage left after armor, the threshold it meets, its cone, the gun's wear, and
-// the fatigue it deals.
+// the fatigue it deals; then the case it may leave behind when fired (runtime FormID), and the percent chance of it.
 struct Ammo {
     Change damage, threshold, spread, wear, fatigue;
+    std::uint32_t spent = 0;
+    float spentChance = 0.0f;
 };
 
 // Who is repairing: skill 0-100, Strength, Luck, and stamina's share of full.

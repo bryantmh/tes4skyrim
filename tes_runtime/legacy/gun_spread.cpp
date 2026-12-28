@@ -13,6 +13,7 @@
 #include "limbs.h"
 #include "log.h"
 #include "peers.h"
+#include "perk_trees.h"
 #include "zoom.h"
 
 namespace tesruntime {
@@ -34,14 +35,20 @@ struct GunCone {
     bool twoHanded = false;
 };
 
-// The Commando and Sniper perks: 25% more accurate (perk_stars.py's texts give the same number).
-constexpr float kSteadier = 1.0f / 1.25f;
-
 constexpr std::size_t kFormulaScan = 0x80;       // the skill read sits at +0x70
 // Skyrim keeps no aim drift: the gun is held steady.
 constexpr float kNoDrift = 0.0f;
-// New Vegas's walk term is 1 whatever the flag (fGunSpreadWalkMult 0).
-constexpr bool kWalking = false;
+// This formula's walk and run terms are 1 whatever the flags (fGunSpreadWalkMult and RunMult 0 in both games).
+constexpr bool kMoves = false;
+// FalloutNV.exe's own settings, by name: what moving adds to the spread, by what Run 'n Gun divides that, and how
+// far skill takes it and a crippled arm's back.
+constexpr float kWalkPenalty = 0.1f, kRunPenalty = 0.2f;   // fWalkingSpreadPenalty, fRunningSpreadPenalty
+constexpr float kRunNGun = 2.0f;
+constexpr float kSkillSteadies = 0.5f;                     // fWobbleToSkillConversion
+constexpr std::size_t kActorState1 = 0xc8;                 // on 1.6.x (ActorField)
+constexpr std::uint32_t kMoving = 0xF;                     // its bits back, forward, right, left
+// A star only New Vegas has: Fallout 3's moving shooter aims as well as one who stands.
+constexpr const char* kNewVegasStar = "cowboy";
 constexpr float kDegToRad = 0.01745329238f;
 constexpr float kTwoPi = 6.28318548f;
 
@@ -66,6 +73,12 @@ float SkillHook(void* owner, std::uint32_t av) {
 
 bool Test(ActorTestFn fn, void* actor) {
     return fn && fn(nullptr, 0, actor);
+}
+
+// What moving adds to the spread of a gun, as New Vegas's CombatFormulas::GetGunSpread has it.
+float MoveSpread(void* actor, bool steady) {
+    if (!mw::GameHasStar(kNewVegasStar) || !(At<std::uint32_t>(actor, ActorField(kActorState1)) & kMoving)) return 0.0f;
+    return (Test(g_isRunning, actor) ? kRunPenalty : kWalkPenalty) / (steady ? kRunNGun : 1.0f);
 }
 
 std::minstd_rand& Rng() {
@@ -96,14 +109,6 @@ void RegisterGunSpread(void* weapon, float minSpread, float spread, const std::s
     g_cones[weapon] = GunCone{minSpread, spread, skill, twoHanded};
 }
 
-// What the player's perks make of a cone fired from now.
-static float PerkSteadiness(const GunCone& cone, bool aimed) {
-    float share = 1.0f;
-    if (cone.twoHanded && PerkHeld("commando")) share *= kSteadier;
-    if (aimed && PerkHeld("sniper")) share *= kSteadier;
-    return share;
-}
-
 float GunSpreadRadians(void* actor, void* weapon, bool player) {
     const auto it = g_cones.find(weapon);
     if (!g_formula || !actor || it == g_cones.end()) return 0.0f;
@@ -111,15 +116,15 @@ float GunSpreadRadians(void* actor, void* weapon, bool player) {
     const bool aimed = player ? ZoomAimed() : NpcAims(actor);
     const auto conditionOf = PeerCalls().heldCondition;
     const float condition = conditionOf ? conditionOf(actor, weapon) : 1.0f;
-    const bool steadyRun = player && !cone.twoHanded && PerkHeld("runngun");
+    const bool steady = player && !cone.twoHanded && PerkHeld("runngun");
     t_skill = cone.skill.empty() ? nullptr : cone.skill.c_str();
     void* const owner = static_cast<char*>(actor) + ActorField(kActorValueOwner);
-    const float arms = limbs::ArmSpread(actor, cone.twoHanded, t_skill ? SkillHook(owner, 0) : 0.0f);
-    const float accuracy = arms + g_formula(owner, weapon,
-                                     condition, kNoDrift, aimed, Test(g_isSneaking, actor), kWalking,
-                                     !steadyRun && Test(g_isRunning, actor));
+    const float skill = t_skill ? SkillHook(owner, 0) : 0.0f;
+    const float added = limbs::ArmSpread(actor, cone.twoHanded) + MoveSpread(actor, steady);
+    const float accuracy = added * (1.0f - skill * kSkillSteadies * 0.01f) +
+                           g_formula(owner, weapon, condition, kNoDrift, aimed, Test(g_isSneaking, actor), kMoves, kMoves);
     t_skill = nullptr;
-    return (cone.minSpread + cone.spread * accuracy) * kDegToRad * (player ? PerkSteadiness(cone, aimed) : 1.0f);
+    return (cone.minSpread + cone.spread * accuracy) * kDegToRad;
 }
 
 void ApplyGunSpread(void* launchData, float radians) {

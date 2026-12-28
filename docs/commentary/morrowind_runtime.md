@@ -4681,6 +4681,14 @@ own temporary handle and returns a raw pointer) and, when the speaker's base is
 a Morrowind speaker, closes Skyrim's menu and opens the Morrowind conversation
 with that guard, whose crime greeting now passes.
 
+## <a id="strings-at-load"></a>Engine strings made while SKSE loads plugins
+
+`InstallZoom` made two `FixedString`s in `SKSEPlugin_Load`. On AE that works; on SE 1.5.97 it crashed the load, SKSE
+logged LegacyRuntime as "disabled, fatal error occurred while loading plugin", and nothing of ours ran whenever a
+Fallout game was installed (found 2026-12-27; the earlier SE check used Oblivion, which has no guns). A `FixedString`
+made during the load now holds null and is made when the Papyrus VM arrives: 32 of them with New Vegas, after which
+LegacyRuntime loads on SE.
+
 ## <a id="licensing"></a>Licensing
 
 OpenMW is **GPL-3.0**, vendored from 0.52.0 (`b4b1c5ae`). This follows the
@@ -4829,10 +4837,16 @@ what leaked: the perks menu's mouse buttons come through its own
 every registered handler whose `CanProcess` agrees -- it records the result
 and moves on, so no handler can consume an event for the rest. So the plugin
 swaps that handler's `CanProcess` (slot 1 of `StatsMenu`'s second vtable, id
-215975; the original is id 52518): while the button shows and the movie's
-own mouse is on it, a mouse BUTTON event (device 1 at `+0x8`, type 0 at
-`+0xC`) is refused. Moves, the keyboard and the controller still reach the
-perks.
+215975; the original is id 52518): a mouse BUTTON press (device 1 at `+0x8`,
+type 0 at `+0xC`, value at `+0x28`, seconds held at `+0x2C`) that begins while
+the movie's own mouse is on a button is refused until it is let go. Moves, the
+keyboard and the controller still reach the perks.
+
+The press, not the cursor, decides (2026-12-27): More Perks changes menus while
+the mouse button is still down, and its hint turns from MORE PERKS (176 px) into
+SKILLS (90 px). Judged by the cursor alone, a click on the left half was let go
+beside the new hint and closed the menu. SKILLS also answers over the whole
+176 px, so a double click there cannot miss it either.
 
 **Always the bottom-left corner.** The movie loads with show-all scaling,
 which centers the 1280×720 stage, so on an ultrawide or 16:10 screen the
@@ -4851,7 +4865,8 @@ the sleep/wait toggle calls it with the menu manager on all three builds, and
 it ends in the same `test byte [menu+0x1c], 0x40`
 ([hand-proven](../reference/address_library_formats.md#hand-proven)). The
 input gate below resolves on SE too (its `CanProcess` by masked bytes, the
-vtable by its class); VR's perks menu is a different one, so it has neither.
+vtable by its class), and on VR, where the hints stand in the perks menu's own bar
+([More Perks in VR](../plans/more_perks.md#vr)).
 
 ### <a id="capped-skills"></a>A capped skill is named red in the perks menu (2026-10-03, unconfirmed in game)
 

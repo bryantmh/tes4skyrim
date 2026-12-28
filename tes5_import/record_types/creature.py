@@ -16,7 +16,7 @@ from ..actors.disease_contact import actor_diseases, attack_subs
 from ..packages.continue_in_combat_falloutnv import ecor_subrecord
 from ..actors.actor_spells import authored_spells, spell_list_subs
 from ..actors.confidence import flee_memberships, flee_spells
-from ..actors.perks_falloutnv import robot_keyword
+from ..actors.perks_falloutnv import creature_perk_keyword
 from ..actors.stat_factions import stat_memberships
 from ..actors.creature_unarmed import creature_unarmed_ability
 from ..actors.vanilla_creature_swap import stand_in_race
@@ -454,7 +454,7 @@ def _crea_keyword_subs(rec: dict) -> bytes:
     """
     from ..actors.creature_races import KW_ACTOR_TYPE_HORSE, creature_is_mount
     mount = creature_is_mount(get_formid(rec, 'FormID') & 0x00FFFFFF)
-    keywords = [kwd for kwd in (robot_keyword(rec), KW_ACTOR_TYPE_HORSE if mount else 0) if kwd]
+    keywords = [kwd for kwd in (creature_perk_keyword(rec), KW_ACTOR_TYPE_HORSE if mount else 0) if kwd]
     if not keywords:
         return b''
     return (pack_subrecord('KSIZ', struct.pack('<I', len(keywords)))

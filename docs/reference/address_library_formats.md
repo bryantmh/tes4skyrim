@@ -226,7 +226,9 @@ row was read out of the disassembly:
 
 | Id | SE 1.5.97 | VR 1.4.15 | Proof |
 |---|---|---|---|
+| `kPerksAngle` (52533) | `0x8c5920` | not used | The first call, at `+0x17`, of the matched function that finds the tree in front (AE `0x9683a0`, SE `0x8c7e50`), with the menu in `rcx`; also called by the matched turn (AE `+0x2a1`, SE `+0x263`) |
 | `kPlayMenuSound` (52939) | `0x8da860` | `0x90b1d0` | SE: the call after `lea rcx, "UIMenuFocus"` in the function that finds the tree in front of the perks menu (AE `+0x171`, SE `+0x170`). VR: the one function in the menu code with the same 27 instructions: the descriptor by EditorID, else the form of that name when its type is `0x6d` (SOUN), played through the audio manager |
+| `kPerksTurnSlowness` (377230) | `0x1de7420` | not used | The float 0.5 that the matched turn (AE `0x965ff0`, SE `0x8c5b60`) divides 1.0 by, as `divss` at AE `+0x7d`, SE `+0x85` |
 | `kTrainingMenuTrain` (52667) | `0x8ce8e0` | `0x8fb9c0` | It is the 4th call of its caller (52662, proven by vtable slot) in all three builds. On SE and VR it runs the same steps as AE's `0x96e710`: the session limit (player `+0x930` SE, `+0x1030` VR), the trainer's maximum, the gold check, taking the gold, then incrementing the menu's skill. The skill is at `+0x40` on SE and at `+0x50` on VR, where IMenu is 0x10 longer. AE compiles it differently, so the shape check alone rejects it |
 | `kMenuManagerRegister` (82086) | `0xebf9c0` | `0xf1be20` | The jump that follows a menu-name string load (`MessageBoxMenu`, `Console`, `TweenMenu`, …) lands on one function in each build, at 14 of 14 such sites. On AE that function is `0xfa5480`, which `ids.h` records |
 | `kControlMapAllowTextInput` (68552) | `0xc11f30` | `0xc4e8d0` | The one match in each build for AE's body (`0xcd5910`: raise or lower the byte at `rcx+0x128`) with the offset left free: SE `+0x120` (its SE id 67252 agrees), VR `+0x140`. Too small for the shape match |

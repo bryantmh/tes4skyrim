@@ -39,6 +39,7 @@ struct MenuInput {
     void (*opened)() = nullptr;
     void (*closed)() = nullptr;
     void (*tick)() = nullptr;
+    void (*draw)() = nullptr;    // as the menu is about to be drawn, over everything beneath it
 };
 
 struct EngineMenu;
@@ -106,6 +107,7 @@ public:
     std::uint32_t OnScaleformEvent(EngineMenu* menu, char* data);
     std::uint32_t OnUserEvent(char* data);
     void OnFrame(EngineMenu* menu);
+    void OnDraw() { if (mInput.draw) mInput.draw(); }
 
 private:
     bool LoadView(EngineMenu* menu);
@@ -168,6 +170,10 @@ void MovieSetText(void* view, const char* path, const char* text);
 void MovieSetNumber(void* view, const char* path, double number);
 // A number variable of any movie; false when it is missing or not a number.
 bool MovieGetNumber(void* view, const char* path, double* out);
+// Plays any movie `seconds` on at once.
+void MovieAdvance(void* view, float seconds);
+// Whether a variable of any movie is true; false when it is missing or not a bool.
+bool MovieIsTrue(void* view, const char* path);
 // Puts a new, empty object or array at `path`, which may be an index of an array.
 enum class MovieObject { kObject, kArray };
 void MovieCreate(void* view, const char* path, MovieObject what);
@@ -179,6 +185,8 @@ bool MovieInvoke(void* view, const char* path, const double* args, std::size_t c
 // method needs that), up to four numbers; true when it ran.
 bool MovieInvokeMethod(void* view, const char* object, const char* method, const double* args,
                        std::size_t count);
+// The same with texts, which ActionScript reads as numbers where it wants one.
+bool MovieInvokeTexts(void* view, const char* object, const char* method, const char* const* args, std::size_t count);
 // Puts `handler` in place of the method `method` of the object at `object`, keeping the
 // movie's own as `keep` on the same object (MovieInvokeMethod calls it). True once it is
 // in place; false when the object has no such method. Safe to call again: a wrapped

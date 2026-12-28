@@ -73,6 +73,10 @@ void CurveCases() {
     Check(UseCustomSkill(CustomSkill::Guns, 1e6f) == 0 && g_notices.empty(), "a skill at 100 gains nothing");
     SetCustomSkillLevel(CustomSkill::Guns, 250.0f);
     Check(CustomSkillLevel(CustomSkill::Guns) == 100.0f, "a write past 100 holds 100");
+    MakeCustomSkillLegendary(CustomSkill::Guns, 15.0f);
+    Check(CustomSkillLevel(CustomSkill::Guns) == 15.0f && CustomSkillProgress(CustomSkill::Guns) == 0.0f &&
+              CustomSkillLegendary(CustomSkill::Guns) == 1 && CustomSkillLegendary(CustomSkill::Science) == 0,
+          "a legendary skill starts over with no progress and is counted, and no other is");
 }
 
 void BookAndBonusCases() {

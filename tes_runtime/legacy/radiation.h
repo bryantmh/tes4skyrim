@@ -52,4 +52,7 @@ RadiationView CurrentRadiation();
 // explosions' radiation; nothing runs until a loaded sidecar defines radiation.
 void StartRadiation(SKSEMessagingInterface* messaging);
 
+// Takes every rad off the player. Game thread.
+void ClearRads();
+
 }  // namespace tesruntime::mw

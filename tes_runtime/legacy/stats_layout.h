@@ -43,7 +43,8 @@ constexpr int kTipIcons = 8;
 
 constexpr int kButtonW = 200;
 constexpr int kButtonH = 36;
-constexpr int kMoreButtonW = 164;
+constexpr int kMoreButtonW = 176;
+constexpr int kSkillsButtonW = 90;
 constexpr int kButtonMargin = 18;
 constexpr int kPerksBarH = 72;
 constexpr unsigned kButtonGray = 0x999999;

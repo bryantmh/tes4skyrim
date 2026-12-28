@@ -141,6 +141,7 @@ def armor_rows(records: list, game: str, ref) -> dict:
 
 def ammo_rows(records: list, effects: list, ref) -> dict:
     """`{form ref: {what: [multiplier, addend]}}` for every AMMO with effects; multipliers come first, as in New Vegas.
+    `case` is what a round may leave behind when fired, and the percent chance of it.
 
     See: docs/commentary/tes_runtime_condition.md#ammunition
     """
@@ -158,6 +159,9 @@ def ammo_rows(records: list, effects: list, ref) -> dict:
                     change[0] *= value
                 else:
                     change[1] += -value if operation == _AMMO_SUBTRACT else value
+        case = get_formid(rec, 'DAT2.ConsumedAmmo')
+        if case:
+            row['case'] = [ref(case), get_float(rec, 'DAT2.ConsumedPercent')]
         if row:
             rows[ref(get_formid(rec, 'FormID'))] = row
     return rows

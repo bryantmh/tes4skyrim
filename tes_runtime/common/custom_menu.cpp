@@ -298,6 +298,7 @@ void __fastcall Menu_NextFrame(EngineMenu* menu, float seconds, std::uint32_t) {
 // behalf.
 void __fastcall Menu_Render(EngineMenu* menu) {
     if (!menu || !menu->view) return;
+    if (menu->owner) menu->owner->OnDraw();
     VCall<RenderFn>(menu->view, ids::kMovieViewRenderSlot)(menu->view);
 }
 
@@ -444,7 +445,8 @@ bool CustomMenu::LoadView(EngineMenu* menu) {
     void*& kept = mViews[movie];
     if (!kept) {
         LoadMovieScope scope(movie.c_str());
-        const bool ok = g_loadMovie(*g_gfxLoader, menu, &kept, movie.c_str(), ids::kScaleModeShowAll, 0.0f);
+        const int fit = IsVr() ? ids::kScaleModeExactFit : ids::kScaleModeShowAll;
+        const bool ok = g_loadMovie(*g_gfxLoader, menu, &kept, movie.c_str(), fit, 0.0f);
         Log("menu: LoadMovie('%s') %s, view=%p", movie.c_str(), ok ? "ok" : "FAILED", kept);
         if (!ok) LogMovieLookup(movie.c_str());
     }
@@ -732,6 +734,14 @@ bool MovieGetNumber(void* view, const char* path, double* out) {
     return true;
 }
 
+bool MovieIsTrue(void* view, const char* path) {
+    if (!view) return false;
+    alignas(8) char value[ids::kGfxValueSize] = {0};
+    const bool found = VCall<GetVariableFn>(view, ids::kMovieViewGetVariableSlot)(view, value, path);
+    return found && (At<std::uint32_t>(value, ids::kGfxValueTypeOffset) & ids::kGfxValueTypeMask) == ids::kGfxValueBool &&
+           At<bool>(value, ids::kGfxValueDataOffset);
+}
+
 void MovieSetNumber(void* view, const char* path, double number) {
     if (!view) return;
     NumberValue value(number);
@@ -767,27 +777,52 @@ bool MovieInvoke(void* view, const char* path, const double* args, std::size_t c
     *result = out.Number();
     return true;
 }
-bool MovieInvokeMethod(void* view, const char* object, const char* method, const double* args,
-                       std::size_t count) {
+namespace {
+
+// Calls `method` on the object at `object` with `count` GFxValues at `args`; true when it ran.
+bool InvokeOn(void* view, const char* object, const char* method, void* args, std::size_t count) {
     static const auto invoke =
         reinterpret_cast<ObjectInvokeFn>(Resolve("GFxValue Invoke", ids::kGfxObjectInvoke, nullptr));
     static const auto release =
         reinterpret_cast<ReleaseManagedFn>(Resolve("GFxValue release", ids::kGfxReleaseManaged, nullptr));
-    if (!view || !invoke || !release || count > 4) return false;
+    if (!view || !invoke || !release) return false;
     alignas(8) char target[ids::kGfxValueSize] = {0};
     VCall<GetVariableFn>(view, ids::kMovieViewGetVariableSlot)(view, target, object);
     const auto type = At<std::uint32_t>(target, ids::kGfxValueTypeOffset);
     const std::uint32_t kind = type & ids::kGfxValueTypeMask;
     void* iface = At<void*>(target, 0);
     void* data = At<void*>(target, ids::kGfxValueDataOffset);
-    NumberValue argv[4];
-    for (std::size_t i = 0; i < count; ++i) argv[i] = NumberValue(args[i]);
-    NumberValue out;
+    alignas(8) char out[ids::kGfxValueSize] = {0};
     const bool ok = (kind == ids::kGfxValueObject || kind == ids::kGfxValueDisplayObject) && iface &&
-                    invoke(iface, data, out.raw, method, argv, static_cast<std::uint32_t>(count),
+                    invoke(iface, data, out, method, args, static_cast<std::uint32_t>(count),
                            kind == ids::kGfxValueDisplayObject);
+    if (At<std::uint32_t>(out, ids::kGfxValueTypeOffset) & ids::kGfxValueManaged) {
+        release(At<void*>(out, 0), out, At<void*>(out, ids::kGfxValueDataOffset));
+    }
     if (type & ids::kGfxValueManaged) release(iface, target, data);
     return ok;
+}
+
+}  // namespace
+
+bool MovieInvokeMethod(void* view, const char* object, const char* method, const double* args,
+                       std::size_t count) {
+    if (count > 4) return false;
+    NumberValue argv[4];
+    for (std::size_t i = 0; i < count; ++i) argv[i] = NumberValue(args[i]);
+    return InvokeOn(view, object, method, argv, count);
+}
+
+bool MovieInvokeTexts(void* view, const char* object, const char* method, const char* const* args, std::size_t count) {
+    if (count > 4 || !g_setString) return false;
+    alignas(8) char argv[4 * ids::kGfxValueSize] = {0};
+    for (std::size_t i = 0; i < count; ++i) g_setString(argv + i * ids::kGfxValueSize, args[i]);
+    return InvokeOn(view, object, method, argv, count);
+}
+
+void MovieAdvance(void* view, float seconds) {
+    constexpr std::uint32_t kEveryFrame = 120;
+    VCall<AdvanceFn>(view, ids::kMovieViewAdvanceSlot)(view, seconds, kEveryFrame);
 }
 
 bool MovieWrapMethod(void* view, const char* object, const char* method, const char* keep,

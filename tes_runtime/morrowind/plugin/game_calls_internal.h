@@ -324,6 +324,8 @@ bool WeaponTrainsSkill(void* weapon, std::uint32_t av, CustomSkill* out);
 bool IsFalloutForm(std::uint32_t form);
 // A hit's experience `points` for `skill`, paid on the game thread: hits land on several threads at once.
 void PaySkillUse(CustomSkill skill, float points);
+// One of `form` (runtime FormID) for the player, with no notice. Main thread.
+void GiveQuietly(std::uint32_t form);
 // The projectiles one shot of `weapon` fires, at least 1.
 int WeaponProjectiles(void* weapon);
 // A hit `byPlayer` with weapon `source` (runtime FormID) on `target`: an

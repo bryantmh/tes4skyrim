@@ -415,13 +415,14 @@ def swap_texture(ctx, call):
     return f'{call.arg(0)}.SendModEvent("LegacyRuntimeSwapTexture", "{shape}|{texture}")'
 
 
-#: The perks (lowercase EditorIDs) every FO3/FNV plugin that authors them converts.
-_TREE_PERKS = frozenset(star.key.lower() for star in STARS if not star.game)
+#: The perks (lowercase EditorIDs) of the trees, which every FO3/FNV plugin that authors one converts.
+_TREE_PERKS = frozenset(key.lower() for star in STARS for key in (star.key, star.woman[0]) if key)
 
 
 def has_perk(ctx, call):
     """`<actor>.HasPerk <perk>`: declines for a perk of the trees, which the row renders; any other is never held."""
-    if len(call) and call.source(0).strip().lower() in _TREE_PERKS:
+    name = call.source(0).strip().lower() if len(call) else ''
+    if name in _TREE_PERKS and (not ctx.xref or name in ctx.xref.edid_to_formid):
         return None
     return ctx.note(f'NE: HasPerk {call.source(0) if len(call) else ""} - on no perk tree (read as 0)')
 

@@ -49,6 +49,8 @@ constexpr std::uint64_t kPerksCanProcess = 52518;
 constexpr std::size_t kCanProcessSlot = 0x8;
 constexpr std::size_t kOffInputDevice = 0x8;
 constexpr std::size_t kOffInputType = 0xC;
+constexpr std::size_t kOffButtonValue = 0x28;
+constexpr std::size_t kOffButtonHeld = 0x2C;
 constexpr std::uint32_t kDeviceMouse = 1;
 constexpr std::uint32_t kInputButton = 0;
 
@@ -576,6 +578,7 @@ constexpr std::uint32_t kActorFlagForceSneak = 4;
 constexpr std::uint64_t kActorIsEquipped = 54707;
 constexpr std::uint64_t kActorAddPerk = 54642;
 constexpr std::uint64_t kActorHasPerk = 54644;
+constexpr std::uint64_t kActorRemovePerk = 54645;
 constexpr std::uint64_t kActorEquippedSpell = 54683;
 
 // The spell natives, each read off its registration site's `lea` beside the
@@ -800,6 +803,8 @@ constexpr std::uint64_t kGameEnableControls = 55455;
 constexpr std::size_t kOffCellFullName = 0x28;
 
 constexpr std::uint64_t kRefAddItem = 56145;
+// ObjectReference.PushActorAway(Actor pushed, float force): `(vm, stack, from, pushed, force)`.
+constexpr std::uint64_t kRefPushActorAway = 56213;
 // The base-form workers the AddItem and RemoveItem natives queue as a VM task
 // (0xa3d6a0 and 0xa44fe0 on 1.6.1170): called directly, the change is immediate.
 constexpr std::uint64_t kRefAddForm = 56489;
@@ -1315,5 +1320,31 @@ constexpr std::uint64_t kHandleOfRef = 12326;
 // marks a Say Once line said and runs its script.
 constexpr std::uint64_t kPickTopicLine = 25544;
 constexpr std::uint64_t kTopicInfoEvent = 25616;
+// What the perks menu asks of the engine, answered for More Perks' trees (legacy/perk_menu.cpp): a skill's
+// level and progress (0x77adc0), the line of what a perk asks for (0x390840), a value's description (0x43bbf0),
+// the count of a skill that starts over (0x77b3b0), and the table all of them read; then the two of its own functions that
+// ask, filling the ring (0x962450) and writing the card (0x962fa0).
+// See: docs/plans/more_perks.md#vr
+constexpr std::uint64_t kSkillProgress = 41559;
+constexpr std::uint64_t kPerkRequirements = 23826;
+constexpr std::uint64_t kActorValueDescription = 27193;
+constexpr std::uint64_t kCountLegendary = 41564;
+constexpr std::uint64_t kActorValueTable = 400267;
+constexpr std::uint64_t kPerksInitSkills = 52525;
+constexpr std::uint64_t kPerksDescriptionCard = 52527;
+// The flat perks menu's ring (legacy/perk_ring.cpp): its turn by a stick or key (0x965ff0) and the float it divides
+// by (0x200a698), its finding of the tree in front (0x9683a0) by the camera's angle in radians (0x965df0), and the
+// menu sound by name (0x97ac50).
+// See: docs/plans/more_perks.md#ring
+constexpr std::uint64_t kPerksTurn = 52534;
+constexpr std::uint64_t kPerksTurnSlowness = 377230;
+constexpr std::uint64_t kPerksInFront = 52543;
+constexpr std::uint64_t kPerksAngle = 52533;
+// The renderer's ID3D11Device*, and the fade VR's perks menu uses as it moves the player (legacy/held_screen.cpp).
+constexpr std::uint64_t kD3dDevice = 411348;
+constexpr std::uint64_t kFadeOutGame = 52847;
+// BSShaderProperty::SetMaterial(material, own): the engine shares equal materials, so a shader needs its own before it
+// alone is lit (0x147bff0; legacy/perk_tiles.cpp).
+constexpr std::uint64_t kSetShaderMaterial = 105544;
 
 }  // namespace tesruntime::mw::ids

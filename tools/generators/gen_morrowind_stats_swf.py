@@ -154,7 +154,9 @@ PERKS_BAR_H = 72
 BUTTON_MARGIN = 18
 
 #: The More Perks hint at the other end of the bar is the same drawing, this wide.
-MORE_BUTTON_W = 164
+MORE_BUTTON_W = 176
+#: Over those trees it leads to Skills instead, a shorter word.
+SKILLS_BUTTON_W = 90
 
 #: Button character ids: key cap and glow (bitmap, shape), the glow's sprite, two fields, the button sprite.
 CHAR_BUTTON_FIRST = 700
@@ -519,6 +521,7 @@ def button_lines() -> list:
     return [f'constexpr int kButtonW = {BUTTON_GLOW[2]};',
             f'constexpr int kButtonH = {BUTTON_GLOW[3]};',
             f'constexpr int kMoreButtonW = {MORE_BUTTON_W};',
+            f'constexpr int kSkillsButtonW = {SKILLS_BUTTON_W};',
             f'constexpr int kButtonMargin = {BUTTON_MARGIN};',
             f'constexpr int kPerksBarH = {PERKS_BAR_H};',
             'constexpr unsigned kButtonGray = 0x%02x%02x%02x;' % BUTTON_GRAY]

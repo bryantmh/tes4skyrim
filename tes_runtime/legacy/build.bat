@@ -166,7 +166,7 @@ if errorlevel 1 (
 
 echo [build] compiling More Perks...
 cl %MWFLAGS% %MWINCLUDES% /I"%MWP%" /I"%RT%\legacy" ^
-   "%RT%\legacy\more_perks.cpp" "%RT%\legacy\perk_tiles.cpp" "%RT%\legacy\perk_trees.cpp" "%RT%\legacy\game_calls_perks.cpp" /Fo:obj\morrowind\
+   "%RT%\legacy\more_perks.cpp" "%RT%\legacy\perk_tiles.cpp" "%RT%\legacy\perk_trees.cpp" "%RT%\legacy\perk_powers.cpp" "%RT%\legacy\living_anatomy.cpp" "%RT%\legacy\game_calls_perks.cpp" "%RT%\legacy\perk_menu.cpp" "%RT%\legacy\perk_ring.cpp" "%RT%\legacy\vr_perk_hints.cpp" "%RT%\legacy\held_screen.cpp" "%RT%\legacy\own_level_tree.cpp" /Fo:obj\morrowind\
 if errorlevel 1 (
     echo [build] ERROR: More Perks failed to compile
     exit /b 1

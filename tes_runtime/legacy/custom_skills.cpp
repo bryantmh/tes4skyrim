@@ -60,6 +60,7 @@ const Def& D(CustomSkill skill) { return kDefs[static_cast<int>(skill)]; }
 
 std::string LevelKey(const Def& def) { return def.key; }
 std::string XpKey(const Def& def) { return std::string(def.key) + ".xp"; }
+std::string LegendaryKey(const Def& def) { return std::string(def.key) + ".legendary"; }
 
 // The experience the next point takes at `level`: Skyrim's
 // improveMult * level^fSkillUseCurve + improveOffset (PlayerSkills::AdvanceSkill).
@@ -138,6 +139,16 @@ void SetCustomSkillLevel(CustomSkill skill, float level) {
     const Def& def = D(skill);
     StoreLevel(def, std::clamp(std::floor(level), 0.0f, kMaxLevel));
     Log("skills: %s set to %.0f", def.key, StoredLevel(def));
+}
+
+int CustomSkillLegendary(CustomSkill skill) { return static_cast<int>(State().Var(kOwner, LegendaryKey(D(skill)))); }
+
+void MakeCustomSkillLegendary(CustomSkill skill, float level) {
+    const Def& def = D(skill);
+    SetCustomSkillLevel(skill, level);
+    State().SetVar(kOwner, XpKey(def), 0.0f);
+    State().SetVar(kOwner, LegendaryKey(def), static_cast<float>(CustomSkillLegendary(skill) + 1));
+    Log("skills: %s made legendary (%d)", def.key, CustomSkillLegendary(skill));
 }
 
 // One point gained at `level`: Skyrim's notice and Morrowind's level progress, through a

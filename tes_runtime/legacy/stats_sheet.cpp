@@ -122,9 +122,9 @@ void Tick() {
     const bool perks = PerksMenuOpen();
     TickMorePerks(perks, InGameplay());
     const bool trees = MorePerksOpen();
-    const PerksClicks clicks =
-        TickPerksButtons({usable && !trees, Menu().IsOpen(), MorePerksAvailable() && !trees && !EngineMenuOpen(kLevelUpMenu)});
-    if (trees) return;
+    const PerksClicks clicks = TickPerksButtons(
+        {usable, Menu().IsOpen(), MorePerksAvailable() && !trees && !EngineMenuOpen(kLevelUpMenu), trees});
+    if (PerksSwitching()) return;
     const bool toggled = clicks.sheet || pressed;
     if (Menu().IsOpen()) {
         if (toggled || !usable) Menu().Close();
@@ -132,9 +132,9 @@ void Tick() {
     }
     if (LevelUpOpen()) return;
     if (perks) {
-        TickPerksSkills();
+        if (!trees) TickPerksSkills();
         if (toggled) OpenSheet(kOverPerksDepth);
-        if (clicks.more) OpenMorePerks();
+        if (clicks.more) trees ? BackToSkyrimPerks() : OpenMorePerks();
         return;
     }
     if (HeroMenuOpen()) {

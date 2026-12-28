@@ -9,14 +9,17 @@
 #include <iterator>
 #include <string>
 
+#include "activation.h"
 #include "addresses.h"
 #include "engine.h"
+#include "held_screen.h"
 #include "hero_menu.h"
 #include "ids.h"
 #include "log.h"
 #include "menu.h"
 #include "menu_widgets.h"
 #include "stats_layout.h"
+#include "vr_perk_hints.h"
 
 namespace tesruntime::mw {
 
@@ -26,6 +29,7 @@ namespace sl = stats_layout;
 
 constexpr const char* kOpenLabel = "CHARACTER";
 constexpr const char* kMoreLabel = "MORE PERKS";
+constexpr const char* kSkillsLabel = "SKILLS";
 constexpr const char* kBackLabel = "BACK TO PERKS";
 constexpr const char* kBackToHeroLabel = "BACK";
 constexpr unsigned kHoverColor = 0xffffff;
@@ -65,6 +69,7 @@ constexpr int kMoreKey = 'M';
 bool g_moreKeyHeld = false;
 
 bool g_shown = false;
+bool g_hintPressed = false;
 bool g_overHero = false;
 bool g_placeLogged = false;
 std::atomic<int> g_hotkey{0};
@@ -81,14 +86,22 @@ std::string KeyLabel(int hotkey) {
     return ch ? std::string(1, static_cast<char>(ch)) : std::to_string(hotkey);
 }
 
+const char* LabelOf(const Hint& hint) {
+    if (!hint.back) return hint.label;
+    if (&hint == &g_more) return kSkillsLabel;
+    return g_overHero ? kBackToHeroLabel : kBackLabel;
+}
+
+// VR's perks menu carries the hints in its own bar (vr_perk_hints), so this flat movie shows none over it.
 void PushLook(const Hint& hint) {
+    const bool drawn = hint.visible && (g_overHero || !IsVr());
     const std::string key = KeyLabel(&hint == &g_more ? kMoreKey : g_hotkey.load());
-    const char* label = !hint.back ? hint.label : g_overHero ? kBackToHeroLabel : kBackLabel;
     Menu().SetText((hint.clip + ".Key.text").c_str(), g_padConnected ? hint.padLabel : key.c_str());
-    Menu().SetText((hint.clip + ".Label.text").c_str(), label);
+    Menu().SetText((hint.clip + ".Label.text").c_str(), LabelOf(hint));
     Menu().SetNumber((hint.clip + ".Label.textColor").c_str(), hint.hover ? kHoverColor : sl::kButtonGray);
     Menu().SetNumber((hint.clip + ".Glow._visible").c_str(), hint.hover ? 1 : 0);
-    Menu().SetNumber((hint.clip + "._visible").c_str(), hint.visible ? 1 : 0);
+    Menu().SetNumber((hint.clip + ".Glow._width").c_str(), hint.at.w);
+    Menu().SetNumber((hint.clip + "._visible").c_str(), drawn ? 1 : 0);
 }
 
 void PushLooks() {
@@ -121,6 +134,7 @@ void Place() {
     double left = 0, right = sl::kStageW, bottom = sl::kStageH;
     const bool visible = VisibleStage(&left, &right, &bottom);
     g_sheet.at.x = static_cast<int>(std::lround(left)) + sl::kButtonMargin;
+    g_more.at.w = g_more.back ? sl::kSkillsButtonW : sl::kMoreButtonW;
     g_more.at.x = static_cast<int>(std::lround(right)) - sl::kButtonMargin - g_more.at.w;
     for (Hint* hint : kHints) {
         hint->at.y = static_cast<int>(std::lround(bottom)) - (sl::kPerksBarH + sl::kButtonH) / 2;
@@ -133,9 +147,20 @@ void Place() {
         g_more.at.y, visible ? "" : ", frame unknown");
 }
 
+// Whether a point is a hint's. SKILLS, the shorter word, also answers where MORE PERKS stood, so a second click on the
+// same spot never misses it and reaches the perks.
+bool Holds(const Hint& hint, double x, double y) {
+    Rect at = hint.at;
+    if (&hint == &g_more) {
+        at.x += at.w - sl::kMoreButtonW;
+        at.w = sl::kMoreButtonW;
+    }
+    return hint.visible && at.Contains(x, y);
+}
+
 void OnHover(double x, double y) {
     for (Hint* hint : kHints) {
-        const bool over = hint->visible && hint->at.Contains(x, y);
+        const bool over = Holds(*hint, x, y);
         if (over == hint->hover) continue;
         hint->hover = over;
         PushLook(*hint);
@@ -144,7 +169,7 @@ void OnHover(double x, double y) {
 
 void OnClick(double x, double y) {
     for (Hint* hint : kHints) {
-        if (hint->visible && hint->at.Contains(x, y)) hint->clicked = true;
+        if (Holds(*hint, x, y)) hint->clicked = true;
     }
 }
 
@@ -197,22 +222,42 @@ void PollMoreKey(bool fresh) {
     g_moreKeyHeld = held;
 }
 
-// Whether the cursor is on a hint, from the movie's own mouse position.
-bool UnderCursor() {
+// The hint the cursor is on, from the movie's own mouse position, or null.
+const Hint* UnderCursor() {
     double x = 0, y = 0;
-    return Menu().GetNumber("_root._xmouse", &x) && Menu().GetNumber("_root._ymouse", &y) &&
-           std::any_of(std::begin(kHints), std::end(kHints), [x, y](const Hint* hint) {
-               return hint->visible && hint->at.Contains(x, y);
-           });
+    if (!Menu().GetNumber("_root._xmouse", &x) || !Menu().GetNumber("_root._ymouse", &y)) return nullptr;
+    const auto found = std::find_if(std::begin(kHints), std::end(kHints), [x, y](const Hint* hint) { return Holds(*hint, x, y); });
+    return found == std::end(kHints) ? nullptr : *found;
 }
 
-// The perks menu's own input gate: it refuses the mouse's buttons while the
-// cursor is on a hint of ours, so a click there opens its window and nothing else.
-bool PerksCanProcess(void* handler, void* event) {
-    if (g_shown && event && At<std::uint32_t>(event, ids::kOffInputDevice) == ids::kDeviceMouse &&
-        At<std::uint32_t>(event, ids::kOffInputType) == ids::kInputButton && UnderCursor()) {
-        return false;
+// Takes a VR controller's press on the perks menu when it is one of the hints'.
+bool TakenInVr(void* event) {
+    const VrPress press = VrPressOf(event);
+    Hint& hint = press == VrPress::More ? g_more : g_sheet;
+    if (press == VrPress::None || !hint.visible) return false;
+    hint.clicked = true;
+    return true;
+}
+
+bool MouseButton(void* event) {
+    return At<std::uint32_t>(event, ids::kOffInputDevice) == ids::kDeviceMouse &&
+           At<std::uint32_t>(event, ids::kOffInputType) == ids::kInputButton;
+}
+
+// Whether a mouse button went down on a hint of ours. That press stays the hint's until it is let go, though the hint
+// may have changed its width or place under the cursor by then.
+bool PressIsHints(void* event) {
+    if (At<float>(event, ids::kOffButtonValue) > 0.0f && At<float>(event, ids::kOffButtonHeld) <= 0.0f) {
+        g_hintPressed = UnderCursor() != nullptr;
     }
+    return g_hintPressed;
+}
+
+// The perks menu's own input gate: it refuses the presses that are ours, so a click on a hint does what the hint says
+// and nothing else.
+bool PerksCanProcess(void* handler, void* event) {
+    if (g_shown && event && IsVr() && TakenInVr(event)) return false;
+    if (g_shown && event && MouseButton(event) && PressIsHints(event)) return false;
     return g_perksCanProcess(handler, event);
 }
 
@@ -235,6 +280,7 @@ bool InstallPerksButton() {
     input.hover = OnHover;
     input.click = OnClick;
     input.opened = OnOpened;
+    input.draw = DrawHeldScreen;
     Menu().SetInput(input);
     return Menu().Install();
 }
@@ -249,11 +295,13 @@ static void SetHint(Hint* hint, bool visible, bool back) {
     hint->visible = visible;
     hint->back = back;
     hint->hover = hint->hover && visible;
+    Place();
     PushLook(*hint);
 }
 
+// A press counts only while no message box waits for its answer.
 static bool Taken(Hint* hint) {
-    const bool clicked = hint->clicked && hint->visible;
+    const bool clicked = hint->clicked && hint->visible && !EngineMenuOpen(ids::kMessageBoxMenu);
     hint->clicked = false;
     return clicked;
 }
@@ -262,7 +310,8 @@ PerksClicks TickPerksButtons(const PerksWindows& windows) {
     const bool hero = HeroMenuOpen();
     const bool sheet = windows.sheet;
     const bool more = windows.more && !windows.sheetOpen && !hero;
-    const bool show = (sheet || more) && Menu().Installed() && (hero || PerksMenuOpen());
+    const bool perks = PerksMenuOpen() || HeldScreenShows();
+    const bool show = (sheet || more || windows.trees) && Menu().Installed() && (hero || perks);
     const bool fresh = show && !g_shown;
     if (show != g_shown) {
         g_shown = show;
@@ -275,7 +324,10 @@ PerksClicks TickPerksButtons(const PerksWindows& windows) {
         }
     }
     SetHint(&g_sheet, show && sheet, windows.sheetOpen);
-    SetHint(&g_more, show && more, false);
+    SetHint(&g_more, show && (more || (windows.trees && !windows.sheetOpen)), windows.trees);
+    if (IsVr() && show) {
+        ShowVrPerkHints(g_sheet.visible ? LabelOf(g_sheet) : nullptr, g_more.visible ? LabelOf(g_more) : nullptr);
+    }
     if (show) {
         PollPad(fresh);
         PollMoreKey(fresh);

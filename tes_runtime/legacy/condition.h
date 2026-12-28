@@ -65,6 +65,9 @@ void ForEachStack(void* ref, const std::function<bool(void*)>& wanted, const std
 float SpentCharge(void* ref, const Stack& item);
 void SpendCharge(void* ref, const Stack& item, float points);
 
+// `actor`'s damage threshold against the player's `weapon`, as New Vegas's Living Anatomy shows it.
+float ShownThreshold(void* actor, void* weapon);
+
 // Gives every such item in the game `points` of its charge back.
 void Recharge(float points);
 

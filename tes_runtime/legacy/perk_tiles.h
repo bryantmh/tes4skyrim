@@ -17,4 +17,10 @@ bool InstallPerkTiles();
 // The perk menu is about to open on `menu` (a `cells.` row's name), or, empty, on Skyrim's own trees.
 void UsePerkTiles(const std::string& menu);
 
+// The sky the perk menu opens under next, a model's path; empty for Skyrim's own.
+void UsePerkSky(const std::string& model);
+
+// Another perks menu has taken the last one's place, at its address or not.
+void ForgetPerkMenu();
+
 }  // namespace tesruntime::mw

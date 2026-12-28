@@ -45,6 +45,10 @@ void StartCustomSkill(CustomSkill skill);
 // A write from outside use (a script, a book): no notice, no level progress.
 void SetCustomSkillLevel(CustomSkill skill, float level);
 
+// Starts the skill over at `level`, as Skyrim's legendary skills do, and how often it has been.
+void MakeCustomSkillLegendary(CustomSkill skill, float level);
+int CustomSkillLegendary(CustomSkill skill);
+
 // Use experience `points`, in the engine's units before the skill's use
 // multiplier. Each point the skill gains shows Skyrim's notice and adds to
 // the level bar through Hooks().customSkillIncreased. Returns points gained;

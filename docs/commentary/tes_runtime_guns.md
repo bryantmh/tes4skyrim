@@ -67,10 +67,19 @@ and angle added to `LaunchData` yaw +0x48 and pitch +0x4c).
   importer puts `min_spread`, `spread` and `skill` in each gun's `guns.json` entry. A gun with both
   at 0 gets no cone. FalloutNV.esm: 164 of 180 guns have a cone; Fallout3.esm: 100 of 108. The
   widest is 27 degrees.
-- **Arguments.** The shooter's `ActorValueOwner` (Actor+0xB8), the weapon, condition 1 (Skyrim
-  keeps no weapon condition), drift 0 (no aim drift), iron sights (the player's zoom key,
-  `ZoomAimed`), sneaking and running (Skyrim's `Actor.IsSneaking`/`IsRunning` natives), and
-  walking false: New Vegas's walk term is 1 whatever the flag (`fGunSpreadWalkMult` 0).
+- **Arguments.** The shooter's `ActorValueOwner` (Actor+0xB8), the weapon, its condition (no effect:
+  Skyrim.esm keeps Fallout's `fGunSpreadCondBase` and `CondMult` at 0; the exe's defaults, 1 and -1, never
+  apply. Measured in flight 2026-12-24, Assault Carbine, 41 rounds each: mean 1.05 degrees off the aim at
+  100%, 1.04 at 14%), drift 0 (no aim drift), iron sights (the player's zoom key,
+  `ZoomAimed`), sneaking (Skyrim's `Actor.IsSneaking` native), and walking and running false: both terms
+  are 1 whatever the flags (`fGunSpreadWalkMult` and `RunMult` are 0).
+- <a id="moving"></a>**Moving** (2026-12-28). New Vegas no longer uses this formula: its own `CombatFormulas::GetGunSpread`
+  (0x00646910) adds up penalties: moving at a walk 0.1 (`fWalkingSpreadPenalty`), at a run 0.2
+  (`fRunningSpreadPenalty`), each divided by perk entry 0x36, which is Run 'n Gun's 2 for a one-handed gun, then times
+  1 - skill x 0.005. Values read from the running game. That term is added here with New Vegas loaded, beside the
+  crippled arms' from the same function; Fallout 3 has none. **Open:** the rest of that function (standing 0.1, not
+  aiming 0.2, too little Strength or skill) is not ported; standing and unaimed at skill 15 it gives 0.28 where the
+  old formula gives 0.43, so New Vegas's guns are somewhat less accurate here.
 - **Skill.** The formula reads the weapon's skill through 0x43fd00 (id 27284) at +0x70. The
   runtime patches that one call so a Fallout custom skill (Guns, Explosives) answers with the
   shooter's level of it; any other skill falls through to the engine's own read.

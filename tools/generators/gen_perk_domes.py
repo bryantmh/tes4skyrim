@@ -20,6 +20,7 @@ from asset_convert.sources.skyrim_assets import get_asset_bytes
 from asset_convert.texture.image_transcode import encode_dds
 from asset_convert.ui.menu_art_fallout import TINTS, FalloutIcons, fallout_sources
 from asset_convert.ui.more_perks_art import sky, steed
+from tes5_import.actors.perk_stars import WASTELANDER
 from tools.generators.gen_perk_tiles import FOLDER, flat_square, glowing_shape, texture_path, tile_files
 
 #: Skyrim's sky.
@@ -39,7 +40,7 @@ _HIDDEN = (b'Panarama02', b'Panarama04', b'Panarama05', b'WizFillerGas01', b'Wiz
 #: Skill -> Fallout's own picture of it.
 _FALLOUT_PICTURES = {'Guns': 'stats/skills_small_guns', 'EnergyWeapons': 'stats/skills_energy_weapons',
                      'Explosives': 'stats/skills_explosives', 'Science': 'stats/skills_science',
-                     'Medicine': 'stats/skills_medicine'}
+                     'Medicine': 'stats/skills_medicine', WASTELANDER: 'pipboyimages/perks/perk_explorer'}
 
 #: The shapes of the starry sky.
 _STARRY = (_PANORAMA, b'StarsBackground:0', b'StarsNear', b'SingleStars')
@@ -49,6 +50,9 @@ _GLASS_RADIUS, _GLASS_SPAN, _GLASS_MESH, _GLASS_LIGHT = 3400.0, (-70.0, 80.0), (
 
 #: The sheet before the glass: how far beyond the ring's middle it hangs, its half height, and its scan lines.
 _SHEET_BEYOND, _SHEET_HALF, _SCAN_LINES = 3000.0, 6000.0, 1130
+
+#: How much nearer than drawn the glass and its sheets stand: a room's clip distance hides what is beyond it.
+_NEARER = 0.2
 
 #: Half the width and height of the part of that sheet the menu's camera sees.
 _SEEN = (2680.0, 1510.0)
@@ -110,7 +114,7 @@ def tree_picture(skill: str, export_root: str) -> Image.Image:
 
 def _around(trees: int) -> tuple:
     """The angle of each of `trees` trees, in degrees clockwise from the first."""
-    return tuple(360 * i / max(2, trees) for i in range(max(2, trees)))
+    return tuple(360 * i / trees for i in range(trees))
 
 
 @functools.lru_cache(maxsize=None)
@@ -231,8 +235,9 @@ def _glass(like, skills: tuple) -> list:
         shape.flags &= ~1
         shape.bs_properties[0].shader_flags_1.slsf_1_z_buffer_test = 0
     facing = NifFormat.NiBillboardNode()
-    facing.name, facing.flags, facing.scale, facing.billboard_mode = b'GlassFacing', 0x8e, 1.0, _FACE_CAMERA
+    facing.name, facing.flags, facing.scale, facing.billboard_mode = b'GlassFacing', 0x8e, _NEARER, _FACE_CAMERA
     facing.set_children([sheets[0], *signs, sheets[1]])
+    glass.scale = _NEARER
     return [glass, facing]
 
 
@@ -278,7 +283,7 @@ def dome(vanilla: bytes, skills: tuple) -> bytes:
 # ---------------------------------------------------------------------------
 
 def dome_path(menu: str) -> str:
-    """The sky of `menu` as the framework names a model, below `meshes`."""
+    """The sky of `menu`, below `meshes`."""
     return f'{FOLDER}/{menu.lower()}.nif'
 
 

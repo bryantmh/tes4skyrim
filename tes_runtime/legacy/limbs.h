@@ -34,8 +34,8 @@ bool Flinches(void* actor, int limb, float points);
 // What the attacker's arms leave of a melee or bare-handed blow's damage: 1 for any other weapon.
 float BlowShare(void* attacker, void* weapon);
 
-// What crippled arms add to a gun's spread, for a shooter of that skill (0 to 100).
-float ArmSpread(void* actor, bool twoHanded, float skill);
+// What crippled arms add to a gun's spread, before the shooter's skill steadies it.
+float ArmSpread(void* actor, bool twoHanded);
 
 // The limb's name; heals it by `points`, never past whole. Game thread.
 const char* Name(int limb);

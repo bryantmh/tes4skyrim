@@ -122,15 +122,30 @@ def _harm(spell: dict, mgef_flags: dict) -> tuple:
     return endurance, damage
 
 
+def _healing(spell: dict, mgef_flags: dict) -> tuple:
+    """(Health a second it gives back, on which conditions) from a stage spell: Rad Child's regeneration.
+
+    `base.conditions` reads this module's globals, so it is imported here.
+    """
+    from ..base.conditions import convert_ctda_list
+    for i in range(get_int(spell, 'EffectCount')):
+        flags = mgef_flags.get(get_str(spell, f'Effect[{i}].EFID'), _DETRIMENTAL)
+        if get_int(spell, f'Effect[{i}].ActorValue', -1) == AV_HEALTH and not flags & (_DETRIMENTAL | _RECOVER):
+            tests = b''.join(pack_subrecord('CTDA', c) for c in convert_ctda_list(spell, prefix=f'Effect[{i}].'))
+            if tests or not get_int(spell, f'Effect[{i}].ConditionCount'):
+                return get_int(spell, f'Effect[{i}].Magnitude'), tests
+    return 0, b''
+
+
 def _stage_rows(by_type: dict, master_export) -> list:
-    """Each RADS, lowest first: its threshold, EditorID, spell name and the Endurance and Health it takes."""
+    """Each RADS, lowest first: its threshold, EditorID, spell name, the Endurance and Health it takes and `_healing`."""
     spells = dict(_source(by_type, master_export, 'SPEL'))
     mgef_flags = {get_str(r, 'EditorID'): get_int(r, 'DATA.Flags') for _, r in _source(by_type, master_export, 'MGEF')}
     stages = []
     for _, rec in _source(by_type, master_export, 'RADS'):
         spell = spells.get(get_formid(rec, 'DATA.ActorEffect'), {})
         stages.append((get_int(rec, 'DATA.Threshold'), get_str(rec, 'EditorID'), get_str(spell, 'FULL'))
-                      + _harm(spell, mgef_flags))
+                      + _harm(spell, mgef_flags) + _healing(spell, mgef_flags))
     return sorted(stages)
 
 
@@ -149,27 +164,28 @@ def _effect_record(fid: int, edid: str, name: str, flags: int) -> bytes:
 
 
 def _ability(fid: int, edid: str, name: str, effects: list) -> bytes:
-    """A constant self ability carrying `effects`, (MGEF FormID, magnitude) pairs."""
+    """A constant self ability carrying `effects`, (MGEF FormID, magnitude, conditions) each."""
     subs = pack_string_subrecord('EDID', edid) + pack_obnd() + pack_string_subrecord('FULL', name)
     subs += pack_subrecord('ETYP', struct.pack('<I', _EITHER_HAND))
     subs += pack_subrecord('SPIT', struct.pack('<IIIfII12x', 0, 0, _ABILITY, 0.0, _CONSTANT, _SELF))
-    for effect, magnitude in effects:
-        subs += pack_formid_subrecord('EFID', effect) + pack_subrecord('EFIT', struct.pack('<fII', magnitude, 0, 0))
+    for effect, magnitude, tests in effects:
+        subs += pack_formid_subrecord('EFID', effect)
+        subs += pack_subrecord('EFIT', struct.pack('<fII', magnitude, 0, 0)) + tests
     return pack_record('SPEL', fid, 0, subs)
 
 
 def _write_stage(writer, master_index, stage: tuple, health_per_endurance: float) -> dict:
     """The stage's ability (adopted from a master that has it) as its sidecar entry; {} for a stage that takes nothing."""
-    threshold, edid, name, endurance, damage = stage
+    threshold, edid, name, endurance, damage, healing, tests = stage
     penalty = endurance * health_per_endurance
-    parts = [(f'TES4RadSickness{edid}', penalty, _TES5_RECOVER | _TES5_DETRIMENTAL),
-             (f'TES4RadDamage{edid}', damage, _TES5_DETRIMENTAL)]
+    parts = [(f'TES4RadSickness{edid}', penalty, _TES5_RECOVER | _TES5_DETRIMENTAL, b''),
+             (f'TES4RadDamage{edid}', damage, _TES5_DETRIMENTAL, b''), (f'TES4RadHealing{edid}', healing, 0, tests)]
     effects = []
-    for effect_edid, magnitude, flags in parts:
+    for effect_edid, magnitude, flags, tests in parts:
         if magnitude > 0:
             fid, _ = adopt_or_write(writer, master_index, 'MGEF', effect_edid,
                                     lambda f, e=effect_edid, fl=flags: _effect_record(f, e, name, fl))
-            effects.append((fid, magnitude))
+            effects.append((fid, magnitude, tests))
     if not effects:
         return {}
     spell_edid = f'TES4RadStage{edid}'
@@ -207,7 +223,9 @@ def create_radiation_records(writer, master_index, by_type: dict, master_export,
     _state.update(rads=rads, resist=resist, exposure=exposure, settings=settings, master=master_export,
                   texts=_texts(by_type, master_export),
                   effects={get_str(r, 'EditorID') for _, r in _source(by_type, master_export, 'MGEF')
-                           if radiation_av(r) >= 0})
+                           if radiation_av(r) >= 0},
+                  levels={get_str(r, 'EditorID') for _, r in _source(by_type, master_export, 'MGEF')
+                          if radiation_av(r) == AV_RAD_LEVEL})
     stages = [_write_stage(writer, master_index, stage, settings['fAVDHealthEnduranceMult'])
               for stage in _stage_rows(by_type, master_export)]
     _state['stages'] = [s for s in stages if s]
@@ -236,6 +254,11 @@ def effect_duration(code: str, duration: int, cast: int) -> int:
     See: docs/commentary/tes_runtime_radiation.md#effects
     """
     return max(duration, 1) if cast and code in _state.get('effects', ()) else duration
+
+
+def moves_rad_level(code: str) -> bool:
+    """Whether MGEF `code` (its EditorID) moves the player's rads."""
+    return code in _state.get('levels', ())
 
 
 def radiation_global(actor_value: int) -> int:

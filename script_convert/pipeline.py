@@ -1293,6 +1293,13 @@ def build_vmad_object_script(script_name: str,
     return struct.pack('<HHH', 5, 2, 1) + _script_entry(script_name, object_props, value_props)
 
 
+def build_vmad_perk_fragment(script_name: str) -> bytes:
+    """The VMAD of a PERK whose first Add Activate Choice entry runs `Fragment_0` of `script_name`."""
+    name = _pack_wstring(script_name)
+    return (build_vmad_object_script(script_name) + struct.pack('<b', 2) + name + struct.pack('<HHHB', 1, 0, 0, 1)
+            + name + _pack_wstring('Fragment_0'))
+
+
 def append_vmad_object_script(existing: bytes, script_name: str,
                               object_props: dict = None,
                               value_props: dict = None) -> bytes:

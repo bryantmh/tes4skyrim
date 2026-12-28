@@ -595,6 +595,11 @@ void PlayerTake(const std::string& id) {
     PostToMainThread([ref, player]() { g_addItem(PapyrusVm(), 0, player, ref, 1, false); });
 }
 
+void GiveQuietly(std::uint32_t form) {
+    void* item = RefByRuntimeId(form);
+    if (item && PlayerRef() && g_addItem) g_addItem(PapyrusVm(), 0, PlayerRef(), item, 1, true);
+}
+
 // `ShowRestMenu` does what activating a Skyrim bed does: the player's
 // can-sleep-here check, which refuses a bed someone else owns, then the
 // Sleep/Wait menu opened for sleeping. No `bed` is a rest on the spot.

@@ -43,6 +43,7 @@
 #include "leveling.h"
 #include "log.h"
 #include "main_thread.h"
+#include "perk_powers.h"
 #include "object_tick.h"
 #include "script_tables.h"
 
@@ -95,6 +96,10 @@ std::size_t g_skillsOffset = 0;
 // `mov rcx, [rcx + disp32]`, the load AdvanceSkill opens with.
 constexpr std::uint8_t kLoadSkills[] = {0x48, 0x8b, 0x89};
 constexpr int kSkyrimSkills = 18;
+
+// Nerd Rage! raises Strength to Fallout's 10.
+constexpr int kStrength = 0;
+constexpr float kRageStrength = 100.0f;
 
 std::string DamageKey(int attribute) { return "a" + std::to_string(attribute); }
 
@@ -215,11 +220,11 @@ void PayAbsorbs() {
 }
 
 float AttributeEffect(const std::string& actor, int tes3Index) {
+    if (tes3Index < 0 || tes3Index >= kAttributeCount) return 0.0f;
     const auto found = g_effects.find(Lower(actor));
-    if (found == g_effects.end() || tes3Index < 0 || tes3Index >= kAttributeCount) {
-        return 0.0f;
-    }
-    return found->second[tes3Index];
+    const float effect = found == g_effects.end() ? 0.0f : found->second[tes3Index];
+    if (tes3Index != kStrength || !NerdRages() || Lower(actor) != kPlayerId) return effect;
+    return std::max(effect, kRageStrength - ActorBaseAttribute(kPlayerId, kStrength));
 }
 
 // A hit with a weapon that trains a custom skill pays that skill instead.
@@ -334,7 +339,7 @@ void InstallSkillCap() {
     const std::uintptr_t vtable =
         Resolve("PlayerCharacter vtable", tesruntime::ids::kPlayerVtable, nullptr);
     g_skillsOffset = SkillsOffset(advance);
-    // Whatever holds the slot is called on: Custom Skills Framework puts its own function there first.
+    // Whatever holds the slot is called on: another mod may have put its own function there first.
     g_advanceSkill = reinterpret_cast<AdvanceSkillFn>(
         PatchVtableSlot(reinterpret_cast<void**>(vtable), IsVr() ? ids::kAdvanceSkillSlotVr : ids::kAdvanceSkillSlot,
                         reinterpret_cast<void*>(&AdvanceSkillHook), "PlayerCharacter::AdvanceSkill"));

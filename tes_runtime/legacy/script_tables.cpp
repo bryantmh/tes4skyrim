@@ -163,6 +163,7 @@ LayeredTable<std::string> g_skillText{false};
 // And its perks' rows (perk_trees.h).
 constexpr const char* kPerkPrefix = "perk.";
 constexpr const char* kPerkBase = "perkbase";
+constexpr const char* kPerkForm = "perkform.";
 
 // Its `karma.<key>` rows: the karma globals, forms, settings and notice texts.
 // See: docs/commentary/tes_runtime_karma.md#settings
@@ -987,11 +988,15 @@ void LoadWorldRows(int layer, const std::string& pluginDir) {
                        return;
                    }
                    if (key.rfind(kPerkPrefix, 0) == 0) {
-                       AddGamePerk(key.substr(std::strlen(kPerkPrefix)), ParseFormRef(value));
+                       AddGamePerk(key.substr(std::strlen(kPerkPrefix)), value);
                        return;
                    }
                    if (key == kPerkBase) {
-                       AddGamePerk("", ParseFormRef(value));
+                       AddGamePerk("", value);
+                       return;
+                   }
+                   if (key.rfind(kPerkForm, 0) == 0) {
+                       AddPerkForm(key.substr(std::strlen(kPerkForm)), ParseFormRef(value));
                        return;
                    }
                    for (const char* prefix : kSkillTextPrefixes) {

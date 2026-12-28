@@ -54,10 +54,13 @@ const std::vector<const Part*>& Parts() {
 
 void OnMessage(SKSEMessagingInterface::Message* msg) {
     if (!msg) return;
+    if (msg->type == SKSEMessagingInterface::kMessage_DataLoaded) {
+        MakeDeferredFixedStrings();
+        ReadLandLooks();
+    }
     if (msg->type == SKSEMessagingInterface::kMessage_PreLoadGame && msg->data) {
         g_saveName.assign(static_cast<const char*>(msg->data), msg->dataLen);
     }
-    if (msg->type == SKSEMessagingInterface::kMessage_DataLoaded) ReadLandLooks();
     for (const Part* part : Parts()) {
         if (part->message) part->message(msg);
     }
@@ -65,6 +68,7 @@ void OnMessage(SKSEMessagingInterface::Message* msg) {
 
 bool CaptureVm(void* vm) {
     g_api.vm = vm;
+    MakeDeferredFixedStrings();
     Log("papyrus: VM %p", vm);
     for (const Part* part : Parts()) {
         if (part->vm) part->vm(vm);
@@ -215,6 +219,7 @@ __declspec(dllexport) bool SKSEPlugin_Load(const SKSEInterface* skse) {
     QueryInterfaces(skse);
     start.messaging = static_cast<SKSEMessagingInterface*>(skse->QueryInterface(kInterface_Messaging));
     start.engine = ResolveEngine();
+    DeferFixedStrings();
     InstallMenuStyle();
     PeerCalls().karmaNotice = ShowKarmaNotice;
     PeerCalls().karmaNoticeTick = TickKarmaNotice;

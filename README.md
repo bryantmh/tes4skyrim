@@ -141,11 +141,6 @@ Details: [docs/audits/quest_test_coverage.md](docs/audits/quest_test_coverage.md
        [SKSEVR](https://skse.silverlock.org/) and the [VR Address Library for SKSEVR](https://www.nexusmods.com/skyrimspecialedition/mods/58101) it needs
        in place of the Address Library above.
    - **Recommended: [SSE Engine Fixes](https://www.nexusmods.com/skyrimspecialedition/mods/17230)**, both parts. A large converted game (Fallout 3, New Vegas) can fill Skyrim's built-in 2 GB memory heap and freeze on a loading screen; its memory patch removes that limit.
-   - **Recommended: [Custom Skills Framework](https://www.nexusmods.com/skyrimspecialedition/mods/41780)**, which
-     opens the perk trees of the skills Skyrim lacks (Unarmored, Guns, Energy Weapons, Explosives, Science,
-     Medicine) from **More Perks** in the perks menu. Without it those skills still level, but have no perks.
-     SE 1.5.97 needs [this build](https://github.com/Fuzzlesz/CustomSkills-1.5) and VR
-     [this one](https://github.com/Domek97/CustomSkillsVR).
    - **Recommended: [SkyUI](https://www.nexusmods.com/skyrimspecialedition/mods/12604)**, for the in-game settings page (Mod Configuration, "Legacy Runtime"). Without it, everything still works and the settings are edited in `SKSE\Plugins\LegacyRuntime\LegacyRuntime.ini`.
 4. **Download TESRACT:** on the latest [release](https://github.com/bryantmh/tes4skyrim/releases), under **Assets**
    click **TESRACT-&lt;version&gt;.zip**, then unzip it somewhere like your Documents folder (not `Program Files`).
@@ -444,7 +439,6 @@ covered by this project's MIT license.
 | [Microsoft — mimalloc](https://github.com/microsoft/mimalloc) | Memory allocator compiled into the navmesh extension (`native/dist/_navgrow_native*.pyd`), so cells build on many threads without queueing on the process heap; vendored v2.1.7 sources in `external/mimalloc/` | **MIT** (© 2018-2021 Microsoft Corporation, Daan Leijen) — redistributed; license text in `external/mimalloc/LICENSE` |
 | [7-Zip](https://www.7-zip.org/) (Igor Pavlov) | `external/7zip/7z.exe` and `7z.dll` (26.02), reading mod archives (`.zip`, `.7z`, `.rar`) | **GNU LGPL**, with BSD-3/BSD-2 parts and the unRAR extraction-only restriction — redistributed; license text in `external/7zip/License.txt` |
 | [FFmpeg](https://ffmpeg.org/) | `external/ffmpeg/ffmpeg.exe`, decoding MP3/WAV voice and sound files and Redguard's movies; the Bink format tables in `native/src/bink/tables.h` | **LGPL v2.1 or later** — redistributed; license text in `external/ffmpeg/COPYING.LGPLv2.1`. See the LGPL note below |
-| [Parapets — Custom Skills Framework](https://github.com/Exit-9B/CustomSkills) | Shows the added skills' perk trees in Skyrim's own perks menu | **MIT** — installed separately, not redistributed |
 | [NASA, ESA, CSA, STScI](https://webbtelescope.org/) | "Cosmic Cliffs in the Carina Nebula" (James Webb Space Telescope), the sky behind the Unarmored perk tree | Free to use with this credit |
 | Oblivion banner font ([dafont](https://www.dafont.com/oblivion.font)) | Project banner | *Free for personal use only*, based on Bethesda's trademarked logo. **Not** bundled in this repo; the banner ships as pre-rendered vector outlines. |
 
