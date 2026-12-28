@@ -39,7 +39,11 @@ jobs:
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
-          python-version: '3.x'
+          python-version: '3.14'
+
+      # The hook reads version.py, whose imports reach the archive code.
+      - name: Install lz4
+        run: pip install "$(grep '^lz4==' requirements.txt)"
 
       - name: Does this PR invalidate the navmesh cache?
         id: check
