@@ -408,7 +408,7 @@ def _add_always_lod(names, export_root: Path, out_root, out: dict, reasons: dict
         if export_source(str(record_dir(export_root, name))) not in ALWAYS_LOD_SOURCES:
             continue
         esm = _out_root(out_root, name, export_root) / name
-        defined = _defined_edids(esm) if esm.is_file() else ()
+        defined = defined_edids(esm) if esm.is_file() else ()
         added = [e for e in defined if e.lower() in ALWAYS_LOD and e not in out.get(name, ())]
         if added:
             out.setdefault(name, []).extend(added)
@@ -510,7 +510,7 @@ def _shipped_edids(export_dir: Path) -> frozenset:
         return frozenset()
 
 
-def _defined_edids(esm: Path) -> frozenset:
+def defined_edids(esm: Path) -> frozenset:
     """EDIDs of every ROOT worldspace defined in a converted ESM."""
     from asset_convert.lod.terrain_lod import detect_terrain_worldspaces
     try:
@@ -530,7 +530,7 @@ def defined_worldspaces_by_plugin(names: list[str], export_root: Path,
     out: dict[str, list[str]] = {}
     for name in names:
         esm = _out_root(out_root, name, export_root) / name
-        out[name] = (sorted(_defined_edids(esm), key=str.lower)
+        out[name] = (sorted(defined_edids(esm), key=str.lower)
                      if esm.is_file() else [])
     return out
 
@@ -555,7 +555,7 @@ def owner_map(edids, order: list[str], export_root: Path,
                 break
             esm = _out_root(out_root, name, export_root) / name
             if esm.is_file():
-                for e in _defined_edids(esm) & rest:
+                for e in defined_edids(esm) & rest:
                     out.setdefault(e, name)
     return out
 

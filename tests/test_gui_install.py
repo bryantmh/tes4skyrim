@@ -651,7 +651,7 @@ def test_a_hybrid_run_drops_the_shared_mods_summary_and_an_install_saves_a_fresh
     assert not (shared / SUMMARY_NAME).is_file()
 
     (shared / "a.dds").write_bytes(b"x")
-    mod = SimpleNamespace(folder=shared)
+    mod = mods.Mod(shared.name, shared, out / "x.zip")
     saved = mods.save_summary(mod, mods.files(mod))
     assert saved["count"] == 1 and mods.summary(mod) == saved
 

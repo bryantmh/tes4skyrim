@@ -10,7 +10,8 @@ See: docs/commentary/core_gui.md#mod-managers
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 
-from core.gui import checks, install, native, play_in
+from asset_convert.lod.sibling_lod import LOD_DIR_NAME
+from core.gui import checks, install, lod_share, native, play_in
 from core.gui import install_mods as mods
 from core.gui.destinations import DESTINATIONS, GAME_CONFIG_KEY, SKYRIM, by_key, installs_into
 from core.gui.session import MANAGER_CONFIG_KEY
@@ -55,7 +56,32 @@ def status_of(mod: mods.Mod, summary: dict, key: str, target: str) -> str:
     return install.mod_status(target, mod, summary) if target else "new"
 
 
-def read_rows(out_root, key: str, target: str, game=SKYRIM) -> list:
+def played(row: Row, rows: list, game, places: dict) -> bool:
+    """Whether a mod is played in `game`: its own games' answer in `places`, and for a shared mod any of `rows`'."""
+    own = [places[p.lower()] for p in row.games if p.lower() in places]
+    known = own or [places[p.lower()] for r in rows for p in r.games if p.lower() in places]
+    return not known or any(game in where for where in known)
+
+
+def names_here(rows: list, game, places: dict) -> set:
+    """The mods that go into `game`: those played there, and those installed there anyway."""
+    return {r.mod.name for r in rows if r.status in IN_PLACE or played(r, rows, game, places)}
+
+
+def _with_lod(rows: list, lods: list, way: tuple, game, places: dict) -> list:
+    """`rows` and the LOD mod's (`lods`: it, or nothing), cut to the mods of `rows` that go into `game`.
+
+    `way` is (way of installing, target folder). See: docs/commentary/core_gui.md#lod-per-game
+    """
+    listed, here = [r.mod for r in rows], names_here(rows, game, places)
+    for lod in lods:
+        mod = lod_share.for_game(lod, listed, here, game)
+        found = mods.summary(mod)
+        rows = [*rows, Row(mod, found, status_of(mod, found, *way))]
+    return rows
+
+
+def read_rows(out_root, key: str, target: str, game=SKYRIM, places=None) -> list:
     """Every mod for `game` with its files summarized and its status; the folders are read side by side (disk waits)."""
     def _one(mod):
         """One mod's row."""
@@ -63,13 +89,17 @@ def read_rows(out_root, key: str, target: str, game=SKYRIM) -> list:
         row.status = status_of(mod, row.summary, key, target)
         return row
 
+    listed = [m for m in mods.list_mods(out_root) if installs_into(m.name, game)]
     with ThreadPoolExecutor(max_workers=8) as pool:
-        return list(pool.map(_one, [m for m in mods.list_mods(out_root) if installs_into(m.name, game)]))
+        rows = list(pool.map(_one, [m for m in listed if m.name != LOD_DIR_NAME]))
+    return _with_lod(rows, [m for m in listed if m.name == LOD_DIR_NAME], (key, target), game, places or {})
 
 
-def restatus(rows: list, key: str, target: str) -> list:
-    """The same rows with statuses for another way of installing; the files are not read again."""
-    return [Row(r.mod, r.summary, status_of(r.mod, r.summary, key, target), r.games) for r in rows]
+def restatus(rows: list, key: str, target: str, game=SKYRIM, places=None) -> list:
+    """The same rows with statuses for another way of installing or other `places`."""
+    kept = [Row(r.mod, r.summary, status_of(r.mod, r.summary, key, target), r.games) for r in rows
+            if r.mod.name != LOD_DIR_NAME]
+    return _with_lod(kept, [r.mod for r in rows if r.mod.name == LOD_DIR_NAME], (key, target), game, places or {})
 
 
 def how_placed(out_root, target: str) -> str:
@@ -152,6 +182,8 @@ class InstallView:
                 self.seen.pop(row.mod.name, None)
         if self.rows:
             self._paint(self.rows)
+        if any(r.mod.name == LOD_DIR_NAME for r in self.rows):
+            self._restatus()
 
     def aim(self, places) -> None:
         """Switch to a game in `places`, unless the chosen one is among them or it is not here."""
@@ -160,13 +192,8 @@ class InstallView:
             self._set_game(DESTINATIONS.index(wanted))
 
     def _plays(self, row: Row, game) -> bool:
-        """Whether a mod is played in `game`: its own games' answer, and for a shared mod any converted game's."""
-        own = [self.places[p.lower()] for p in row.games if p.lower() in self.places]
-        if own:
-            return any(game in where for where in own)
-        rows = self.rows if game is self.game else self.others.get(game, self.rows)
-        known = [self.places[p.lower()] for r in rows for p in r.games if p.lower() in self.places]
-        return not known or any(game in where for where in known)
+        """Whether a mod is played in `game`, by the answers known now."""
+        return played(row, self.rows if game is self.game else self.others.get(game, self.rows), game, self.places)
 
     def run_finished(self) -> None:
         """A run ended: read the output again when next shown (saved summaries make that cheap)."""
@@ -183,10 +210,11 @@ class InstallView:
         """Read each mod's status on a worker, then paint."""
         key, target, out_root = self.key(), self.target(), self.ctx.session.out_root()
         self.dirty = False
-        game = self.game
+        game, places = self.game, self.places
         others = {d: self.target(d) for d in self.offered if d is not game}
-        self.ctx.work(lambda: (game, read_rows(out_root, key, target, game),
-                               {d: read_rows(out_root, key, there, d) for d, there in others.items()}), self._read)
+        self.ctx.work(lambda: (game, read_rows(out_root, key, target, game, places),
+                               {d: read_rows(out_root, key, there, d, places) for d, there in others.items()}),
+                      self._read)
 
     def _read(self, got: tuple) -> None:
         """Take the rows of the game they were read for and the other's, then paint; another game chosen since drops them."""
@@ -196,14 +224,15 @@ class InstallView:
             self._paint(rows)
 
     def _restatus(self) -> None:
-        """Another way of installing: new statuses for the rows already read."""
-        rows, key, target, game = self.rows, self.key(), self.target(), self.game
+        """Another way of installing, or other places: new statuses for the rows already read."""
+        rows, key, target, game, places = self.rows, self.key(), self.target(), self.game, self.places
         if not rows:
             self.refresh()
             return
         others = {d: (found, self.target(d)) for d, found in self.others.items()}
-        self.ctx.work(lambda: (game, restatus(rows, key, target),
-                               {d: restatus(found, key, there) for d, (found, there) in others.items()}), self._read)
+        self.ctx.work(lambda: (game, restatus(rows, key, target, game, places),
+                               {d: restatus(found, key, there, d, places) for d, (found, there) in others.items()}),
+                      self._read)
 
     def _paint(self, rows: list) -> None:
         """Take the rows, tick each one that newly has work to do (unseen, or its status or files changed) and is
@@ -364,11 +393,12 @@ class InstallView:
         names = [r.mod for r in self._todo()]
         if not names or (self.key() != "zips" and not self.target()):
             return
-        job = self._job
+        job, game, listed, ticked = self._job, self.game, [r.mod for r in self.rows], {m.name for m in names}
+        here = names_here(self.rows, game, self.places) | (ticked if self.key() != "zips" else set())
 
         def _run(log):
             """Read each mod's files once, keep that as its summary, then install."""
-            wanted = [(m, mods.files(m)) for m in names]
+            wanted = [(m, mods.files(m)) for m in lod_share.share(listed, here, game) if m.name in ticked]
             for mod, entries in wanted:
                 mods.save_summary(mod, entries)
             job(wanted)(log)

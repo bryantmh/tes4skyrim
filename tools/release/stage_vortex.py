@@ -10,8 +10,10 @@ See: docs/reference/python_tools.md#stage-vortex
 
 import argparse
 import sys
+from pathlib import Path
 
-from core.gui import install, install_mods as mods
+from core.gui import install, install_mods as mods, lod_share
+from core.gui.destinations import SKYRIM
 from output_layout import DEFAULT_OUTPUT
 
 
@@ -27,6 +29,8 @@ def main() -> int:
     if missing or not staging:
         print('not an output mod: %s' % missing if missing else 'Vortex has no staging folder')
         return 1
+    here = {m.name for n, m in known.items() if n in map(str.lower, args.mods) or Path(staging, m.name).is_dir()}
+    known = {m.name.lower(): m for m in lod_share.share(list(known.values()), here, SKYRIM)}
     wanted = [(known[n.lower()], mods.files(known[n.lower()])) for n in args.mods]
     for mod, entries in wanted:
         mods.save_summary(mod, entries)

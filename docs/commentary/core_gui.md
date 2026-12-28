@@ -935,6 +935,26 @@ An install reads each ticked mod's files fresh, and the marker it writes records
 is saved as the mod's summary (`install_mods.save_summary`) and the list is reread afterwards, so a summary
 that went stale for any reason can't make a just-installed mod read "Update".
 
+#### <a id="lod-per-game"></a>Distant LOD: only the worldspaces of the mods in that game
+
+**Code:** `core/gui/lod_share.py`. Create LOD bakes one mod for every converted game, so with Nehrim alone played in
+Enderal, Install & play still put all of it there: 128,040 files, 30.0 GB, Cyrodiil, Vvardenfell and the Mojave
+included. Each game now gets the LOD of the mods that go into it: those played there by Choose's answer, those already
+installed there, and those ticked for the same install.
+
+A worldspace belongs to every plugin whose converted ESM defines it (0.4 s for all 53 mods), so a DLC or landscape mod
+of a game that is there keeps it. The one baked worldspace no root worldspace scan lists (`RGEXTPALAC`) goes by the
+owner in the bake record. The generated far models and their textures go by the asset namespace (`meshes/nehrim`);
+object tiles name only textures of their own game. Folders nobody claims (`textures/landscape`) are always installed.
+
+The Morroblivion compatibility patch is not listed on Choose, so it counted as shared by every game: Enderal had it ticked
+and got Vvardenfell's LOD with it. It now follows `Morrowind_ob.esm` (`install_mods.COMPANION_OF`).
+
+What is left out travels on the mod itself (`Mod.skip`), so files, summary, status and zip agree. Each share's summary is
+saved beside the whole mod's (`shares`). When a game is added, the LOD row turns to Update and is ticked; an install made
+before this one drops the files it no longer needs. Enderal's zip is `AutoConvertLOD (Enderal).zip`, so it never replaces
+Skyrim's.
+
 #### <a id="install-ticks"></a>Which rows start ticked
 
 A row is ticked when it newly has work to do: the first time it is listed, or whenever its status or its

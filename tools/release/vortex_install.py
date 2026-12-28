@@ -19,7 +19,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from core.gui import install
+from core.gui import install, lod_share
 from core.gui import install_mods as mods
 from core.gui.config import load_config
 from core.gui.destinations import DESTINATIONS, SKYRIM, by_key, installs_into
@@ -76,6 +76,8 @@ def main() -> int:
         package_runtime()
         names.append(RUNTIME_MOD)
     everything = [m for m in mods.list_mods(out_root) if installs_into(m.name, game)]
+    here = {m.name for m in everything if m.name in names or Path(staging, m.name).is_dir()}
+    everything = lod_share.share(everything, here, game)
     chosen = chosen_mods(everything, names, args.updates, staging)
     wanted = [(m, mods.files(m)) for m in chosen]
     for mod, entries in wanted:
