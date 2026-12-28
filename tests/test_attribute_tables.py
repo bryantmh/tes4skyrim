@@ -88,7 +88,7 @@ def test_missing_globals_are_created_in_a_dependent(monkeypatch):
                                                                  'TES4GoldFenced': 3,
                                                                  'TES4ControlsDisabled': 4})
     writer = _Writer()
-    assert owned_records.create_missing_globals(writer) == 8
+    assert owned_records.create_missing_globals(writer) == 9
     assert all(edid in owned_records.WELL_KNOWN_PROPERTIES
                for edid in owned_records.PLAYER_ATTRIBUTE_GLOBALS)
 

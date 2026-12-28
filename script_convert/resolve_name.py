@@ -216,7 +216,7 @@ def _fixed_reading(conv, low: str, extends: str):
         return (f'TES4Polyfill.GetDestroyed({_self_ref(extends)}, '
                 f'{conv._destroyed_formlist()})')
     if low == 'reset':
-        return f'{_self_ref(extends, topic="akSpeakerRef")}.Reset()'
+        return f'{_self_ref(extends)}.Reset()'
     if low == 'getbuttonpressed':
         # A script that shows a button MessageBox of its own reads the clicked
         # index back through the consume-on-read helper (TES4 returns it once,
@@ -249,12 +249,12 @@ def names_self(sc, ref_name: str) -> bool:
     return low in SELF_NAMES and not (low == 'self' and low in sc.local_vars)
 
 
-def _self_ref(extends: str, topic: str = 'Self') -> str:
+def _self_ref(extends: str) -> str:
     """The reference a bare self-read acts on, by script type."""
     if extends == 'ActiveMagicEffect':
         return 'GetTargetActor()'
     if extends == 'TopicInfo':
-        return topic
+        return 'akSpeakerRef'
     return 'Self'
 
 

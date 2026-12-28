@@ -15,7 +15,7 @@ from script_convert.message_menus import authored_site
 from tes5_import.actors.karma_falloutnv import KARMA_GLOBAL
 from tes5_import.actors.perk_stars import STARS
 from tes5_import.actors.radiation_falloutnv import EXPOSURE_GLOBAL
-from tes5_import.base.owned_records import CHARGEN_REQUEST_GLOBAL
+from tes5_import.base.owned_records import CHARGEN_REQUEST_GLOBAL, IN_CHARGEN_GLOBAL
 from tes5_import.dialogue.say_topics import PLAYER_TOKENS
 from tes5_import.base.conditions_falloutnv import has_note_global
 from tes5_import.packages.use_weapon_calls import use_weapon_key
@@ -191,6 +191,17 @@ def reward_karma(ctx, call):
     return f'{KARMA_GLOBAL}.Mod({call.arg(0)})'
 
 
+def set_in_chargen(ctx, call):
+    """`SetInCharGen <0|1>` -- kept in a global that `GetInCharGen` reads; Oblivion, which has no read, declines.
+
+    See: docs/commentary/tes5_import_dialogue.md#in-chargen
+    """
+    if not ctx.fallout_source or not len(call):
+        return None
+    ctx.sc.property_refs[IN_CHARGEN_GLOBAL] = 'GlobalVariable'
+    return f'{IN_CHARGEN_GLOBAL}.SetValue({call.arg(0)})'
+
+
 def attribute_screen(ctx, call):
     """Fallout's SPECIAL screen (`SetSPECIALPoints` and kin) as the shared attribute screen.
 
@@ -285,7 +296,7 @@ def reputation(ctx, call):
 
 
 def radio(ctx, call):
-    """`[<station>.]SetBroadcastState <0|1>`, `PipBoyRadio tune <station>|0|1`, `PipBoyRadioOff` -- the call on
+    """`[<station>.]SetBroadcastState <0|1>`, `[<station>.]GetBroadcastState`, `PipBoyRadio tune <station>|0|1`, `PipBoyRadioOff` -- the call on
     TES4Radio, the radio's quest.
 
     See: docs/commentary/tes5_import_radio_falloutnv.md#commands
@@ -294,6 +305,8 @@ def radio(ctx, call):
     if call.name == 'setbroadcaststate':
         station = ctx._resolve_self_ref(call.ref, call.extends)
         return f'TES4Radio.Broadcast({station}, ({call.arg(0)}) != 0)' if len(call) else None
+    if call.name == 'getbroadcaststate':
+        return f'TES4Radio.Broadcasting({ctx._resolve_self_ref(call.ref, call.extends)})'
     if len(call) > 1 and call.source(0).strip().lower() == 'tune':
         return f'TES4Radio.Tune({call.arg(1)})'
     return 'TES4Radio.TurnOn()' if len(call) and call.source(0).strip() == '1' else 'TES4Radio.TurnOff()'
@@ -345,6 +358,7 @@ FALLOUT_HANDLERS = {'getfactionrelation': faction_relation,
                     'getradiationlevel': get_radiation_level,
                     'hasperk': has_perk,
                     'rewardkarma': reward_karma,
+                    'setinchargen': set_in_chargen,
                     'showrecipemenu': show_recipe_menu,
                     'showmessage': show_message,
                     'settalkingactivatoractor': set_talking_activator_actor,
@@ -352,5 +366,6 @@ FALLOUT_HANDLERS = {'getfactionrelation': faction_relation,
                     'useweapon': use_weapon,
                     **{name: quest_native for name in _QUEST_NATIVES},
                     **{name: reputation for name in _REPUTATION_CALLS},
-                    **{name: radio for name in ('setbroadcaststate', 'pipboyradio', 'pipboyradiooff')},
+                    **{name: radio for name in ('setbroadcaststate', 'getbroadcaststate', 'pipboyradio',
+                                                'pipboyradiooff')},
                     **{name: attribute_screen for name in _ATTRIBUTE_SCREENS}}

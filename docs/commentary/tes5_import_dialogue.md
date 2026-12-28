@@ -1555,6 +1555,7 @@ builders can bind it by name.
 | `TES4Infamy` | float | `GetPCInfamy` |
 | `TES4GoldFenced` | float | `GetAmountSoldStolen` / `ModAmountSoldStolen` |
 | `TES4ControlsDisabled` | short | `GetPlayerControlsDisabled` |
+| `TES4InCharGen` | short | `GetInCharGen` (Fallout) |
 
 **`TES4GoldFenced`** tracks the GOLD VALUE of stolen goods fenced — the Thieves
 Guild INFOs literally print "Amount fenced: %.0f gold". Skyrim keeps the
@@ -1571,6 +1572,10 @@ permanently true, so a script polling the state gets both halves of its own
 sequencing wrong. The converter owns both writers, so the state is shadowed:
 `Game.DisablePlayerControls()` and `Game.EnablePlayerControls()` each also
 write this global, and the read returns it.
+
+<a id="in-chargen"></a>**`TES4InCharGen`**: Skyrim has `Game.SetInChargen` but no read. New Vegas's DLCs set the
+mode around their ending slides, and Old World Blues' stealth suits stay silent while it is on. Fallout's
+`SetInCharGen` writes this global; Oblivion never reads the mode, so its setter stays a note.
 
 ### The crime factions (formerly TES4CyrodiilCrimeFaction)
 

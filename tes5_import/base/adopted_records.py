@@ -20,7 +20,7 @@ from ..packages.escort_when_near import (ESCORT_HOLD_EDID, ESCORT_WHEN_NEAR_EDID
 from ..packages.greet_once import (GREET_ONCE_EDID, GREET_THEN_WAIT_EDID, set_greet_once_fid,
                                    set_greet_then_wait_fid)
 from .equivalents import CUSTOM_VTYP_EDIDS, set_voice_type
-from .owned_records import PLAYER_ATTRIBUTE_GLOBALS, WELL_KNOWN_PROPERTIES
+from .owned_records import IN_CHARGEN_GLOBAL, PLAYER_ATTRIBUTE_GLOBALS, WELL_KNOWN_PROPERTIES
 
 #: Synthesized stand-in records -> signature; a mastered plugin adopts the master's.
 _TES4_SPECIAL_RECORD_SIGS = {
@@ -28,6 +28,7 @@ _TES4_SPECIAL_RECORD_SIGS = {
     'TES4Infamy': b'GLOB',
     'TES4GoldFenced': b'GLOB',
     'TES4ControlsDisabled': b'GLOB',
+    IN_CHARGEN_GLOBAL: b'GLOB',
     **dict.fromkeys(PLAYER_ATTRIBUTE_GLOBALS, b'GLOB'),
 }
 

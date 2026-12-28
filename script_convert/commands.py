@@ -166,7 +166,7 @@ def stage(ctx, call) -> str:
 
 
 @command('startquest', 'stopquest', 'getquestrunning', 'completequest',
-         'isquestcompleted')
+         'isquestcompleted', 'getquestcompleted', 'getqc', 'getqr')
 def quest_state(ctx, call) -> str:
     """Quest lifecycle.
 
@@ -194,9 +194,10 @@ def quest_state(ctx, call) -> str:
     if call.name == 'startquest' and script != 'Quest':
         return f'{script}.TES4Start({prop} as {script})'
     papyrus = {'startquest': 'Start', 'stopquest': 'Stop',
-               'getquestrunning': 'IsRunning',
+               'getquestrunning': 'IsRunning', 'getqr': 'IsRunning',
                'completequest': 'CompleteQuest',
-               'isquestcompleted': 'IsCompleted'}[call.name]
+               'isquestcompleted': 'IsCompleted', 'getquestcompleted': 'IsCompleted',
+               'getqc': 'IsCompleted'}[call.name]
     return f'{prop}.{papyrus}()'
 
 
@@ -1522,7 +1523,7 @@ def move_to(ctx, call) -> str:
     if parts and parts[0].strip().isidentifier() and target == parts[0].strip():
         ctx.sc.property_refs.setdefault(parts[0].strip(), 'ObjectReference')
     ref = ctx._resolve_objref_ref(call.ref, call.extends)
-    offsets = [p.strip() for p in parts[1:4]]
+    offsets = [call.arg(n) if p.strip().isidentifier() else p.strip() for n, p in enumerate(parts[1:4], 1)]
     if ref != 'Game.GetPlayer()':
         offsets += ['0'] * (3 - len(offsets))
         return f'TES4Polyfill.MoveTo({ref}, {target}, {", ".join(offsets)}, {owned_formlist(ctx, RESTRAINED)})'

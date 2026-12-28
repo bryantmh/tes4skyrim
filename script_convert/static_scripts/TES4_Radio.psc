@@ -22,6 +22,15 @@ Function Broadcast(ObjectReference akStation, Bool abOn)
   EndIf
 EndFunction
 
+; GetBroadcastState: 1 while the station is on the air.
+Int Function Broadcasting(ObjectReference akStation)
+  Int i = Stations.Find(akStation)
+  If i < 0
+    Return 0
+  EndIf
+  Return OnAir[i].GetValueInt()
+EndFunction
+
 Function Tune(ObjectReference akStation)
   Int i = Stations.Find(akStation)
   If i >= 0

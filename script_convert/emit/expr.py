@@ -627,6 +627,19 @@ def _bool_literal_cmp(conv, left, right, op: str, extends: str,
     return f'!({inner})'
 
 
+def _ref_against_number(conv, node: N.BinOp, right, extends: str):
+    """A ref variable `==` / `!=` a non-zero number, else None: 1 asks whether it is set, no other can match.
+
+    See: docs/commentary/script_convert.md#ref-compared-to-one
+    """
+    if not (_is_number(right) and _is_ref_variable(conv, node.left)):
+        return None
+    equal = OP_MAP.get(node.op, node.op) == '=='
+    if isinstance(right, N.Literal) and right.text.strip() == '1':
+        return f"{_operand(conv, node.left, node, extends)} {'!=' if equal else '=='} None"
+    return str(not equal)
+
+
 def _binop(conv, node: N.BinOp, extends: str) -> str:
     op = OP_MAP.get(node.op, node.op)
     left, right = node.left, node.right
@@ -648,11 +661,7 @@ def _binop(conv, node: N.BinOp, extends: str) -> str:
             return f'{_operand(conv, left, node, extends)} {op} None'
         if _is_zero(left) and is_ref_typed(conv, right):
             return f'None {op} {_operand(conv, right, node, extends, right=True)}'
-        if isinstance(right, N.Literal) and not right.is_string \
-                and right.text.strip() == '1' and _is_ref_variable(conv, left):
-            null_op = '!=' if op == '==' else '=='
-            return f'{_operand(conv, left, node, extends)} {null_op} None'
-        equality = _numeric_cmp(conv, left, right, op, extends)
+        equality = _ref_against_number(conv, node, right, extends) or _numeric_cmp(conv, left, right, op, extends)
         if equality is not None:
             return equality
 

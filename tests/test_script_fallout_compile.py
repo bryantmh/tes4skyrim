@@ -136,3 +136,55 @@ def test_a_guns_fire_script_reaches_the_runtime(converter):
     assert placed.startswith('hit = TES4_Reticle.Place(Target, ')
     swap = _lines(converter, r'SwapTexture player "##Screen:0" "weapons\gun\Ok"')
     assert swap.endswith('.SendModEvent("LegacyRuntimeSwapTexture", "##Screen:0|Textures/tes4/weapons/gun/Ok.dds")')
+
+
+@pytest.mark.parametrize('source, expected', [
+    ('if GetQuestCompleted MyQuest', 'If MyQuest.IsCompleted()'), ('if GetQC MyQuest == 1', 'If MyQuest.IsCompleted()'),
+    ('if GetQuestCompleted MyQuest == 0', 'If !(MyQuest.IsCompleted())'), ('if GetQR MyQuest', 'If MyQuest.IsRunning()')])
+def test_fallouts_quest_state_reads_are_natives(converter, source, expected):
+    """GetQuestCompleted and the short GetQC and GetQR read the quest, not an inert false."""
+    assert _lines(converter, f'{source}\nendif').startswith(expected)
+
+
+def test_casino_winnings_are_decided_in_a_chain(converter):
+    """The level is 0 and stays in the chain: dropped, `bBanned == 0` alone banned every new player."""
+    line = _lines(converter, 'if GetCasinoWinningsLevel MyCasino >= 4 && bBanned == 0\nendif').splitlines()[0]
+    assert line.startswith('If 0 >= 4 && ')
+
+
+def test_is_actor_ref_essential_reads_the_actor(converter):
+    """The bare name never resolves to a record."""
+    assert 'IsEssential()' in _lines(converter, 'if IsActorRefEssential != 1\nendif', 'Actor')
+
+
+def test_a_fragments_nested_declaration_is_a_local(converter):
+    """`Short bRand` inside an `if` of a package's OnChange script is declared at the function's top."""
+    lines = converter.convert_fragment('if x\nshort bRand\nset bRand to 5\nendif', 'TopicInfo')
+    assert lines[0].strip() == 'Int bRand = 0'
+
+
+def test_a_reference_is_never_another_number(converter):
+    """`MyDoor != 3` holds whatever the door is, and `== 3` never does."""
+    src = ('scn T\nref MyDoor\nbegin GameMode\nif MyDoor != 3\nMyDoor.Disable\nendif\n'
+           'if MyDoor == 3\nMyDoor.Enable\nendif\nend\n')
+    out = converter.convert_standalone('T', src, 'ObjectReference', 'T')
+    assert 'If True' in out and 'If False' in out
+
+
+def test_character_generation_is_read_back(converter, monkeypatch):
+    """`GetInCharGen` reads what `SetInCharGen` wrote."""
+    monkeypatch.setattr(type(converter), 'fallout_source', True)
+    assert _lines(converter, 'SetInCharGen 1').startswith('TES4InCharGen.SetValue(1)')
+    assert _lines(converter, 'if GetInCharGen == 1\nendif').startswith('If TES4InCharGen.GetValue() == 1')
+
+
+def test_a_fragments_bare_disabled_test_reads_its_actor(converter):
+    """In a package's result script `GetDisabled` is the actor running it, never the package."""
+    lines = converter.convert_fragment('if GetDisabled != 1\nPlayIdle LooseNPCTaking\nendif', 'TopicInfo')
+    assert 'GetDisabled(akSpeakerRef, ' in '\n'.join(lines)
+
+
+def test_a_moves_offset_may_be_a_global(converter):
+    """`moveto player 0 -20 <global>` passes the global's value, and a number as it is."""
+    out = _lines(converter, 'MyRef.moveto player 0 -20 GameHour')
+    assert ', 0, -20, GameHour.GetValue(), ' in out

@@ -44,8 +44,8 @@ FALLOUT_HANDLED_COMMANDS = frozenset({
     'setobjectivedisplayed', 'setobjectivecompleted', 'setobjectivefailed',
     'setquestdelay', 'getradiationlevel',
     'addreputation', 'removereputation', 'addreputationexact', 'removereputationexact', 'setreputation',
-    'getreputation', 'getreputationthreshold', 'setbroadcaststate', 'pipboyradio', 'pipboyradiooff',
-    'setspecialpoints', 'showlovetestermenuparams', 'showspecialbookmenuparams', 'ssbmp',
+    'getreputation', 'getreputationthreshold', 'setbroadcaststate', 'getbroadcaststate', 'pipboyradio',
+    'pipboyradiooff', 'setspecialpoints', 'showlovetestermenuparams', 'showspecialbookmenuparams', 'ssbmp',
 })
 
 #: S.P.E.C.I.A.L. stats TES4_ATTRIBUTES lacks: the stub where stat_access.special_call converts nothing.
@@ -68,6 +68,9 @@ FALLOUT_UNMAPPED_ACTOR_VALUES = frozenset({
 
 #: FO3/FNV spellings of shared handlers: alias -> the handler's TES4 name.
 FALLOUT_COMMAND_ALIASES = {'cios': 'cast', 'castimmediateonself': 'cast'}
+
+#: GetQuestCompleted's row, shared by its long and short names.
+_QUEST_COMPLETED = dict(emit='IsCompleted', subj='MAP', bare=True, flags='bare_bool cmp_bool')
 
 #: DamageObject's row, shared by its long and short names.
 _DAMAGE_OBJECT = dict(emit='{ref}.DamageObject({f0})', subj='OBJREF')
@@ -173,6 +176,16 @@ FALLOUT_COMMAND_ROWS = {
                              flags='actor_only zero_arg'),
     'getplayerteammate': dict(emit='{ref}.IsPlayerTeammate()', subj='ACTOR',
                               flags='actor_only zero_arg cmp_bool'),
+    #: Rendered by commands.quest_state; the rows carry the Bool flags.
+    'getquestcompleted': _QUEST_COMPLETED,
+    'getqc': _QUEST_COMPLETED,
+    'getqr': dict(emit='IsRunning', subj='MAP', bare=True, flags='bare_bool cmp_bool'),
+    #: A decided 0. See: docs/commentary/script_convert.md#casino-winnings
+    'getcasinowinningslevel': dict(emit='0'),
+    'getinchargen': dict(emit='TES4InCharGen.GetValue()', self_type=('TES4InCharGen', 'GlobalVariable'),
+                         flags='zero_arg'),
+    'isactorrefessential': dict(emit='{ref}.IsEssential()', subj='ACTOR',
+                                flags='actor_only bare_bool cmp_bool zero_arg'),
     'rewardxp': dict(note='{f} {a} - Skyrim has no experience points'),
     'isplayerinregion': dict(emit='0', note='{f} {a} - Skyrim has no region query (read as 0)'),
     #: commands_falloutnv.has_perk declines the perks of the trees, which this renders.

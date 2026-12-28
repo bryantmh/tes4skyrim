@@ -6118,6 +6118,9 @@ rejects ("you can't compare type `ObjectReference` with type `Int`").
 `== 1` means "is set", so it inverts: `ref == 1` → `ref != None`, and
 `ref != 1` → `ref == None`.
 
+Against any other number (`X8SchoolDoor02 != 3`, a `GetOpenState` the author left out) a reference is never
+equal: `!=` is `True` and `==` is `False`.
+
 Measured across all four plugins, this idiom appears only in FNV — 4 sites
 (`LinkedRef == 1` twice, `Companion1REF != 1`, `Companion2REF != 1`). Oblivion,
 Nehrim and Morroblivion have none once `ref`-declared names are separated from
@@ -6154,6 +6157,20 @@ Measured: 12 FNV failures across 8 scripts (`randomTime`, `legToDisable`,
 `mytarget`, `targetREF`, `rLink`). Zero TES4 scripts nest a declaration, so the
 three Oblivion-family plugins are unaffected — but the fix is theirs too, since
 nothing in TES4 forbids the shape.
+
+A FRAGMENT's own body takes the same walk: Dead Money's `NVDLC01HologramStopPackage` declares `Short bRand`
+inside an `if` of its OnChange script, and the script failed on `bRand`.
+
+## A casino's winnings are a decided 0
+<a id="casino-winnings"></a>
+
+**Code:** `getcasinowinningslevel` in `script_convert/constants_falloutnv.py`
+
+No converted casino has a game to win at, so `GetCasinoWinningsLevel` is truly 0. It had no row, and an unknown
+term is dropped from an `&&` chain: `GetCasinoWinningsLevel SierraMadreCasinoData >= 4 && bBanned == 0` became
+`bBanned == 0`. Four passes of Dead Money's `NVDLC01CasinoCompsScript` then gave a new player every comp, the
+voucher for 1,000 chips included, and banned them from the tables. FalloutNV.esm has five such scripts. The row
+emits a plain `0` with no note, so the comparison stays in the chain and is false.
 
 ## Weather holds are RE-APPLICATION in TES4, a LOCK in Skyrim
 <a id="weather-holds-reapplication-vs-lock"></a>

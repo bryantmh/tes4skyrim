@@ -239,6 +239,7 @@ def converter() -> ScriptConverter:
 
 @pytest.mark.parametrize('source, expected', [
     ('RadioRef.SetBroadcastState 1', 'TES4Radio.Broadcast(RadioRef, (1) != 0)'),
+    ('if RadioRef.GetBroadcastState == 1\nendif', 'If TES4Radio.Broadcasting(RadioRef) == 1'),
     ('PipBoyRadio tune RadioRef', 'TES4Radio.Tune(RadioRef)'),
     ('PipboyRadio 1', 'TES4Radio.TurnOn()'), ('PipboyRadio 0', 'TES4Radio.TurnOff()'),
     ('PipBoyRadioOff', 'TES4Radio.TurnOff()'),

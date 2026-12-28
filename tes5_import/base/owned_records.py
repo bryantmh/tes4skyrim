@@ -54,12 +54,16 @@ PLAYER_ATTRIBUTE_GLOBALS = tuple(f'TES4Player{name}' for name in TES4_ATTRIBUTE_
 #: What an attribute global holds until the runtime writes it: the old stub, so a gate falls open.
 PLAYER_ATTRIBUTE_DEFAULT = 100.0
 
+#: Whether a script holds the player in character generation (`SetInCharGen`), as `GetInCharGen` reads it.
+IN_CHARGEN_GLOBAL = 'TES4InCharGen'
+
 #: Conversion-owned globals: (EditorID, FNAM type char 'f' float / 's' short, starting value).
 _OWNED_GLOBALS = (
     ('TES4Fame', 'f', 0.0),
     ('TES4Infamy', 'f', 0.0),
     ('TES4GoldFenced', 'f', 0.0),
     ('TES4ControlsDisabled', 's', 0.0),
+    (IN_CHARGEN_GLOBAL, 's', 0.0),
 ) + tuple((edid, 'f', PLAYER_ATTRIBUTE_DEFAULT) for edid in PLAYER_ATTRIBUTE_GLOBALS)
 
 #: FACT DATA flag Hidden From PC.

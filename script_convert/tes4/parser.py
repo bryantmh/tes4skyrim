@@ -841,7 +841,7 @@ def parse(source: str, mode: Mode = Mode.SCRIPT) -> Script:
 
 
 def _hoist_block_vars(script: Script, seen_vars: set) -> None:
-    """Move every declaration inside a block into `script.variables`.
+    """Move every declaration inside a block, or a fragment's own body, into `script.variables`.
 
     A TES4 variable is script-global wherever it is written, including nested
     inside an `if`, so the walk has to be recursive -- a hoist over a block's
@@ -849,7 +849,7 @@ def _hoist_block_vars(script: Script, seen_vars: set) -> None:
     assignment to it fails the checker.
     See: docs/commentary/script_convert.md#declarations-nest-at-any-depth
     """
-    for block in script.blocks:
+    for block in (*script.blocks, script):
         for stmt in walk_stmts(block.body):
             if isinstance(stmt, VarDecl) \
                     and stmt.name.lower() not in seen_vars:
