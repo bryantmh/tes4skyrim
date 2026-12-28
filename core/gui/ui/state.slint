@@ -226,10 +226,6 @@ export global Ui {
     in-out property <string> pick-ok;
     in-out property <string> pick-extra;
     in-out property <bool> pick-bulk: true;
-    in-out property <string> pick-option;
-    in-out property <string> pick-option-detail;
-    in-out property <bool> pick-option-on;
-    callback pick-option-toggled(bool);
     callback pick-toggle(int, bool);
     callback pick-all(bool);
     callback pick-accept();
@@ -285,10 +281,8 @@ export global Ui {
     in-out property <string> mesh-folders;
     in-out property <int> parallax;
     in-out property <string> parallax-note;
-    in-out property <int> split-gauntlets;
     in-out property <bool> tex-only;
     in-out property <int> two-sided;
-    in-out property <int> navgen;
     in-out property <bool> nav-cache;
     in-out property <[string]> worker-options;
     in-out property <int> workers;
@@ -298,10 +292,8 @@ export global Ui {
     callback adv-auto();
     callback adv-mesh-folders();
     callback set-parallax(int);
-    callback set-split-gauntlets(int);
     callback set-tex-only(bool);
     callback set-two-sided(int);
-    callback set-navgen(int);
     callback set-nav-cache(bool);
     callback set-workers(int);
     callback set-logs-kept(string);

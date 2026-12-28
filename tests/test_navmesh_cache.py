@@ -76,32 +76,15 @@ def test_tag_ignores_collision_mtime(tmp_path, monkeypatch):
     assert navm_pool.navmesh_geom_cache(str(col))[1] == first[1]
 
 
-def test_each_generator_keeps_its_own_cache_folder(tmp_path, monkeypatch):
-    """The lattice never writes over the corridor's (published) cache folder, and its tag differs."""
-    from core.navmesh_options import NAVMESH_GENERATOR_ENV_VAR
+def test_the_dropped_lattice_generators_cache_is_deleted(tmp_path):
+    """An older build's lattice cache goes; the one cache folder stays."""
     col = tmp_path / 'collision_cache.bin'
     col.write_bytes(b'x')
-    monkeypatch.setenv(NAVMESH_GENERATOR_ENV_VAR, 'corridor')
-    corridor = navm_pool.navmesh_geom_cache(str(col))
-    monkeypatch.setenv(NAVMESH_GENERATOR_ENV_VAR, 'lattice')
-    lattice = navm_pool.navmesh_geom_cache(str(col))
-    assert os.path.basename(corridor[0]) == 'navmesh_geom_cache'
-    assert lattice[0] != corridor[0] and lattice[1] != corridor[1]
-
-
-def _hashes_lattice():
-    """True when the current generator's tag hashes any lattice/ source."""
-    return any(os.sep + 'lattice' + os.sep in s for s in navm_pool.tag_sources())
-
-
-def test_lattice_sources_never_feed_the_published_tag(monkeypatch):
-    """Only a lattice run hashes lattice/, so editing it neither misses the corridor cache nor gates a push."""
-    from core.navmesh_options import NAVMESH_GENERATOR_ENV_VAR
-    monkeypatch.setenv(NAVMESH_GENERATOR_ENV_VAR, 'corridor')
-    assert not _hashes_lattice()
-    monkeypatch.setenv(NAVMESH_GENERATOR_ENV_VAR, 'lattice')
-    assert _hashes_lattice()
-    assert hook.touches_navmesh(['tes5_import/navmesh/lattice/simplify.py']) == []
+    old = tmp_path / 'navmesh_geom_cache_lattice'
+    old.mkdir()
+    (old / 'cell').write_bytes(b'x')
+    folder = navm_pool.navmesh_geom_cache(str(col))[0]
+    assert os.path.basename(folder) == 'navmesh_geom_cache' and os.path.isdir(folder) and not old.exists()
 
 
 def test_tag_tracks_navmesh_sources(tmp_path):
@@ -326,13 +309,12 @@ def test_tag_ignores_line_endings(tmp_path, monkeypatch):
 
 def test_without_sources_the_tag_is_the_one_the_build_shipped(tmp_path, monkeypatch):
     """TESRACT.exe has no navmesh sources: its tag is the one build_exe hashed, so caches still match and expire."""
-    real = navm_pool.source_tag(False)
-    (tmp_path / navm_pool.BAKED_TAGS).write_text(json.dumps({'corridor': real, 'lattice': 'L'}))
+    real = navm_pool.source_tag()
+    (tmp_path / navm_pool.BAKED_TAGS).write_text(json.dumps({'tag': real}))
     col = tmp_path / 'collision_cache.bin'
     col.write_bytes(b'payload')
     monkeypatch.setattr(navm_pool, '__file__', str(tmp_path / 'pool.py'))
-    monkeypatch.setattr(navm_pool, 'navmesh_generator', lambda: navm_pool.CORRIDOR)
-    assert navm_pool.source_tag(False) is None
+    assert navm_pool.source_tag() is None
     assert navm_pool.navmesh_geom_cache(str(col))[1] == real
 
 

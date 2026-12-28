@@ -252,7 +252,10 @@ screen shown, whether every game asks for a class and a birthsign, and whose bir
 with a table comparing all 13), and what else of the in-game settings a new game should start with: equipment
 degradation (off, converted games, Skyrim's too), the skill cap, and quest markers in the games that never had them
 (`runtime_files.PLAY_CHOICES`; [how the runtime reads them](tes_runtime_settings.md#converter-choices)). The user asked
-for these on 2026-12-28, and the step, until then "Menus", became "Settings". A pick saves at once and serves every converted game. Unset, the look and icons are
+for these on 2026-12-28, and the step, until then "Menus", became "Settings". The page also holds the two gauntlet
+choices ([Oblivion and Nehrim](asset_convert_armor.md#split-gauntlets), [Skyrim](asset_convert_armor.md#split-skyrim-gauntlets)),
+until then in Advanced and in the body patch's plugin list; each rereads the screen that shows what must run again
+(`menus_view.REREAD`), and neither can be changed in game. A pick saves at once and serves every converted game. Unset, the look and icons are
 **Automatic** (`menu_art.resolve`): in game each land has its own game's. A PC whose installs allow one look only
 gets that one.
 

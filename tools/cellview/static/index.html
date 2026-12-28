@@ -110,9 +110,6 @@
       <label class="chk meshOnly"
              title="Rebuild honoring navmesh_pins/ — uncheck for the RAW generator">
         <input type="checkbox" id="cPin" checked>pinned edits</label>
-      <label class="chk meshOnly"
-             title="Build with the experimental lattice generator instead of the corridor one (the pipeline default)">
-        <input type="checkbox" id="cLat">lattice generator</label>
       <label class="chk corpusOnly"><input type="checkbox" id="cNav" checked>authored</label>
       <label class="chk corpusOnly"><input type="checkbox" id="cGen">ours</label>
     </div>
@@ -1707,7 +1704,6 @@ function meshStatus() {
     (mOps.length ? `<b>${mOps.length} ops</b>` : 'no edits') +
     (M.stale ? ' · <span class="warn">saved correction is STALE</span>' : '') +
     pinTxt() +
-    (viewing ? '' : M.lattice ? ' · <b>LATTICE generator</b>' : ' · <b>CORRIDOR generator</b>') +
     (viewing ? ' · <span class="warn">viewing SAVED result</span>' : '');
   /* A saved result needs no new edits to save, ship or pin: it IS an edit,
      and re-saving it rebakes it into the current file format. */
@@ -2035,14 +2031,10 @@ $('cPin').onchange = () => {
   $('meshSrc').value = 'live';
   if (mode === 'tri' && M) loadMesh(M.plugin, M.cell, true);
 };
-/* The generator A/B re-bakes the same spot, like the pins toggle; every
-   later save, pin or To ESM acts on the generator on screen. */
-$('cLat').onchange = $('cPin').onchange;
-/* Which generator the page shows: every save, pin or patch must rebuild that
+/* Whether the page shows pins: every save, pin or patch must rebuild that
    same mesh, because the edits it sends index it. */
 function genQ() {
-  return '&lattice=' + ($('cLat').checked ? '1' : '0') +
-         '&pinned=' + ($('cPin').checked ? '1' : '0');
+  return '&pinned=' + ($('cPin').checked ? '1' : '0');
 }
 $('cell').onchange = e => { if (e.target.value) loadCell(e.target.value, false); };
 for (const id of ['cWall', 'cFloor', 'cNav', 'cGen', 'cPath', 'cFlood', 'cTri', 'cSeam',

@@ -115,11 +115,6 @@ def index_plugin(params):
     return {'ok': True, 'plugin': plugin}
 
 
-def lattice_of(params):
-    """True when the page asks for the prototype lattice generator."""
-    return params.get('lattice', '0') == '1'
-
-
 def pinned_of(params):
     """True unless the page shows the RAW generator, without committed edits."""
     return params.get('pinned', '1') != '0'
@@ -135,7 +130,6 @@ def mesh_job(params):
         out = mesh_bake(params.get('plugin', DEFAULT_PLUGIN),
                         params.get('cell', ''), job=job,
                         pinned=pinned_of(params),
-                        lattice=lattice_of(params),
                         flood=params.get('flood', '0') == '1')
         error = out.get('error', '')
         return out
@@ -149,7 +143,7 @@ def seams_job(params):
     progress.start(job, 'seams')
     try:
         return seams_for(params.get('plugin', DEFAULT_PLUGIN),
-                         params.get('cell', ''), job=job, lattice=lattice_of(params))
+                         params.get('cell', ''), job=job)
     finally:
         progress.finish(job)
 
@@ -165,8 +159,7 @@ def esm_patch_job(params, payload):
     error = ''
     try:
         out = mesh_to_esm(params.get('plugin', DEFAULT_PLUGIN),
-                          params.get('cell', ''), payload, lattice_of(params),
-                          pinned_of(params))
+                          params.get('cell', ''), payload, pinned_of(params))
         error = out.get('error', '')
         return out
     finally:
@@ -184,8 +177,7 @@ def pin_job(params, payload):
     error = ''
     try:
         out = mesh_pin(params.get('plugin', DEFAULT_PLUGIN),
-                       params.get('cell', ''), payload, lattice_of(params),
-                       pinned_of(params))
+                       params.get('cell', ''), payload, pinned_of(params))
         error = out.get('error', '')
         return out
     finally:
@@ -217,8 +209,7 @@ def _routes():
         '/save': lambda q, p: corpus.apply_edits(q.get('cell', ''), p),
         '/score': lambda q, p: corpus.score(q.get('cell', ''), p),
         '/mesh_save': lambda q, p: mesh_save(q.get('plugin', DEFAULT_PLUGIN),
-                                             q.get('cell', ''), p, lattice_of(q),
-                                             pinned_of(q)),
+                                             q.get('cell', ''), p, pinned_of(q)),
         '/esm_patch': lambda q, p: esm_patch_job(q, p),
         '/pin_save': lambda q, p: pin_job(q, p),
         '/prefs': lambda q, p: save_prefs(p),

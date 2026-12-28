@@ -8,7 +8,6 @@ See: docs/commentary/core_gui.md#distant-lod-worldspaces
 """
 
 from asset_convert.lod.mesh_decimate import LOD_DETAIL_DEFAULT
-from core import gauntlet_option
 from core.gui import journal, loadorder, runner
 from core.gui.config import LOD_DETAIL_CONFIG_KEY, lod_detail_labels
 from core.gui.destinations import enderal_data
@@ -346,8 +345,6 @@ class BodyPatch(Pick):
     """Which Skyrim plugins the body slot patch covers."""
 
     title, blurb = "Body slot patch", "Your active Skyrim plugins are ticked."
-    option = "Split gauntlets into a left and a right one"
-    option_detail = "Each hand becomes its own item, for you, NPCs, shops and recipes. The patch is then no longer a light (ESL) plugin."
 
     def __init__(self, session):
         """Use the session's list (refreshed from the load order)."""
@@ -369,14 +366,6 @@ class BodyPatch(Pick):
     def warning(self) -> str:
         """No plugin means nothing to patch."""
         return "" if any(on for _n, on in self.session.selection.patch_plugins) else "Tick at least one plugin."
-
-    def option_on(self) -> bool:
-        """Whether the patch splits Skyrim's own gauntlets."""
-        return self.session.cfg.get(gauntlet_option.SKYRIM_KEY) is True
-
-    def set_option(self, on) -> None:
-        """Save whether the patch splits them."""
-        self.session.save(gauntlet_option.SKYRIM_KEY, on)
 
 
 class Masters(Pick):

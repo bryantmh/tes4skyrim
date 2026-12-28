@@ -31,7 +31,11 @@ ROWS = (("ask", "Pick a class and birthsign", "Every game asks a new character, 
         ("signs", "Birthsigns", "Whose signs every game offers", "Compare"),
         ("wear", "Equipment degradation", "Weapons and armor wear out and need repairs", ""),
         ("cap", "Skill cap", "A skill stops at its attribute, as with Morrowind's trainers", ""),
-        ("markers", "Quest markers in Morrowind and Redguard", "They never had any", ""))
+        ("markers", "Quest markers in Morrowind and Redguard", "They never had any", ""),
+        ("gauntlets", "Gauntlets in Oblivion and Nehrim", "A change runs Export, Import, Meshes and Scripts again", ""),
+        ("skyrim_gauntlets", "Gauntlets in Skyrim", "Split by the Body patch, which is then no longer a light (ESL) plugin", ""))
+#: The screen that shows what a choice leaves out of date, and its reread.
+REREAD = {"gauntlets": ("choose", "reload"), "skyrim_gauntlets": ("loadorder", "refresh")}
 
 
 def installs() -> list:
@@ -109,6 +113,9 @@ class MenusView:
             setattr(self.ctx.ui, SHOWN[name][0], index)
         else:
             self._rows()
+        if name in REREAD:
+            view, reread = REREAD[name]
+            getattr(self.ctx.screens[view], reread)()
         self._show()
         paint_rail(self.ctx)
 

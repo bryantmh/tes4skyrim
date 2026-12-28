@@ -243,21 +243,17 @@ def cell_grid(src):
     return _grid(src.rec)
 
 
-def generate(plugin, src, lattice, ledges=None, edits=None, doors=None):
+def generate(plugin, src, ledges=None, edits=None, doors=None):
     """This cell's `(verts, tris)` with the committed `edits` (None: unpinned); `ledges` and `doors` receive
     its ledge links and Door Triangle indices.
 
     The cell comes from the import's own navmesh phase (world.cell_mesh) with its doors and ledges; that
     build holds the pins that reach a cell's edge, even unpinned, and any other pin is applied here, as
-    `from_pgrd._cell_geometry` applies it.  `lattice` builds the cell alone with the lattice generator.
+    `from_pgrd._cell_geometry` applies it.
     See: docs/commentary/tes5_import_navmesh.md#frozen-navmesh-patches
     """
-    raw, door_pts = [], None
-    if lattice:
-        verts, tris = src.build(ledges_out=raw, lattice=True) if src.has_pathgrid else ([], [])
-    else:
-        verts, tris, door_pts, raw = world.cell_mesh(plugin, src.fid, pin_grids(plugin), cell_grid(src) is None)
-    if lattice or not reaches_edge(edits or {}, cell_grid(src)):
+    verts, tris, door_pts, raw = world.cell_mesh(plugin, src.fid, pin_grids(plugin), cell_grid(src) is None)
+    if not reaches_edge(edits or {}, cell_grid(src)):
         verts, tris, raw = apply_hand_edits([tuple(float(c) for c in v[:3]) for v in verts], tris, raw,
                                             edits or {})
     tris = [tuple(int(i) for i in t[:3]) for t in tris]
@@ -310,7 +306,7 @@ def pin_grids(plugin):
     return grid_of
 
 
-def neighbour_builder(plugin, wfid, tick=None, lattice=False):
+def neighbour_builder(plugin, wfid, tick=None):
     """`f(gx, gy) -> (verts, tris) | None` for seam matching.
 
     Each neighbour costs a full navmesh generation, so results are cached for
@@ -320,11 +316,11 @@ def neighbour_builder(plugin, wfid, tick=None, lattice=False):
 
     def build(gx, gy):
         """That neighbour's geometry, generated on first request."""
-        key = ('nb', plugin, wfid, gx, gy, lattice)
+        key = ('nb', plugin, wfid, gx, gy)
         if key not in CACHE:
             rec = grid_of(plugin, wfid).get((gx, gy))
             ctx = index_of(plugin).cell(rec['FormID']) if rec else None
-            CACHE[key] = generate(plugin, ctx, lattice) if ctx is not None else None
+            CACHE[key] = generate(plugin, ctx) if ctx is not None else None
         state['n'] += 1
         if tick is not None:
             tick(state['n'])
@@ -332,14 +328,14 @@ def neighbour_builder(plugin, wfid, tick=None, lattice=False):
     return build
 
 
-def seams_for(plugin, cell, job='', lattice=False):
+def seams_for(plugin, cell, job=''):
     """The seam report for one exterior cell, built on demand.
 
     Separate from `mesh_bake` because each of the four neighbours costs a full
     navmesh generation: measured, 44s for the cell alone against 178s with its
     seams.  The cell draws first; the seams arrive after.
     """
-    ck = ('seams', plugin, cell, lattice)
+    ck = ('seams', plugin, cell)
     if ck in CACHE:
         return CACHE[ck]
     src, why = resolve_cell(plugin, cell)
@@ -349,7 +345,7 @@ def seams_for(plugin, cell, job='', lattice=False):
     wfid = (src.rec.get('ParentWRLD') or '').upper()
     if grid is None or not wfid or not src.has_pathgrid:
         return {'grid': list(grid) if grid else None, 'seams': []}
-    verts, tris = generate(plugin, src, lattice)
+    verts, tris = generate(plugin, src)
     total = len(seams.NEIGHBOURS)
 
     def tick(done):
@@ -357,13 +353,13 @@ def seams_for(plugin, cell, job='', lattice=False):
         progress.step(job, 0, float(done) / total)
 
     out = seams.seam_report(verts, tris, grid,
-                            neighbour_builder(plugin, wfid, tick, lattice))
-    out['neighbours'] = neighbour_meshes(plugin, wfid, grid, lattice)
+                            neighbour_builder(plugin, wfid, tick))
+    out['neighbours'] = neighbour_meshes(plugin, wfid, grid)
     CACHE[ck] = out
     return out
 
 
-def neighbour_meshes(plugin, wfid, grid, lattice=False):
+def neighbour_meshes(plugin, wfid, grid):
     """Flat triangles of each adjacent cell's mesh, for context.
 
     They are generated for seam matching anyway, so drawing them costs only
@@ -372,7 +368,7 @@ def neighbour_meshes(plugin, wfid, grid, lattice=False):
     """
     out = []
     for (side, dx, dy, _axis) in seams.NEIGHBOURS:
-        got = CACHE.get(('nb', plugin, wfid, grid[0] + dx, grid[1] + dy, lattice))
+        got = CACHE.get(('nb', plugin, wfid, grid[0] + dx, grid[1] + dy))
         if not got:
             continue
         nverts, ntris = got
@@ -395,13 +391,13 @@ def cell_corrections(plugin, src):
     return hand_edits_for(plugin, key), key
 
 
-def live_mesh(plugin, src, lattice, pinned, ledges=None, doors=None):
+def live_mesh(plugin, src, pinned, ledges=None, doors=None):
     """`(verts, tris)` as the page shows it, which the page's ops index."""
     edits = cell_corrections(plugin, src)[0] if pinned else None
-    return generate(plugin, src, lattice, ledges, edits, doors)
+    return generate(plugin, src, ledges, edits, doors)
 
 
-def edit_basis(plugin, cell, src, payload, lattice=False, pinned=True):
+def edit_basis(plugin, cell, src, payload, pinned=True):
     """`(verts, tris, doors, links, ops)` the page's edits apply to, or an error string.
 
     On "Current mesh" that is the live mesh and the session's ops.  On "Saved
@@ -414,7 +410,7 @@ def edit_basis(plugin, cell, src, payload, lattice=False, pinned=True):
     ops = payload.get('ops') or []
     if payload.get('source') != 'saved':
         ledges, doors = [], []
-        verts, tris = live_mesh(plugin, src, lattice, pinned, ledges, doors)
+        verts, tris = live_mesh(plugin, src, pinned, ledges, doors)
         return verts, tris, doors, [(int(a), int(b)) for (a, b, _d) in ledges], ops
     fix = load_fix(plugin, cell)
     if not fix:
@@ -452,11 +448,10 @@ def frozen_indices(verts, tris, frozen):
     return [i for i, t in enumerate(tris) if inside(centroid([verts[k] for k in t]))]
 
 
-def flood_json(plugin, src, lattice, flood):
+def flood_json(plugin, src, flood):
     """`{'nodes', 'edges'}` of the graph the import generated for this cell (gap flood or seeding) when the
     page asks for it (`flood`), else None."""
-    got = None if lattice or not flood else world.cell_flood(plugin, src.fid, pin_grids(plugin),
-                                                               cell_grid(src) is None)
+    got = world.cell_flood(plugin, src.fid, pin_grids(plugin), cell_grid(src) is None) if flood else None
     if not got:
         return None
     points, edges = got
@@ -464,21 +459,21 @@ def flood_json(plugin, src, lattice, flood):
             'edges': [[int(a), int(b)] for a, b in edges]}
 
 
-def mesh_bake(plugin, cell, job='', pinned=True, lattice=False, flood=False):
+def mesh_bake(plugin, cell, job='', pinned=True, flood=False):
     """Our mesh, its collision and any saved correction, in the CELL's frame.
 
     Refuses a plugin whose collision cache is missing: the cell would open
     with a pathgrid and no walls at all, which reads as a generation bug.
     `pinned` false rebuilds WITHOUT the committed corrections, which is how
-    the page shows what they actually changed.  `lattice` builds with the
-    prototype lattice generator.  `flood` adds the generated flood graph.
+    the page shows what they actually changed.  `flood` adds the
+    generated flood graph.
 
     See: docs/commentary/tes5_import_navmesh.md#pinned-navmesh-floor
     """
     why = plugins.preconditions(plugin)
     if why:
         return {'error': why}
-    ck = ('mesh', plugin, cell, bool(pinned), bool(lattice), bool(flood))
+    ck = ('mesh', plugin, cell, bool(pinned), bool(flood))
     if ck in CACHE:
         return CACHE[ck]
     progress.step(job, 0)
@@ -490,7 +485,7 @@ def mesh_bake(plugin, cell, job='', pinned=True, lattice=False, flood=False):
     progress.step(job, 2)
     ledges, doors = [], []
     edits, pin_key = cell_corrections(plugin, src)
-    verts, tris = generate(plugin, src, lattice, ledges, edits if pinned else None, doors)
+    verts, tris = generate(plugin, src, ledges, edits if pinned else None, doors)
     walk, block = src.collision()
     progress.step(job, 3)
     fix = load_fix(plugin, cell)
@@ -509,15 +504,14 @@ def mesh_bake(plugin, cell, job='', pinned=True, lattice=False, flood=False):
         'block_src': source_names(src, block),
         'nodes': [[round(float(c), 1) for c in p] for p in src.nodes],
         'edges': [list(e) for e in src.edges],
-        'flood': flood_json(plugin, src, lattice, flood),
-        'edge_pins_kept': not pinned and not lattice and reaches_edge(edits, cell_grid(src)),
+        'flood': flood_json(plugin, src, flood),
+        'edge_pins_kept': not pinned and reaches_edge(edits, cell_grid(src)),
         'pin_nodes': [list(p) for p in edits.get('nodes', ())],
         'ops': (fix or {}).get('ops', []),
         'stale': is_stale(fix, verts, tris) if fix else False,
         'saved': (fix or {}).get('result'),
         'grid': cell_grid(src),
         'pinned': bool(pinned),
-        'lattice': bool(lattice),
         'pin_key': pin_key,
         'pin_cuts': len(edits.get('cuts', ())),
         'pin_frozen': len(edits.get('frozen', ())),
@@ -529,7 +523,7 @@ def mesh_bake(plugin, cell, job='', pinned=True, lattice=False, flood=False):
     return out
 
 
-def mesh_save(plugin, cell, payload, lattice=False, pinned=True):
+def mesh_save(plugin, cell, payload, pinned=True):
     """Commit a correction's ops, re-baking `result` from the live mesh.
 
     `mode` "new" writes a numbered sibling rather than replacing the existing
@@ -538,7 +532,7 @@ def mesh_save(plugin, cell, payload, lattice=False, pinned=True):
     src, why = resolve_cell(plugin, cell)
     if src is None:
         return {'error': why}
-    basis = edit_basis(plugin, cell, src, payload, lattice, pinned)
+    basis = edit_basis(plugin, cell, src, payload, pinned)
     if isinstance(basis, str):
         return {'error': basis}
     verts, tris, doors, links, ops = basis
@@ -552,12 +546,12 @@ def mesh_save(plugin, cell, payload, lattice=False, pinned=True):
 
 
 def _forget(plugin, cell):
-    """Drop every cached bake of this cell, pinned or not, from either generator, with or without flood."""
+    """Drop every cached bake of this cell, pinned or not, with or without flood."""
     for ck in [k for k in CACHE if k[:3] == ('mesh', plugin, cell)]:
         CACHE.pop(ck)
 
 
-def mesh_to_esm(plugin, cell, payload, lattice=False, pinned=True):
+def mesh_to_esm(plugin, cell, payload, pinned=True):
     """Apply the page's ops to the live mesh and patch it into the built ESM.
 
     Replays against a FRESH build rather than the saved correction's result, so
@@ -570,7 +564,7 @@ def mesh_to_esm(plugin, cell, payload, lattice=False, pinned=True):
     src, why = resolve_cell(plugin, cell)
     if src is None:
         return {'error': why}
-    basis = edit_basis(plugin, cell, src, payload, lattice, pinned)
+    basis = edit_basis(plugin, cell, src, payload, pinned)
     if isinstance(basis, str):
         return {'error': basis}
     verts, tris, doors, links, ops = basis
@@ -670,7 +664,7 @@ def _unique(tris):
     return out
 
 
-def mesh_pin(plugin, cell, payload, lattice=False, pinned=True):
+def mesh_pin(plugin, cell, payload, pinned=True):
     """Freeze this cell's edited triangles as a patch in the committable pin file.
 
     See: docs/commentary/tes5_import_navmesh.md#frozen-navmesh-patches
@@ -681,7 +675,7 @@ def mesh_pin(plugin, cell, payload, lattice=False, pinned=True):
     edits, key = cell_corrections(plugin, src)
     if not key:
         return {'error': 'cannot name %s for the pin file' % cell}
-    basis = edit_basis(plugin, cell, src, payload, lattice, pinned)
+    basis = edit_basis(plugin, cell, src, payload, pinned)
     if isinstance(basis, str):
         return {'error': basis}
     verts, tris, _doors, _links, ops = basis

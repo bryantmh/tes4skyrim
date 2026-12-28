@@ -15,7 +15,7 @@ TYPES = {
                      "vortex.staging", "mo2PathEnderal", "vortex.stagingEnderal", "installGame", "navmeshPinsDir",
                      "redguardSource", "remasterPath", "theme", "modManager", "lastGame", "morrowindSource",
                      "redguardModels", "itemModels", "menuStyle", "menuIcons", "chargenSource", "chargenMenus",
-                     "morrowindThrowAnims", "sourceEncoding", "navmeshGenerator", "twoSidedCollision"), str),
+                     "morrowindThrowAnims", "sourceEncoding", "twoSidedCollision"), str),
     **dict.fromkeys(("files", "masterPlugins", "remasterGroups"), list),
     **dict.fromkeys(("modGames", "lodChoice", "playIn"), dict),
 }

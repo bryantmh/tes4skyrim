@@ -117,15 +117,6 @@ component PickDialog inherits Sheet {
         Btn { text: "None"; small: true; clicked => { Ui.pick-all(false); } }
     }
     PickList { rows: Ui.pick-rows; toggled(i, on) => { Ui.pick-toggle(i, on); } }
-    if Ui.pick-option != "": HorizontalLayout {
-        spacing: 10px;
-        VerticalLayout { alignment: start; Tick { checked: Ui.pick-option-on; label: Ui.pick-option; toggled(on) => { Ui.pick-option-toggled(on); } } }
-        VerticalLayout {
-            spacing: 2px;
-            Text { text: Ui.pick-option; color: Theme.fg; font-size: 13px; }
-            Text { text: Ui.pick-option-detail; color: Theme.muted; font-size: 12px; wrap: word-wrap; }
-        }
-    }
     if Ui.pick-warn != "": Text { text: Ui.pick-warn; color: Theme.warn; font-size: 12.5px; wrap: word-wrap; }
     Footer {
         if Ui.pick-extra != "": Btn { text: Ui.pick-extra; clicked => { Ui.pick-extra-clicked(); } }
@@ -369,20 +360,12 @@ component AdvancedDialog inherits Sheet {
             }
             Divider { }
             Option {
-                title: "Gauntlets";
-                detail: "Oblivion and Nehrim: worn as a pair, or a left and a right one. A change runs Export, Import, Meshes and Scripts again.";
-                Seg { options: ["Pairs", "Left and right"]; current: Ui.split-gauntlets; selected(i) => { Ui.set-split-gauntlets(i); } }
-            }
-            Divider { }
-            Option {
                 title: "Two-sided collision";
                 detail: "Automatic: on, except for Oblivion";
                 Seg { options: ["Automatic", "Always on", "Always off"]; current: Ui.two-sided; selected(i) => { Ui.set-two-sided(i); } }
             }
         }
         if Ui.adv-tab == 2: VerticalLayout {
-            Option { title: "Generator"; detail: "Used the next time Import runs"; Seg { options: ["Corridor", "Lattice"]; current: Ui.navgen; selected(i) => { Ui.set-navgen(i); } } }
-            Divider { }
             Option { title: "Shared cache"; detail: "Download navmeshes others already built"; Tick { checked: Ui.nav-cache; label: "Shared cache"; toggled(on) => { Ui.set-nav-cache(on); } } }
         }
         if Ui.adv-tab == 3: VerticalLayout {

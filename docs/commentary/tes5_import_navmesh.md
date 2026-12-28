@@ -4821,7 +4821,7 @@ measured floor (wall clearance 26 or more); `mesh_clean.py` 0/0/0/0; `mq13_sewer
 
 ## <a id="a-removed-obstacle-is-bridged"></a>The pathgrid is bridged across a removed obstacle
 
-**Code:** `navmesh/obstacle_bridge.py`, `pool._obstacles_by_cell`, `from_pgrd._cell_geometry`
+**Code:** `native/src/navgrow/bridge.cpp`, `pool._obstacles_by_cell`, `from_pgrd._cell_geometry`
 
 Leaving the obstacle out of the collision is not enough on its own. The corridor
 generator meshes only along pathgrid edges, and the pathgrid was authored with
@@ -4884,9 +4884,7 @@ to the child's byte, matching masters by export directory
 (`master_export_dir`). A byte the child does not declare (Oblivion, seen from TR)
 is dropped. `CellIndex` rebases the masters' `base_model` and `door_fids` keys,
 and the REFR `NAME`s of master-owned cells, so everything is in the child's
-numbering. `NavIndex.activator_fids`, read from each export's `ACTI.txt`
-for the lattice generator, is rebased the same way. Measured over TR_Mainland's
-13,756 own cells, activator REFRs recognized went from 8,146 to 20,986.
+numbering.
 `NavIndex.collision_caches` now loads the whole master chain, deepest
 first, because a Morrowind_ob base can use an Oblivion (`tes4/`) mesh whose
 collision lives only in Oblivion's cache.

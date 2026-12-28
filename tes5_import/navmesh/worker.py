@@ -25,7 +25,6 @@ from .door_reach import flood_graph, join_missing_doors
 from .edge_links import CELL_SIZE
 from .from_pgrd import cell_pins, collect_doors, convert_PGRD, geom_equal, record_graph
 from .geom_cache import geom_cache_path
-from .lattice.build import set_activators
 from .seeding import regrow_unchanged, seeded_graph
 
 #: A landing this close in plan to a door with no Door Triangle seeds that door's flood and stands in for it.
@@ -40,7 +39,7 @@ _GEOM_CACHE: tuple = None
 def init_worker(base_model_by_fid: dict, door_fids: set, collision_cache: str,
                 formid_offset: int = 0, geom_cache: tuple = None,
                 injected_formids: dict = None, disable_gc: bool = True,
-                door_centers_cache: str = None, activator_fids: frozenset = None):
+                door_centers_cache: str = None):
     """ProcessPool initializer: stash context; load the collision cache.
 
     Runs once per worker process.  A spawned child inherits no module-global
@@ -66,8 +65,6 @@ def init_worker(base_model_by_fid: dict, door_fids: set, collision_cache: str,
     if door_centers_cache:
         from .from_pgrd import load_door_centroids
         load_door_centroids(door_centers_cache, quiet=True)
-    if activator_fids is not None:
-        set_activators(activator_fids)
 
     # Generational GC is pure overhead in this worker and costs ~2x wall-clock.
     #

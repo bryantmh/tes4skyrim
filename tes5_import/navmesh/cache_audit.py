@@ -329,7 +329,7 @@ def door_centers_cache_path(collision_cache):
 
 def init_context(base_model_by_fid, door_fids, collision_cache,
                  formid_offset, geom_cache, injected_formids,
-                 door_centers_cache, activator_fids=None) -> None:
+                 door_centers_cache) -> None:
     """Populate this process's navm_worker globals before any run_job call.
 
     MUST run before `prepare`: `prove_cache` reads these globals in the PARENT,
@@ -343,8 +343,7 @@ def init_context(base_model_by_fid, door_fids, collision_cache,
     navm_worker.init_worker(base_model_by_fid, door_fids, collision_cache,
                             formid_offset, geom_cache, injected_formids,
                             disable_gc=False,
-                            door_centers_cache=door_centers_cache,
-                            activator_fids=activator_fids)
+                            door_centers_cache=door_centers_cache)
 
 
 def prepare(jobs: list, geom_cache, rebuild=None) -> None:

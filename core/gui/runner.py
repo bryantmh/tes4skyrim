@@ -329,7 +329,7 @@ def convert_cmd(session, plugins: list, steps: list, two_sided: bool) -> list:
     """One convert.py command converting `plugins` through `steps`, in pipeline order."""
     cmd = _tool("convert.py") + ["-f"] + list(plugins)
     cmd += [STEP_FLAGS[key] for key, *_ in STEPS if key in set(steps)]
-    cmd += ["--navmesh-generator", session.navgen, "--navmesh-pins", navmesh_pins_dir()]
+    cmd += ["--navmesh-pins", navmesh_pins_dir()]
     if "meshes" in steps:
         cmd += mesh_flags(session, two_sided)
     else:

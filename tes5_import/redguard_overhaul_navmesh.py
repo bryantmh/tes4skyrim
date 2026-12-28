@@ -21,7 +21,6 @@ from .base.text_reader import get_int, group_records_by_type, parse_export_direc
 from .base.writer import pack_record, pack_subrecord
 from .navmesh import pool
 from .navmesh.edge_links import build_edge_links, extract_nvnm
-from .navmesh.lattice.build import set_activators
 from .navmesh.navi import NAVI_SINGLETON_FID, build_navi_record, read_master_nvpp
 from .pipeline_records import without_marker_doors
 
@@ -114,12 +113,10 @@ def build(folder, mod, own: dict, writer, index) -> dict:
         return {}
     by_type = _island(redguard, own)
     masters = _borrowed(folder, by_type['REFR'])
-    movers = pool.build_activator_fid_set(by_type, masters)
-    set_activators(movers)
     use_plugin(OWNER, OWNER)
     made = pool.precompute_navmeshes(
         by_type, Numbering(writer, index), pool.build_base_model_index(by_type, masters), pool.build_door_fid_set(by_type, masters),
-        collision_cache=_solids(folder, mod, own), master_export=masters, activator_fids=movers, stamp=False, seed_bare=True)
+        collision_cache=_solids(folder, mod, own), master_export=masters, stamp=False, seed_bare=True)
     build_edge_links(made)
     return made
 

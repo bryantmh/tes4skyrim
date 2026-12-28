@@ -1,11 +1,8 @@
 """Navmesh build entry point.
 
-`build_navmesh` runs the generator `core.navmesh_options.navmesh_generator`
-names: the pathgrid CORRIDOR ribbons (default; corridor.py,
-docs/commentary/tes5_import_navmesh.md), or the experimental LATTICE
-(lattice/, docs/plans/navmesh_lattice.md), which meshes every floor the
-pathgrid can walk to from collision columns.
-Cross-cell edge links and NAVI are downstream of either.
+`build_navmesh` runs the pathgrid corridor generator (corridor.py,
+docs/commentary/tes5_import_navmesh.md).  Cross-cell edge links and NAVI are
+downstream of it.
 
 Returns (verts, tris) in world space.  The caller (pgrd_to_navm) owns the
 NVNM/NAVM binary packing, validated byte-exact against Skyrim.esm — do not
@@ -15,12 +12,8 @@ change it.
 import logging
 import math
 
-from core.navmesh_options import CORRIDOR, navmesh_generator
-
 from . import corridor
 from . import world
-from .lattice.build import build_lattice
-from .obstacle_bridge import bridge_obstacles, cell_ground
 
 _log = logging.getLogger(__name__)
 
@@ -65,22 +58,11 @@ def build_navmesh(refr_recs, base_model_by_fid, get_collision, nodes, edges,
         return [], []
     if doors is None:
         doors = teleport_door_positions(refr_recs)
-    if navmesh_generator() == CORRIDOR:
-        verts, tris, ledges = corridor.build_corridors(
-            refr_recs, base_model_by_fid, get_collision, nodes, edges,
-            land_rec=land_rec, origin_x=origin_x, origin_y=origin_y, doors=doors,
-            door_bases=door_bases, lone=lone, water_z=water_z, obstacles=obstacles, flood=flood,
-            flood_out=flood_out, opens_out=opens_out, known_open=known_open)
-    else:
-        if opens_out is not None:
-            opens_out.append(None)
-        bridge_obstacles(nodes, edges, obstacles, lambda: cell_ground(
-            refr_recs, base_model_by_fid, get_collision, land_rec,
-            origin_x, origin_y, door_bases, water_z), get_collision)
-        verts, tris, ledges = build_lattice(
-            refr_recs, base_model_by_fid, get_collision, nodes, edges,
-            land_rec=land_rec, origin_x=origin_x, origin_y=origin_y, doors=doors,
-            door_bases=door_bases, water_z=water_z)
+    verts, tris, ledges = corridor.build_corridors(
+        refr_recs, base_model_by_fid, get_collision, nodes, edges,
+        land_rec=land_rec, origin_x=origin_x, origin_y=origin_y, doors=doors,
+        door_bases=door_bases, lone=lone, water_z=water_z, obstacles=obstacles, flood=flood,
+        flood_out=flood_out, opens_out=opens_out, known_open=known_open)
     if ledges_out is not None:
         ledges_out.extend(ledges)
     return verts, tris

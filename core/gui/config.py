@@ -84,9 +84,6 @@ LOD_DETAIL_CONFIG_KEY = "lodDetail"
 #: conversion_config.json key for the LOD plugin choice: {"order": [...], "off": [...], "force": bool}.
 LOD_CHOICE_CONFIG_KEY = "lodChoice"
 
-#: conversion_config.json key for the navmesh generator (core.navmesh_options.GENERATORS).
-NAVMESH_GENERATOR_CONFIG_KEY = "navmeshGenerator"
-
 #: conversion_config.json key for the folder the navmesh editor saves pins to.
 NAVMESH_PINS_CONFIG_KEY = "navmeshPinsDir"
 

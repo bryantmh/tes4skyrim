@@ -252,7 +252,7 @@ Linux/Mac than on Windows.
 
 `conversion_config.json` is the only file the running application mutates: the
 GUI writes it whenever a setting changes (data paths, output directory, worker
-count, navmesh-cache toggle, two-sided collision, navmesh generator, LOD detail,
+count, navmesh-cache toggle, two-sided collision, LOD detail,
 Morrowind source).
 It is therefore **gitignored** — committing it would ship one machine's paths to
 every user, and any updater that overwrote it would wipe the real ones.
@@ -609,7 +609,7 @@ TESConversion/
     subprocess_flags.py   # POPEN_FLAGS, windows_cmd, run_streamed
     process_job.py        # Win32 Job Object containment
     collision_options.py  # two-sided collision toggle
-    navmesh_options.py    # navmesh generator (--navmesh-generator), user pin folder (--navmesh-pins)
+    navmesh_options.py    # user pin folder (--navmesh-pins)
     plugin_masters.py     # master lists from binary headers
 
     gui/                  # the converter window (Slint): docs/commentary/core_gui.md

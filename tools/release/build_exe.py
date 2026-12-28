@@ -24,7 +24,6 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 import version as version_info
 from core.gui import exe_update, splash
-from core.navmesh_options import CORRIDOR
 from output_layout import DATA_ROOT_FILE, REPO_ROOT
 from tes5_import.navmesh import pool as navmesh_pool
 
@@ -80,8 +79,7 @@ def stage(folder: Path, version: str) -> int:
     (folder / "VERSION").write_text(version + "\n", encoding="utf-8")
     tags = folder / "tes5_import" / "navmesh" / navmesh_pool.BAKED_TAGS
     tags.parent.mkdir(parents=True, exist_ok=True)
-    tags.write_text(json.dumps({CORRIDOR: navmesh_pool.source_tag(False), "lattice": navmesh_pool.source_tag(True)}),
-                    encoding="utf-8")
+    tags.write_text(json.dumps({"tag": navmesh_pool.source_tag()}), encoding="utf-8")
     return len(files)
 
 

@@ -17,6 +17,7 @@ import json
 import math
 import operator
 import os
+import shutil
 import struct
 import sys
 import time
@@ -24,7 +25,6 @@ from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager, nullcontext
 
-from core.navmesh_options import CORRIDOR, navmesh_generator
 from core.worker_budget import worker_count
 from . import cache_audit as navm_verify, native_loader, worker as navm_worker
 from .door_reach import door_seeds, landing_of_door, landings_by_cell
@@ -240,11 +240,6 @@ def build_door_fid_set(by_type: dict, master_export: dict = None) -> dict:
         model = rec.get('Model.MODL') or rec.get('MODL')
         out[fid] = model_key(model) if model else None
     return out
-
-
-def build_activator_fid_set(by_type: dict, master_export: dict = None) -> frozenset:
-    """ACTI base FormIDs (index byte included), masters' too: moving parts."""
-    return frozenset(fid for fid, _rec in _records_of(by_type, master_export, ('ACTI',)))
 
 
 def build_teleport_grid(by_type: dict, master_export: dict = None):
@@ -773,7 +768,7 @@ _TAG_EXCLUDE = frozenset({
     'worker.py', '__init__.py', 'lookup_grid.py', 'seeding.py', 'phase.py', 'geom_cache.py',
 })
 
-#: Beside this module in TESRACT.exe: {generator: tag} hashed from the build's sources.
+#: Beside this module in TESRACT.exe: {'tag': the tag hashed from the build's sources}.
 BAKED_TAGS = 'navmesh_tags.json'
 
 #: Native source directory deciding cell geometry; its .cpp/.h are hashed with the Python, never the .pyd.
@@ -842,26 +837,18 @@ def collision_cache_chain(export_dir: str) -> tuple:
     return asset_cache_chain(export_dir, 'collision_cache.bin')
 
 
-def tag_sources(lattice=None) -> list:
-    """The Python sources a generator's tag hashes (the configured one when `lattice` is None).
-
-    The corridor's (the published cache, gated on push) are the top-level
-    navmesh modules only; the lattice adds its own package, which never
-    moves the corridor's tag.
-    """
+def tag_sources() -> list:
+    """The Python sources the cache tag hashes: the top-level navmesh modules outside _TAG_EXCLUDE."""
     here = os.path.dirname(os.path.abspath(__file__))
-    srcs = glob.glob(os.path.join(here, '*.py'))
-    if navmesh_generator() != CORRIDOR if lattice is None else lattice:
-        srcs += glob.glob(os.path.join(here, 'lattice', '*.py'))
-    return sorted(s for s in srcs if os.path.basename(s) not in _TAG_EXCLUDE)
+    return sorted(s for s in glob.glob(os.path.join(here, '*.py')) if os.path.basename(s) not in _TAG_EXCLUDE)
 
 
-def source_tag(lattice: bool):
+def source_tag():
     """The tag hashed from this checkout's sources, or None where they are absent (TESRACT.exe)."""
-    srcs = tag_sources(lattice)
+    srcs = tag_sources()
     if not srcs:
         return None
-    h = hashlib.sha1(b'lattice' if lattice else b'')
+    h = hashlib.sha1()
     for src in srcs:
         try:
             with open(src, 'rb') as fh:
@@ -873,11 +860,11 @@ def source_tag(lattice: bool):
     return h.hexdigest()
 
 
-def baked_tag(lattice: bool):
+def baked_tag():
     """The tag `tools/release/build_exe.py` hashed from the build's sources and shipped in BAKED_TAGS, or None."""
     try:
         with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), BAKED_TAGS), encoding='utf-8') as fh:
-            return json.load(fh).get('lattice' if lattice else CORRIDOR)
+            return json.load(fh).get('tag')
     except (OSError, ValueError):
         return None
 
@@ -887,19 +874,18 @@ def navmesh_geom_cache(collision_cache: str):
 
     The tag hashes `tag_sources` and the native march, so editing navmesh
     code misses every entry; TESRACT.exe has no sources and reads the tag its
-    build shipped.  Each generator has its own folder (the corridor's is the
-    published one).  Collision enters per-cell via `from_pgrd._geom_hash`.
+    build shipped.  Collision enters per-cell via `from_pgrd._geom_hash`.  The
+    folder of the dropped lattice generator is deleted.
 
     See: docs/commentary/tes5_import_navmesh.md#pool-orchestration
     """
     if not collision_cache or not os.path.exists(collision_cache):
         return None
-    lattice = navmesh_generator() != CORRIDOR
-    tag = source_tag(lattice) or baked_tag(lattice)
+    tag = source_tag() or baked_tag()
     if tag is None:
         return None
-    folder = 'navmesh_geom_cache' + ('_lattice' if lattice else '')
-    cache_dir = os.path.join(os.path.dirname(collision_cache), folder)
+    cache_dir = os.path.join(os.path.dirname(collision_cache), 'navmesh_geom_cache')
+    shutil.rmtree(cache_dir + '_lattice', ignore_errors=True)
     os.makedirs(cache_dir, exist_ok=True)
     return cache_dir, tag
 
@@ -1082,8 +1068,8 @@ def _generate(jobs, seedable, n_workers, seeding) -> dict:
 
     `seeding` is (by_type, writer, masters) for _seed_empty_cells; `seedable` is (seedable, regrow).
     """
-    print(f"  Generating {len(jobs)} navmeshes (PGRD->NAVM, {navmesh_generator()} "
-          f"generator) across {n_workers} threads...")
+    print(f"  Generating {len(jobs)} navmeshes (PGRD->NAVM) "
+          f"across {n_workers} threads...")
     t0 = time.time()
     with _pool(n_workers) if n_workers > 1 else nullcontext() as ex:
         cache = _run_jobs(jobs, ex, n_workers)
@@ -1099,7 +1085,6 @@ def _generate(jobs, seedable, n_workers, seeding) -> dict:
 def precompute_navmeshes(by_type: dict, writer, base_model_by_fid: dict,
                          door_fids: set, collision_cache: str = '',
                          master_index=None, master_export: dict = None,
-                         activator_fids: frozenset = frozenset(),
                          master_navms: dict = None, stamp: bool = True, seed_bare: bool = False) -> dict:
     """Run every PGRD->NAVM conversion in parallel; return {key: (bytes, meta)}.
 
@@ -1136,7 +1121,7 @@ def precompute_navmeshes(by_type: dict, writer, base_model_by_fid: dict,
     door_centers = navm_verify.door_centers_cache_path(collision_cache)
     navm_verify.init_context(base_model_by_fid, door_fids, collision_cache,
                              formid_offset, geom_cache,
-                             get_injected_formids(), door_centers, activator_fids)
+                             get_injected_formids(), door_centers)
     navm_verify.prepare(jobs, geom_cache,
                         pooled_prover(n_workers))
 

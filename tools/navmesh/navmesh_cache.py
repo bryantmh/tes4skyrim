@@ -1132,8 +1132,7 @@ def _covering_asset(releases: list, plugin: str, want: str | None):
 def code_tag() -> str | None:
     """The navmesh source tag of this version's code, whichever plugin; `source_tag` needs the plugin's collision."""
     from tes5_import.navmesh import pool as navm_pool
-    lattice = navm_pool.navmesh_generator() != navm_pool.CORRIDOR
-    return navm_pool.source_tag(lattice) or navm_pool.baked_tag(lattice)
+    return navm_pool.source_tag() or navm_pool.baked_tag()
 
 
 def upcoming_download(plugin: str, timeout: int = 5):

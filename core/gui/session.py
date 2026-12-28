@@ -12,7 +12,6 @@ from pathlib import Path
 from core.gui.config import (
     LOD_CHOICE_CONFIG_KEY,
     LOD_DETAIL_CONFIG_KEY,
-    NAVMESH_GENERATOR_CONFIG_KEY,
     TWO_SIDED_AUTO,
     TWO_SIDED_CONFIG_KEY,
     TWO_SIDED_MODES,
@@ -20,7 +19,6 @@ from core.gui.config import (
     save_setting,
     two_sided_enabled_for,
 )
-from core.navmesh_options import DEFAULT_GENERATOR, GENERATORS
 from core.worker_budget import cpu_total, worker_count
 from output_layout import configured_output, output_setting
 from source_paths import data_folder, find_game_path
@@ -76,7 +74,7 @@ class Session:
     """Paths, saved settings and this session's dialog choices."""
 
     __slots__ = ("cfg", "tes5", "output", "workers", "cache_dl", "two_sided",
-                 "navgen", "lod_detail", "parallax", "tex_only", "theme", "manager", "selection",
+                 "lod_detail", "parallax", "tex_only", "theme", "manager", "selection",
                  "cpu_max")
 
     def __init__(self, cfg=None):
@@ -90,8 +88,6 @@ class Session:
         self.cache_dl = cfg.get(CACHE_CONFIG_KEY) is not False
         mode = str(cfg.get(TWO_SIDED_CONFIG_KEY, "")).strip().lower()
         self.two_sided = mode if mode in TWO_SIDED_MODES else TWO_SIDED_AUTO
-        gen = cfg.get(NAVMESH_GENERATOR_CONFIG_KEY)
-        self.navgen = gen if gen in GENERATORS else DEFAULT_GENERATOR
         self.lod_detail = _saved_int(cfg, LOD_DETAIL_CONFIG_KEY, -1)
         self.parallax = cfg.get(PARALLAX_CONFIG_KEY) is True
         self.tex_only = False

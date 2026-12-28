@@ -65,7 +65,7 @@ from core.process_job import describe_limit
 from core.step_child import CHILD_STEPS, child_step, run_in_child
 from core.heavy_lock import SUPERVISED_ENV_VAR, hold_heavy_lock
 from core.collision_options import TWO_SIDED_ENV_VAR, default_for_plugin
-from core.navmesh_options import set_navmesh_generator, set_navmesh_pins_dir
+from core.navmesh_options import set_navmesh_pins_dir
 from tools.esm.make_master import reflag_if_chosen
 
 from source_paths import (get_paths, is_asset_only,
@@ -1044,7 +1044,6 @@ def _make_folders(*folders) -> str:
 def _run_pipeline():
     """Parse the command line, then run each selected step over every plugin."""
     args = build_parser().parse_args()
-    set_navmesh_generator(args.navmesh_generator)
     set_navmesh_pins_dir(args.navmesh_pins)
     config = load_config(args.config)
     apply_config_overrides(args, config)

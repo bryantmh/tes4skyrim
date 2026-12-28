@@ -24,7 +24,6 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspa
 from asset_convert.collision import collision_extract as ce
 from asset_convert.game_paths import namespace_for, set_namespace
 from tes5_import.navmesh import corridor
-from tes5_import.navmesh.lattice.build import build_lattice
 from tes5_import.navmesh.from_pgrd import (
     cell_graph, collect_doors, load_door_centroids,
 )
@@ -32,7 +31,7 @@ from tes5_import.base.text_reader import get_float, get_formid, get_int, parse_e
 from tes5_import.navmesh.pool import navmesh_land_at, with_water
 from tes5_import.navmesh.world import open_water_z
 from tes5_import.record_types.items import load_furniture_models
-from tools.navmesh.cell_index import CellIndex, index_map, master_dirs, shift_fid
+from tools.navmesh.cell_index import CellIndex, master_dirs
 from core.plugin_masters import master_dir, masters_from_export_header
 from output_layout import assets_for
 
@@ -73,14 +72,6 @@ def wrld_records(export):
     return parse_export_file(path) if os.path.isfile(path) else []
 
 
-def _acti_fids(export):
-    """ACTI FormIDs in one export's own numbering, from its ACTI.txt."""
-    path = os.path.join(export, 'ACTI.txt')
-    if not os.path.isfile(path):
-        return []
-    return [get_formid(r, 'FormID') for r in parse_export_file(path)]
-
-
 class CellCtx(object):
     """One cell, ready to regenerate."""
 
@@ -107,17 +98,14 @@ class CellCtx(object):
     def has_pathgrid(self):
         return bool(self.nodes)
 
-    def build(self, ledges_out=None, lattice=False, obstacles=(), water_z=None, edges=None):
+    def build(self, ledges_out=None, obstacles=(), water_z=None, edges=None):
         """Regenerate this cell's RAW navmesh exactly as the pipeline's generator would.
 
         `ledges_out` collects `(upper_tri, lower_tri, drop)` drop-down links.
         Hand corrections apply after this (`navmesh_pins.apply_hand_edits`).
-        `lattice` picks the lattice generator, else the corridor one.  `obstacles`
-        (placement, model key) pairs are bridged across on a copy of `edges`
+        `obstacles` (placement, model key) pairs are bridged across on a copy of `edges`
         (default: the pathgrid's).  `water_z` defaults to the import's for an exterior.
         """
-        if lattice:
-            return self._build_lattice(ledges_out)
         if water_z is None and self.exterior:
             water_z = self.index.water_z(self.rec)
         verts, tris, ledges = corridor.build_corridors(
@@ -128,20 +116,6 @@ class CellCtx(object):
                    for (x, y, z, r, _f, tp, w) in self.doors],
             door_bases=set(self.index.door_fids.keys()),
             obstacles=obstacles, water_z=water_z, flood=((),) if self.exterior else ())
-        if ledges_out is not None:
-            ledges_out.extend(ledges)
-        return verts, [tuple(int(i) for i in tri[:3]) for tri in tris]
-
-    def _build_lattice(self, ledges_out):
-        """This cell through the prototype lattice generator, same return shape."""
-        verts, tris, ledges = build_lattice(
-            self.refrs, self.index.base_model, ce.get_collision,
-            self.nodes, self.edges, land_rec=self.land,
-            origin_x=self.origin_x, origin_y=self.origin_y,
-            doors=[(x, y, z, r, tp, w)
-                   for (x, y, z, r, _f, tp, w) in self.doors],
-            door_bases=set(self.index.door_fids.keys()),
-            activators=self.index.activator_fids)
         if ledges_out is not None:
             ledges_out.extend(ledges)
         return verts, [tuple(int(i) for i in tri[:3]) for tri in tris]
@@ -210,7 +184,6 @@ class NavIndex(object):
         self.arm()
         self._idx = CellIndex(export)
         self._lookup = None
-        self._acti = None
         self._land_at = None
         self._worlds = None
         self._persistent = None
@@ -275,20 +248,6 @@ class NavIndex(object):
     def cells(self):
         """Every CELL record, across the master chain."""
         return self._idx.cells
-
-    @property
-    def activator_fids(self):
-        """ACTI base FormIDs across the master chain, in THIS plugin's numbering.
-
-        See: docs/commentary/tes5_import_navmesh.md#cellview-master-numbering
-        """
-        if self._acti is None:
-            self._acti = set(_acti_fids(self.export))
-            for d in master_dirs(self.export):
-                imap = index_map(self.export, d)
-                self._acti.update(shift_fid(f, imap) for f in _acti_fids(d))
-            self._acti.discard(None)
-        return self._acti
 
     def _lookups(self):
         """`(by EditorID, by FormID)` over the chain's cells, built once.

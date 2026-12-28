@@ -57,8 +57,6 @@ python tools/navmesh/navmesh_cache_hook.py --run                      # publish 
   (`navmesh/pool.py:navmesh_geom_cache`). Any edit to a top-level navmesh file,
   whitespace included, invalidates everyone's cache. Publishing is the user's
   decision: don't publish or suggest it.
-  The experimental `lattice/` package feeds only its own local
-  `navmesh_geom_cache_lattice/` and never gates a push.
 - `NAVMESH_PATHS`/`NAVMESH_FUNCS` in `navmesh_cache_hook.py` gate the push; a
   function added directly below a gated one reads as a navmesh change (git's
   `-U0` hunk header names the function above an insertion). Check with

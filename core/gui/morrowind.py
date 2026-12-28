@@ -17,6 +17,7 @@ from asset_convert.ui.menu_art import (AUTOMATIC, CHARGEN_MENUS_KEY, CHARGEN_OFF
                                        ICONS_OBLIVION, ICONS_SKYRIM, ICONS_SKYRIM_BLUE, MENU_ICONS_KEY, MENU_STYLE_KEY,
                                        STYLE_FALLOUT_AMBER, STYLE_FALLOUT_GREEN, STYLE_FALLOUT_WHITE,
                                        STYLE_MORROWIND, STYLE_OBLIVION, STYLE_SKYRIM, buildable, resolve)
+from core import gauntlet_option
 from core.chargen_source import CHARGEN_SOURCE_KEY, SETS, chosen_set
 from core.python_cmd import python_cmd
 from convert_cli import PATCH_STEPS
@@ -64,12 +65,15 @@ ICONS = {ICONS_MORROWIND: "Morrowind", ICONS_OBLIVION: "Oblivion", ICONS_FALLOUT
          AUTOMATIC: "Automatic"}
 #: Which config key each shared-menu choice is saved under.
 MENU_KEYS = {"look": MENU_STYLE_KEY, "icons": MENU_ICONS_KEY, "signs": CHARGEN_SOURCE_KEY, "ask": CHARGEN_MENUS_KEY,
+             "gauntlets": gauntlet_option.CONFIG_KEY, "skyrim_gauntlets": gauntlet_option.SKYRIM_KEY,
              **{name: key for name, (key, _default, _values) in PLAY_CHOICES.items()}}
 #: Each gameplay choice's options by config value, in the order shown.
 PLAY_OPTIONS = {"wear": {"off": "Off", "converted": "Converted games", "all": "Skyrim too"},
                 "cap": {"on": "Yes", "off": "No"}, "markers": {"on": "Yes", "off": "No"}}
 #: Whether every game asks a new character for a class and a birthsign: (labels, config values).
 ASKS = (["Yes", "No"], ["on", CHARGEN_OFF])
+#: Whether gauntlets are worn as a pair or one per hand: (labels, config values).
+GAUNTLETS = (["Pairs", "Left and right"], [False, True])
 
 # ---------------------------------------------------------------------------
 #  The mode
@@ -258,6 +262,8 @@ def menu_choices(cfg: dict) -> dict:
     signs = list(SETS)
     out["signs"] = ([name.capitalize() for name in signs], signs.index(chosen_set(cfg.get(CHARGEN_SOURCE_KEY))), signs)
     out["ask"] = (ASKS[0], int(cfg.get(CHARGEN_MENUS_KEY) == CHARGEN_OFF), ASKS[1])
+    for name in ("gauntlets", "skyrim_gauntlets"):
+        out[name] = (GAUNTLETS[0], int(cfg.get(MENU_KEYS[name]) is True), GAUNTLETS[1])
     for name, options in PLAY_OPTIONS.items():
         values = list(options)
         out[name] = (list(options.values()), values.index(play_choice(name, cfg.get(MENU_KEYS[name]))), values)

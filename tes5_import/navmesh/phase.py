@@ -17,7 +17,6 @@ from ..base.navmesh_pins import use_plugin
 from ..base.text_reader import get_formid
 from . import pool
 from .edge_links import build_edge_links
-from .lattice.build import set_activators
 from .split import split_disconnected_interiors
 
 
@@ -88,8 +87,6 @@ def build_navmeshes(by_type, writer, ctx, export_dir, plugin, interiors=None) ->
         by_type, master_export = _only_interiors(by_type, master_export, interiors)
     base_model = pool.build_base_model_index(by_type, master_export)
     door_fids = pool.build_door_fid_set(by_type, master_export)
-    acti_fids = pool.build_activator_fid_set(by_type, master_export)
-    set_activators(acti_fids)
     master_navms = pool.master_navm_grid(master_export, master_index)
     if plugin:
         use_plugin(plugin, os.path.basename(str(assets_for(export_dir))))
@@ -97,7 +94,7 @@ def build_navmeshes(by_type, writer, ctx, export_dir, plugin, interiors=None) ->
         set_navmesh_plugin('')
     cache = pool.precompute_navmeshes(
         by_type, writer, base_model, door_fids, collision_cache=pool.collision_cache_chain(export_dir),
-        master_index=master_index, master_export=master_export, activator_fids=acti_fids,
+        master_index=master_index, master_export=master_export,
         master_navms=master_navms, stamp=interiors is None, seed_bare=plugin in SEED_WITHOUT_PATHGRIDS)
     _dump(cache)
     relinked = _link(cache, master_index, master_navms if cache else {})

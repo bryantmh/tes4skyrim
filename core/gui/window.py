@@ -19,7 +19,7 @@ import slint
 from PIL import Image
 
 import version as version_info
-from core import gauntlet_option, json_files
+from core import json_files
 from core.gui import exe_update, native, navmesh_editor
 from core.gui.config import (NAVMESH_PINS_CONFIG_KEY, REPO_ROOT, STEPS, navmesh_pins_dir, save_setting,
                              write_default_config)
@@ -169,7 +169,6 @@ class Ctx:
         self.ui.pick_title, self.ui.pick_blurb = pick.title, pick.blurb
         self.ui.pick_ok, self.ui.pick_extra = pick.ok, pick.extra
         self.ui.pick_bulk = pick.bulk
-        self.ui.pick_option, self.ui.pick_option_detail = pick.option, pick.option_detail
         self.refresh_pick()
         self.ui.dialog = "pick"
 
@@ -177,7 +176,6 @@ class Ctx:
         """Repaint the picker's rows and warning."""
         self.ui.pick_rows = model(self.pick.rows())
         self.ui.pick_warn = self.pick.warning()
-        self.ui.pick_option_on = self.pick.option_on()
 
     def go(self, view: str) -> None:
         """Show one step."""
@@ -199,8 +197,6 @@ class Pick:
     """A list-picker dialog's content; subclasses override what they need."""
 
     title, blurb, ok, extra, bulk = "", "", "Done", "", True
-    #: The label and the detail of a choice under the list, or "".
-    option, option_detail = "", ""
 
     def rows(self) -> list:
         """The rows as PickRow dicts."""
@@ -215,13 +211,6 @@ class Pick:
 
     def set_all(self, on: bool) -> None:
         """All or None was pressed."""
-
-    def option_on(self) -> bool:
-        """Whether the choice under the list is ticked."""
-        return False
-
-    def set_option(self, on: bool) -> None:
-        """The choice under the list was ticked or unticked."""
 
     def accept(self, ctx) -> None:
         """The main button was pressed; close the dialog when done."""
@@ -254,14 +243,8 @@ def _bind_pick(ctx) -> None:
         ctx.pick.set_all(on)
         ctx.refresh_pick()
 
-    def _pick_option(on):
-        """Forward the choice under the list and repaint."""
-        ctx.pick.set_option(on)
-        ctx.refresh_pick()
-
     ui.pick_toggle = _pick_toggle
     ui.pick_all = _pick_all
-    ui.pick_option_toggled = _pick_option
     ui.pick_accept = lambda: ctx.pick.accept(ctx)
     ui.pick_cancel = lambda: ctx.pick.cancel(ctx)
     ui.pick_extra_clicked = lambda: ctx.pick.extra_clicked(ctx)
@@ -310,10 +293,8 @@ class Advanced:
         ui.adv_auto = self._auto
         ui.adv_mesh_folders = lambda: self.owner.open_mesh_folders()
         ui.set_parallax = self._parallax
-        ui.set_split_gauntlets = self._split_gauntlets
         ui.set_tex_only = lambda on: self._show_and_set("tex_only", on)
         ui.set_two_sided = lambda i: self._pick("two_sided", i, ("auto", "on", "off")[i], "twoSidedCollision")
-        ui.set_navgen = lambda i: self._pick("navgen", i, ("corridor", "lattice")[i], "navmeshGenerator")
         ui.set_nav_cache = lambda on: self._show_and_save("nav_cache", "cache_dl", on, "navmeshCacheDownload")
         ui.set_workers = lambda i: self._save("workers", i, "workers")
         ui.set_logs_kept = self._logs_kept
@@ -324,10 +305,8 @@ class Advanced:
         self.paint_steps()
         ui.parallax = int(s.parallax)
         ui.parallax_note = "Only with Community Shaders or an ENB; without one, surfaces swim as you move"
-        ui.split_gauntlets = int(s.cfg.get(gauntlet_option.CONFIG_KEY) is True)
         ui.tex_only = s.tex_only
         ui.two_sided = ("auto", "on", "off").index(s.two_sided)
-        ui.navgen = ("corridor", "lattice").index(s.navgen) if s.navgen in ("corridor", "lattice") else 0
         ui.nav_cache = s.cache_dl
         ui.worker_options = model([f"Automatic ({s.worker_count()} of {s.cpu_max})"]
                                   + [str(n) for n in range(1, s.cpu_max + 1)])
@@ -372,12 +351,6 @@ class Advanced:
         if not i:
             self.ctx.session.tex_only = False
             self.ctx.ui.tex_only = False
-
-    def _split_gauntlets(self, i: int) -> None:
-        """Gauntlets as pairs or as a left and a right item; the plugin lists then show what must run again."""
-        self.ctx.session.save(gauntlet_option.CONFIG_KEY, bool(i))
-        self.ctx.ui.split_gauntlets = i
-        self.owner.reload()
 
     def _logs_kept(self, text: str) -> None:
         """Save how many run logs to keep."""

@@ -145,9 +145,7 @@ def changed_paths(base: str, head: str) -> list[str]:
 def feeds_tag(path: str) -> bool:
     """True when the file's bytes enter the published tag: a top-level navmesh .py, or a native source.
 
-    The published cache is the corridor's, whose tag hashes
-    `tes5_import/navmesh/*.py` only (pool.tag_sources); the experimental
-    `lattice/` package feeds only its own local cache and never gates a push.
+    The tag hashes `tes5_import/navmesh/*.py` only (pool.tag_sources), no subfolder.
     """
     if path in NAVMESH_EXCLUDE:
         return False

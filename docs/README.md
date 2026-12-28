@@ -165,7 +165,6 @@ Designed, NOT yet built. Opens with `Status: PLAN`. Becomes commentary when buil
 | [horse_rideability.md](plans/horse_rideability.md) | Rideable Horse Conversion: Oblivion CREA → Skyrim Mountable Actor |
 | [more_perks.md](plans/more_perks.md) | More Perks: a perk menu for Unarmored and the Fallout skills, new Energy Weapons and Medicine skills, a smaller character sheet |
 | [navmesh_native_rewrite.md](plans/navmesh_native_rewrite.md) | Navmesh generator as one C++ process on a thread pool, bit-identical to the Python reference |
-| [navmesh_lattice.md](plans/navmesh_lattice.md) | Lattice navmesh generator: collision columns grown from the pathgrid (experimental, opt-in via `--navmesh-generator lattice`) |
 | [redguard_support.md](plans/redguard_support.md) | Redguard as a source game: TamrielMerge's readers ported, TES4 export, Oblivion dialogue path, SOUP scripts on its Papyrus engine |
 | [redguard_remodel_priorities.md](plans/redguard_remodel_priorities.md) | Ranked Redguard models to remodel (usage x benefit, complete families), vanilla swaps instead, coverage |
 | [source_view.md](plans/source_view.md) | Convert loose files by ownership and read assets from the source (loose or archive) instead of extracted `export/` trees |

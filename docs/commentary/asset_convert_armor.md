@@ -1039,7 +1039,7 @@ modeled around, and eases back to Skyrim's over the top 4 units, where it meets 
 
 **Code:** `tes4_export/gauntlet_pairs.py`, `core/gauntlet_option.py`, `asset_convert/character/hand_pairs.py`.
 
-Optional and off by default (Advanced > Meshes > Gauntlets, `--split-gauntlets`, config key `splitGauntlets`). It covers
+Optional and off by default (Settings > Gauntlets in Oblivion and Nehrim, `--split-gauntlets`, config key `splitGauntlets`). It covers
 Oblivion, Nehrim and the plugins that depend on them. Fallout is left alone, and Morroblivion's compatibility patch
 already splits its own pairs.
 
@@ -1076,7 +1076,7 @@ Each half hides its own [forearm](#forearm-slots).
 
 **Code:** `tools/creature/patch_gauntlets.py`, `asset_convert/character/gauntlet_files.py`.
 
-Optional and off by default (a checkbox in the body patch's plugin list, `--split-skyrim-gauntlets`, config key
+Optional and off by default (Settings > Gauntlets in Skyrim, `--split-skyrim-gauntlets`, config key
 `splitSkyrimGauntlets`). It does to the user's Skyrim load order what `--split-gauntlets` does to a converted game, on
 the winning version of every record:
 

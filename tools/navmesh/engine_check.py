@@ -498,10 +498,10 @@ def check_cell(name, navs, ctx):
 # Driver
 # ---------------------------------------------------------------------------
 
-def built_nav(ctx, lattice):
+def built_nav(ctx):
     """`[Nav]` for a cell generated now, packed by the importer's own NVNM writer."""
     ledges = []
-    verts, tris = ctx.build(ledges_out=ledges, lattice=lattice)
+    verts, tris = ctx.build(ledges_out=ledges)
     if not tris:
         return []
     blob = pack_nvnm(verts, tris, compute_adjacency(tris), [0] * len(tris),
@@ -548,8 +548,8 @@ def main():
     ap.add_argument('--export', help="export dir (default: the plugin's record folder under export/)")
     ap.add_argument('--prefix', help='every cell whose EditorID starts with this')
     ap.add_argument('--dump', help='write every finding with coordinates here')
-    ap.add_argument('--build', choices=('corridor', 'lattice'),
-                    help='check a mesh this generator makes now, not the built ESM')
+    ap.add_argument('--build', action='store_true',
+                    help='check a mesh the generator makes now, not the built ESM')
     a = ap.parse_args()
     export = a.export or master_export_dir('export', a.plugin)
     esm = str(plugin_esm('output', a.plugin, export_root(export)))
@@ -560,7 +560,7 @@ def main():
     idx = NavIndex(export)
     rows = []
     if a.build:
-        cells = {n: built_nav(idx.cell(n), a.build == 'lattice') if idx.cell(n) else []
+        cells = {n: built_nav(idx.cell(n)) if idx.cell(n) else []
                  for n in names}
     else:
         cells = load_navs(esm, names)

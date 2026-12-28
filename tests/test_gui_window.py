@@ -57,6 +57,17 @@ def test_the_class_and_birthsign_question_starts_at_yes():
     assert menu_choices({})["signs"] == (["Oblivion", "Morrowind"], 0, ["oblivion", "morrowind"])
 
 
+def test_both_gauntlet_choices_are_settings():
+    """Pairs until chosen otherwise, each choice saved under its own key as the true or false the steps read."""
+    from core import gauntlet_option
+    from core.gui.morrowind import MENU_KEYS, menu_choices
+
+    for name, key in (("gauntlets", gauntlet_option.CONFIG_KEY), ("skyrim_gauntlets", gauntlet_option.SKYRIM_KEY)):
+        assert MENU_KEYS[name] == key
+        assert menu_choices({})[name] == (["Pairs", "Left and right"], 0, [False, True])
+        assert menu_choices({key: True})[name][1] == 1
+
+
 def test_the_first_start_goes_on_to_the_menus(monkeypatch):
     """Keep these and Cancel both open Menus from Choose, and stay on Dependencies while it has something to fix."""
     from core.gui import choose_view

@@ -9,7 +9,6 @@ from asset_convert.remaster import install as remaster
 from core import gauntlet_option
 from core.collision_options import OBLIVION_PLUGINS
 from core.morrowind_options import MORROWIND_SOURCE_KEY, SOURCE_HYBRID, SOURCE_MORROBLIVION, SOURCE_VANILLA
-from core.navmesh_options import DEFAULT_GENERATOR, GENERATORS
 from core.redguard_options import MODELS_KEY, MODELS_OVERHAUL, MODELS_VANILLA
 from tes4_export import text_encoding
 
@@ -146,9 +145,6 @@ def build_parser() -> argparse.ArgumentParser:
         parser.add_argument(flag, action="store_true", help=text)
     _add_mod_args(parser)
     _add_mesh_args(parser)
-    parser.add_argument("--navmesh-generator", choices=GENERATORS, default=None,
-                        help="Navmesh generator for the import stage. Default: "
-                             + DEFAULT_GENERATOR)
     parser.add_argument("--navmesh-pins", metavar="DIR", default=None,
                         help="Folder of your own navmesh pins, read over the "
                              "shipped navmesh_pins/ (the navmesh editor's save "
