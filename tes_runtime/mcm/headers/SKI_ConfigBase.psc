@@ -35,6 +35,9 @@ EndFunction
 Function SetCursorFillMode(int a_fillMode)
 EndFunction
 
+Function SetCursorPosition(int a_position)
+EndFunction
+
 int Function AddHeaderOption(string a_text, int a_flags = 0)
 	return 0
 EndFunction

@@ -32,6 +32,6 @@ The fields and the virtual's slot are the same on 1.5.97, 1.6.1170, 1.7.104 and 
 
 ## <a id="setting"></a>The setting
 
-`[Music] BattleByLand` (MCM: "Battle music by land"). 0, the default: every game's tracks and Skyrim's take turns in
-every fight. 1: a fight plays only the music of the game whose land the player is in. The land is the plugin that made
+`[Music] BattleByLand` (MCM: "Battle Music by Land"). 0: every game's tracks and Skyrim's take turns in
+every fight. 1, the default: a fight plays only the music of the game whose land the player is in. The land is the plugin that made
 the player's worldspace, or indoors the cell; a plugin with no sidecar is Skyrim's.

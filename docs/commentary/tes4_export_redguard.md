@@ -1429,7 +1429,7 @@ worked by Skyrim's movement, Jump and Activate controls, which Skyrim already le
   `OnControlDown` the grab came over 1 s late after a load. VR activates by other handlers and keeps the script's word.
 - **The movie** (`tools/generators/gen_rope_prompt_swf.py`) is an overlay menu. Each physics step tells what the player can
   do; 0.5 s without one (swimming, a pause) hides it, as do a pausing menu, a loading screen and dialogue.
-- **The setting** is `[Redguard] RopeHints`, "Rope control hints" in the MCM, on by default.
+- **The setting** is `[Redguard] RopeHints`, "Rope Control Hints" in the MCM, on by default.
 - **VR's Jump key** never leapt off a rope: its `JumpHandler::ProcessButton` is slot 6 with the value at +0x30, and slot 4,
   which was hooked, is the thumbstick. Read from VR 1.4.15's code (2026-12-26), not yet tried in VR.
 

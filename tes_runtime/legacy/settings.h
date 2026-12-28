@@ -45,7 +45,7 @@ inline constexpr IniSetting kConditionSkyrim{"Condition", "SkyrimWeapons", 0, fa
 inline constexpr IniSetting kConditionRepairKey{"Condition", "RepairKey", 'X', true};
 inline constexpr IniSetting kMenuStyle{"Menus", "Style", 0, false, DefaultMenuStyle};
 inline constexpr IniSetting kMenuIcons{"Menus", "Icons", 0, false, DefaultMenuIcons};
-inline constexpr IniSetting kBattleMusicByLand{"Music", "BattleByLand", 0, false};
+inline constexpr IniSetting kBattleMusicByLand{"Music", "BattleByLand", 1, false};
 // Never in the ini: which looks and icon sets the MCM may offer, a bit each.
 inline constexpr IniSetting kMenuStylesShipped{"Menus", "StylesShipped", 0, false, MenuStylesShipped};
 inline constexpr IniSetting kMenuIconsShipped{"Menus", "IconsShipped", 0, false, MenuIconsShipped};

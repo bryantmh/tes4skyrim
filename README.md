@@ -87,11 +87,11 @@ Morroblivion mode needs a compatibility patch, which TESRACT builds for you from
 `Data Files` (convert `Morrowind_ob.esm` first). Changing the mode later offers to rebuild it.
 
 Morrowind's quests have no compass markers, as in the original. To add them (Morrowind, Tribunal, Bloodmoon,
-Tamriel Rebuilt, Arktwend, Myar Aranath and Redguard), turn on **Quest markers** on the LegacyRuntime MCM page,
+Tamriel Rebuilt, Arktwend, Myar Aranath and Redguard), turn on **Generated Quest Markers** on the LegacyRuntime MCM page,
 or set `Enabled = 1` under `[QuestMarkers]` in `SKSE\Plugins\LegacyRuntime\LegacyRuntime.ini`.
 
 In Redguard, Cyrus says the lines you pick in his own recorded voice when your character is male, and people speak to a woman as
-a woman. The first press of skip ends Cyrus's line, the next one the answer. **Cyrus speaks** on the same MCM page switches his voice.
+a woman. The first press of skip ends Cyrus's line, the next one the answer. **Cyrus Speaks** on the same MCM page switches his voice.
 
 ---
 

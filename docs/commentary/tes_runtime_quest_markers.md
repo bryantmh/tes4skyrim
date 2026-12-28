@@ -5,7 +5,7 @@
 `tools/generators/quest_target_kit.py`, `tools/dialog/journal_lines.py`.
 
 Morrowind-format games and Redguard name no quest targets. Their objectives can carry hand-written
-ones, off by default: `[QuestMarkers] Enabled` in `LegacyRuntime.ini`, "Quest markers" on the
+ones, off by default: `[QuestMarkers] Enabled` in `LegacyRuntime.ini`, "Generated Quest Markers" on the
 [MCM page](tes_runtime_settings.md#mcm-page). Oblivion's, Nehrim's and Fallout's authored markers
 carry no gate and always show.
 

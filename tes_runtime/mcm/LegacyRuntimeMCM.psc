@@ -31,32 +31,29 @@ EndEvent
 Event OnPageReset(string a_page)
 	optionIds = new int[18]
 	SetCursorFillMode(TOP_TO_BOTTOM)
-	AddHeaderOption("Menus")
-	AddSetting(15)
-	AddSetting(16)
-	AddHeaderOption("Morrowind character sheet")
+	AddHeaderOption("Gameplay")
 	AddSetting(0)
 	AddSetting(1)
-	AddSetting(2)
-	AddHeaderOption("Morrowind and Redguard quests")
-	AddSetting(11)
-	AddHeaderOption("Music")
+	AddSetting(7)
+	AddSetting(8)
 	AddSetting(17)
-	AddHeaderOption("Redguard")
-	AddSetting(12)
-	AddSetting(13)
-	AddHeaderOption("Fallout guns")
+	AddSetting(11)
+	AddHeaderOption("Interface")
+	AddSetting(15)
+	AddSetting(16)
+	AddSetting(2)
+	AddSetting(9)
+	SetCursorPosition(1)
+	AddHeaderOption("Fallout")
+	AddSetting(14)
+	AddSetting(5)
 	AddSetting(3)
 	AddSetting(4)
 	AddSetting(10)
-	AddHeaderOption("Fallout limbs")
-	AddSetting(5)
-	AddSetting(14)
-	AddHeaderOption("Weapon and armor condition")
-	AddSetting(7)
-	AddSetting(8)
-	AddSetting(9)
-	AddHeaderOption("Stability")
+	AddHeaderOption("Redguard")
+	AddSetting(12)
+	AddSetting(13)
+	AddHeaderOption("Other ")
 	AddSetting(6)
 EndEvent
 
@@ -283,41 +280,41 @@ EndFunction
 
 string Function SettingLabel(int i)
 	if i == 0
-		return "Character sheet"
+		return "Character Sheet"
 	elseif i == 1
-		return "Skill cap"
+		return "Skill Cap"
 	elseif i == 2
-		return "Character sheet key"
+		return "Character Sheet Key"
 	elseif i == 3
-		return "Reload key"
+		return "Reload Key"
 	elseif i == 4
-		return "Aim key"
+		return "Aim Key"
 	elseif i == 5
 		return "Dismemberment"
 	elseif i == 7
-		return "Weapons and armor wear out"
+		return "Equipment Degradation"
 	elseif i == 8
-		return "Skyrim's own too"
+		return "Skyrim Degradation"
 	elseif i == 9
-		return "Repair key"
+		return "Repair Key"
 	elseif i == 10
-		return "Bash key"
+		return "Bash Key"
 	elseif i == 11
-		return "Quest markers"
+		return "Generated Quest Markers"
 	elseif i == 12
-		return "Cyrus speaks"
+		return "Cyrus Speaks"
 	elseif i == 13
-		return "Rope control hints"
+		return "Rope Control Hints"
 	elseif i == 14
-		return "Crippled limbs"
+		return "Crippled Limbs"
 	elseif i == 15
-		return "Look"
+		return "Menu Theme"
 	elseif i == 16
-		return "Icons"
+		return "Menu Icons"
 	elseif i == 17
-		return "Battle music by land"
+		return "Battle Music by Land"
 	endif
-	return "Deferred far-away movement"
+	return "Deferred Far-Away Movement"
 EndFunction
 
 string Function SettingInfo(int i)

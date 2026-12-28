@@ -33,10 +33,14 @@ event's sender, and SKSE dispatches it synchronously (`PapyrusForm.cpp`
 When `SendModEvent` returns, the script reads the global. The page re-reads every value each
 time it opens, so a hand-edited ini shows as it is.
 
+The page is two columns. Left, what reaches every game: Gameplay, then Interface. Right, what one game alone
+has: Fallout, then Redguard, with Other below them. In a category the settings come first and the keys last. A new
+setting joins one of these; it does not get a header of its own.
+
 `Menus.StylesShipped` and `Menus.IconsShipped` are read the same way and are never in the ini: a
 bit for each look and icon set the package holds, from which the page fills its two drop-down lists.
 Skyrim pools strings ignoring case, so a label can come back in the case some other mod or the
-engine used first: "Morrowind" showed as "morrowind". The page's label ends in a space, which no
+engine used first: "Morrowind" showed as "morrowind", and "Other" as "OTHER". Those two labels end in a space, which no
 other string does.
 
 Keys are virtual-key codes in the ini (as documented there) and DirectInput scan codes in
