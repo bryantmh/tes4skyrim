@@ -8,6 +8,7 @@ import os
 from pathlib import Path
 
 from core import settings_file
+from core.gui.destinations import SKYRIM
 from core.mo2 import find_mo2
 from core.user_files import read_lines
 
@@ -15,21 +16,21 @@ from core.user_files import read_lines
 PLUGIN_ENDINGS = (".esm", ".esp", ".esl")
 
 
-def managing_mo2():
-    """The MO2 instance the user's settings install with, when its profile lists mods; else None."""
+def managing_mo2(game=SKYRIM):
+    """The MO2 instance the user's settings install `game`'s mods with, when its profile lists mods; else None."""
     settings = settings_file.load()
     if (settings.get("modManager") or "mo2") != "mo2":
         return None
-    mo2 = find_mo2(settings.get("mo2Path", ""))
+    mo2 = find_mo2(settings.get(game.mo2_key, ""), game.instances)
     return mo2 if mo2 and (mo2.profile_dir() / "modlist.txt").is_file() else None
 
 
-def plugins_txt() -> list:
-    """[(plugin, whether it is active)] in load order, from the MO2 profile's plugins.txt, else the game's own."""
-    mo2 = managing_mo2()
+def plugins_txt(game=SKYRIM) -> list:
+    """[(plugin, whether it is active)] in load order, from the MO2 profile's plugins.txt, else `game`'s own."""
+    mo2 = managing_mo2(game)
     path = mo2.profile_dir() / "plugins.txt" if mo2 else None
     if path is None or not path.is_file():
-        path = Path(os.environ.get("LOCALAPPDATA", "")) / "Skyrim Special Edition" / "plugins.txt"
+        path = Path(os.environ.get("LOCALAPPDATA", "")) / game.profile / "plugins.txt"
     rows = {}
     for line in map(str.strip, read_lines(path)):
         name = line.lstrip("*").strip()
@@ -43,9 +44,9 @@ def _same(a, b) -> bool:
     return os.path.normcase(os.path.realpath(a)) == os.path.normcase(os.path.realpath(b))
 
 
-def data_folders(data_dir) -> list:
-    """The folders the game that owns `data_dir` reads, winner first: MO2's mods when it runs that game, then Data."""
-    mo2 = managing_mo2()
+def data_folders(data_dir, game=SKYRIM) -> list:
+    """The folders `game`, whose Data is `data_dir`, reads, winner first: MO2's mods when it runs it, then Data."""
+    mo2 = managing_mo2(game)
     layered = mo2 is not None and mo2.data_dir() and _same(mo2.data_dir(), data_dir)
     return [*(mo2.folders() if layered else ()), Path(data_dir)]
 

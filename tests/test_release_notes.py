@@ -146,7 +146,7 @@ def test_packing_is_no_step_and_a_packer_change_reruns_a_step_that_packs():
 
 def test_patch_skyrim_alone_does_not_drag_in_packaging():
     """Body Slot Patch writes a standalone patch zip that BSA/zip never read."""
-    assert steps("tools/creature/patch_body_slots.py") == ["Body Slot Patch"]
+    assert steps("tools/creature/patch_body_slots.py") == ["Body Slot Patch", "Enderal Body Slot Patch"]
 
 
 @pytest.mark.parametrize("path", [

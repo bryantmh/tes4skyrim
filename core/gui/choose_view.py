@@ -609,7 +609,7 @@ class ChooseView:
     def _use_play(self, index: int) -> None:
         """Save where the shown game is played, and have Shared mods and Install & play follow."""
         self.changing_play = False
-        play_in.save_choice(self.ctx.session, self.game["id"], index, {g["id"]: self._names(g["id"]) for g in self.games})
+        play_in.save_choice(self.ctx.session, self.game["id"], index)
         self._aim_install()
         self.ctx.screens["loadorder"].paint()
         self.ctx.screens["install"].places_changed(self.places())

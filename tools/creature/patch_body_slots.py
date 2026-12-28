@@ -36,6 +36,7 @@ sys.path.insert(0, _REPO_ROOT)
 import tools.esm.tes5_esm_reader as t5r
 from asset_convert import paths
 from asset_convert.character.body_slots import SECTIONS, SPLIT_STEMS, split_mesh_path, write_split_meshes
+from asset_convert.sources.skyrim_assets import set_skyrim_data
 from core.python_cmd import read_names
 from output_layout import BODY_SLOTS_PATCH
 from tes4_export.derived_formids import derive_unique
@@ -464,7 +465,7 @@ def main():
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('plugins', nargs='+', help='TES5 plugins to patch, in load order')
     parser.add_argument('--data-folders', nargs='+', default=None,
-                        help="the folders the game reads, winner first (default: the first plugin's)")
+                        help="the folders the game reads, winner first, its Data folder last (default: the first plugin's)")
     parser.add_argument('-o', '--output', default=None,
                         help=f'patch path (default: output/<finished mods>/{BODY_SLOTS_PATCH}.esp)')
     parser.add_argument('--meshes-root', default=None,
@@ -482,13 +483,14 @@ def main():
     if missing:
         print(f'ERROR: plugin not found: {missing[0]}')
         return 1
+    folders = read_names(args.data_folders) if args.data_folders else [os.path.dirname(os.path.abspath(args.plugins[0]))]
+    set_skyrim_data(folders[-1])
     if args.meshes_root:
         written = write_split_meshes(args.meshes_root)
         print(f'{len(written)} split skin meshes written under {args.meshes_root}')
     out = args.output or os.path.join(paths.OUTPUT, BODY_SLOTS_PATCH, f'{BODY_SLOTS_PATCH}.esp')
     patch_plugins(args.plugins, out, language=args.language, esl=not args.no_esl,
-                  meshes_root=args.meshes_root, gauntlets=args.split_gauntlets,
-                  folders=args.data_folders and read_names(args.data_folders))
+                  meshes_root=args.meshes_root, gauntlets=args.split_gauntlets, folders=folders)
     return 0
 
 

@@ -12,6 +12,7 @@ from asset_convert.lod.sibling_lod import (LOD_DIR_NAME, converted_plugins, crea
                                            defined_worldspaces_by_plugin, dependents_of, merge_worldspaces,
                                            worldspaces_by_plugin_diagnosed)
 from core.gui.config import EXPORT_DIR, scan_skyrim_load_order
+from core.gui.destinations import SKYRIM, enderal_data
 from core.plugin_masters import masters_first, masters_from_export_header
 from output_layout import plugin_esm, record_dir
 from tools.esm.make_master import FLAG_ESM, read_header, resolve
@@ -91,12 +92,13 @@ def mode_lod_off(session, names: list, off: list) -> list:
             + [n for n in names if mode_decides(mode, n) and not mode_loads(mode, n)])
 
 
-def refresh_patch_plugins(session) -> list:
-    """The Skyrim load order as [(name, ticked)], keeping ticks already made."""
-    names, default_on = scan_skyrim_load_order(session.tes5)
-    old = dict(session.selection.patch_plugins)
-    session.selection.patch_plugins = [(n, old.get(n, n in default_on)) for n in names]
-    return session.selection.patch_plugins
+def refresh_patch_plugins(session, game) -> list:
+    """`game`'s load order as [(name, ticked)], keeping ticks already made."""
+    names, default_on = scan_skyrim_load_order(session.tes5 if game is SKYRIM else enderal_data(session.cfg), game)
+    lists = session.selection.patch_plugins
+    old = dict(lists.get(game.key, ()))
+    lists[game.key] = [(n, old.get(n, n in default_on)) for n in names]
+    return lists[game.key]
 
 
 # ---------------------------------------------------------------------------

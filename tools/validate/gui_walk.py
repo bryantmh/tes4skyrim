@@ -569,7 +569,14 @@ def beside(win, label: str, anchor: str):
 
 def pick_game(label: str):
     """An action choosing the game to install into; nothing to do when the switch is not shown (no Enderal here)."""
-    return lambda win: win.click(label, exact=False) if win.find("Install into") else True
+    def _pick(win):
+        """Click the game on the switch's own row: the sidebar may name it too."""
+        row = win.find("Install into")
+        hits = [pos for text, pos in win.labels() if row and text.startswith(label) and abs(pos[1] - row[1]) < 12]
+        if hits:
+            win.click_at(*hits[0])
+        return bool(hits) or not row
+    return _pick
 
 
 def switch_stays_put(win) -> bool:
@@ -743,8 +750,8 @@ STEPS = [
     ("settings quest markers yes", tap("Yes", 2), ("Quest markers in Morrowind and Redguard",)),
     ("settings gauntlets split", tap("Left and right"), ("Gauntlets in Oblivion and Nehrim",)),
     ("settings gauntlets pairs", tap("Pairs"), ("Gauntlets in Oblivion and Nehrim",)),
-    ("settings skyrim gauntlets split", tap("Left and right", 1), ("Gauntlets in Skyrim",)),
-    ("settings skyrim gauntlets pairs", tap("Pairs", 1), ("Gauntlets in Skyrim",)),
+    ("settings skyrim gauntlets split", tap("Left and right", 1), ("Gauntlets in Skyrim and Enderal",)),
+    ("settings skyrim gauntlets pairs", tap("Pairs", 1), ("Gauntlets in Skyrim and Enderal",)),
     ("settings continue", tap("Continue"), ("Remove from list",)),
     ("choose open", tap("Choose"), ("Remove from list",)),
     ("choose card oblivion", tap("Oblivion"), ("Steps and options", "PLUGIN", "FROM", "STATUS")),

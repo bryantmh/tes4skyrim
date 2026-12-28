@@ -89,5 +89,6 @@ def test_a_loose_file_wins_and_a_missing_one_has_no_row(tmp_path):
 def test_the_body_patch_is_always_told_its_plugins():
     """With every plugin ticked the list is still passed: without one the patch covers Skyrim.esm alone."""
     pairs = [('Skyrim.esm', True), ('Mod.esp', True)]
-    session = SimpleNamespace(output='', selection=SimpleNamespace(patch_plugins=pairs), cfg={gauntlet_option.SKYRIM_KEY: True})
-    assert runner.global_cmd(session, 'modify_body_meshes')[-3:] == ['--patch-plugins', 'Skyrim.esm', 'Mod.esp']
+    session = SimpleNamespace(output='', selection=SimpleNamespace(patch_plugins={'skyrim': pairs, 'enderal': pairs[1:]}), cfg={gauntlet_option.SKYRIM_KEY: True})
+    assert runner.global_cmd(session, 'modify_body_meshes')[-5:] == ['--patch-game', 'skyrim', '--patch-plugins', 'Skyrim.esm', 'Mod.esp']
+    assert runner.global_cmd(session, 'modify_enderal_body')[-4:] == ['--patch-game', 'enderal', '--patch-plugins', 'Mod.esp']

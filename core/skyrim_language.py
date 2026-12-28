@@ -15,9 +15,9 @@ from core.user_files import documents_dir, read_ini
 DEFAULT_LANGUAGE = 'english'
 
 
-def language() -> str:
-    """Skyrim.ini's `[General] sLanguage`, lowercased, else English."""
-    ini = read_ini(documents_dir() / 'My Games' / 'Skyrim Special Edition' / 'Skyrim.ini')
+def language(profile: str = 'Skyrim Special Edition', ini_name: str = 'Skyrim.ini') -> str:
+    """The `[General] sLanguage` of the ini in a game's `profile` folder under My Games, lowercased, else English."""
+    ini = read_ini(documents_dir() / 'My Games' / profile / ini_name)
     return ini.get('general', {}).get('slanguage', '').lower() or DEFAULT_LANGUAGE
 
 

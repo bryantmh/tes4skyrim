@@ -1076,7 +1076,7 @@ Each half hides its own [forearm](#forearm-slots).
 
 **Code:** `tools/creature/patch_gauntlets.py`, `asset_convert/character/gauntlet_files.py`.
 
-Optional and off by default (Settings > Gauntlets in Skyrim, `--split-skyrim-gauntlets`, config key
+Optional and off by default (Settings > Gauntlets in Skyrim and Enderal, `--split-skyrim-gauntlets`, config key
 `splitSkyrimGauntlets`). It does to the user's Skyrim load order what `--split-gauntlets` does to a converted game, on
 the winning version of every record:
 

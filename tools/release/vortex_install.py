@@ -19,10 +19,11 @@ import subprocess
 import sys
 from pathlib import Path
 
-from core.gui import install, lod_share
+from core.gui import enderal_nehrim, install, lod_share
 from core.gui import install_mods as mods
 from core.gui.config import load_config
-from core.gui.destinations import DESTINATIONS, SKYRIM, by_key, installs_into
+from core.gui.destinations import DESTINATIONS, SKYRIM, by_key, enderal_data, installs_into
+from core.gui.install_view import status_of
 from core.subprocess_flags import POPEN_FLAGS
 from output_layout import configured_output
 
@@ -49,7 +50,7 @@ def package_runtime() -> None:
 def chosen_mods(everything: list, names: list, updates: bool, staging: str) -> list:
     """The mods to install: those named, or every one whose staged copy is out of date."""
     if updates:
-        return [m for m in everything if install.mod_status(staging, m, mods.summary(m)) == "update"]
+        return [m for m in everything if status_of(m, mods.summary(m), "vortex", staging) == "update"]
     unknown = set(names) - {m.name for m in everything}
     if unknown:
         sys.exit(f"not an output/ mod: {', '.join(sorted(unknown))}")
@@ -75,10 +76,16 @@ def main() -> int:
     if runtime_stale(out_root):
         package_runtime()
         names.append(RUNTIME_MOD)
-    everything = [m for m in mods.list_mods(out_root) if installs_into(m.name, game)]
+    everything = [enderal_nehrim.for_game(m, game) for m in mods.list_mods(out_root) if installs_into(m.name, game)]
     here = {m.name for m in everything if m.name in names or Path(staging, m.name).is_dir()}
     everything = lod_share.share(everything, here, game)
     chosen = chosen_mods(everything, names, args.updates, staging)
+    for mod in chosen:
+        enderal_nehrim.refresh(mod, print)
+        if mod.extra and install.read_marker(staging, mod.extra.name):
+            print(f"DEPRECATED: {mod.extra.name} was a mod of its own; it is part of {mod.name} now")
+            data = install.vortex_data_dir(enderal_data(cfg), game.vortex)
+            print(install.vortex_uninstall(install.find_vortex(), staging, data, mod.extra.name, print, game.vortex))
     wanted = [(m, mods.files(m)) for m in chosen]
     for mod, entries in wanted:
         mods.save_summary(mod, entries)

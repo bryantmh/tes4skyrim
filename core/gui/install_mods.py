@@ -18,6 +18,7 @@ from asset_convert.lod.bake_record import BAKE_RECORD_NAME
 from asset_convert.remaster.install import MOD_NAMES as REMASTERED_ITEMS
 from asset_convert.sources.hybrid_assets import MOD_NAME as HYBRID_MOD
 from asset_convert.sources.stage_stamp import STAMP_NAME
+from core.gui.destinations import ENDERAL, SKYRIM
 from tes4_export.morrowind_patch import PATCH_NAME as MORROBLIVION_PATCH
 from tes4_export.redguard_pack import MOD_NAME as REDGUARD_OVERHAUL
 
@@ -33,17 +34,19 @@ SIDECAR_NAMES = frozenset({SUMMARY_NAME.lower(), "music_tracks.json", "tesgamese
                            STAMP_NAME})
 #: Mods that install first and last; every other sits between, in name order.
 FIRST, LAST = ("TESRuntime",), ("AutoConvertLOD",)
+#: The files that play the converted Nehrim by Enderal's leveling: part of its mod there, never one of their own.
+NEHRIM_IN_ENDERAL = "Nehrim Enderal Progression"
 #: Folders in output/ that are not mods (Finished Mods, and `sibling_lod.MERGED_DIR_NAME` lowercase).
-NOT_MODS = frozenset({FINISHED_DIR_NAME.lower(), "zzz merged sibling lod"})
+NOT_MODS = frozenset({FINISHED_DIR_NAME.lower(), "zzz merged sibling lod", NEHRIM_IN_ENDERAL.lower()})
 #: What each load-order mod is, shown beside its name; these folders are mods without a plugin at their root.
 ROLES = {"TESRuntime": "SKSE runtime", "CreatureRuntime": "Creature runtime", "HavokWorldSize": "Havok world size",
          "TESGameSelect": "Start mod", "EnderalGameSelect": "Enderal start mod",
-         "Nehrim Enderal Progression": "Nehrim in Enderal", "AutoConvertLOD": "Distant LOD", "Oblivion UI": "Oblivion UI",
-         "Body Slots Patch": "Body patch", "Quest Journal Stage Text": "Journal patch",
+         "AutoConvertLOD": "Distant LOD", "Oblivion UI": "Oblivion UI",
+         SKYRIM.body_patch: "Body patch", ENDERAL.body_patch: "Enderal body patch", "Quest Journal Stage Text": "Journal patch",
          HYBRID_MOD: "Morroblivion assets", REDGUARD_OVERHAUL: "Redguard models",
          **dict.fromkeys(REMASTERED_ITEMS.values(), "Item models")}
 #: A mod made for one converted game -> that game's plugin.
-COMPANION_OF = {**{mod: plugin for plugin, mod in REMASTERED_ITEMS.items()}, "Nehrim Enderal Progression": "Nehrim.esm",
+COMPANION_OF = {**{mod: plugin for plugin, mod in REMASTERED_ITEMS.items()},
                 HYBRID_MOD: "Morrowind.esm", MORROBLIVION_PATCH: "Morrowind_ob.esm", REDGUARD_OVERHAUL: "Redguard.esm"}
 #: The fields of a `summarize` result, and the saved summary's key for those of a mod with parts left out.
 SUMMARY_FIELDS, SHARES = frozenset({"count", "size", "mtime", "digest"}), "shares"
@@ -53,12 +56,23 @@ SLACK = 2
 
 @dataclass(frozen=True)
 class Mod:
-    """One installable mod: its output folder, the zip a manual install makes of it, and the paths left out of it."""
+    """One installable mod: its output folder, the zip a manual install makes of it, the paths left out of it, and a
+    second folder whose files install with it."""
 
     name: str
     folder: Path
     zip: Path
     skip: frozenset = frozenset()
+    extra: Path | None = None
+
+    def folders(self) -> list:
+        """The folders its files come from."""
+        return [self.folder, *([self.extra] if self.extra and self.extra.is_dir() else [])]
+
+    def share(self) -> str:
+        """What tells this share of the mod from the whole one, or ""."""
+        parts = [*self.skip, *([self.extra.name] if self.extra else [])]
+        return digest(parts) if parts else ""
 
 
 def _has_plugin(folder) -> bool:
@@ -124,7 +138,7 @@ def _zip_names(path: Path) -> list:
 
 def files(mod: Mod) -> list:
     """The mod's files as (relative path, source path, size, mtime_ns), sorted by path."""
-    return sorted(_tree_files(mod.folder, mod.skip))
+    return sorted(entry for folder in mod.folders() for entry in _tree_files(folder, mod.skip))
 
 
 def digest(names) -> str:
@@ -161,8 +175,8 @@ def summary(mod: Mod) -> dict:
     path = ledger_file(mod.folder, SUMMARY_NAME)
     saved = _saved_summary(path)
     shares = saved.pop(SHARES, {})
-    found = shares.get(digest(mod.skip), {}) if mod.skip else saved
-    if set(found) == SUMMARY_FIELDS and not _plugin_newer(mod.folder, path):
+    found = shares.get(mod.share(), {}) if mod.share() else saved
+    if set(found) == SUMMARY_FIELDS and not any(_plugin_newer(folder, path) for folder in mod.folders()):
         return found
     return save_summary(mod, files(mod))
 
@@ -170,14 +184,14 @@ def summary(mod: Mod) -> dict:
 def save_summary(mod: Mod, entries: list) -> dict:
     """Summarize `entries` (the mod's files, freshly read) and save that as the mod's summary; returns it.
 
-    With parts left out, it is saved beside the whole mod's summary, by what is left out.
+    A share of the mod (`Mod.share`) is saved beside the whole mod's summary.
     """
     found = summarize(entries)
     try:
         path = ledger_file(mod.folder, SUMMARY_NAME)
         saved = _saved_summary(path)
         shares = saved.pop(SHARES, {})
-        saved = {**saved, SHARES: {**shares, digest(mod.skip): found}} if mod.skip else {**found, SHARES: shares}
+        saved = {**saved, SHARES: {**shares, mod.share(): found}} if mod.share() else {**found, SHARES: shares}
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps(saved), encoding="utf-8")
     except OSError:

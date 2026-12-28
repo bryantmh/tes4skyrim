@@ -55,6 +55,7 @@ from core.plugin_masters import (is_redguard_export, binary_master_chain, get_ma
 import core.run_log as run_log
 from core import gauntlet_option
 from core.phase_info import PHASE_INFO
+from core.gui.destinations import SKYRIM, by_key, enderal_data
 from core.load_order import data_folders, plugin_files
 from core.python_cmd import names_args, python_cmd, read_names
 from core.skyrim_language import language
@@ -880,22 +881,20 @@ def phase_scripts(file_name: str, config: dict, output_dir: str = None):
 # ===========================================================================
 
 def phase_modify_body_meshes(tes5_data: str = None, plugins: list = None,
-                             output_dir: str = None, split_gauntlets: bool = False):
-    """Write the body-slot patch over the selected Skyrim load order, as one mod folder.
+                             output_dir: str = None, split_gauntlets: bool = False, game=SKYRIM):
+    """Write the body-slot patch over `plugins` of `game`, whose Data is `tes5_data`, as the mod folder `game.body_patch`.
 
-    The folder (output/Body Slots Patch) holds the patch plugin (tools/creature/patch_body_slots.py) and
-    the split skin meshes it points the vanilla skin addons at. `plugins`
-    defaults to Skyrim.esm; the GUI passes the whole selected load order, and
-    a plugin missing from the folders Skyrim loads is skipped with a warning. `split_gauntlets`
+    It holds the patch plugin and the split skin meshes that plugin names. `plugins` (the GUI passes the whole load
+    order) defaults to the game's masters; one the game cannot load is skipped with a warning. `split_gauntlets`
     also makes their gauntlets a left and a right item.
     See: docs/commentary/asset_convert_armor.md#body-slot-layout
     """
     if not tes5_data:
-        print("WARNING: Skyrim data path not found - body-slot patch not generated")
+        print(f"WARNING: {game.label} data path not found - body-slot patch not generated")
         return True
-    folders = data_folders(tes5_data)
+    folders = data_folders(tes5_data, game)
     installed, plugin_paths = plugin_files(folders), []
-    for name in read_names(plugins or ["Skyrim.esm"]):
+    for name in read_names(plugins or list(game.masters)):
         if name.lower() in installed:
             plugin_paths.append(installed[name.lower()])
         else:
@@ -904,20 +903,20 @@ def phase_modify_body_meshes(tes5_data: str = None, plugins: list = None,
         print("WARNING: none of the selected plugins were found - body-slot patch not generated")
         return True
     out_root = Path(output_dir) if output_dir else DATA_ROOT / "output"
-    stage = out_root / f"_{BODY_SLOTS_PATCH}"
+    stage = out_root / f"_{game.body_patch}"
     shutil.rmtree(stage, ignore_errors=True)
-    lists = out_root / f"_{BODY_SLOTS_PATCH} lists"
+    lists = out_root / f"_{game.body_patch} lists"
     ret = subprocess.run(
         python_cmd(SCRIPT_DIR / "tools" / "creature" / "patch_body_slots.py",
                    *names_args(plugin_paths, lists / "plugins.txt"), "-o", stage / f"{BODY_SLOTS_PATCH}.esp",
                    "--data-folders", *names_args([str(folder) for folder in folders], lists / "folders.txt"),
-                   "--meshes-root", stage / "meshes", "--language", language(),
+                   "--meshes-root", stage / "meshes", "--language", language(game.profile, game.ini),
                    *(["--split-gauntlets"] if split_gauntlets else [])),
         cwd=str(SCRIPT_DIR), capture_output=True, text=True, **_POPEN_FLAGS)
     shutil.rmtree(lists, ignore_errors=True)
     print(ret.stdout + ret.stderr, end="")
     if ret.returncode == 0:
-        write_mod_folder(out_root, BODY_SLOTS_PATCH, tree_members(stage))
+        write_mod_folder(out_root, game.body_patch, tree_members(stage))
     shutil.rmtree(stage, ignore_errors=True)
     return ret.returncode == 0
 
@@ -1163,8 +1162,9 @@ def _phase_runners(run) -> dict:
                                and phase_compile(fn, cfg, output_dir=out)),
         'lod': lambda _fn: _create_lod(out),
         'skyrim_patch': lambda _fn: phase_modify_body_meshes(
-            run.tes5_data, plugins=a.patch_plugins, output_dir=out,
-            split_gauntlets=cfg.get(gauntlet_option.SKYRIM_KEY) is True),
+            run.tes5_data if a.patch_game == SKYRIM.key else enderal_data(cfg), plugins=a.patch_plugins,
+            output_dir=out, split_gauntlets=cfg.get(gauntlet_option.SKYRIM_KEY) is True,
+            game=by_key(a.patch_game)),
         'pack_bsa': lambda fn: phase_pack(fn, cfg, output_dir=out),
         'remaster': lambda fn: phase_remaster(fn, cfg, output_dir=out),
         'pack_zip': lambda fn: phase_pack_zip(fn, cfg, output_dir=out),
@@ -1192,7 +1192,7 @@ def _work(steps, order, run) -> dict:
             'scope': {'only': a.only, 'mesh_subdirs': a.mesh_subdirs},
             'same': [run.output_dir, run.tes4_data, a.config, a.textures_only,
                      a.parallax, a.skip_hair, a.two_sided_collision,
-                     a.patch_plugins, a.item_models, a.remaster_dir, a.remaster_groups]}
+                     a.patch_plugins, a.patch_game, a.item_models, a.remaster_dir, a.remaster_groups]}
 
 
 def _forget_summaries(order, run) -> None:

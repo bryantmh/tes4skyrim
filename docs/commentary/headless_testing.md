@@ -90,7 +90,8 @@ A lease unused for 2 hours counts only while a game of its pool runs. OBRConvers
 the Enderal install's masters, archives, `Enderal_default.ini` and its own loose files. Its menus and many animations
 are loose, so `enderal_loose.own_files` leaves out what Vortex deployed over them (`vortex.deployment.json`) and takes
 the `.vortex_backup` of an original a mod replaced. SKSE's scripts are not linked: Enderal's archives hold its own.
-`EnderalGameSelect` is linked in place of `TESGameSelect`, and the body patch, made of Skyrim's plugins, is left out.
+`EnderalGameSelect` is linked in place of `TESGameSelect`, with Enderal's own body patch and Nehrim's leveling files when built.
+`coc` does nothing from Enderal's main menu: load a save from `EnderalSaves` first.
 
 The choice lasts for one build (`PER_BUILD`): the next `build` without `--exe` makes the slot plain Skyrim AE again, so
 another session never gets Enderal unasked. Its saves and checkpoints go to `EnderalSaves` (`ExeBuild.saves`), apart from the slots' shared `Saves`.

@@ -40,6 +40,8 @@ from asset_convert.sources import output_files
 from asset_convert.sources.hybrid_assets import MOD_NAME as HYBRID_MOD, is_hybrid
 from output_layout import BODY_SLOTS_PATCH, ledger_file, record_dir
 from core.chargen_source import SETS
+from core.gui.destinations import by_key
+from core.gui.install_mods import NEHRIM_IN_ENDERAL
 from core.runtime_paths import OLD_RUNTIMES, RUNTIME_NAME
 from core.subprocess_flags import POPEN_FLAGS
 from core.worker_budget import free_commit_mb, wait_for_commit
@@ -518,13 +520,24 @@ def body_patch_mods(mods) -> list:
 
     See: docs/commentary/headless_testing.md#body-slots-patch
     """
-    if BUILD.key == 'enderal' or not mods or BODY_SLOTS_PATCH in map(os.path.basename, mods) or not os.path.isdir(os.path.join(REPO, 'output', BODY_SLOTS_PATCH)):
+    patch = by_key(BUILD.key).body_patch
+    if not mods or patch in map(os.path.basename, mods) or not os.path.isdir(os.path.join(REPO, 'output', patch)):
         return []
-    return [BODY_SLOTS_PATCH]
+    return [patch]
+
+
+def enderal_nehrim_mods(mods) -> list:
+    """[Nehrim's leveling files] when an Enderal build links Nehrim.esm and they are built, as an install does.
+
+    See: docs/commentary/headless_testing.md#enderal-instance
+    """
+    if BUILD.key != 'enderal' or 'Nehrim.esm' not in mods or NEHRIM_IN_ENDERAL in mods:
+        return []
+    return [NEHRIM_IN_ENDERAL] if os.path.isdir(os.path.join(REPO, 'output', NEHRIM_IN_ENDERAL)) else []
 
 
 def body_patch_for(data: str) -> str:
-    """`data`, its body-slot patch rebuilt over Skyrim.esm alone (its models stay linked) if it lacks a master.
+    """`data`, its body-slot patch rebuilt over the game's masters alone (its models stay linked) if it lacks a master.
 
     See: docs/commentary/asset_convert_armor.md#added-presets
     """
@@ -533,7 +546,7 @@ def body_patch_for(data: str) -> str:
     if not all(os.path.exists(os.path.join(data, name)) for name in named):
         os.remove(patch)
         with tempfile.TemporaryDirectory() as meshes:
-            patch_plugins([os.path.join(data, 'Skyrim.esm')], patch, meshes_root=meshes)
+            patch_plugins([os.path.join(data, name) for name in by_key(BUILD.key).masters], patch, meshes_root=meshes)
     return data
 
 
@@ -559,7 +572,8 @@ def build(steam_exe: bool, plugins, mods=(), skse_plugins=(), choice: tuple = (N
     vanilla = os.path.join(steam_dir(BUILD.game), 'Data')
     enabled = list(BUILD.plugins) + list(plugins)
     linked = enderal_loose.link_into(vanilla, data, link) if BUILD.key == 'enderal' else set()
-    for mod in list(mods) + hybrid_mods(plugins_of(mods), mods) + game_select_mods(mods) + body_patch_mods(mods):
+    for mod in (list(mods) + hybrid_mods(plugins_of(mods), mods) + enderal_nehrim_mods(mods) + game_select_mods(mods)
+                + body_patch_mods(mods)):
         enabled += link_mod(mod, data, linked)
     drop_unlinked_mod_files(data, linked)
     if mods:

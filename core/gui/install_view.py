@@ -11,7 +11,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 
 from asset_convert.lod.sibling_lod import LOD_DIR_NAME
-from core.gui import checks, install, lod_share, native, play_in
+from core.gui import checks, enderal_nehrim, install, lod_share, native, play_in
 from core.gui import install_mods as mods
 from core.gui.destinations import DESTINATIONS, GAME_CONFIG_KEY, SKYRIM, by_key, installs_into
 from core.gui.session import MANAGER_CONFIG_KEY
@@ -27,6 +27,8 @@ STATUS = {"new": ("New", "accent"), "update": ("Update", "warn"), "installed": (
 TODO = frozenset({"new", "update", "missing", "stale"})
 #: Statuses of a mod that is in the manager's folder, so its row can uninstall it.
 IN_PLACE = frozenset({"installed", "update"})
+#: Status of a finished mod -> its status once part of it must be built again.
+REBUILT = {"installed": "update", "ready": "stale"}
 #: Way of installing -> the folder button's text.
 FOLDER_LABELS = {"mo2": "Open mods folder", "vortex": "Open staging folder", "zips": "Open Finished Mods"}
 #: Way of installing -> what the folder line says when that manager was not found.
@@ -50,10 +52,12 @@ def megabytes(size: int) -> str:
 
 
 def status_of(mod: mods.Mod, summary: dict, key: str, target: str) -> str:
-    """One mod's status for the chosen way of installing."""
+    """One mod's status for the chosen way of installing; one whose Enderal files must be built again is not done."""
     if key == "zips":
-        return mods.zip_state(mod, summary)
-    return install.mod_status(target, mod, summary) if target else "new"
+        found = mods.zip_state(mod, summary)
+    else:
+        found = install.mod_status(target, mod, summary) if target else "new"
+    return REBUILT.get(found, found) if enderal_nehrim.stale(mod) else found
 
 
 def played(row: Row, rows: list, game, places: dict) -> bool:
@@ -89,7 +93,7 @@ def read_rows(out_root, key: str, target: str, game=SKYRIM, places=None) -> list
         row.status = status_of(mod, row.summary, key, target)
         return row
 
-    listed = [m for m in mods.list_mods(out_root) if installs_into(m.name, game)]
+    listed = [enderal_nehrim.for_game(m, game) for m in mods.list_mods(out_root) if installs_into(m.name, game)]
     with ThreadPoolExecutor(max_workers=8) as pool:
         rows = list(pool.map(_one, [m for m in listed if m.name != LOD_DIR_NAME]))
     return _with_lod(rows, [m for m in listed if m.name == LOD_DIR_NAME], (key, target), game, places or {})
@@ -258,22 +262,21 @@ class InstallView:
         count = sum(self._owed(r, game) for r in rows)
         return f"{game.label} · {count} to do" if count else game.label
 
-    def _needed(self) -> list:
-        """The shared mods the converted games ticked or installed here cannot be played without."""
-        here = [p for r in self.rows if r.mod.name in self.checked or r.status in IN_PLACE
-                for p in r.games if p.lower() in self.places]
-        return play_in.needed_mods(self.game, here) if here else []
+    def _unbuilt(self) -> list:
+        """[(key, title)] of the shared mods the converted games ticked or installed here still need built."""
+        here = any(p.lower() in self.places for r in self.rows if r.mod.name in self.checked or r.status in IN_PLACE
+                   for p in r.games)
+        return self.ctx.screens["loadorder"].unbuilt(play_in.NEEDED, self.game) if here else []
 
     def paint_missing(self) -> None:
         """The line naming the mods the chosen game still needs built."""
-        names = [title for _key, title in self.ctx.screens["loadorder"].unbuilt(self._needed())]
+        names = [title for _key, title in self._unbuilt()]
         self.ctx.ui.install_missing = (f"Not built, or out of date: {', '.join(names)}. The games you install into "
                                        f"{self.game.label} need {'it' if len(names) == 1 else 'them'}.") if names else ""
 
     def _build_missing(self) -> None:
         """Build what `paint_missing` names."""
-        loadorder = self.ctx.screens["loadorder"]
-        loadorder.build_needed([key for key, _title in loadorder.unbuilt(self._needed())])
+        self.ctx.screens["loadorder"].build_needed([key for key, _title in self._unbuilt()], self.game)
 
     def _show(self) -> None:
         """The switch, the folder line, the list and the buttons from the rows and ticks."""
@@ -395,10 +398,17 @@ class InstallView:
             return
         job, game, listed, ticked = self._job, self.game, [r.mod for r in self.rows], {m.name for m in names}
         here = names_here(self.rows, game, self.places) | (ticked if self.key() != "zips" else set())
+        key, target, found = self.key(), self.target(), self._managers()
 
         def _run(log):
-            """Read each mod's files once, keep that as its summary, then install."""
-            wanted = [(m, mods.files(m)) for m in lod_share.share(listed, here, game) if m.name in ticked]
+            """Build Nehrim's files for Enderal when stale, read each mod's files once, keep that as its summary, install."""
+            chosen = [m for m in lod_share.share(listed, here, game) if m.name in ticked]
+            for mod in chosen:
+                enderal_nehrim.refresh(mod, log)
+                if mod.extra and target and install.read_marker(target, mod.extra.name):
+                    log(f"DEPRECATED: {mod.extra.name} was a mod of its own; it is part of {mod.name} now")
+                    self._remove(key, target, mod.extra.name, found, log)
+            wanted = [(m, mods.files(m)) for m in chosen]
             for mod, entries in wanted:
                 mods.save_summary(mod, entries)
             job(wanted)(log)
@@ -434,10 +444,14 @@ class InstallView:
         self.ctx.confirm("Uninstall", f"Remove {name} from {MANAGERS[self.index][1]}? Your output folder keeps "
                          "its files.", "Uninstall", "Keep", lambda: self._start_uninstall(key, target, name))
 
+    def _managers(self) -> tuple:
+        """What `_remove` needs of the chosen game: its MO2 instance, Vortex, its Data folder and its Vortex id."""
+        data = str(checks.skyrim_folders(self.ctx.session.tes5)[1] or "") if self.game is SKYRIM else self._pc().enderal
+        return self._mo2(), self._pc().vortex, data, self.game.vortex
+
     def _start_uninstall(self, key: str, target: str, name: str) -> None:
         """Run the uninstall as a task; the output is untouched, so only the install states are reread."""
-        data = str(checks.skyrim_folders(self.ctx.session.tes5)[1] or "") if self.game is SKYRIM else self._pc().enderal
-        found = (self._mo2(), self._pc().vortex, data, self.game.vortex)
+        found = self._managers()
         self.ctx.screens["convert"].start_task(f"Uninstalling {name}",
                                                lambda log: self._remove(key, target, name, found, log),
                                                self._uninstalled)

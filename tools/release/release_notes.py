@@ -37,6 +37,8 @@ STEP_ORDER = [label for _key, label in STEP_KEYS]
 
 #: What a packer change re-runs: any producing step ends in a pack, and every plugin with archives has this one.
 REPACK_STEPS = ["5. Import"]
+#: The body slot patch of each game the converted ones are played in.
+BODY_PATCH_STEPS = ["Body Slot Patch", "Enderal Body Slot Patch"]
 
 #: Redguard's exporter writes its own meshes, sounds and scripts, so every converting step reads its output.
 REDGUARD_STEPS = ["1. Export", "2. Meshes", "4. Creatures", "5. Import", "6. Sounds", "7. Scripts"]
@@ -86,14 +88,14 @@ RULES: list[tuple[str, list[str]]] = [
     (r"^asset_convert/generated/",             ["4. Creatures"]),
     (r"^asset_convert/(?:\w+/)*worldmap_clouds\.py",    ["5. Import", "Create LOD"]),
     (r"^asset_convert/lod/", ["Create LOD"]),
-    (r"^asset_convert/(?:\w+/)*(body_slots|mesh_cut)\.py", ["2. Meshes", "Body Slot Patch"]),
-    (r"^tools/creature/patch_body_slots\.py",           ["Body Slot Patch"]),
-    (r"^asset_convert/(?:\w+/)*skin_replacement\.py",   ["2. Meshes", "Body Slot Patch"]),
+    (r"^asset_convert/(?:\w+/)*(body_slots|mesh_cut)\.py", ["2. Meshes", *BODY_PATCH_STEPS]),
+    (r"^tools/creature/patch_body_slots\.py",           BODY_PATCH_STEPS),
+    (r"^asset_convert/(?:\w+/)*skin_replacement\.py",   ["2. Meshes", *BODY_PATCH_STEPS]),
     (r"^asset_convert/(?:\w+/)*(bsa_pack|bsa_write|mod_pack)\.py", REPACK_STEPS),
     (r"^asset_convert/(?:\w+/)*texture_prune\.py",      ["2. Meshes"]),
     (r"^asset_convert/(?:\w+/)*skyrim_assets\.py",
                                                ["2. Meshes", "4. Creatures",
-                                                "Body Slot Patch"]),
+                                                *BODY_PATCH_STEPS]),
     (r"^asset_convert/ui/journal_patch\.py$", []),
     (r"^asset_convert/ui/(?:item_icons|scope_falloutnv|avm1)\.py$", ["5. Import", "Package SKSE Mod"]),
     (r"^asset_convert/ui/(?:ui_menus|ui_cursor|swf)\.py$", ["Convert Oblivion UI"]),
@@ -119,8 +121,8 @@ RULES: list[tuple[str, list[str]]] = [
     (r"^tools/release/pack_lod\.py$",         ["Pack LOD"]),
     (r"^tools/release/package_start_mod\.py$", ["Package Start Mod"]),
     (r"^tools/release/make_enderal_select_esp\.py$|^EnderalGameSelect/", ["Package Enderal Start Mod"]),
-    (r"^tools/release/make_enderal_nehrim_esp\.py$|^EnderalNehrim/", ["Package Nehrim in Enderal"]),
-    (r"^tools/release/enderal_files\.py$", ["Package Enderal Start Mod", "Package Nehrim in Enderal"]),
+    (r"^tools/release/make_enderal_nehrim_esp\.py$|^EnderalNehrim/", []),
+    (r"^tools/release/enderal_files\.py$", ["Package Enderal Start Mod"]),
     (r"^tools/release/package_runtime_dll\.py$", ["Package SKSE Mod"]),
     (r"^tools/misc/convert_ui\.py$",          ["Convert Oblivion UI"]),
     (r"^tools/",                  []),
@@ -166,7 +168,7 @@ PHASE_STEPS: dict[str, list[str]] = {
     "phase_scripts":            ["7. Scripts"],
     "phase_compile":            ["7. Scripts"],
     "phase_lod":                ["Create LOD"],
-    "phase_modify_body_meshes": ["Body Slot Patch"],
+    "phase_modify_body_meshes": BODY_PATCH_STEPS,
     "phase_pack":               REPACK_STEPS,
     "phase_remaster":           ["8. Remastered Items"],
     "phase_pack_zip":           [],

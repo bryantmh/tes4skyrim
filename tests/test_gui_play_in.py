@@ -2,14 +2,14 @@
 
 from types import SimpleNamespace
 
-from core.gui import play_in
+from core.gui import play_in, runner
 from core.gui.destinations import ENDERAL, SKYRIM
 from core.gui.install_view import InstallView, Row
-from core.gui.loadorder_view import LoadOrderView
+from core.gui.loadorder_view import ITEMS, LoadOrderView, row_actions
 from core.gui.play_in import CHOICES, PLAY_KEY
 from core.gui.session import INCLUDE_PREFIX
 
-#: Two listed games and their plugins.
+#: Two games and their plugins.
 GAMES = {"nehrim": ["Nehrim.esm", "Translation.esp"], "oblivion": ["Oblivion.esm"]}
 
 # ---------------------------------------------------------------------------
@@ -31,7 +31,7 @@ class _Session:
 
 def _answer(session, game: str, key: str) -> None:
     """Give the answer saved as `key` for one game."""
-    play_in.save_choice(session, game, [c[0] for c in CHOICES].index(key), GAMES)
+    play_in.save_choice(session, game, [c[0] for c in CHOICES].index(key))
 
 
 def _included(session) -> dict:
@@ -47,7 +47,7 @@ def _row(name: str, status: str, *games) -> Row:
 def _install(rows: list, game, places: dict, unbuilt=()):
     """The Install screen's rows and ticks for `game`, with `unbuilt` the shared mods not built; no window."""
     view = InstallView.__new__(InstallView)
-    lacking = SimpleNamespace(unbuilt=lambda keys: [(k, k) for k in keys if k in unbuilt])
+    lacking = SimpleNamespace(unbuilt=lambda keys, game: [(k, f"{k} for {game.label}") for k in keys if k in unbuilt])
     view.ctx = SimpleNamespace(ui=SimpleNamespace(), screens={"loadorder": lacking})
     view.rows, view.others, view.places, view.checked, view.seen = [], {}, places, set(), {}
     view.game, view._show = game, lambda: None
@@ -60,7 +60,7 @@ def _install(rows: list, game, places: dict, unbuilt=()):
 # ---------------------------------------------------------------------------
 
 
-def test_only_a_game_with_an_enderal_progression_mod_is_asked_and_only_once():
+def test_only_a_game_with_enderals_progression_is_asked_and_only_once():
     """Nehrim is asked until it is answered; the others start in Skyrim."""
     session = _Session()
     assert play_in.must_ask(session.cfg, "nehrim", GAMES["nehrim"])
@@ -91,24 +91,38 @@ def test_a_damaged_answer_reads_as_never_given():
 # ---------------------------------------------------------------------------
 
 
-def test_the_answer_turns_on_the_mods_that_game_needs():
-    """Nehrim gets its progression mod, any other game only Enderal's start mod."""
-    nehrim, oblivion = _Session(), _Session()
-    _answer(nehrim, "nehrim", "enderal")
-    _answer(oblivion, "oblivion", "enderal")
-    assert _included(nehrim) == {"start": True, "enderal": True, "enderal-nehrim": True}
-    assert _included(oblivion) == {"start": True, "enderal": True, "enderal-nehrim": None}
+def _shared(session, enderal: str = "C:/E/Data", **status) -> LoadOrderView:
+    """The Shared mods screen of a PC with both of GAMES, every action's `status` as given; no window."""
+    view = LoadOrderView.__new__(LoadOrderView)
+    places = {n.lower(): set(play_in.places(session.cfg, g)) for g, names in GAMES.items() for n in names}
+    session.cfg["enderalDataPath"] = enderal
+    session.included = lambda key: session.cfg.get(INCLUDE_PREFIX + key, key in ("start", "body"))
+    view.ctx = SimpleNamespace(session=session, screens={"choose": SimpleNamespace(places=lambda: places)})
+    view.status, view.world_rows, view.world_ticks = status, [], {}
+    return view
 
 
-def test_enderals_mods_go_off_with_the_last_game_played_there():
-    """They stay on while another game needs them."""
-    session = _Session()
+def test_the_answers_choose_whose_start_mod_and_body_patch_are_built(monkeypatch):
+    """One switch each, building a version for every game played in; without Enderal, Skyrim's alone."""
+    monkeypatch.setattr("core.gui.loadorder_view.enderal_data", lambda cfg: cfg["enderalDataPath"])
+    session, start = _Session(), next(row for row in ITEMS if row[0] == "start")
     _answer(session, "nehrim", "enderal")
-    _answer(session, "oblivion", "both")
-    _answer(session, "nehrim", "skyrim")
-    assert _included(session) == {"start": True, "enderal": True, "enderal-nehrim": None}
-    _answer(session, "oblivion", "skyrim")
-    assert _included(session)["enderal"] is None
+    assert _included(session) == {"start": True}
+    assert row_actions(start, _shared(session)._find_games()) == ["package_start_mod", "package_enderal_start"]
+    assert _shared(session, enderal="")._find_games() == (SKYRIM,)
+    _answer(session, "oblivion", "enderal")
+    assert row_actions(start, _shared(session)._find_games()) == ["package_enderal_start"]
+
+
+def test_a_build_makes_only_the_version_that_is_out_of_date(monkeypatch):
+    """Skyrim's start mod is current and Enderal's is not: only Enderal's is built, and the row is not done."""
+    monkeypatch.setattr(runner, "global_cmd", lambda _session, action: [action])
+    view, ran = _shared(_Session(), package_start_mod=True), []
+    view.games, view.run = (SKYRIM, ENDERAL), SimpleNamespace(busy=lambda: False)
+    view._choose_worlds, view._run = lambda: None, ran.extend
+    assert "start" in view.ready_keys()
+    view.build(["start"])
+    assert [action for action, _cmd in ran] == ["package_enderal_start"]
 
 
 # ---------------------------------------------------------------------------
@@ -138,22 +152,20 @@ def test_a_new_answer_changes_only_the_ticks_it_affects():
 
 
 def test_install_names_what_the_ticked_games_still_need():
-    """Nehrim in Enderal needs its start mod and progression mod; nothing is asked for with no game ticked."""
+    """A game in Enderal needs Enderal's start mod; nothing is asked for with no game ticked."""
     places = {"nehrim.esm": {ENDERAL}}
-    view = _install([_row("Nehrim.esm", "new", "Nehrim.esm")], ENDERAL, places, unbuilt=("enderal", "enderal-nehrim"))
+    view = _install([_row("Nehrim.esm", "new", "Nehrim.esm")], ENDERAL, places, unbuilt=("start",))
     view.paint_missing()
-    assert "enderal, enderal-nehrim" in view.ctx.ui.install_missing
+    assert "start for Enderal." in view.ctx.ui.install_missing
     view.checked.clear()
     view.paint_missing()
     assert view.ctx.ui.install_missing == ""
 
 
 def test_a_mod_the_user_turned_off_is_not_asked_for():
-    """Only an explicit switch-off silences it; Enderal's mods, off by default, are still named."""
-    view = LoadOrderView.__new__(LoadOrderView)
-    view.hidden, view.status = frozenset(), {"runtime": False, "enderal": False, "start": True}
-    view.ctx = SimpleNamespace(session=_Session(**{INCLUDE_PREFIX + "runtime": False}))
-    assert [key for key, _title in view.unbuilt(["runtime", "start", "enderal"])] == ["enderal"]
+    """Only an explicit switch-off silences it, and each game is asked for its own version."""
+    view = _shared(_Session(**{INCLUDE_PREFIX + "runtime": False}), package_runtime_dll=False, package_start_mod=True)
+    assert view.unbuilt(play_in.NEEDED, SKYRIM) == [] and [key for key, _t in view.unbuilt(play_in.NEEDED, ENDERAL)] == ["start"]
 
 
 def test_install_opens_on_a_game_the_converted_one_is_played_in():

@@ -8,6 +8,7 @@ import argparse
 from asset_convert.remaster import install as remaster
 from core import gauntlet_option
 from core.collision_options import OBLIVION_PLUGINS
+from core.gui.destinations import DESTINATIONS, SKYRIM
 from core.morrowind_options import MORROWIND_SOURCE_KEY, SOURCE_HYBRID, SOURCE_MORROBLIVION, SOURCE_VANILLA
 from core.redguard_options import MODELS_KEY, MODELS_OVERHAUL, MODELS_VANILLA
 from tes4_export import text_encoding
@@ -210,7 +211,9 @@ def _add_run_args(parser) -> None:
     parser.add_argument("--patch-plugins", nargs="+", metavar="PLUGIN",
                         help="Skyrim plugin filenames, in load order, to write the "
                              "body-slot patch over (e.g. Skyrim.esm Dawnguard.esm). "
-                             "Default: Skyrim.esm only.")
+                             "Default: the game's masters only.")
+    parser.add_argument("--patch-game", choices=[d.key for d in DESTINATIONS], default=SKYRIM.key,
+                        help="With --modify-body-meshes: the game whose load order is patched.")
 
 
 def _add_mod_args(parser) -> None:

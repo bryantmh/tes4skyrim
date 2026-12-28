@@ -4,6 +4,7 @@ One answer per game, asked on Choose. A game nobody answered for plays in Skyrim
 See: docs/commentary/core_gui.md#play-in
 """
 
+from core.gui import enderal_nehrim
 from core.gui.destinations import DESTINATIONS, ENDERAL, SKYRIM
 from core.gui.session import INCLUDE_PREFIX
 
@@ -18,15 +19,13 @@ CHOICES = (
     (ENDERAL.key, "Enderal", "Played inside Enderal Special Edition, with Enderal's leveling, talents and menus.", (ENDERAL,)),
     (BOTH, "Both", "Converted once and installed into each game, which keeps its own mods and saves.", DESTINATIONS),
 )
-#: Destination key -> the shared mod that starts converted games there.
-START_MODS = {SKYRIM.key: "start", ENDERAL.key: "enderal"}
-#: Plugin, lowercased -> the shared mod that plays it by Enderal's own progression.
-ENDERAL_PROGRESSION = {"nehrim.esm": "enderal-nehrim"}
+#: The shared mods no converted game can be played without.
+NEEDED = ("runtime", "start")
 
 
-def progression_mods(plugins) -> list:
-    """The shared mods that play these plugins by Enderal's progression."""
-    return [ENDERAL_PROGRESSION[name] for name in sorted({p.lower() for p in plugins}) if name in ENDERAL_PROGRESSION]
+def suits_enderal(plugins) -> bool:
+    """Whether one of these plugins plays by Enderal's own progression there."""
+    return enderal_nehrim.PLUGIN.lower() in {p.lower() for p in plugins}
 
 
 def saved_choice(cfg: dict, game_id: str):
@@ -36,13 +35,13 @@ def saved_choice(cfg: dict, game_id: str):
 
 
 def must_ask(cfg: dict, game_id: str, plugins) -> bool:
-    """Whether Choose asks before showing the plugins: a game with a mod for Enderal's progression, not answered yet."""
-    return saved_choice(cfg, game_id) is None and bool(progression_mods(plugins))
+    """Whether Choose asks before showing the plugins: a game that suits Enderal, not answered yet."""
+    return saved_choice(cfg, game_id) is None and suits_enderal(plugins)
 
 
 def choice_index(cfg: dict, game_id: str, plugins, enderal: bool) -> int:
     """The card to start on: the saved answer, else Enderal where it is recommended and installed, else Skyrim."""
-    fallback = ENDERAL.key if enderal and progression_mods(plugins) else SKYRIM.key
+    fallback = ENDERAL.key if enderal and suits_enderal(plugins) else SKYRIM.key
     key = saved_choice(cfg, game_id) or fallback
     return next(i for i, choice in enumerate(CHOICES) if choice[0] == key)
 
@@ -60,7 +59,7 @@ def summary(cfg: dict, game_id: str) -> str:
 
 def options(plugins, enderal: bool) -> list:
     """Each answer as a ModeOpt row; those with Enderal need it installed, and one of them offers to locate it."""
-    recommended = ENDERAL.key if progression_mods(plugins) else ""
+    recommended = ENDERAL.key if suits_enderal(plugins) else ""
     rows = []
     for key, name, lines, where in CHOICES:
         lacking = ENDERAL in where and not enderal
@@ -72,23 +71,7 @@ def options(plugins, enderal: bool) -> list:
     return rows
 
 
-def needed_mods(destination, plugins) -> list:
-    """The shared mods that converted `plugins` cannot be played without in `destination`."""
-    progression = progression_mods(plugins) if destination is ENDERAL else []
-    return ["runtime", START_MODS[destination.key], *progression]
-
-
-def save_choice(session, game_id: str, index: int, plugins_of: dict) -> None:
-    """Save one game's answer and turn on the start mods and progression mods the answers call for.
-
-    `plugins_of` is {game id: its plugin names} of every listed game. Enderal's mods no game calls for go back to
-    their default, off; Skyrim's start mod is only ever turned on.
-    """
+def save_choice(session, game_id: str, index: int) -> None:
+    """Save one game's answer and turn on the start mod, which is built for each game the answers name."""
     session.save(PLAY_KEY, {**(session.cfg.get(PLAY_KEY) or {}), game_id: CHOICES[index][0]})
-    there = {d: [p for g, plugins in plugins_of.items() if d in places(session.cfg, g) for p in plugins] for d in DESTINATIONS}
-    wanted = {START_MODS[d.key] for d in DESTINATIONS if there[d]} | set(progression_mods(there[ENDERAL]))
-    for key in sorted({*START_MODS.values(), *ENDERAL_PROGRESSION.values()}):
-        if key in wanted:
-            session.save(INCLUDE_PREFIX + key, True)
-        elif key != START_MODS[SKYRIM.key]:
-            session.save(INCLUDE_PREFIX + key, None)
+    session.save(INCLUDE_PREFIX + "start", True)

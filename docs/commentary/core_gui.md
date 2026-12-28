@@ -377,22 +377,22 @@ buttons beside the drop line; an installer with options asks which parts to use 
 ### <a id="play-in"></a>Where will you play it?
 
 **Code:** `core/gui/play_in.py`. Every game can be played in Skyrim, in Enderal or in both, from one conversion. Nothing
-used to say so before Install & play, and Enderal needs two shared mods that were off by default, so a Nehrim player
-could finish without learning Enderal was possible. Now a game that has a mod for Enderal's progression
-(`ENDERAL_PROGRESSION`: Nehrim) asks before showing its plugins; the others play in Skyrim until "Change" beside "Plays in
+used to say so before Install & play, so a Nehrim player
+could finish without learning Enderal was possible. Now a game that plays by Enderal's progression there
+(`play_in.suits_enderal`: Nehrim) asks before showing its plugins; the others play in Skyrim until "Change" beside "Plays in
 Skyrim" asks the same question. Enderal's cards show even when Enderal is not found, with "Locate Enderal". The answers
 are saved per game as `playIn`, and nothing converts again when one changes.
 
 An answer does three things (`ChooseView._use_play`):
-- turns on the start mod of each game it names, and Nehrim's progression mod for Enderal. Enderal's mods go back to off
-  when no game is played there; Skyrim's start mod is never turned off.
+- turns on the start mod. Shared mods builds the start mod and the body patch for each game the answers name
+  ([enderal.md](enderal.md#install)).
 - points Install & play at that game (again when a conversion starts), so its list opens on the right one.
 - decides which mods start ticked there: a mod belongs to the games whose plugins are at its root, or to the one it was
   made for (`install_mods.COMPANION_OF`); a shared mod follows any converted game. A mod already installed there still
   ticks when it changed.
 
 Install & play then counts what is left on each side of its switch ("Enderal · 3 to do"), and names any mod the ticked
-games cannot be played without that is not built (the runtime, the start mod, the progression mod) with a Build button.
+games cannot be played without that is not built (the runtime, that game's start mod) with a Build button.
 A mod the user turned off on Shared mods is not named.
 
 ### <a id="loose-files"></a>Loose files in the Data folder

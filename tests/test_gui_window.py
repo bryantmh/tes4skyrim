@@ -203,11 +203,12 @@ def test_lod_ticks_follow_the_morrowind_mode(monkeypatch):
 
 def _lod_view(rows, plugin_status):
     """A LoadOrderView holding worldspace `rows` [(world, owners, stale)], with no window."""
+    from core.gui.destinations import SKYRIM
     from core.gui.loadorder_view import LoadOrderView
 
     view = LoadOrderView.__new__(LoadOrderView)
     view.world_rows, view.world_ticks, view.plugin_status = rows, {}, plugin_status
-    view.status = {}
+    view.status, view.games = {}, (SKYRIM,)
     asked, built = [], []
     view.ctx = SimpleNamespace(session=Session(cfg={"include.lod": True}),
                                confirm=lambda *a, **k: asked.append((a, k)))

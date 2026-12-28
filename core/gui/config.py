@@ -33,6 +33,7 @@ from pathlib import Path
 from asset_convert.sources import source_files
 from core import json_files, load_order, process_job, settings_file
 from core.collision_options import default_for_plugin as _two_sided_default
+from core.gui.destinations import SKYRIM
 from core.run_log import DEFAULT_RUNS_KEPT
 from core.subprocess_flags import configure_multiprocessing
 from output_layout import DATA_ROOT, MANIFEST_SUFFIX, asset_root, ledger_files
@@ -142,16 +143,15 @@ GLOBAL_ACTIONS = [
      "spliced from its Skyrim.esm",
      "Pack Start Mod", 1),
     ("modify_body_meshes", "Body Slot Patch",
-     "Build the ARMA slot-44 body patch for your Skyrim load order",
+     "Build the body slot patch for your Skyrim load order",
      "Body Slot Patch", 2),
+    ("modify_enderal_body", "Enderal Body Slot Patch",
+     "Build the body slot patch for your Enderal load order",
+     "Enderal Body Slot Patch", None),
     ("package_enderal_start", "Package Enderal Start Mod",
      "Build EnderalGameSelect, the start mod for Enderal Special Edition, into output/EnderalGameSelect. "
      "Install it into Enderal in place of TESGameSelect",
      "Enderal Start Mod", None),
-    ("package_enderal_nehrim", "Package Nehrim in Enderal",
-     "Build the mod that plays the converted Nehrim by Enderal's progression, into "
-     "output/Nehrim Enderal Progression. Needs Nehrim converted",
-     "Nehrim in Enderal", None),
     ("package_runtime_dll", "Package SKSE Mod",
      "Write the built runtime DLLs (LegacyRuntime, ArchiveLoader, CreatureRuntime and "
      "HavokWorldSize, from tes_runtime/dist) as the mod folder "
@@ -242,11 +242,11 @@ def scan_plugins(data_path: str) -> list:
                   if name.lower().endswith(('.esm', '.esp')))
 
 
-def scan_skyrim_plugins(data_path: str) -> list:
-    """Every plugin the Skyrim of `data_path` can load, sorted: Data's, and its Mod Organizer 2 mods'."""
+def scan_skyrim_plugins(data_path: str, game=SKYRIM) -> list:
+    """Every plugin `game`, whose Data is `data_path`, can load, sorted: Data's, and its Mod Organizer 2 mods'."""
     if not data_path or not os.path.isdir(data_path):
         return []
-    files = load_order.plugin_files(load_order.data_folders(data_path))
+    files = load_order.plugin_files(load_order.data_folders(data_path, game))
     return sorted(os.path.basename(path) for path in files.values())
 
 
@@ -330,15 +330,15 @@ _OFFICIAL_PLUGINS = [
 ]
 
 
-def scan_skyrim_load_order(data_path: str) -> tuple:
-    """(ordered_names, default_checked) for the Skyrim plugin picker.
+def scan_skyrim_load_order(data_path: str, game=SKYRIM) -> tuple:
+    """(ordered_names, default_checked) for the plugin picker of `game`, whose Data is `data_path`.
 
     Order: official content in Bethesda's priority, then plugins.txt entries in
     load order, then installed-but-unlisted plugins. Only the first two groups
     default to checked -- a plugin neither list mentions is offered but starts
     unchecked.
     """
-    installed = {name.lower(): name for name in scan_skyrim_plugins(data_path)}
+    installed = {name.lower(): name for name in scan_skyrim_plugins(data_path, game)}
     if not installed:
         return [], set()
 
@@ -347,7 +347,7 @@ def scan_skyrim_load_order(data_path: str) -> tuple:
     seen = set(ordered)
     default_checked = set(ordered)
 
-    for listed, active in load_order.plugins_txt():
+    for listed, active in load_order.plugins_txt(game):
         name = installed.get(listed.lower())
         if name is None or name in seen:
             continue

@@ -1,11 +1,11 @@
 # Converted games inside Enderal Special Edition
 
-**Code:** `core/gui/destinations.py`, `tools/release/enderal_files.py`, `tools/release/make_enderal_select_esp.py`,
+**Code:** `core/gui/destinations.py`, `core/gui/enderal_nehrim.py`, `tools/release/enderal_files.py`, `tools/release/make_enderal_select_esp.py`,
 `tools/release/make_enderal_nehrim_esp.py`, `EnderalGameSelect/`, `EnderalNehrim/`
 
 Enderal replaces `Skyrim.esm` with its own file of the same name and adds `Enderal - Forgotten Stories.esm`. A converted
 plugin whose only master is `Skyrim.esm` therefore loads in both games, and one output serves both: only the folder the
-mods are installed into, and the start mod, differ.
+mods are installed into, the start mod and the body patch differ.
 
 - [Installing for Skyrim and Enderal side by side](#install)
 - [Records Enderal's Skyrim.esm lacks](#records)
@@ -41,9 +41,18 @@ shows the Skyrim/Enderal switch only when Enderal is found; the choice is saved 
 Which game each conversion is for is asked on Choose, which turns on the mods it needs there:
 [core_gui.md](core_gui.md#play-in).
 
-`ONLY_IN` names the mods made for one game. `TESGameSelect` overrides vanilla's MQ101, and the body patch and the journal
-patch are built from the user's Skyrim plugins and menus, so they are Skyrim's. `EnderalGameSelect` and `Nehrim Enderal
-Progression` are Enderal's. Everything else, `TESRuntime` included, is offered for both.
+`ONLY_IN` names the mods made for one game. `TESGameSelect` overrides vanilla's MQ101, and the journal patch is built from
+the user's Skyrim menus, so they are Skyrim's. `EnderalGameSelect` is Enderal's. Each game has its own body patch.
+Everything else, `TESRuntime` included, is offered for both.
+
+Shared mods has one Start mod and one Body patch, and builds a version of each for every game the answers on Choose name
+(`loadorder_view.ACTION_GAME`); Install & play lists only the chosen game's.
+
+<a id="body-patch"></a>**Enderal's body patch** (`output/Body Slots Patch (Enderal)`, `convert.py --modify-body-meshes
+--patch-game enderal`) is Skyrim's tool run on Enderal's Data folder, `plugins.txt` and language. Without it a Nehrim
+cuirass worn without greaves left the player with no legs. Over Enderal and its active plugins (2026-12-28) it splits 22
+skin addons and gives 730 items the split slots. The plugin has the same name in both games, so only the folders differ.
+The "Gauntlets in Skyrim and Enderal" setting covers Enderal's gauntlets too: 58 split, and 2 a script or quest names stay pairs.
 
 MO2 names SKSE's program per game, so the title for "Play through MO2" is read from the instance's own list of programs
 (`Mo2.skse_title`).
@@ -122,7 +131,13 @@ the prologue runs.
 
 ## <a id="progression"></a>Nehrim by Enderal's progression
 
-`Nehrim Enderal Progression` overrides no Nehrim record: converted script variables are public properties, so one quest
+**Part of Nehrim's mod, with nothing to choose** (`core/gui/enderal_nehrim.py`). The files are built into
+`output/Nehrim Enderal Progression`, which Install & play does not list. They need Enderal's records, so only Enderal's
+share of `Nehrim.esm` holds them (its manual zip is `Nehrim.esm (Enderal).zip`). Installing Nehrim into Enderal builds them
+first when their scripts or the converted Nehrim changed (5 seconds), and removes the separate mod builds of 2026-12-26 to
+12-28 installed.
+
+The plugin overrides no Nehrim record: converted script variables are public properties, so one quest
 script redirects them while the game runs, which also keeps it working beside `Translation.esp`.
 
 | | Nehrim | Enderal |

@@ -24,6 +24,7 @@ import queue
 import re
 import threading
 import time
+from functools import partial
 from pathlib import Path
 
 import version as version_info
@@ -31,9 +32,10 @@ from core import gauntlet_option, run_log
 from core.gui import morrowind
 from core.python_cmd import names_args, python_cmd
 from core.gui.config import EXPORT_DIR, GLOBAL_ACTIONS, REPO_ROOT, STEPS, load_config, navmesh_pins_dir, run_process
+from core.gui.destinations import ENDERAL, SKYRIM
 from core.phase_info import STEP_BY_BANNER
 from core.process_job import RC_CANCELLED
-from output_layout import BODY_SLOTS_PATCH, DATA_ROOT, FINISHED_DIR_NAME, plugin_esm
+from output_layout import DATA_ROOT, FINISHED_DIR_NAME, plugin_esm
 from tools.release.runtime_files import MOD_NAME, choices_packaged, game_looks_packaged, packaged_state
 
 # ---------------------------------------------------------------------------
@@ -383,17 +385,6 @@ def _cmd_enderal_start(session) -> list:
     return _tool("tools", "release", "make_enderal_select_esp.py") + ["--outdir", str(global_artifact(session, "package_enderal_start"))]
 
 
-def _cmd_enderal_nehrim(session) -> list:
-    """Build the mod playing the converted Nehrim by Enderal's progression."""
-    return _tool("tools", "release", "make_enderal_nehrim_esp.py") + [
-        "--outdir", str(global_artifact(session, "package_enderal_nehrim")), "--nehrim-esm", str(converted_nehrim(session))]
-
-
-def converted_nehrim(session) -> Path:
-    """The converted Nehrim.esm, whether or not it is built."""
-    return plugin_esm(session.out_root(), "Nehrim.esm", EXPORT_DIR)
-
-
 def _cmd_runtime_dll(session) -> list:
     """Write the built runtime DLLs as one SKSE mod folder."""
     return _with_out(_tool("tools", "release", "package_runtime_dll.py"), session.output)
@@ -439,11 +430,22 @@ def _cmd_create_lod(session) -> list:
     return cmd
 
 
-def _cmd_body_patch(session) -> list:
-    """Build the body-slot patch for the chosen Skyrim plugins, always named: alone it covers Skyrim.esm only."""
-    cmd = _with_out(_tool("convert.py") + ["--modify-body-meshes"], session.output)
-    chosen = [n for n, on in session.selection.patch_plugins if on]
-    listed = names_args(chosen, DATA_ROOT / "temp" / "patch_plugins.txt")
+#: Body-patch action -> the game whose load order it patches.
+BODY_PATCHES = {"modify_body_meshes": SKYRIM, "modify_enderal_body": ENDERAL}
+
+
+def _patched(session, game) -> list:
+    """The plugins `game`'s body patch covers, in load order: the ticked ones, else the active ones."""
+    from core.gui.loadorder import refresh_patch_plugins
+
+    return [n for n, on in session.selection.patch_plugins.get(game.key) or refresh_patch_plugins(session, game) if on]
+
+
+def _cmd_body_patch(session, game) -> list:
+    """Build `game`'s body-slot patch, its plugins always named: without them it covers the game's masters only."""
+    cmd = _with_out(_tool("convert.py") + ["--modify-body-meshes", "--patch-game", game.key], session.output)
+    chosen = _patched(session, game)
+    listed = names_args(chosen, DATA_ROOT / "temp" / f"patch_plugins_{game.key}.txt")
     return cmd + (["--patch-plugins"] + listed if chosen else [])
 
 
@@ -451,13 +453,12 @@ def _cmd_body_patch(session) -> list:
 _CMD_FNS = {
     "package_start_mod": _cmd_start_mod,
     "package_enderal_start": _cmd_enderal_start,
-    "package_enderal_nehrim": _cmd_enderal_nehrim,
     "package_runtime_dll": _cmd_runtime_dll,
     "pack_lod": _cmd_pack_lod,
     "convert_ui": _cmd_convert_ui,
     "make_master": _cmd_make_master,
     "create_lod": _cmd_create_lod,
-    "modify_body_meshes": _cmd_body_patch,
+    **{action: partial(_cmd_body_patch, game=game) for action, game in BODY_PATCHES.items()},
 }
 
 
@@ -493,11 +494,11 @@ def _artifact_pack_lod():
 _ARTIFACTS = {
     "package_start_mod": lambda: "TESGameSelect",
     "package_enderal_start": lambda: "EnderalGameSelect",
-    "package_enderal_nehrim": lambda: "Nehrim Enderal Progression",
     "package_runtime_dll": lambda: MOD_NAME,
     "convert_ui": _artifact_convert_ui,
     "pack_lod": _artifact_pack_lod,
-    "modify_body_meshes": lambda: BODY_SLOTS_PATCH,
+    "modify_body_meshes": lambda: SKYRIM.body_patch,
+    "modify_enderal_body": lambda: ENDERAL.body_patch,
 }
 
 
@@ -574,13 +575,6 @@ def _stamp_enderal_start(session) -> str:
     """The sources Enderal's start mod is built from: its own, and TESGameSelect's it extends."""
     return SEP.join((_stamp_start_mod(session), _tree_stamp(REPO_ROOT / "EnderalGameSelect"),
                      _stat_part(REPO_ROOT / "tools" / "release" / "make_enderal_select_esp.py", "enderal", "missing")))
-
-
-def _stamp_enderal_nehrim(session) -> str:
-    """The mod's sources, and the converted Nehrim its FormIDs are read from."""
-    return SEP.join((_tree_stamp(REPO_ROOT / "EnderalNehrim"),
-                     _stat_part(REPO_ROOT / "tools" / "release" / "make_enderal_nehrim_esp.py", "gen", "missing"),
-                     _stat_part(converted_nehrim(session), "nehrim", "missing")))
 
 
 def _stamp_runtime_dll(session) -> str:
@@ -674,8 +668,8 @@ def _lod_extra(session) -> list:
 def _stamp_converted_set(session, key: str) -> str:
     """The converted plugin set, plus whatever else `key` depends on."""
     parts = converted_names(session.out_root())
-    if key == "modify_body_meshes":
-        parts += ["|"] + sorted(n for n, on in session.selection.patch_plugins if on)
+    if key in BODY_PATCHES:
+        parts += ["|"] + sorted(_patched(session, BODY_PATCHES[key]))
         parts += ["split gauntlets"] if session.cfg.get(gauntlet_option.SKYRIM_KEY) is True else []
     if key == "create_lod":
         parts += _lod_extra(session)
@@ -686,7 +680,6 @@ def _stamp_converted_set(session, key: str) -> str:
 _STAMP_FNS = {
     "package_start_mod": _stamp_start_mod,
     "package_enderal_start": _stamp_enderal_start,
-    "package_enderal_nehrim": _stamp_enderal_nehrim,
     "package_runtime_dll": _stamp_runtime_dll,
     "convert_ui": _stamp_convert_ui,
     "pack_lod": _stamp_pack_lod,

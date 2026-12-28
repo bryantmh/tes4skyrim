@@ -10,7 +10,7 @@ See: docs/commentary/core_gui.md#distant-lod-worldspaces
 from asset_convert.lod.mesh_decimate import LOD_DETAIL_DEFAULT
 from core.gui import journal, loadorder, runner
 from core.gui.config import LOD_DETAIL_CONFIG_KEY, lod_detail_labels
-from core.gui.destinations import enderal_data
+from core.gui.destinations import DESTINATIONS, ENDERAL, SKYRIM, enderal_data
 from core.gui.session import INCLUDE_PREFIX, MASTERS_CONFIG_KEY
 from core.gui.window import Pick, model, paint_rail, pick_row
 
@@ -18,9 +18,9 @@ from core.gui.window import Pick, model, paint_rail, pick_row
 ITEMS = (
     ("runtime", ("package_runtime_dll",), "SKSE runtime",
      "LegacyRuntime, ArchiveLoader, CreatureRuntime and HavokWorldSize", "", ""),
-    ("body", ("modify_body_meshes",), "Body patch", "Creates a patch for the Skyrim NPC model and all your Skyrim plugins to enable seamless pants, pauldrons, and split gauntlets. Must be last in your load order", "",
+    ("body", tuple(runner.BODY_PATCHES), "Body patch", "Creates a patch for the NPC model and all your plugins to enable seamless pants, pauldrons, and split gauntlets. Must be last in your load order", "",
      "Plugins"),
-    ("start", ("package_start_mod",), "Start mod", "A plugin that allows choosing which converted game to start, and gives your player an Elder Scroll to allow switching between games in one save", "", ""),
+    ("start", ("package_start_mod", "package_enderal_start"), "Start mod", "A plugin that allows choosing which converted game to start, and gives your player an Elder Scroll to allow switching between games in one save", "", ""),
     ("journal", (), "Quest journal stage text", "Click a quest objective to read the text its stage had",
      "Recommended for Morrowind", ""),
     ("masters", ("make_master",), "Masters",
@@ -31,23 +31,25 @@ ITEMS = (
 )
 #: Optional extras, built only when turned on.
 EXTRAS = (("ui", ("convert_ui",), "Oblivion UI", "Message boxes and menu cursor with Oblivion's art", "",
-           "Set up"),
-          ("enderal", ("package_enderal_start",), "Enderal start mod",
-           "The start mod for Enderal Special Edition: choose which converted game to start inside Enderal", "", ""),
-          ("enderal-nehrim", ("package_enderal_nehrim",), "Nehrim in Enderal",
-           "Plays the converted Nehrim by Enderal's progression, with Nehrim's trainers or Enderal's training books", "", ""))
-#: The extras for Enderal, offered only when it is installed (the second when Nehrim is converted too).
-ENDERAL_EXTRAS = frozenset({"enderal", "enderal-nehrim"})
+           "Set up"),)
+#: Action -> the one game its mod is for; the other mods serve both.
+ACTION_GAME = {"package_start_mod": SKYRIM, "package_enderal_start": ENDERAL, **runner.BODY_PATCHES}
 
 # ---------------------------------------------------------------------------
 #  The screen
 # ---------------------------------------------------------------------------
 
+
+def row_actions(row: tuple, games) -> list:
+    """The actions building a row's mod for `games`; its key when no command builds it (the journal patch)."""
+    return [a for a in row[1] if a not in ACTION_GAME or ACTION_GAME[a] in games] or [row[0]]
+
+
 class LoadOrderView:
     """The Shared mods screen."""
 
-    #: The mods not offered on this PC.
-    hidden = ENDERAL_EXTRAS
+    #: The games the converted ones are played in: each gets its own start mod and body patch.
+    games = (SKYRIM,)
 
     def __init__(self, ctx, run):
         """Wire the screen; statuses are read when the plugins are known."""
@@ -85,16 +87,16 @@ class LoadOrderView:
         else:
             self.paint()
 
-    def _offered(self) -> list:
-        """The rows of the mods this PC can use."""
-        return [row for row in ITEMS + EXTRAS if row[0] not in self.hidden]
+    def _find_games(self) -> tuple:
+        """The installed games Choose's answers name; Skyrim when they name none."""
+        played = {d for where in self.ctx.screens["choose"].places().values() for d in where}
+        if ENDERAL in played and not enderal_data(self.ctx.session.cfg):
+            played.discard(ENDERAL)
+        return tuple(d for d in DESTINATIONS if d in played) or (SKYRIM,)
 
-    @staticmethod
-    def _find_hidden(session) -> frozenset:
-        """The mods to leave out: Enderal's without Enderal, and Nehrim's Enderal mod without a converted Nehrim."""
-        if not enderal_data(session.cfg):
-            return ENDERAL_EXTRAS
-        return frozenset() if runner.converted_nehrim(session).is_file() else frozenset({"enderal-nehrim"})
+    def _built(self, row: tuple, games=None) -> bool:
+        """Whether a row's mod is up to date for `games` (None: those played in)."""
+        return all(self.status.get(a, False) for a in row_actions(row, games or self.games))
 
     def refresh(self) -> None:
         """Read every mod's status and each worldspace's LOD state on a worker, then paint."""
@@ -103,11 +105,11 @@ class LoadOrderView:
 
         def _read():
             """Which actions are current, the LOD choice, and each worldspace's plugins and staleness."""
-            current = {key: all([runner.global_is_current(session, a, stamps) for a in actions])
-                       for key, actions, *_r in ITEMS + EXTRAS if key not in ("lod", "journal")}
+            current = {a: runner.global_is_current(session, a, stamps)
+                       for key, actions, *_r in ITEMS + EXTRAS if key != "lod" for a in actions}
             built = (session.out_root() / journal.MOD_NAME).is_dir()
             pick = loadorder.LodPick(session)
-            return current, built, pick, loadorder.world_rows(session, pick), self._find_hidden(session)
+            return current, built, pick, loadorder.world_rows(session, pick)
 
         self.reading = True
         self.ctx.work(_read, self._read_done)
@@ -115,10 +117,11 @@ class LoadOrderView:
     def _read_done(self, got) -> None:
         """Paint what `refresh` read; LOD reads the saved plugin choice, and is up to date when no worldspace is stale."""
         self.reading = False
-        current, journal_built, self.lod, self.world_rows, self.hidden = got
+        current, journal_built, self.lod, self.world_rows = got
         if self.ctx.session.selection.lod_order:
             self.ctx.session.selection.lod_plugins[:] = self.lod.checked()
-        self.status = {**current, "journal": journal_built, "lod": not any(stale for *_r, stale in self.world_rows)}
+        self.status = {**current, "journal": journal_built,
+                       "create_lod": not any(stale for *_r, stale in self.world_rows)}
         self.paint()
 
     def _choose_worlds(self) -> tuple:
@@ -138,30 +141,30 @@ class LoadOrderView:
         return sorted({p for w, owners, _s in self.world_rows if w in ticked for p in owners
                        if self.plugin_status.get(p) == "out"})
 
-    def unbuilt(self, keys: list) -> list:
-        """[(key, title)] of those `keys` not built or out of date, but for the ones the user turned off."""
-        return [(key, title) for key, _actions, title, *_r in self._offered() if key in keys and self.status
-                and not self.status.get(key, False) and self.ctx.session.cfg.get(INCLUDE_PREFIX + key) is not False]
+    def unbuilt(self, keys, game) -> list:
+        """[(key, title)] of those `keys` not built or out of date for `game`, but for the ones the user turned off."""
+        return [(row[0], row[2]) for row in ITEMS + EXTRAS if row[0] in keys and self.status
+                and not self._built(row, (game,)) and self.ctx.session.cfg.get(INCLUDE_PREFIX + row[0]) is not False]
 
-    def build_needed(self, keys: list) -> None:
-        """Turn `keys` on and build them."""
+    def build_needed(self, keys: list, game) -> None:
+        """Turn `keys` on and build them for `game`."""
         for key in keys:
             self.ctx.session.save(INCLUDE_PREFIX + key, True)
-        self.build(keys)
+        self.build(keys, (game,))
 
-    def _wants_build(self, key: str) -> bool:
+    def _wants_build(self, row: tuple) -> bool:
         """Whether an included mod has work: LOD when a worldspace is ticked, the rest when out of date."""
-        return bool(self.ticked_worlds()) if key == "lod" else not self.status.get(key, False)
+        return bool(self.ticked_worlds()) if row[0] == "lod" else not self._built(row)
 
     def ready_keys(self) -> list:
         """Included mods with work to do."""
-        return [key for key, *_r in self._offered() if self.ctx.session.included(key) and self._wants_build(key)]
+        return [row[0] for row in ITEMS + EXTRAS if self.ctx.session.included(row[0]) and self._wants_build(row)]
 
     def paint(self) -> None:
         """The two lists, the worldspaces and the build button."""
-        ui = self.ctx.ui
+        ui, self.games = self.ctx.ui, self._find_games()
         ui.lo_items = model(self._item(row) for row in ITEMS)
-        ui.lo_extras = model(self._item(row) for row in self._offered() if row in EXTRAS)
+        ui.lo_extras = model(self._item(row) for row in EXTRAS)
         ticked = set(self.ticked_worlds())
         ui.worlds = model(self._world(w, owners, stale, w in ticked) for w, owners, stale in self.world_rows)
         ui.lod_why = self.lod.why_empty() if self.lod is not None and not self.world_rows else ""
@@ -203,9 +206,10 @@ class LoadOrderView:
 
     def _item(self, row) -> dict:
         """One LoadItem."""
-        key, _actions, title, detail, tag, action = row
-        on = self.ctx.session.included(key)
-        built = self.status.get(key, False)
+        key, actions, title, detail, tag, action = row
+        on, built = self.ctx.session.included(key), self._built(row)
+        if ENDERAL in self.games and ACTION_GAME.keys() & set(actions):
+            tag = "For " + " and ".join(d.label for d in self.games)
         status, tone = ("Up to date", "good") if built else ("Off", "idle") if not on else ("Out of date", "warn")
         if key == "lod" and on and self.ticked_worlds():
             count = len(self.ticked_worlds())
@@ -218,7 +222,7 @@ class LoadOrderView:
 
     def rail_state(self) -> tuple:
         """(state, summary) for the rail."""
-        stale = [key for key, *_r in self._offered() if self.ctx.session.included(key) and not self.status.get(key, False)]
+        stale = [row[0] for row in ITEMS + EXTRAS if self.ctx.session.included(row[0]) and not self._built(row)]
         if not self.status:
             return "idle", "Reading…"
         return ("warn", f"{len(stale)} out of date") if stale else ("done", "Up to date")
@@ -230,9 +234,10 @@ class LoadOrderView:
 
     def _action(self, key: str) -> None:
         """A mod's own button: its dialog, the scanning ones read on a worker first."""
-        session = self.ctx.session
+        session, games = self.ctx.session, self.games
         if key == "body":
-            self.ctx.work(lambda: loadorder.refresh_patch_plugins(session), lambda _rows: self.ctx.open_pick(BodyPatch(session)))
+            self.ctx.work(lambda: [loadorder.refresh_patch_plugins(session, game) for game in games],
+                          lambda _rows: self.ctx.open_pick(BodyPatch(session, games)))
             return
         if key == "ui":
             self.ctx.open_pick(OblivionUi(session, self))
@@ -243,13 +248,15 @@ class LoadOrderView:
             read, show = scanned[key]
             self.ctx.work(lambda: read(session), show)
 
-    def build(self, keys: list) -> None:
-        """Build `keys` one after another (LOD: the ticked worldspaces), then the journal patch, in-process."""
+    def build(self, keys: list, games=None) -> None:
+        """Build what is out of date of `keys` for `games` (None: those played in) one after another (LOD: the ticked
+        worldspaces), then the journal patch, in-process."""
         if self.run.busy() or not keys:
             return
         self._choose_worlds()
-        items = [(a, runner.global_cmd(self.ctx.session, a)) for key, actions, *_r in ITEMS + EXTRAS
-                 if key in keys for a in actions]
+        actions = [a for row in ITEMS + EXTRAS if row[0] in keys for a in row_actions(row, games or self.games)
+                   if a in row[1] and (a == "create_lod" or not self.status.get(a, False))]
+        items = [(a, runner.global_cmd(self.ctx.session, a)) for a in actions]
         self.queue = ["journal"] if "journal" in keys else []
         if items:
             self._run(items)
@@ -342,30 +349,35 @@ class LoadOrderView:
 # ---------------------------------------------------------------------------
 
 class BodyPatch(Pick):
-    """Which Skyrim plugins the body slot patch covers."""
+    """Which plugins of each game its body slot patch covers."""
 
-    title, blurb = "Body slot patch", "Your active Skyrim plugins are ticked."
+    title, blurb = "Body slot patch", "Your active plugins are ticked."
 
-    def __init__(self, session):
-        """Use the session's list (refreshed from the load order)."""
-        self.session = session
+    def __init__(self, session, games):
+        """Use the session's lists for `games` (refreshed from their load orders)."""
+        self.lists = [(game, session.selection.patch_plugins[game.key]) for game in games]
 
     def rows(self) -> list:
-        """One row per Skyrim plugin."""
-        return [pick_row(n, on) for n, on in self.session.selection.patch_plugins]
+        """One row per plugin, tagged with its game when there are two."""
+        return [pick_row(n, on, "", game.label if len(self.lists) > 1 else "") for game, pairs in self.lists for n, on in pairs]
 
     def toggle(self, index, on) -> None:
         """Tick or untick a plugin."""
-        pairs = self.session.selection.patch_plugins
-        pairs[index] = (pairs[index][0], on)
+        for _game, pairs in self.lists:
+            if index < len(pairs):
+                pairs[index] = (pairs[index][0], on)
+                return
+            index -= len(pairs)
 
     def set_all(self, on) -> None:
         """All or none."""
-        self.session.selection.patch_plugins = [(n, on) for n, _ in self.session.selection.patch_plugins]
+        for _game, pairs in self.lists:
+            pairs[:] = [(n, on) for n, _ in pairs]
 
     def warning(self) -> str:
-        """No plugin means nothing to patch."""
-        return "" if any(on for _n, on in self.session.selection.patch_plugins) else "Tick at least one plugin."
+        """A game with no plugin ticked has nothing to patch."""
+        empty = [game.label for game, pairs in self.lists if not any(on for _n, on in pairs)]
+        return f"Tick at least one plugin of {' and '.join(empty)}." if empty else ""
 
 
 class Masters(Pick):

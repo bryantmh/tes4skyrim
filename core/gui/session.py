@@ -57,7 +57,7 @@ class Selection:
         self.lod_force = False
         self.master_plugins = []
         self.convert_ui = {"messagebox": True, "cursor": False}
-        self.patch_plugins = []
+        self.patch_plugins = {}
         self.mesh_subdirs = []
         self.steps = None
 
