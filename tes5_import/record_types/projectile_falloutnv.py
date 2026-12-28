@@ -16,6 +16,7 @@ from ..base.master_export import values_of
 from ..base.writer import (pack_formid_subrecord, pack_obnd, pack_record,
                       pack_string_subrecord, pack_subrecord)
 from .common import get_float, get_formid, get_int, get_str, prefix_path
+from .sound import sound_descriptor
 
 #: FNV PROJ DATA type Continuous Beam, which TES5 lacks -> TES5 Beam (0x04).
 _FNV_TYPE_CONTINUOUS_BEAM = 0x10
@@ -197,20 +198,19 @@ def ammo_projectile(rec: dict) -> int:
     return _AMMO_PROJECTILE.get(get_formid(rec, 'FormID') & 0xFFFFFF, 0)
 
 
-def gun_sound_subs(rec: dict, writer) -> bytes:
+def gun_sound_subs(rec: dict) -> bytes:
     """SNAM/XNAM/NAM7/TNAM/UNAM for a FNV gun, as its SOUNs' companion SNDRs."""
     subs = b''
     for sig in GUN_SOUND_SIGS:
-        soun = get_formid(rec, sig)
-        if soun:
-            subs += pack_formid_subrecord(sig, writer.derive_formid('SNDR', soun))
+        sndr = sound_descriptor(get_formid(rec, sig))
+        if sndr:
+            subs += pack_formid_subrecord(sig, sndr)
     return subs
 
 
-def gun_sheathe_sounds(rec: dict, writer) -> tuple:
+def gun_sheathe_sounds(rec: dict) -> tuple:
     """(draw SNDR, sheathe SNDR) from the gun's NAM9/NAM8, 0 where unset."""
-    return tuple(writer.derive_formid('SNDR', fid) if fid else 0
-                 for fid in (get_formid(rec, 'NAM9'), get_formid(rec, 'NAM8')))
+    return tuple(sound_descriptor(get_formid(rec, sig)) for sig in ('NAM9', 'NAM8'))
 
 
 def convert_PROJ(rec: dict, writer=None) -> bytes:
@@ -249,13 +249,13 @@ def convert_PROJ(rec: dict, writer=None) -> bytes:
                      FUSE_PROXIMITY if is_fused(rec) or charge else get_float(rec, 'DATA.AltTriggerProximity'),
                      get_float(rec, 'DATA.AltTriggerTimer'))
     struct.pack_into('<II', data, 36, get_formid(rec, 'DATA.Explosion'),
-                     sndr_of(writer, get_formid(rec, 'DATA.Sound')))
+                     sound_descriptor(get_formid(rec, 'DATA.Sound')))
     struct.pack_into('<fff', data, 44,
                      get_float(rec, 'DATA.MuzzleFlashDuration'),
                      get_float(rec, 'DATA.FadeDuration', 0.5),
                      0.0 if ptype == _BEAM else get_float(rec, 'DATA.ImpactForce', 1.0))
-    struct.pack_into('<II', data, 56, sndr_of(writer, get_formid(rec, 'DATA.CountdownSound')),
-                     sndr_of(writer, get_formid(rec, 'DATA.DisableSound')))
+    struct.pack_into('<II', data, 56, sound_descriptor(get_formid(rec, 'DATA.CountdownSound')),
+                     sound_descriptor(get_formid(rec, 'DATA.DisableSound')))
     struct.pack_into('<f', data, 72, 0.5)
     struct.pack_into('<f', data, 80, 0.25)
     subs += pack_subrecord('DATA', bytes(data))
@@ -263,8 +263,3 @@ def convert_PROJ(rec: dict, writer=None) -> bytes:
     subs += pack_subrecord('VNAM', struct.pack('<I', get_int(rec, 'VNAM', 1)))
     return pack_record('PROJ', get_formid(rec, 'FormID'),
                        get_int(rec, 'RecordFlags'), subs)
-
-
-def sndr_of(writer, soun: int) -> int:
-    """The companion SNDR of a SOUN link, 0 for none."""
-    return writer.derive_formid('SNDR', soun) if soun and writer else 0

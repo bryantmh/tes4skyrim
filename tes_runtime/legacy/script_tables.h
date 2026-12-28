@@ -599,6 +599,13 @@ struct RadioStation {
     float speakerReach = 0.0f;
     float speakerVolume = 1.0f;
 };
+// A station a plugin's scripts move: the global holding how it broadcasts now (below 0 as authored, 1 everywhere, 0 at
+// `station`'s place), and the one told whether it is the station listened to.
+struct MovedStation {
+    FormRef reach;
+    FormRef listened;
+    RadioStation station;
+};
 // A song has a second recording, louder and mono, for the radios standing in the world.
 struct RadioRecording {
     int number = 0;
@@ -623,6 +630,7 @@ struct Radio {
     std::string staticFile;
     float staticVolume = 1.0f;
     std::map<int, RadioStation> stations;
+    std::map<int, MovedStation> moved;
     // By INFO id, without its plugin's index.
     std::map<std::uint32_t, RadioLine> lines;
 };

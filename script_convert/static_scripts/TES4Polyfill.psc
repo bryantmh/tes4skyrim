@@ -265,6 +265,20 @@ Function SetAngle(ObjectReference akRef, String axis, Float afValue) Global
   akRef.SetAngle(x, y, z)
 EndFunction
 
+; JIP LN's GetDistance2D: how far apart two references of one worldspace or interior are on the map, height left out;
+; farther than any test asks when they share neither.
+Float Function GetDistance2D(ObjectReference akRef, ObjectReference akTarget) Global
+  If !akRef || !akTarget || akRef.GetWorldSpace() != akTarget.GetWorldSpace()
+    Return 1000000000.0
+  EndIf
+  If !akRef.GetWorldSpace() && akRef.GetParentCell() != akTarget.GetParentCell()
+    Return 1000000000.0
+  EndIf
+  Float x = akRef.GetPositionX() - akTarget.GetPositionX()
+  Float y = akRef.GetPositionY() - akTarget.GetPositionY()
+  Return Math.sqrt(x * x + y * y)
+EndFunction
+
 ; A script's own `GetDistance akTarget`, for a "farther than" test.  A pass spans
 ; frames: its owner can walk through a door into a cell that is not loaded before
 ; the test runs, and the distance to anything outside is then infinite.  TES4 runs
@@ -1085,17 +1099,68 @@ EndFunction
 ; TES4 `evp` drops the running package and picks afresh; Skyrim's EvaluatePackage
 ; keeps a Continue If PC Near package (`akHeld`) while the player is in the cell,
 ; so an actor on one is reset (SKSE ResetAI) unless it fights or talks to the player.
+; A Fallout evp ends Must Complete only: a package on `akNear` still holds its actor
+; while the player shares its cell, and it picks again once they part. An actor whose
+; package just ended is already on the next one, so a plain re-check goes first.
 ; See docs/commentary/tes5_import_package.md#an-evp-ends-a-continue-if-pc-near-hold
 Function PickAgain(Actor akActor, FormList akHeld) Global
+  PickAgainUnlessNear(akActor, akHeld, None)
+EndFunction
+
+Function PickAgainUnlessNear(Actor akActor, FormList akHeld, FormList akNear) Global
   If !akActor
     Return
   EndIf
   Package running = akActor.GetCurrentPackage()
-  If running && akHeld && akHeld.HasForm(running) && !akActor.IsInCombat() && !akActor.IsInDialogueWithPlayer()
+  If running && akNear && akHeld && akHeld.HasForm(running)
+    akActor.EvaluatePackage()
+    Utility.Wait(0.2)
+    If akActor.GetCurrentPackage() != running
+      Return
+    EndIf
+  EndIf
+  Bool near = KeptNear(akActor, akNear)
+  If running && akHeld && akHeld.HasForm(running) && !near && !akActor.IsInCombat() && !akActor.IsInDialogueWithPlayer()
     akActor.ResetAI()
   Else
     akActor.EvaluatePackage()
+    If akHeld && (near || akActor.IsInCombat())
+      Int nearList = 0
+      If akNear
+        nearList = akNear.GetFormID()
+      EndIf
+      akHeld.SendModEvent(PickAfterFightName(akActor), nearList as String)
+    EndIf
   EndIf
+EndFunction
+
+; Fallout's ResetAI: the actor drops its package, whatever holds it, and picks afresh.
+; Asked for in a fight or its talk with the player, it comes when that is over; now and then one
+; leaves the old package running. The actor's TES4_StagePackageAlias sees to both: it resets an
+; actor that still runs the package this one was to end, and leaves one that moved on alone.
+Function ResetAI(Actor akActor) Global
+  If !akActor
+    Return
+  EndIf
+  Package running = akActor.GetCurrentPackage()
+  If akActor.IsInDialogueWithPlayer() || akActor.IsInCombat()
+    akActor.EvaluatePackage()
+  Else
+    akActor.ResetAI()
+  EndIf
+  If running
+    akActor.SendModEvent(PickAfterFightName(akActor), running.GetFormID() as String)
+  EndIf
+EndFunction
+
+; Whether `akActor` runs a package of `akNear` and the player shares its cell.
+Bool Function KeptNear(Actor akActor, FormList akNear) Global
+  Return akNear && akNear.HasForm(akActor.GetCurrentPackage()) && akActor.GetParentCell() == Game.GetPlayer().GetParentCell()
+EndFunction
+
+; The mod event on which `akActor`'s TES4_StagePackageAlias picks again once its fight is over.
+String Function PickAfterFightName(Actor akActor) Global
+  Return "TES4PickAfterFight" + akActor.GetFormID()
 EndFunction
 
 ; From a package's OnEnd fragment: re-checks `akActor`'s packages once `akEnded`
@@ -1154,7 +1219,33 @@ EndFunction
 ; A line of the actor's that is about to end is let end first: its result script may choose the greeting.
 ; See docs/commentary/tes5_import_dialogue.md#an-ending-line-comes-first
 Function ForceGreet(Quest akPool, Int aiFirst, Int aiCount, Actor akActor) Global
+  _Greet(akPool, aiFirst, aiCount, akActor, False)
+EndFunction
+
+; A poll's request, made only outside a talk: one that opened after the poll's own test is the talk it asks for.
+; See docs/commentary/tes5_import_dialogue.md#a-polls-request-loses-to-the-talk
+Function PolledGreet(Quest akPool, Int aiFirst, Int aiCount, Actor akActor) Global
+  _Greet(akPool, aiFirst, aiCount, akActor, True)
+EndFunction
+
+Function _Greet(Quest akPool, Int aiFirst, Int aiCount, Actor akActor, Bool abPolled) Global
+  Bool talking = True
   If akActor
+    talking = akActor.IsInDialogueWithPlayer()
+    If talking && !PlayerIsInDialogue()   ; their talk is opening, or closing
+      Int waits = 0
+      While waits < 40 && akActor.IsInDialogueWithPlayer() && !PlayerIsInDialogue()
+        Utility.Wait(0.05)
+        waits += 1
+      EndWhile
+      If PlayerIsInDialogue()
+        Return   ; it opened: this is the talk the request asks for
+      EndIf
+      talking = False
+    EndIf
+    If talking && abPolled
+      Return
+    EndIf
     Float left = akActor.GetActorValue("Variable09")
     If left > 0.0
       left = left + akActor.GetActorValue("Variable06") - Utility.GetCurrentRealTime()
@@ -1165,7 +1256,7 @@ Function ForceGreet(Quest akPool, Int aiFirst, Int aiCount, Actor akActor) Globa
       EndWhile
     EndIf
   EndIf
-  ReplacePackage(akPool, aiFirst, aiCount, akActor)
+  ReplacePackage(akPool, aiFirst, aiCount, akActor, !talking)
 EndFunction
 
 ; Give `akActor` a pool's package in place of whatever package it runs, as TES4's
@@ -1175,12 +1266,12 @@ EndFunction
 ; console's resetai).  The actor itself is asked last: until a conversation's
 ; first line begins, PlayerIsInDialogue still asks the previous speaker.
 ; See docs/commentary/tes5_import_package.md#start-conversation-replaces-the-running-package
-Function ReplacePackage(Quest akPool, Int aiFirst, Int aiCount, Actor akActor) Global
+Function ReplacePackage(Quest akPool, Int aiFirst, Int aiCount, Actor akActor, Bool abUnlessTalking) Global
   Package before = None
   If akActor
     before = akActor.GetCurrentPackage()
   EndIf
-  If !FillPoolSlot(akPool, aiFirst, aiCount, akActor) || !before || akActor.IsInCombat() || PlayerIsInDialogue()
+  If !_FillSlot(akPool, aiFirst, aiCount, akActor, abUnlessTalking)
     Return
   EndIf
   Utility.Wait(0.1)
@@ -1197,6 +1288,10 @@ EndFunction
 ; See docs/commentary/tes5_import_dialogue.md#a-spent-greeting-gives-way
 ; True when the actor took a slot it did not already hold.
 Bool Function FillPoolSlot(Quest akPool, Int aiFirst, Int aiCount, Actor akActor) Global
+  Return _FillSlot(akPool, aiFirst, aiCount, akActor, False)
+EndFunction
+
+Bool Function _FillSlot(Quest akPool, Int aiFirst, Int aiCount, Actor akActor, Bool abUnlessTalking) Global
   If !akPool || !akActor
     Return False
   EndIf
@@ -1231,6 +1326,9 @@ Bool Function FillPoolSlot(Quest akPool, Int aiFirst, Int aiCount, Actor akActor
       Utility.Wait(0.5) ; the spent package's OnEnd empties this very slot
     EndIf
   EndIf
+  If abUnlessTalking && akActor.IsInDialogueWithPlayer()
+    Return False   ; the talk this request asks for opened while it looked for a slot
+  EndIf
   freeSlot.ForceRefTo(akActor)
   akActor.EvaluatePackage()
   Return True
@@ -1248,7 +1346,7 @@ Function CastTouch(Quest akPool, Int aiFirst, Int aiCount, Actor akCaster, Spell
   If !akPool || akCaster.IsInCombat()
     akSpell.Cast(akCaster, akTarget)
   Else
-    ReplacePackage(akPool, aiFirst, aiCount, akCaster)
+    ReplacePackage(akPool, aiFirst, aiCount, akCaster, False)
   EndIf
 EndFunction
 

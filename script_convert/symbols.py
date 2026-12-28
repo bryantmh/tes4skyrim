@@ -145,6 +145,8 @@ class VarUsage:
     #: those methods and the assignment into it needs an `as Actor` cast that
     #: only a declared Actor triggers.
     actor_usage: bool = False
+    #: Called through with any command (`marker.Enable`), as only a placed reference is.
+    receiver: bool = False
     #: Names it is tested for identity against that are declared ObjectReference (`x == M`, `x.GetIsReference M`).
     identity_refs: set = field(default_factory=set)
     #: Narrowest Papyrus type assigned from a typed call, when there is one
@@ -206,14 +208,23 @@ def _note_ref_usage(usage, node) -> None:
     """Mark every name this expression uses AS a reference: receivers, arguments, `== None` / `== Player` tests."""
     if isinstance(node, N.Member):
         _note_use(usage, node.owner, _needs_actor(node.name))
+        _note_receiver(usage, node.owner)
     elif isinstance(node, N.Call):
         _note_use(usage, node.receiver, _needs_actor(node.name))
+        _note_receiver(usage, node.receiver)
         actor_arg = node.name.lower() in ACTOR_ARG_FUNCTIONS
         for a in node.args:
             if isinstance(a, N.Ident):
                 _note_use(usage, a, actor_arg)
     elif isinstance(node, N.BinOp) and node.op in ('==', '!='):
         _note_null_test(usage, node)
+
+
+def _note_receiver(usage, node) -> None:
+    """Mark the scanned name `node` spells as called through (`marker.Enable`): a placed reference."""
+    use = usage.get(_bare(node).lower()) if node is not None else None
+    if use is not None:
+        use.receiver = True
 
 
 def _note_null_test(usage, node) -> None:
@@ -355,59 +366,22 @@ def _bare(node) -> str:
 
 
 def resolve_ref_types(stmts, ref_vars, lookup, record_type_of, usage=None):
-    """Final Papyrus type for every TES4 `ref` variable, decided BEFORE emission.
+    """Final Papyrus type for every TES4 `ref` variable, `{lowercase name: type}`, holding only those that change.
 
-    TES4 has one `ref` type covering placed references, base records and plain
-    integer flags, so the declaration says nothing and only the script's own
-    USE decides.  The text pipeline answered this AFTER writing the file --
-    three separate passes re-reading the emitted Papyrus to patch declaration
-    lines it had already written -- because the emitter reached the body only
-    after the declarations were out.
-
-    Reading the tree answers it up front, so each declaration is written once,
-    correctly, and nothing downstream has to be repaired.
-
-    `record_type_of(name) -> str` gives the Papyrus type of the BASE RECORD a
-    name refers to, or '' -- the cross-reference question the symbol table
-    cannot answer on its own.  Returns `{lowercase name: Papyrus type}`,
-    holding only the variables whose type actually changes.
+    `record_type_of(name)` gives the Papyrus type of the BASE RECORD a name refers to, or ''. In order: the integer
+    flag idiom, a typed call, actor-only use, integer clears beside records, then the records assigned.
+    See: docs/commentary/script_convert.md#the-type-of-a-ref-variable
     """
 
     out = {}
     for low, use in (usage or scan_var_usage(stmts, ref_vars, lookup)).items():
-        # A `ref` only ever assigned integers and never used as a reference is
-        # the TES4 flag idiom, not a reference at all.
         if use.is_int_flag:
             out[low] = 'Int'
             continue
-        # A narrow-returning CALL decides it outright: Papyrus refuses the
-        # implicit conversion in BOTH directions, so a `ref` assigned from
-        # GetBaseObject (a Form) must be DECLARED Form.
-        #
-        # `Form` alone is the WIDENING fallback, not such a decision -- it is
-        # what `_classify_assignment` records for a bare record name whose own
-        # type it cannot narrow.  The records below are more specific, so they
-        # get the chance first (stockFX holds only EFSH, and as a bare Form
-        # its `.Play(...)` does not compile).
         if use.form_type and use.form_type != 'Form':
             out[low] = use.form_type
             continue
-        # Otherwise the RECORDS it is assigned decide, when they agree.  A
-        # `ref` holding only SPEL records is a Spell; one holding several
-        # different base objects is their common supertype, Form.  `= None`
-        # says nothing -- it is assignable to every object type -- so it is
-        # not counted (soulGemRef ends with exactly that line).
-        # An integer assignment alongside record assignments (TES4's
-        # `rCrosshairsLast = 0` clear idiom) means the variable cannot be
-        # narrowed to the record's class -- Papyrus takes no Int there.  The
-        # old pass got this for free, since the emitted `0` read as a
-        # non-record and broke unanimity.
-        # Actor-only USE is decisive: the variable is called through with a
-        # method only Actor carries, so no other evidence can override it --
-        # `set combatant1 to 0` (TES4's clear idiom) sits in the same script
-        # as `combatant1.SetActorValue`, and reading the 0 as "this is a flag"
-        # left the call undefined.
-        if use.actor_usage:
+        if use.actor_usage and not _holds_items(use, record_type_of):
             out[low] = 'Actor'
             continue
         if use.int_assign:
@@ -423,26 +397,17 @@ def resolve_ref_types(stmts, ref_vars, lookup, record_type_of, usage=None):
                 continue
             if value.name.lower() == 'none':
                 continue
-            # `Player` is emitted `Game.GetPlayer()`, an ACTOR -- not the
-            # ActorBase its NPC_ record would suggest.  The old pass matched
-            # emitted text and so never saw it as a record at all; naming it
-            # here keeps `myTarget = Player` from dragging the variable to
-            # ActorBase, which cannot hold an Actor.
             if value.name.lower() in ('player', 'playerref'):
                 kinds.add('Actor')
                 continue
             kinds.add(record_type_of(value.name))
         kinds.discard('')
         if not kinds:
-            if use.form_type:
+            if use.form_type and not use.receiver:
                 out[low] = use.form_type
             elif use.actor_usage:
                 out[low] = 'Actor'
             continue
-        # Being used AS a reference does NOT veto this.  A `ref` holding
-        # EFSH records is called through (`stockFX.Play(...)`), and only the
-        # EffectShader declaration makes that call compile -- the RECORDS it
-        # holds are what decide, not how it is reached.
         if len(kinds) == 1:
             only = next(iter(kinds))
             if only not in ('ObjectReference', 'Form'):
@@ -452,6 +417,12 @@ def resolve_ref_types(stmts, ref_vars, lookup, record_type_of, usage=None):
         elif use.form_type:
             out[low] = use.form_type
     return out
+
+
+def _holds_items(use, record_type_of) -> bool:
+    """Whether a variable is given base records no actor has: an `EquipItem rWeap` argument is then no actor."""
+    kinds = {record_type_of(value.name) for value in use.assigned if isinstance(value, N.Ident)}
+    return bool(kinds & (_BASE_OBJECT_PAPYRUS - {'ActorBase'}))
 
 
 def _mixed_record_type(use, record_type_of) -> str:

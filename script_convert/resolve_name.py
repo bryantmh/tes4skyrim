@@ -65,7 +65,7 @@ BARE_INERT = frozenset({
     'getcurrentaiprocedure', 'getcurrentaipackage',
     'getiscurrentpackage', 'isidleplaying', 'getbookread',
     'getcrimeknown', 'getstartingpos', 'getisplayerbirthsign',
-    'hasbeenpickedup', 'getgameloaded', 'hasvariable', 'getownership',
+    'hasbeenpickedup', 'hasvariable', 'getownership',
     'isonguard', 'isindangerouswater', 'getarmorrating', 'isspelltarget',
     'isswimming', 'getspellcount', 'getrestrained',
     'getpcfactionattack', 'getpcfactionsteal', 'getpcfactionmurder',

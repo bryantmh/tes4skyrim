@@ -209,3 +209,16 @@ Such a SOUN is written as `TES4` + name. The name is checked against Skyrim's SO
 is only a descriptor in Skyrim. FormIDs do not move, every converted record names its sounds by FormID, and our SNDRs
 (`TES4_<name>_SNDR`) never clashed, so a converted item keeps its own sound. A sound the source engine itself played by
 one of these names is Skyrim's now, by decision: Skyrim's own sounds are never overwritten.
+
+## A link to a master's sound
+
+**Code:** `sound.sound_descriptor`
+
+Skyrim plays a descriptor (SNDR), so a record that names a SOUN is written naming that
+sound's companion SNDR. Guns, projectiles, explosions, impacts and addon nodes derived the
+id as if the sound were always the plugin's own. When it belonged to a master, the id named
+nothing and the sound was never heard. Links that named no record, before the fix: Dead
+Money 296, Honest Hearts 151, Lonesome Road 213, Old World Blues 215, most of them the
+draw, holster and fire sounds of guns. Magic effects already asked the master
+([sound-slot patching](tes5_import_pipeline.md#sound-slot-patching)); every link now goes
+through the same function, which also answers 0 for a SOUN without a file.

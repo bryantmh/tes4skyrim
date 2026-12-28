@@ -1809,6 +1809,16 @@ class TestAddTopicUnlocks:
             "added, choice-linked and name-mentioned topics stay reachable"
         assert build_unlock_plan(bt, own_index=1)['unreachable'] == set()
 
+    def test_a_masters_topic_goes_by_its_flag_in_fallout(self):
+        """TTW re-adds the engine's reaction topics, which no flag lists: "PLAYER PICKPOCKET" is no choice."""
+        from tes5_import.dialogue import unlocks
+        bt = {'DIAL': [{'FormID': '000000C6', 'EditorID': 'PLAYERPICKPOCKET', 'DATA.Type': '0', 'DATA.Flags': '0',
+                        'FULL': 'PLAYER PICKPOCKET'}],
+              'INFO': [{'FormID': '000C0007', 'ParentDIAL': '000000C6', 'QSTI.Quest': '000A0001'}], 'TERM': [{}]}
+        assert unlocks.build_unlock_plan(bt, own_index=6)['unreachable'] == {0xC6}
+        bt['DIAL'][0]['DATA.Flags'] = '2'
+        assert unlocks.build_unlock_plan(bt, own_index=6)['unreachable'] == set()
+
     def test_greeting_line_credits_its_own_quest(self):
         """A shared GREETING's line names its speaker for its OWN quest, not
         the topic's first quest, or a condition-free reply in that quest
@@ -2227,14 +2237,14 @@ class TestPlayerScriptQuest:
         object_scripts._PLAYER_ALIAS_SCRIPTS.extend(scripts)
 
     def test_no_quest_when_no_player_script(self):
-        from tes5_import.dialogue.converter import make_player_script_quest
+        from tes5_import.dialogue.player_quests import make_player_script_quest
         self._fake_plan([])
         writer = _FakeWriter()
         assert make_player_script_quest(writer) == 0
         assert writer.records == []
 
     def test_quest_is_sge_with_a_playerref_alias(self):
-        from tes5_import.dialogue.converter import make_player_script_quest
+        from tes5_import.dialogue.player_quests import make_player_script_quest
         self._fake_plan([('TES4_GlobalplayerScript', {})])
         writer = _FakeWriter()
         fid = make_player_script_quest(writer)
@@ -2255,7 +2265,7 @@ class TestPlayerScriptQuest:
     def test_subrecord_order_matches_vanilla(self):
         """EDID VMAD FULL DNAM — unanimous across all 912 vanilla QUSTs that
         carry a VMAD."""
-        from tes5_import.dialogue.converter import make_player_script_quest
+        from tes5_import.dialogue.player_quests import make_player_script_quest
         self._fake_plan([('TES4_GlobalplayerScript', {})])
         writer = _FakeWriter()
         make_player_script_quest(writer)
@@ -2271,7 +2281,7 @@ class TestPlayerScriptQuest:
         import sys as _sys, os as _os
         _sys.path.insert(0, _os.path.join(_os.path.dirname(__file__), '..'))
         from tools.dialog.quest_walkthrough import parse_vmad, parse_qust_alias_scripts
-        from tes5_import.dialogue.converter import make_player_script_quest
+        from tes5_import.dialogue.player_quests import make_player_script_quest
         self._fake_plan([('TES4_GlobalplayerScript', {})])
         writer = _FakeWriter()
         make_player_script_quest(writer)
@@ -2922,55 +2932,6 @@ class TestSpeakAsScenes:
             assert speak_as.speaker_subrecords({'ParentDIAL': '000000C8'}, 1) == b''
         finally:
             set_formid_index_offset(0)
-
-
-class TestDropNonActorSpeakerCtdas:
-    """_drop_non_actor_speaker_ctdas re-packs a raw condition BLOCK.
-
-    Its `sig` is a 4-byte slice off that buffer, but pack_subrecord takes a
-    str -- so it raised AttributeError ('bytes' has no 'encode') on EVERY
-    speak-as INFO whose owning quest carried conditions, and the caller's
-    blanket `except` swallowed it as "ERROR info under <topic>", silently
-    dropping all four of Morroblivion's mwDASheogorathSpeech lines.
-    """
-
-    @staticmethod
-    def _ctda(func, type_byte=0, run_on=0):
-        return struct.pack('<B3xIHHIIII I', type_byte, 0x3F800000, func, 0,
-                           0, 0, run_on, 0, 0xFFFFFFFF)
-
-    def _block(self):
-        from tes5_import.base.conditions import (NON_ACTOR_SPEAKER_DROP,
-                                                   CTDA_OR)
-        from tes5_import.record_types.common import pack_subrecord
-        drop_func = sorted(NON_ACTOR_SPEAKER_DROP)[0]
-        keep_func = max(NON_ACTOR_SPEAKER_DROP) + 1
-        assert keep_func not in NON_ACTOR_SPEAKER_DROP
-        blob = pack_subrecord('CTDA', self._ctda(drop_func))
-        blob += pack_subrecord('CIS2', b'::foo_var\x00')
-        blob += pack_subrecord('CTDA', self._ctda(keep_func,
-                                                  type_byte=CTDA_OR))
-        return blob, keep_func
-
-    def test_repacks_kept_conditions(self):
-        from tes5_import.dialogue.groups import _drop_non_actor_speaker_ctdas
-        from tes5_import.base.conditions import CTDA_OR
-        blob, keep_func = self._block()
-        out = _drop_non_actor_speaker_ctdas(blob)
-        # Exactly one CTDA survives: the dropped one took its CIS2 with it.
-        assert out[:4] == b'CTDA'
-        assert len(out) == 6 + 32
-        assert struct.unpack_from('<H', out, 6 + 8)[0] == keep_func
-        # ...and its now-dangling OR flag was cleared.
-        assert not (out[6] & CTDA_OR)
-
-    def test_all_dropped_yields_empty(self):
-        from tes5_import.dialogue.groups import _drop_non_actor_speaker_ctdas
-        from tes5_import.base.conditions import NON_ACTOR_SPEAKER_DROP
-        from tes5_import.record_types.common import pack_subrecord
-        blob = pack_subrecord('CTDA',
-                              self._ctda(sorted(NON_ACTOR_SPEAKER_DROP)[0]))
-        assert _drop_non_actor_speaker_ctdas(blob) == b''
 
 
 class TestResetInteriorMovers:

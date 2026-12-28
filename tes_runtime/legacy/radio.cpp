@@ -30,6 +30,8 @@ constexpr int kTickMs = 100;
 // Reach is looked at once a second.
 constexpr int kTicksPerLook = 10;
 constexpr std::uint32_t kPlayerId = 0x14;
+// The broadcast type of a station heard everywhere (SetRadioBroadcastType).
+constexpr float kReachEverywhere = 1.0f;
 // The stations the player found, in the dialogue state, each by `<plugin>|<reference id>`.
 constexpr const char* kFoundOwner = "radio|found";
 // The same for the stations heard everywhere. Saves made before 2026-12-28 hold those under kFoundOwner, found in
@@ -98,10 +100,10 @@ int SignalInside(const RadioStation& station, std::size_t cell, const Place& pla
     return SignalAt(station, apart);
 }
 
-// How well a station comes in, 0 out of its reach. Everywhere is everywhere in the station's own game, its DLCs and the
-// plugins built on it.
-int Signal(int layer, const RadioStation& station, const Place& player) {
-    if (station.everywhere) return player.layer >= 0 && LayersRelated(layer, player.layer) ? 100 : 0;
+// How well a station comes in by its own reach or a moved one's, 0 out of it. Everywhere is everywhere in the station's
+// own game, its DLCs and the plugins built on it.
+int SignalOf(int layer, const RadioStation& station, bool everywhere, const Place& player) {
+    if (everywhere) return player.layer >= 0 && LayersRelated(layer, player.layer) ? 100 : 0;
     if (player.world) {
         if (!Is(station.world, player.world)) return 0;
         return station.radius <= 0.0f ? 100 : SignalAt(station, Apart(station.place, player.at));
@@ -110,6 +112,20 @@ int Signal(int layer, const RadioStation& station, const Place& player) {
         if (Is(station.cells[i], player.cell)) return SignalInside(station, i, player);
     }
     return 0;
+}
+
+// How well a station comes in where a plugin's scripts last put it, or where it was authored.
+// See: docs/commentary/tes5_import_radio_falloutnv.md#moved-stations
+int Signal(int layer, const RadioStation& station, const Place& player) {
+    const std::string key = FoundKey(station);
+    for (const auto& [other, radio] : Radios()) {
+        for (const auto& [number, moved] : radio.moved) {
+            const float* reach = Slot(moved.reach);
+            if (!reach || *reach < 0.0f || FoundKey(moved.station) != key) continue;
+            return SignalOf(layer, moved.station, *reach == kReachEverywhere, player);
+        }
+    }
+    return SignalOf(layer, station, station.everywhere, player);
 }
 
 bool OnAir(const RadioStation& station) {
@@ -156,6 +172,21 @@ void FollowTuned(int layer, const Radio& radio, int number, const RadioStation& 
     if (float* last = Slot(radio.last)) *last = static_cast<float>(number);
 }
 
+// Tells the scripts that ask about a station whether it is the one listened to.
+void TellListened() {
+    std::string tuned;
+    for (const auto& [layer, radio] : Radios()) {
+        const float* number = Slot(radio.tuned);
+        const auto station = radio.stations.find(number ? static_cast<int>(*number) : 0);
+        if (station != radio.stations.end()) tuned = FoundKey(station->second);
+    }
+    for (const auto& [layer, radio] : Radios()) {
+        for (const auto& [number, moved] : radio.moved) {
+            if (float* listened = Slot(moved.listened)) *listened = FoundKey(moved.station) == tuned ? 1.0f : 0.0f;
+        }
+    }
+}
+
 void Look(const Place& player) {
     // FalloutRadio's first look at the stations tells nothing (FNV 0x00833d00).
     const bool first = State().VarNames(kFoundOwner).empty() && State().VarNames(kFoundEverywhereOwner).empty();
@@ -174,6 +205,7 @@ void Look(const Place& player) {
             if (heard || known) listed.push_back({layer, number, station.name, heard});
         }
     }
+    TellListened();
     std::stable_sort(listed.begin(), listed.end(), [](const Listed& a, const Listed& b) { return a.name < b.name; });
     std::lock_guard<std::mutex> held(g_lock);
     g_listed.swap(listed);

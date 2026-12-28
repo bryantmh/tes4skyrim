@@ -270,6 +270,8 @@ def converter() -> ScriptConverter:
     ('PipBoyRadio tune RadioRef', 'TES4Radio.Tune(RadioRef)'),
     ('PipboyRadio 1', 'TES4Radio.TurnOn()'), ('PipboyRadio 0', 'TES4Radio.TurnOff()'),
     ('PipBoyRadioOff', 'TES4Radio.TurnOff()'),
+    ('RadioRef.StartRadioConversation RadioHello', 'TES4Radio.Broadcast(RadioRef, (1) != 0)'),
+    ('RadioRef.StartRadioConversation SomeTopic', ';NE: StartRadioConversation SomeTopic'),
     ('AddReputation RepNVNCR 1 4', 'TES4RepNVNCR.Add(1, 4)'),
     ('AddReputation repnvncr 1 4', 'TES4RepNVNCR.Add(1, 4)'),
     ('RemoveReputationExact RepNVNCR 0 5', 'TES4RepNVNCR.Change(0, -(5))')])

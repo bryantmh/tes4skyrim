@@ -14,7 +14,9 @@ from collections import defaultdict
 from concurrent.futures import ProcessPoolExecutor
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
+from core.plugin_masters import is_fallout_header
 from core.worker_budget import worker_count
+from tes5_import.base.directions_falloutnv import hide_directions
 from tes5_import.base.land_vertices import pack_land_vertices
 from tes5_import.base.record import SHARED_LAYOUT_TYPES, SharedRecord
 
@@ -284,17 +286,33 @@ def parse_export_directory(export_dir: str, type_filter: set = None,
         keep = set(seen.values())
         all_records = [rec for i, rec in enumerate(all_records) if i in keep]
 
+    if is_fallout_header(export_dir):
+        hide_directions(all_records)
     return all_records
 
 
-def group_records_by_type(records: list) -> dict:
-    """Group record dicts by their Signature field."""
+class ExportRecords(dict):
+    """One plugin's records by type; `fallout` says whether Fallout 3 or New Vegas wrote it, None when nobody asked."""
+
+    fallout = None
+
+    def copy(self) -> 'ExportRecords':
+        """A shallow copy that keeps the game."""
+        out = ExportRecords(self)
+        out.fallout = self.fallout
+        return out
+
+
+def group_records_by_type(records: list, export_dir: str = '') -> ExportRecords:
+    """Group record dicts by their Signature field; `export_dir`'s header names their game."""
     by_type = defaultdict(list)
     for rec in records:
         sig = rec.get('Signature', '')
         if sig:
             by_type[sig].append(rec)
-    return dict(by_type)
+    out = ExportRecords(by_type)
+    out.fallout = is_fallout_header(export_dir) if export_dir else None
+    return out
 
 
 def parse_int(val, default: int = 0) -> int:

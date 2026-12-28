@@ -891,30 +891,14 @@ class PluginWriter:
         if best_len:
             self._derived_base = best_start * BLOCK
             self._derived_span = best_len * BLOCK
-        # else: keep the module defaults — a plugin with no sparse run at all
-        # still works, just with more rehashing.
 
-
-    def derive_formid(self, site: str, key) -> int:
+    def derive_formid(self, site: str, key, above: int = 0) -> int:
         """FormID for a GENERATED record, as a pure function of its source.
 
-        An id is decided by WHAT the record is, never by when it was allocated.
-        `site` names the kind of generated record ('OTFT', 'ARMA', ...) and
-        `key` identifies what it was generated FROM — normally the source TES4
-        FormID, which is authored data that never moves. Same source record +
-        same site => same id, on every machine, in every build, regardless of
-        what else changed.
-
-        The key MUST be authored data (a source FormID, an EditorID from the
-        export). Never a value our own conversion computes — a merged mesh
-        name, a rounded distance, a resolved path — or changing that logic
-        silently moves the id and breaks saves.
-
-        Collisions are resolved by REHASHING with a salt rather than probing to
-        the next free slot: a probe would make an id depend on which other keys
-        exist, reintroducing exactly the coupling this removes. Rehashing keeps
-        an id a function of its own key plus the (rare) set of keys that
-        collide with it.
+        `site` names the kind of record ('OTFT', 'ARMA', ...); `key` is what it was generated FROM and MUST be
+        authored data (a source FormID, an EditorID), never a value the conversion computes. A collision, or an
+        id not greater than `above`, is rehashed with a salt.
+        See: docs/commentary/performance.md#formid-determinism--the-save-game-contract-rewritten-2026-08-17
         """
         k = (site, key)
         with self._lock:
@@ -929,15 +913,15 @@ class PluginWriter:
                 digest = hashlib.md5(payload + salt).digest()
                 offset = struct.unpack('<I', digest[:4])[0] % self._derived_span
                 fid = (self.own_index << 24) | (self._derived_base + offset)
-                if fid not in self._derived_taken:
+                if fid > above and fid not in self._derived_taken:
                     break
                 probe += 1
                 if probe == 1:
                     self._derive_collisions += 1
-                if probe > 64:
+                if probe > (4096 if above else 64):
                     raise RuntimeError(
                         f'derive_formid could not place {site}/{key!r} after '
-                        f'64 rehashes — the derived id space is too full')
+                        f'{probe - 1} rehashes — the derived id space is too full')
             self._derive_max_probe = max(self._derive_max_probe, probe)
             self._derived_taken.add(fid)
             self._derived[k] = fid

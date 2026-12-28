@@ -320,6 +320,8 @@ void ShowBox(const std::string& text, const std::vector<std::string>& buttons,
 // Whether `weapon` (a WEAP whose own skill is actor value `av`) trains a
 // custom skill, which it then names.
 bool WeaponTrainsSkill(void* weapon, std::uint32_t av, CustomSkill* out);
+// Whether a form's plugin is one of Fallout's: weapons of that plugin train custom skills.
+bool IsFalloutForm(std::uint32_t form);
 // A hit's experience `points` for `skill`, paid on the game thread: hits land on several threads at once.
 void PaySkillUse(CustomSkill skill, float points);
 // The projectiles one shot of `weapon` fires, at least 1.

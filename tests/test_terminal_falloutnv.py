@@ -3,6 +3,7 @@
 See: docs/commentary/script_convert.md#terminals
 See: docs/commentary/tes_runtime_terminals.md#sidecar
 """
+import os
 import struct
 
 from script_convert.terminal_plan import MAX_BUTTONS, menu_pages, page_edid, plan_items, reachable_menus, sub_menus
@@ -143,3 +144,13 @@ def test_terminal_sounds(monkeypatch):
     by_type = {'SOUN': [{'FormID': '00014F2E', 'EditorID': 'UIHackingFanHumLP'}]}
     assert terminal_hacking_falloutnv.terminal_sounds(by_type, _Masters()) == {'hum': 0x2F0585, 'bad': 0x572625}
     assert terminal_hacking_falloutnv.terminal_sounds(by_type, None) == {'hum': 0x2F0585}
+
+
+def test_the_hacking_words_come_from_the_games_archives(monkeypatch):
+    """The dictionary is no longer unpacked under the export; with no word every locked terminal opened unhacked."""
+    held = {}
+    monkeypatch.setattr(terminal_hacking_falloutnv.source_files, 'exists', lambda path: path in held)
+    monkeypatch.setattr(terminal_hacking_falloutnv.source_files, 'read_bytes', held.__getitem__)
+    assert terminal_hacking_falloutnv.dictionary_words('export/X.esm') == []
+    held[os.path.join('export/X.esm', terminal_hacking_falloutnv.DICTIONARY)] = b"vault ABOUT it's\r\nabout"
+    assert terminal_hacking_falloutnv.dictionary_words('export/X.esm') == ['ABOUT', 'VAULT']

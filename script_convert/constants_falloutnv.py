@@ -45,7 +45,7 @@ FALLOUT_HANDLED_COMMANDS = frozenset({
     'setquestdelay', 'getradiationlevel',
     'addreputation', 'removereputation', 'addreputationexact', 'removereputationexact', 'setreputation',
     'getreputation', 'getreputationthreshold', 'setbroadcaststate', 'getbroadcaststate', 'pipboyradio',
-    'pipboyradiooff', 'setspecialpoints', 'showlovetestermenuparams', 'showspecialbookmenuparams', 'ssbmp',
+    'startradioconversation',    'pipboyradiooff', 'setspecialpoints', 'showlovetestermenuparams', 'showspecialbookmenuparams', 'ssbmp',
 })
 
 #: S.P.E.C.I.A.L. stats TES4_ATTRIBUTES lacks: the stub where stat_access.special_call converts nothing.
@@ -75,6 +75,10 @@ _QUEST_COMPLETED = dict(emit='IsCompleted', subj='MAP', bare=True, flags='bare_b
 #: DamageObject's row, shared by its long and short names.
 _DAMAGE_OBJECT = dict(emit='{ref}.DamageObject({f0})', subj='OBJREF')
 
+#: The rows of ApplyImageSpaceModifier and RemoveImageSpaceModifier, shared by their long and short names.
+_APPLY_IMOD = dict(emit='{p0}.Apply({f1})', types={0: 'ImageSpaceModifier'}, defaults={1: '1.0'})
+_REMOVE_IMOD = dict(emit='{p0}.Remove()', types={0: 'ImageSpaceModifier'})
+
 #: FO3/FNV commands as COMMAND_ROWS specs (Cmd keyword arguments); 'MAP'/'ACTOR' name constants.MAP/ACTOR.
 FALLOUT_COMMAND_ROWS = {
     'setenemy': dict(emit='{p0}.SetEnemy({p1}, {b2}, {b3})',
@@ -83,9 +87,8 @@ FALLOUT_COMMAND_ROWS = {
                     types={0: 'Faction', 1: 'Faction'}, defaults={2: '0', 3: '0'}),
     'getfactionrelation': dict(emit='{ref}.GetFactionReaction({a0})',
                                subj='ACTOR', flags='actor_only actor_arg'),
-    'applyimagespacemodifier': dict(emit='{p0}.Apply({f1})',
-                                    types={0: 'ImageSpaceModifier'}, defaults={1: '1.0'}),
-    'removeimagespacemodifier': dict(emit='{p0}.Remove()', types={0: 'ImageSpaceModifier'}),
+    'applyimagespacemodifier': _APPLY_IMOD, 'imod': _APPLY_IMOD,
+    'removeimagespacemodifier': _REMOVE_IMOD, 'rimod': _REMOVE_IMOD,
     'showwarning': dict(emit='Debug.MessageBox({fmt})'),
     'showmessage': dict(emit='{p0}.Show({a1}, {a2})', types={0: 'Message'},
                         defaults={1: '0.0', 2: '0.0'}),
@@ -112,6 +115,8 @@ FALLOUT_COMMAND_ROWS = {
     #: ShowRepairMenu [skill]: LegacyRuntime's repair window; -1 is the seller's own Repair skill.
     'showrepairmenu': dict(emit='{ref}.SendModEvent("LegacyRuntimeRepair", "", {f0})', subj='OBJREF',
                            defaults={0: '-1.0'}),
+    #: See: docs/commentary/script_convert.md#weapon-anim-type
+    'getweaponanimtype': dict(emit='TES4_WeaponAnim.Get({ref})', subj='ACTOR', flags='actor_only zero_arg'),
     #: PlaceAtReticle <form> [count] [distance] [range]: 1 when LegacyRuntime finds a point under the crosshair.
     'placeatreticle': dict(emit='TES4_Reticle.Place({p0}, {f3})', types={0: 'Form'}, defaults={3: '50000.0'},
                            flags='bare_bool cmp_bool'),
@@ -163,7 +168,7 @@ FALLOUT_COMMAND_ROWS = {
     'ispc1stperson': dict(emit='0', note='{f} - camera state is not a vanilla native (read as 0)',
                           flags='zero_arg'),
     'isps3': dict(emit='0', note='{f} - platform check (read as 0)', flags='zero_arg'),
-    'resetai': dict(emit='{ref}.EvaluatePackage()', subj='ACTOR',
+    'resetai': dict(emit='TES4Polyfill.ResetAI({ref})', subj='ACTOR',
                     flags='actor_only zero_arg'),
     'hasloaded3d': dict(emit='{ref}.Is3DLoaded()', subj='OBJREF', flags='zero_arg cmp_bool'),
     'getownerlasttarget': dict(emit='None', note='{f} - magic-effect owner target is not exposed (read as None)',
@@ -180,6 +185,33 @@ FALLOUT_COMMAND_ROWS = {
     'getquestcompleted': _QUEST_COMPLETED,
     'getqc': _QUEST_COMPLETED,
     'getqr': dict(emit='IsRunning', subj='MAP', bare=True, flags='bare_bool cmp_bool'),
+    #: Script-extender reads, the first two by commands_nvse. See: docs/commentary/script_convert.md#nvse-functions
+    'gethitattacker': dict(emit='None', flags='zero_arg'),
+    'getgamedayspassed': dict(emit='0', flags='zero_arg'),
+    'getkiller': dict(emit='{ref}.GetKiller()', subj='ACTOR', flags='actor_only zero_arg'),
+    'getcombatdisabled': dict(emit='0', flags='zero_arg'),
+    'togglecraftingmessages': dict(emit='0', flags='zero_arg'),
+    'getcreaturetype': dict(emit='-1', note='{f} has no Papyrus equivalent (read as no type)', flags='zero_arg'),
+    **{name: dict(emit='None', note='{f} has no Papyrus equivalent (read as None)', flags='zero_arg')
+       for name in ('getprojectilerefimpactref', 'getprojectilerefsource', 'gethitprojectile', 'getashpilesource')},
+    'getbaseform': dict(emit='({ref}).GetBaseObject()', subj='OBJREF', flags='zero_arg'),
+    'getbaseobject': dict(emit='({ref}).GetBaseObject()', subj='OBJREF', flags='zero_arg'),
+    'getparentworldspace': dict(emit='({ref}).GetWorldSpace()', subj='OBJREF', flags='zero_arg'),
+    'isformvalid': dict(emit='({a0} != None)', flags='bare_bool cmp_bool'),
+    **{name: dict(emit=f'Math.{native}({{c0}}, {{c1}})') for name, native in
+       (('logicaland', 'LogicalAnd'), ('logicalor', 'LogicalOr'), ('logicalxor', 'LogicalXor'))},
+    'logicalnot': dict(emit='Math.LogicalNot({c0})'),
+    #: Rendered by commands_nvse.
+    'gethitweapon': dict(emit='None', flags='zero_arg'),
+    **{name: dict(emit='0') for name in ('listgetcount', 'listgetnthform', 'listgetformindex', 'listaddform')},
+    #: The extender and memory patch TTW asks for, answered as present: what they do is converted.
+    'getnvseversion': dict(emit='6', flags='zero_arg'),
+    'getnvserevision': dict(emit='4', flags='zero_arg'),
+    'getnvsebeta': dict(emit='0', flags='zero_arg'),
+    'getislaa': dict(emit='2', flags='zero_arg'),
+    **{name: dict(emit='0', note='{f} has no Papyrus equivalent (read as 0)', flags='zero_arg')
+       for name in ('isequipped', 'getitemrefcurrenthealth', 'getcalculatedweapondamage', 'ismusicplaying',
+                    'getplayerperks', 'ttw_getplugins')},
     #: A decided 0. See: docs/commentary/script_convert.md#casino-winnings
     'getcasinowinningslevel': dict(emit='0'),
     'getinchargen': dict(emit='TES4InCharGen.GetValue()', self_type=('TES4InCharGen', 'GlobalVariable'),

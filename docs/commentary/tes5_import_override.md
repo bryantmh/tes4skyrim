@@ -672,6 +672,13 @@ NPCs.
   "unexpected (or out of order) subrecord RPLD"). Such families are listed in
   `_INTERLEAVED_FAMILIES` and substituted one occurrence at a time, in place.
   Guarded by `tests/test_interleaved_subrecords.py`.
+- <a id="new-subrecords-keep-their-order"></a>ðŸ›‘ **SUBRECORDS AN OVERRIDE ADDS KEEP THEIR CONVERTER'S ORDER**
+  (`generic_substitutions`, 2026-12-28). The differing signatures were sorted by name, and those the master lacks were
+  appended in that order. `TaleOfTwoWastelands.esm` gives 22 references of Fallout 3 patrol data they had not, and
+  `YUPTTW.esm` 4: they came out as `INAM PDTO XPPA XPRD` for `XPRD XPPA INAM PDTO`. The engine makes the patrol data at
+  `XPRD` and writes the others into it, so the game crashed while loading the plugin (access violation writing 0x8 at
+  `SkyrimSE+0x49aee2`, 1.6.1170; REFR 0AF984). The dict now has the plugin's own emission order, which is the same in every
+  run. Guarded by `tests/test_override_new_subrecords.py`.
 - <a id="run-families"></a>🛑 **THE GENERIC DIFF NEVER TOUCHES A RUN FAMILY A RUN
   REBUILDER OWNS.** `_run_families(sig)` (every `_RUN_REBUILDERS` family of the
   record type: COCT/CNTO, SPCT/SPLO, PKID, ...) joins `claimed` in
@@ -1356,3 +1363,109 @@ order it had, because those decide emission order and FormID allocation.**
   afterwards, cannot anchor it again — see [anchor once](#anchor-once).
   ElsweyrAnequina wrote Tamriel's WRLD twice for exactly that reason (xEdit:
   "Skipped Load: Duplicate FormID [0100003C]").
+
+## Restating a copied record
+
+**Code:** `tes5_import/overrides/formid_shift.py`
+
+An override starts as the master's converted record. When that master's own index byte
+differs from its slot in the child (DeadMoney, HonestHearts and LonesomeRoad are each
+index 6 in their own file and 6, 7, 9 in Tale of Two Wastelands), every FormID in the
+copy has to move to the child's numbering.
+
+The shifter used to know the cell tree's fields plus WRLD, FLST and MGEF. Any other
+record kept the master's numbers: 132 package and topic links in TaleOfTwoWastelands.esm
+and 132 in YUPTTW.esm named DeadMoney's index, and Skyrim never finished loading
+([why](#unresolvable-list-entry-loops)). It also read a script's Bool property as four
+bytes instead of one, which dropped the whole script binding from the pass, and it
+skipped a quest's alias scripts, conditions, navmesh links and any payload over 64 KB.
+
+The table is per record type, because one tag means different things in different records
+(a WRLD's CNAM is a climate, a CELL's a color, a COBJ's the item made). It was taken from
+xEdit's `wbDefinitionsTES5.pas` and compared with a census of the converted output of
+FalloutNV, HonestHearts, LonesomeRoad, Oblivion and Fallout3 (every field whose values
+name records). Fields whose meaning depends on their data are read as such: CTDA (global
+flag, the parameter types of its function, run-on reference), PLDT, PTDA, PDTO, EPFD, a
+package's CNAM (the combat style before PKCU, the value of an ObjectList input after it), VMAD and NVNM.
+
+## Edited stages and lines
+<a id="edited-stages-and-lines"></a>
+
+**Code:** `overrides/fragment_edits.py`, `script_convert/edited_lines_falloutnv.py`. 2026-12-28.
+
+An override is the master's converted record with the changed fields put in. Two edits are no field of the output record:
+
+- **A quest's stages.** New stages, and scripts on stages that had none, need stage entries and VMAD fragments. Such a quest
+  is converted from the plugin's own record, then given the aliases of the master's (`merged_quest`): packages, scenes and
+  lines name those by number, so they keep their numbers and an alias only the plugin has goes after them. New Vegas still
+  holds empty leftovers of Fallout 3's quests, which Tale of Two Wastelands' `Fallout3.esm` fills in: `CG00`, the birth, had
+  no stage at all. Ten quests of `TaleOfTwoWastelands.esm` lacked stages too.
+- **A line's scripts** (Fallout). The fragment script is named by the line's FormID as its plugin numbers it, so an edit
+  reached the game only where both plugins number the line alike. `TaleOfTwoWastelands.esm` edits the scripts of 711 lines
+  and `YUPTTW.esm` 497; those of Fallout 3 and the DLCs, some 670, were compiled and never run. An edited line now carries
+  the plugin's own fragments, a line whose script the plugin removes carries none, and the script stage writes no script
+  for a line it leaves alone (one of the same name would replace the master's and lack its said-once globals).
+
+An Oblivion plugin's line scripts are left as they were: its one master is numbered alike, and a translation's scripts must be
+compiled again for the names they show.
+
+## Edited lines' conditions
+<a id="edited-lines-conditions"></a>
+
+**Code:** `overrides/line_edits.py`. 2026-12-28.
+
+A line's conditions, flags and choices kept the master's values, whatever the plugin changed. Tale of Two Wastelands changes the
+conditions of 3,676 lines of its masters and the flags of 4,333, `YUPTTW.esm` 1,791 and 505: which voice types and people may say
+a line is how the two wastelands' talk is kept apart. Package conditions were lost the same way: TTW's own `Fallout3.esm`
+changes 301 of New Vegas's packages, Tale of Two Wastelands 193, `YUPTTW.esm` 97, Broken Steel 5 (Knights of the Nine 42).
+A package's conditions end where its inputs begin (PKCU): those behind that belong to its procedure tree.
+
+The converted record also holds gates the author never wrote (a line's quest, voice and topic, a package's latch), so an edit is applied as a
+difference. The plugin's and the master's conditions are both converted here; OR groups only the master has are taken out, groups
+only the plugin has are put in, and the whole is ordered again. Whole groups may be moved about because they are joined by AND.
+Where the plugin changes who may speak, the gates the master's conversion put on the speaker go as well: they came from the old
+speakers. Flags are switched one by one, since the converted ones may differ (a said-once global replaces Say Once). A choice
+the master's conversion had dropped stays dropped, and a line that leads on by itself keeps its link.
+
+## An edited quest's conditions
+<a id="an-edited-quests-conditions"></a>
+
+**Code:** `dialogue/quest_conditions.py`, `overrides/quest_gates.py`. 2026-12-28.
+
+The source games test a quest's own conditions for each of its lines. The conversion writes them on the line, so three things
+went wrong in a plugin with masters:
+
+- An edited line lost them: they test who speaks, and an edit of the speakers took out every speaker test the author had not
+  written on the line. `YUPTTW.esm` excludes one more person from "I kinda like being a farmer." (Westside's quest,
+  GetInFaction Westside), and a resident of Tenpenny Tower said it. Now the quest's conditions count as the line's own.
+- An edited quest reached none of its lines. Tale of Two Wastelands edits the conditions of 20 quests (`Generic` from 32 to 56,
+  `GenericAdult` from 33 to 50), which cover 1,735 lines, 590 of them otherwise untouched; its `Fallout3.esm` 10 quests and
+  546 lines, `YUPTTW.esm` 5 and 424. Lines the plugin does not touch are now written as overrides with the new conditions.
+- A new line under a master's quest carried none: only the plugin's own quests were read. TTW's `Fallout3.esm` has 110 such
+  lines, The Pitt 49, Broken Steel 116, Tale of Two Wastelands 100, `Morrowind_ob.esm` 92.
+
+A quest that names who speaks also ends the gates the master's conversion derived for the line (origin faction, voice types).
+
+## An edited script's new properties
+<a id="an-edited-scripts-new-properties"></a>
+
+**Code:** `overrides/script_rebind.py`, `overrides/master_index.py` (`script_holders`), `base/object_scripts.py`
+(`edited_script_props`). 2026-12-28.
+
+A plugin that ships its own version of a master's script need not touch the records that run it: the source games look a
+script's forms up in the script itself. In Skyrim the forms are bound on each record (VMAD), and only the master's records
+carry one, so every form the new version adds was `None`. Tale of Two Wastelands edits 901 scripts of its masters this way:
+its companion quest missed 53 forms, a bobblehead counted nothing, and the quest answering for the script extenders lost the
+globals it writes, so four "xNVSE is missing" boxes came back without end.
+
+Now each edited script's properties are resolved as for the plugin's own records, and every record of a master whose VMAD
+names the script (quest aliases and placed actors that carry their base's script included) is written as an override with the
+missing properties added. Properties the master bound stay as they are. The holders are found by the script's length-prefixed
+name in the masters' files, one pass per master: 4 s over the 1 GB of TTW's twelve masters. TTW overrides 879 records for it
+(478 at the top level, 401 in the cell tree), YUPTTW fewer. A record the plugin overrides anyway gets the properties in that
+override, because `MasterIndex.record` answers with the bound record.
+
+A quest's stage fragments (`_QF_<quest>`) are one more script the plugin ships anew, so theirs are bound the same way.
+
+What a check of the property names still lists as unbound is a script's own variable, a name only a converted comment uses, or
+a record with no Skyrim form (a challenge, a perk).

@@ -96,6 +96,8 @@ constexpr IdRva kBuild1597[] = {
     {56740, 0x9b4620},  // kSoundPlay
     {56742, 0x9b48c0},  // kSoundStopInstance
     {56743, 0x9b4910},  // kSoundSetInstanceVolume
+    {61306, 0xa76560},  // kAddEntityBatch
+    {61513, 0xa822d0},  // kSplitIsland
     {63608, 0xaf7250},  // kGraphSetVariableFloat
     {63609, 0xaf7190},  // kGraphSetVariableInt
     {68115, 0xc02260},  // kMemoryAllocate
@@ -115,6 +117,7 @@ constexpr IdRva kBuild1597[] = {
     {77866, 0xda81e0},  // kNodeSetMotionType
     {77867, 0xda8280},  // kNodeHavokFlag
     {77875, 0xda8780},  // kNodeHavokEnable
+    {77930, 0xdab090},  // kWorldAddEntities
     {78000, 0xdae420},  // kLimbHavokSetup
     {78105, 0xdb4da0},  // kRigidBodyReset
     {78383, 0xdc5ee0},  // kCollisionEnable
@@ -240,6 +243,8 @@ constexpr IdRva kBuildVR[] = {
     {56740, 0x9ef150},  // kSoundPlay
     {56742, 0x9ef3f0},  // kSoundStopInstance
     {56743, 0x9ef440},  // kSoundSetInstanceVolume
+    {61306, 0xab0f60},  // kAddEntityBatch
+    {61513, 0xabccd0},  // kSplitIsland
     {63608, 0xb32030},  // kGraphSetVariableFloat
     {63609, 0xb31f70},  // kGraphSetVariableInt
     {68115, 0xc3d0e0},  // kMemoryAllocate
@@ -259,6 +264,7 @@ constexpr IdRva kBuildVR[] = {
     {77866, 0xdfd160},  // kNodeSetMotionType
     {77867, 0xdfd200},  // kNodeHavokFlag
     {77875, 0xdfd700},  // kNodeHavokEnable
+    {77930, 0xe00010},  // kWorldAddEntities
     {78000, 0xe033a0},  // kLimbHavokSetup
     {78105, 0xe09d20},  // kRigidBodyReset
     {78383, 0xe1ae70},  // kCollisionEnable

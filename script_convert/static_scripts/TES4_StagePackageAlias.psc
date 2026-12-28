@@ -17,10 +17,16 @@ that attaches in that moment (a script brings the player after) cancels it.
 FollowRoot is the converter's follow root: a follower that traveled to its leader
 while unloaded keeps that dead travel once loaded, so it is reset when it loads.
 Unloaded it stops before the last load door, so one that stands still is reset too.
+Never on horseback: a reset rider gets off, and Skyrim faults when it mounts again.
+A pick asked for in a fight (TES4Polyfill.PickAgain) is made again when the fight is over, and
+one a Fallout package holds back while the player is in its cell, once they part. A
+ResetAI (the sender is the actor) names the package it is to end: it comes after a fight or a talk
+with the player, does not wait for them to part, and is given while the actor still runs that.
 See docs/commentary/script_convert.md#setstage-re-evaluates-alias-packages
 See docs/commentary/tes5_import_package.md#an-escort-restarts-when-its-cell-attaches
 See docs/commentary/tes5_import_package.md#a-leader-waits-past-a-load-door
-See docs/commentary/tes5_import_package.md#a-follower-is-reset-when-it-loads}
+See docs/commentary/tes5_import_package.md#a-follower-is-reset-when-it-loads
+See docs/commentary/tes5_import_package.md#a-pick-in-a-fight-is-made-after-it}
 
 Quest Property Source1 Auto
 Quest Property Source2 Auto
@@ -38,6 +44,9 @@ Faction Property EscortHold Auto
 Bool left
 Bool alone
 Bool waits
+Bool picking
+Bool resets
+Package ends
 Float wasX
 Float wasY
 
@@ -82,6 +91,7 @@ Bool Function IsHere(Actor akWho)
 EndFunction
 
 Event OnPackageStart(Package akNewPackage)
+  ListenForPick()
   If LeadRoot && akNewPackage && akNewPackage.GetTemplate() == LeadRoot
     RegisterForSingleUpdate(0.25)
   EndIf
@@ -143,7 +153,60 @@ Event OnCellAttach()
   EndIf
 EndEvent
 
+Function ListenForPick()
+  Actor who = GetActorReference()
+  If who
+    RegisterForModEvent(TES4Polyfill.PickAfterFightName(who), "OnTES4PickAfterFight")
+  EndIf
+EndFunction
+
+Event OnTES4PickAfterFight(String asEventName, String asArg, Float afArg, Form akHeld)
+  If akHeld as Actor
+    resets = True
+    ends = Game.GetFormEx(asArg as Int) as Package
+  EndIf
+  If picking
+    Return
+  EndIf
+  picking = True
+  Actor who = GetActorReference()
+  FormList near = None
+  If asArg as Int
+    near = Game.GetFormEx(asArg as Int) as FormList
+  EndIf
+  While who && !who.IsDead() && (who.IsInCombat() || (resets && who.IsInDialogueWithPlayer()) || (!resets && TES4Polyfill.KeptNear(who, near)))
+    Utility.Wait(0.5)
+    who = GetActorReference()
+  EndWhile
+  picking = False
+  Bool full = resets
+  resets = False
+  If who && !who.IsDead() && full
+    ResetFrom(who, ends)
+  ElseIf who && !who.IsDead()
+    TES4Polyfill.PickAgainUnlessNear(who, akHeld as FormList, near)
+  EndIf
+EndEvent
+
+Function ResetFrom(Actor akWho, Package akEnds)
+  Int given = 0
+  While given < 3
+    While akWho.IsInCombat() || akWho.IsInDialogueWithPlayer()
+      Utility.Wait(0.5)
+    EndWhile
+    Utility.Wait(2.0)   ; a pick under way is made by then, and a greeting it starts is not cut
+    If !akEnds || akWho.GetCurrentPackage() != akEnds
+      Return
+    EndIf
+    If !akWho.IsInCombat() && !akWho.IsInDialogueWithPlayer()
+      akWho.ResetAI()
+      given += 1
+    EndIf
+  EndWhile
+EndFunction
+
 Event OnInit()
+  ListenForPick()
   If Every
     RegisterForModEvent(TES4Polyfill.AnyStageEventName(), "OnTES4StageSet")
   ElseIf Source1 == None

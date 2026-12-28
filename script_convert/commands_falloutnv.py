@@ -126,6 +126,19 @@ def _unauthored_objective(quest_edid: str, index_src: str) -> bool:
     return src.isdigit() and int(src) not in authored
 
 
+def _start_for_objective(ctx, call, prop: str, parts: list) -> str:
+    """The lines starting a quest whose objective is about to be shown, or '' for any other call.
+
+    See: docs/commentary/script_convert.md#showing-an-objective-starts-its-quest
+    """
+    shown = call.name == 'setobjectivedisplayed' and (len(parts) < 3 or parts[2].strip() != '0')
+    if not shown:
+        return ''
+    script = ctx.xref.get_quest_script_type(parts[0].strip()) if ctx.xref else 'Quest'
+    start = f'{prop}.Start()' if script == 'Quest' else f'{script}.TES4Start({prop} as {script})'
+    return f'If !{prop}.IsRunning() && !{prop}.IsCompleted()\n  {start}\nEndIf\n'
+
+
 def quest_native(ctx, call):
     """`<cmd> <quest> <args...>` -- Papyrus makes the quest the receiver.
 
@@ -146,7 +159,8 @@ def quest_native(ctx, call):
     if not typed_already(ctx.sc.property_refs, prop):
         ctx.sc.property_refs[prop] = 'Quest'
     args = ', '.join(call.arg(i) for i in range(1, len(parts)))
-    return f'{prop}.{native}({args})' + _mirror_write(ctx, call, quest_edid, parts)
+    return (_start_for_objective(ctx, call, prop, parts) + f'{prop}.{native}({args})'
+            + _mirror_write(ctx, call, quest_edid, parts))
 
 
 def show_message(ctx, call):
@@ -338,16 +352,34 @@ def reputation(ctx, call):
     return f'{quest}.' + form.format(*(call.arg(i + 1) for i in range(values)))
 
 
+def _masters_station(ctx, ref: str) -> str:
+    """The global that says whether the station `ref` names is on the air, when a master owns it, whose TES4Radio quest is
+    not the one this plugin's scripts reach; else ''."""
+    fid = ctx.xref.edid_to_formid.get((ref or '').lower(), '') if ctx.xref else ''
+    if not fid or int(fid[:2], 16) >= ctx.xref.master_count:
+        return ''
+    station = ctx.xref.formid_to_edid.get(ctx.xref.record_base.get(fid.upper(), ''), '')
+    return f'TES4RadioOn{station}' if station else ''
+
+
 def radio(ctx, call):
     """`[<station>.]SetBroadcastState <0|1>`, `[<station>.]GetBroadcastState`, `PipBoyRadio tune <station>|0|1`, `PipBoyRadioOff` -- the call on
     TES4Radio, the radio's quest.
 
     See: docs/commentary/tes5_import_radio_falloutnv.md#commands
     """
+    sets = {'setbroadcaststate': call.arg(0) if len(call) else '', 'startradioconversation': '1'}.get(call.name)
+    if sets == '':
+        return None
+    if call.name == 'startradioconversation' and call.source(0).strip().lower() not in ('', 'radiohello'):
+        return ctx.note(f'StartRadioConversation {call.source(0)} - a station opens with RadioHello alone')
+    on_air = _masters_station(ctx, call.ref)
+    if on_air:
+        ctx.sc.property_refs[on_air] = 'GlobalVariable'
+        return f'{on_air}.SetValue({sets})' if sets else f'{on_air}.GetValueInt()'
     ctx.sc.property_refs['TES4Radio'] = 'TES4_Radio'
-    if call.name == 'setbroadcaststate':
-        station = ctx._resolve_self_ref(call.ref, call.extends)
-        return f'TES4Radio.Broadcast({station}, ({call.arg(0)}) != 0)' if len(call) else None
+    if sets:
+        return f'TES4Radio.Broadcast({ctx._resolve_self_ref(call.ref, call.extends)}, ({sets}) != 0)'
     if call.name == 'getbroadcaststate':
         return f'TES4Radio.Broadcasting({ctx._resolve_self_ref(call.ref, call.extends)})'
     if len(call) > 1 and call.source(0).strip().lower() == 'tune':
@@ -412,6 +444,6 @@ FALLOUT_HANDLERS = {'getfactionrelation': faction_relation,
                     'useweapon': use_weapon,
                     **{name: quest_native for name in _QUEST_NATIVES},
                     **{name: reputation for name in _REPUTATION_CALLS},
-                    **{name: radio for name in ('setbroadcaststate', 'getbroadcaststate', 'pipboyradio',
+                    **{name: radio for name in ('setbroadcaststate', 'getbroadcaststate', 'startradioconversation', 'pipboyradio',
                                                 'pipboyradiooff')},
                     **{name: attribute_screen for name in _ATTRIBUTE_SCREENS}}

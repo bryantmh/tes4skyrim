@@ -1245,6 +1245,46 @@ export walks the subrecords in order and writes `OnBegin.Idle`, `OnBegin.Script`
 Ported from the ThyMrMan fork (commit be001f2bc); its PKW3 / PLD2 / PTD2 / PKDD
 lines are not ported yet.
 
+## <a id="which-game"></a>Which game wrote a plugin
+
+**Code:** `core/plugin_masters.py` (`is_fallout_header`)
+
+The header's format version: Oblivion's files carry 0.8 or 1.0, Fallout 3's 0.94, New Vegas's 1.32 to 1.34 (44 exports read,
+2026-12-28). Until then a plugin was Fallout's if it held a record of a type Oblivion lacks (NAVM, TERM, MSTT, ...). A small
+plugin holds none: the four preorder packs and `DelayDLCRedux.esp` were converted by Oblivion's rules, and since the script
+stage loads only nine types, TERM alone among those, so were the scripts of Gun Runners' Arsenal, which has no terminal.
+
+## <a id="event-handlers"></a>Event handlers: a block of code handed to the script extender
+
+**Code:** `tes4_export/nvse_events_falloutnv.py`
+
+xNVSE, JIP LN and JohnnyGuitar let a script hand over code to run later, written in place:
+`SetOnQuestStageEventHandler (Begin Function {} ... End) 1 VCG04 110 1`. Papyrus has no block that is a value. Every such
+block of `DelayDLCRedux.esp` waits for something Fallout's own data can wait for, so the export writes that instead, and no
+later stage knows about handlers:
+
+| Handler | Written as |
+|---|---|
+| `SetOnDialogTopicEventHandler (...) 1 0 <INFO>` | the block joins that line's own Begin result script, in an override of the line |
+| `SetOnQuestStageEventHandler (...) 1 <quest> <stage> 1` | the script's GameMode block sees `GetStageDone` turn true |
+| `SetJohnnyOnStartQuestEventHandler 1 (...) 0 <quest>` | the same with `GetQuestRunning` |
+| `CallAfterSeconds <n> (...)` | a variable the GameMode block counts down |
+
+The stage and quest tests are set to how things stand where the handler was set, so what was already done does not run the
+block, as with the handler. `AuxiliaryVariableSetFloat "*name"` becomes a variable of the quest whose script sets it (`*`
+means "not saved", and each of the mod's is set again before it is read). A handler not in the table is left as written and
+its script fails to compile, which names it.
+
+### <a id="station-settings"></a>Station settings
+
+`<station>.SetRadioBroadcastType/PosRef/Radius/Static` change a placed station's `XRDO` while the game runs, and
+`GetPipboyRadio` names the station listened to. A placed Skyrim reference holds no such data; LegacyRuntime has it from the
+plugin's rows ([range](tes5_import_radio_falloutnv.md#moved-stations)). So the export gives each such station a global
+`TES4RadioReach<station>` (-1 as authored, else the broadcast type, which the scripts set) and, where a script asks,
+`TES4RadioListened<station>`. The position, radius and static each station gets are constants in every script seen
+(`DelayDLCRedux.esp`, six stations), so they are fields of the global (`Station.PosRef`, ...), read at import, and their
+script lines go.
+
 ## <a id="destruction-data"></a>Destruction data (DEST)
 
 **Code:** `tes4_export/record_types/destruction_falloutnv.py`, `tes5_import/record_types/destruction.py`.

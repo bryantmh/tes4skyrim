@@ -769,13 +769,25 @@ void Click(const TestStep& step) {
         if (g_game.bye && g_game.bye()) g_case.error = "Goodbye was not locked: the conversation was left";
     } else if (step.kind == Kind::kChoose && !(g_game.choose && g_game.choose(step.number))) {
         g_case.error = "no choice " + std::to_string(step.number) + "; pending: " + listed(g_game.choices);
-    } else if (step.kind == Kind::kBye && !(g_game.bye && g_game.bye())) {
-        g_case.error = "Goodbye is locked by a pending choice";
     } else if (step.kind == Kind::kPersuade && !(g_game.persuade && g_game.persuade(step.text))) {
         g_case.error = "cannot persuade with '" + step.text + "' (unknown, locked or unpaid)";
     } else {
         Said();
     }
+}
+
+// A Goodbye, pressed again while the game refuses it, as a player does: a Goodbye line lists no choice of its own but
+// can hold the exit until its conversation closes by itself. True once the player is out, or the case failed.
+bool Left(const TestStep& step) {
+    if (!Talking() || step.text == "locked" || (ByeIfAny(step) && step.text != "if open")) {
+        Click(step);
+        return true;
+    }
+    const std::string pending = g_game.choices ? Joined(g_game.choices()) : "(not readable)";
+    const bool left = g_game.bye && g_game.bye();
+    const bool done = Retried(left, "Goodbye is locked by a pending choice; pending: " + pending);
+    if (left) Said();
+    return done;
 }
 
 // `ask`: waits, as a player does, for the topic to be listed (Skyrim lists a
@@ -837,6 +849,7 @@ bool Conversed(const TestCase& test, const TestStep& step) {
     if (step.kind == Kind::kAsk && !Talking() && TalkAgain(test)) return false;
     if (step.kind == Kind::kAsk) return Asked(step);
     if (step.kind == Kind::kUnlisted) return Unlisted(step);
+    if (step.kind == Kind::kBye) return Left(step);
     if (step.kind == Kind::kPersuade && step.text.find(kUntilWord) != std::string::npos) {
         PersuadedUntil(test, step);
     } else {

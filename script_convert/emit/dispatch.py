@@ -189,7 +189,8 @@ def _receiver(conv, call, ref_name, papyrus_func: str, extends: str) -> str:
     if ref == 'Self' and extends == 'TopicInfo' and is_actor_func:
         ref = 'akSpeakerRef'
     if not is_actor_func or call.name in OBJREF_SHARED_FUNCTIONS:
-        return ref
+        wide = call.name in OBJREF_SHARED_FUNCTIONS and conv.type_of(ref) == 'Form'
+        return f'({ref} as ObjectReference)' if wide else ref
     # akSpeakerRef is a fixed ObjectReference parameter in TopicInfo scripts.
     if ref == 'akSpeakerRef':
         return '(akSpeakerRef as Actor)'

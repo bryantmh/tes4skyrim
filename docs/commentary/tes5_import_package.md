@@ -1386,7 +1386,7 @@ every exported plugin: 2 packages change, this one and Oblivion's
 <a id="run-on-target-conditions"></a>
 ### A run-on-target condition runs on the package's target reference
 
-**Code:** `packages/converter.py` `_source_conditions`. Headless run 37e, 2026-11-14; NOT yet
+**Code:** `packages/converter.py` `authored_condition_pairs`. Headless run 37e, 2026-11-14; NOT yet
 confirmed in game by the user.
 
 TES4's run-on-target bit on a package condition tests the package's target. Written as Skyrim's
@@ -1436,6 +1436,17 @@ came, which is the occasional soft lock seen in hand play. Measured on the kept 
 down 800 from him, he walked to 347 (the 350 force-greet distance) and the Dialogue Menu opened
 within 4 s. The pool now takes the Find-anywhere trigger ([above](#find-the-player-anywhere)):
 the player, radius 1,000,000.
+
+<a id="how-near-the-speaker-comes"></a>**How near the speaker comes (2026-12-27).** **Code:** `TALK_DISTANCE`. The source's
+`StartConversation` gives its dialogue package a target distance of 90, or 200 for a speaker who sits (Oblivion.exe
+0x60f1f1, MobileObject::InitiateDialogue; FalloutNV.exe 0x00934fd0 the same). The pool packages had the template's 350.
+In Nehrim MQ32 Tyr disables the player's controls at 400, talks, and then waits: under 50 the player may kill him, over
+250 is mercy. He talked from 349.75, so mercy came by itself and nobody could choose. The pool now writes 200
+for both. 90 cannot be had: a walking Skyrim speaker stops 118 to 140 from the player with it (10 of 13 runs, also with
+the player as the walk's goal), so he counts as outside when the talk closes, takes the last steps and opens it a second
+time. With 200 he stopped at 199.2 to 200.1 and greeted once (5 of 5). With 90, New Vegas's opening stalled as well: Doc
+Mitchell sits 90.65 from the couch, and when the psych test's menu closed he greeted again ("Here. These are yours"),
+which took the place of the `SayTo` at VCG01 95 that sets 98 (3 of 3 runs; with 200 it passes).
 
 <a id="use-item-at-with-a-spell"></a>
 
@@ -1569,8 +1580,49 @@ crossed his bridge (stage 42); `resetai` sent him over it at once.
 So the converter writes `TES4Polyfill.PickAgain(actor, TES4HeldPackages)` for an `evp` on an actor that lists a
 Must Complete or Continue If PC Near package (`held_package.HOLDS`). It resets the actor when the package it runs is on the list, which holds every package
 written with either flag, its Keep and OwnList copies included; otherwise, and in combat or in dialogue with the player, it
-is a plain `EvaluatePackage`. The flag itself stays: between evps it is what keeps a shopkeeper serving. FO3/FNV keep the
-plain call: FalloutNV.exe's command takes the path that does not clear (fnv_decomp 0x008a6ce0).
+is a plain `EvaluatePackage`. The flag itself stays: between evps it is what keeps a shopkeeper serving.
+
+**In FO3 and FNV an evp ends Must Complete, not Continue If PC Near (2026-12-27).** The command only marks the actor
+(`bEVPBuffered`); its next update runs `Actor::EvaluatePackage(1, 0)` (fnv_decomp 0x008a6ce0), which calls process slot
+0x118, `SetAnimationComplete(true)`, and then `CheckForNewPackage(actor, true)`. That flag (0x02) is the very one
+`IsMovementComplete` reads, so the Must Complete test passes and a new package is picked. Two limits are in the same
+function: a Must Complete package with a duration still runs out its hours, and a package that is also Continue If PC
+Near is kept while `g_thePlayer->GetParentCell()` is the actor's; the mark stays, so the actor goes once the two part. (An earlier
+note here said Fallout's evp ends neither; it had missed slot 0x118.) So `TES4HeldPackages` holds a Fallout plugin's Must
+Complete packages without a duration, `TES4NearHeldPackages` those of them with 0x200, and `PickAgainUnlessNear` leaves the second
+kind alone in the player's cell and picks again through the actor's `TES4_StagePackageAlias` when the cells differ. FNV
+VCG02: the geckos die at stage 50 one map cell south of Sunny, who has finished VCG02SunnySneakCloserToWell (0x204); the
+stage's evp must put her on VCG02SunnySmilesDialogueSneakEnd. In Skyrim she stayed on the finished walk for good.
+
+Fallout's `ResetAI` is the same function with its reset argument set (fnv_decomp `Cmd_ResetAI_Execute` 0x005c9530 calls
+`Actor_EvaluatePackage(0, 1)`; SKSE's `Actor.ResetAI` calls Skyrim's with the same `(0, 1)`): the package goes, whatever
+holds it. It was written as a plain `EvaluatePackage`, though VCG02GeckoDeathSCRIPT resets Sunny because "she tends to get
+stuck in the sneak to the well package otherwise". `TES4Polyfill.ResetAI` calls it. One asked for during the actor's
+talk with the player comes after the talk, since Skyrim's conversations do not pause the world, and one asked for in a
+fight comes after the fight: Sunny is fighting the geckos when the second one dies, and a reset made then did not hold.
+A reset given at once can be lost too (2026-12-28, 1 full run in about 25): stage 50 set, neither fighting nor talking,
+and she stayed crouched on VCG02SunnySneakCloserToWell for good; her alias held `picking` for the earlier evp and no
+`resets`, so the reset had gone straight to the engine. The one held back for the fight failed the other way: given blindly
+at its end, it closed her greeting two ticks after it opened (`IsInDialogueWithPlayer` still said no). So
+`TES4Polyfill.ResetAI` always names the package it is to end to the actor's `TES4_StagePackageAlias`, which looks two
+seconds after any fight or talk and resets, three times at most, only while the actor still runs that package. Looking after
+0.2 s cut the greeting too (2 runs in 4): each call takes a frame, so she had moved on between the look and the reset. A Fallout `PickAgain` asks with
+a plain `EvaluatePackage` first and resets only an actor still on the held package 0.2 s later: at stage 30 Sunny's walk
+to the well has just ended, she is already starting her force greet, and a reset made on the package read a moment earlier
+cut the talk off (stage 35 without the line). The evp rule also missed
+every `evp` with a `;` after it (FNV 174, FO3 23, Oblivion 15, Nehrim 1).
+
+### A pick in a fight is made after it
+<a id="a-pick-in-a-fight-is-made-after-it"></a>
+
+**Code:** `TES4Polyfill.PickAgain`, `TES4_StagePackageAlias.psc` (`OnTES4PickAfterFight`). 2026-12-26.
+
+`PickAgain` does not reset a fighting actor, and the plain `EvaluatePackage` it makes instead leaves the hold on. Nehrim
+MQ13: Trimack leads the player to the second trebuchet (`MQ13TrimackZumTribok02`, 0x200, GetStage 121) and reaches the mark
+in the same second a skeleton attacks him. The end block set 122 and asked for the next leg; he stayed on the finished one
+for good (`evp`: nothing; `resetai` in the kept game: on the next leg at once). So a pick made in a fight also sends the
+actor's own `TES4_StagePackageAlias` an event, and that picks again when the fight is over. The caller does not wait.
+The alias listens from its actor's next package start on, so a save from an older build gets this too.
 
 ## A script variable ends the package it picks
 <a id="a-script-variable-ends-the-package-it-picks"></a>
@@ -2276,6 +2328,16 @@ spoke (fo3 r69). A PLD2 near a placed reference with a radius now is the
 trigger; otherwise the rule above. Census of the Dialogue-with-the-player
 packages: FO3 170, 141 with PLD2, 96 of them near a reference with a radius;
 FNV 277, 91, 29.
+
+<a id="a-trigger-box-is-the-trigger"></a>**A trigger box is the trigger.** 2026-12-28. When the place `PLD2` names is a trigger
+volume (`XPRM`), Fallout asks whether the player is inside it and ignores the radius (`PackageLocation::IsRefAtLocationTrigger`,
+FNV 0x0067f220, asked first by `TESPackage::IsTargetAtSecondLocation`, 0x00677570). New Vegas authors 38 Dialogue packages so,
+32 with radius 0, Fallout 3 one: Caesar, Harland, Cachino, Judah Kreger, Primm's warning. Radius 0 used to count as no trigger,
+so the greeting fell back to "within 5000 of the player": Sunny Smiles came out of the Prospector Saloon to find a player
+who had just left Doc Mitchell's house, and talked to one at the saloon's back door across the room. Skyrim has no such
+test: her package placed at the box with radius 0 never greeted, the player standing in it (measured in game). The trigger
+is the box's reference with the radius of the sphere through its corners (`XPRM` stores half extents), so nowhere in the
+box is missed; beside a long box it reaches further than the box does. An Ambush's `PLD2` (22 in New Vegas) is not read yet.
 
 <a id="forcegreet-walks-up-to-300"></a>
 ## The ForceGreet template: its inputs, and the walk-up distance

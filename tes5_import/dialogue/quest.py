@@ -16,13 +16,14 @@ import itertools
 import re
 import struct
 
-from script_convert.constants import STAGE_PACKAGE_ALIAS_SCRIPT
+from script_convert.constants import STAGE_PACKAGE_ALIAS_SCRIPT, papyrus_script_name, script_prefix
 from script_convert.pipeline import build_vmad_quest_fragments
 from ..base.constants import ENGINE_GLOBAL_FORMIDS
 from ..base.conditions import (CTDA_OR, CTDA_RUN_ON_TARGET,
                                 convert_ctda,
                                 convert_ctda_list_with_strings,
                                 convert_script_var_ctda)
+from ..control_tokens import expand_control_tokens
 from .converter import bind_script_properties
 from .objective_text import short_objective
 from ..packages.continue_in_combat_falloutnv import ecor_subrecord
@@ -493,32 +494,6 @@ _PC_TEXT_RE = re.compile(
     r'|number key|&sUActn', re.IGNORECASE)
 
 
-_CONTROL_TOKENS = {
-    'sUActnForward':   'press W',
-    'sUActnBack':      'press S',
-    'sUActnSldleft':   'press A',
-    'sUActnSldright':  'press D',
-    'sUActnRun':       'hold Shift',
-    'sUActnActivate':  'press E',
-    'sUActnMenumode':  'press Tab',
-    'sUActnRdyitem':   'press R',
-    'sUActnUse':       'click the left mouse button',
-    'sUActnBlock':     'click the right mouse button',
-    'sUActnCast':      'click the right mouse button',
-    'sUActnCrouch':    'press Ctrl',
-    'sUActnJump':      'press Space',
-}
-_CONTROL_TOKEN_RE = re.compile(r'&(\w+);')
-
-
-def _expand_control_tokens(text: str) -> str:
-    """Replace Oblivion `&sUActnX;` control tokens with Skyrim PC key names."""
-    if not text or '&' not in text:
-        return text
-    return _CONTROL_TOKEN_RE.sub(
-        lambda m: _CONTROL_TOKENS.get(m.group(1), m.group(0)), text)
-
-
 def pc_stage_texts(texts: list) -> list:
     """Drop console-only journal variants and expand PC control tokens.
 
@@ -534,7 +509,7 @@ def pc_stage_texts(texts: list) -> list:
         pc = [i for i, t in real if _PC_TEXT_RE.search(t)]
         if pad and pc:
             texts = [None if i in pad else t for i, t in enumerate(texts)]
-    return [_expand_control_tokens(t) if t else t for t in texts]
+    return [expand_control_tokens(t) if t else t for t in texts]
 
 
 def quest_objective_texts(rec: dict, script_vars: dict = None) -> list:
@@ -916,6 +891,14 @@ def convert_QUST(rec: dict, fid_to_edid: dict = None,
     subs += quest_aliases(alias_by_fid, alias_packages, fid_to_edid, qfid)
     subs += _kept_item_alias(kept, len(alias_by_fid)) if kept else b''
     return pack_record('QUST', qfid, get_int(rec, 'RecordFlags'), subs)
+
+
+def edited_stage_props(by_type: dict, master_export, fid_to_edid: dict, well_known_props: dict, xref) -> dict:
+    """{fragment script name: its properties} of each quest with stage scripts that overrides a master's."""
+    edited = [rec for rec in by_type.get('QUST', ()) if (master_export or {}).get((rec.get('FormID') or '').upper())]
+    return {papyrus_script_name(rec['EditorID'], script_prefix('_QF_')):
+            _quest_vmad_properties(rec, rec['EditorID'], fid_to_edid, well_known_props, None, None, xref)
+            for rec in edited if rec.get('EditorID') and quest_stage_fragments(rec)}
 
 
 def _kept_item_alias(name: str, alias_id: int) -> bytes:

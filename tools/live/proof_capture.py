@@ -8,6 +8,7 @@ See: docs/plans/e2e_blast_radius_and_proof.md#4-proof-that-is-easy-to-take
 import math
 import os
 import re
+import textwrap
 import time
 
 from matplotlib.figure import Figure
@@ -121,9 +122,10 @@ def read_value(bridge: Bridge, ref: str, read: str):
     return float(found.group(1)) if found else None
 
 
-def sample(bridge: Bridge, ref: str, reads: list, seconds: float, every: float) -> list:
+def sample(bridge: Bridge, ref: str, reads: list, seconds: float, every: float, answer=None) -> list:
     """Each `read` on `ref` every `every` seconds for `seconds`: rows of {'t': s, <read>: value}.
 
+    `answer(bridge, button)` clicks the first button of a message box open after a read, as the player would.
     A game that dies ends the rows early, once it has answered at all.
     """
     rows, started = [], time.time()
@@ -132,6 +134,8 @@ def sample(bridge: Bridge, ref: str, reads: list, seconds: float, every: float) 
         row = {'t': round(tick - started, 3)}
         try:
             row.update({read: read_value(bridge, ref, read) for read in reads})
+            if answer:
+                answer(bridge, 0)
         except (BridgeError, OSError):
             if not rows:
                 raise
@@ -154,7 +158,7 @@ def plot(rows: list, path: str, title: str, seconds: float) -> str:
         axes.set_ylim(SILENCE - 5, 0)
         axes.set_ylabel('dB (%d = silent)' % SILENCE)
     axes.set_xlabel('real seconds')
-    axes.set_title(title, fontsize=9)
+    axes.set_title(textwrap.fill(title, 95), fontsize=9)
     axes.legend(fontsize=8)
     figure.tight_layout()
     figure.savefig(path)

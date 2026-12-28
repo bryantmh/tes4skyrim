@@ -181,6 +181,7 @@ PAPYRUS_BOOL_FUNCTIONS = {
     'isdisabled', 'isenabled', 'isdead', 'isincombat', 'issneaking',
     'isweaponout', 'isswimming', 'isghost', 'isininterior', 'isessential',
     'isguard', 'isactionref', 'ischildof', 'isindialoguewithplayer',
+    'ismodloaded', 'isplugininstalled',
     'isrunning', 'isinfaction', 'isarrested', 'isbleedingout',
     'isunconscious', 'iscommanded', 'isplayerteammate', 'ishostile',
     'issprinting', 'isonmount', 'isalerted', 'isequipped', 'ismounted',
@@ -199,7 +200,7 @@ PAPYRUS_BOOL_FUNCTIONS = {
     # depended on which list the code path happened to consult.
     'isdetectedby', 'haslos', 'cansee', 'isridingmount', 'isanimplaying',
     'getdetected', 'ishostiletoactor', 'isweapondrawn', 'ischild',
-    'isalarmed', 'iscompleted', 'isobjectivecompleted',
+    'isalarmed', 'iscompleted', 'isobjectivecompleted', 'getstagedone',
 }
 
 
@@ -226,6 +227,13 @@ EVENT_REF_PARAMS = frozenset({'akactionref', 'akactor', 'aktarget',
 #: `symbols.py` asks the narrower question "is this call form-typed at all".
 _FORM_RETURNING = {
     'getbaseobject': 'Form',
+    'getbaseform': 'Form',
+    'getequippedobject': 'Form',
+    'getwornform': 'Form',
+    'getparentworldspace': 'Form',
+    'getworldspace': 'Form',
+    'listgetnthform': 'Form',
+    'getat': 'Form',
     'getequippedweapon': 'Weapon',
     'getequippedshield': 'Armor',
     'getworncoveringitem': 'Armor',
@@ -258,7 +266,8 @@ RETURN_TYPES = dict(
         'getvalueint', 'getcrimegold', 'getitemcount', 'getgoldamount',
         'getlocklevel', 'getdayofweek', 'getdayoftheweek', 'getrandompercent',
         'getrandpercent', 'getpcfame', 'getpcinfamy', 'getinfame',
-        'ceiling', 'floor')]
+        'ceiling', 'floor', 'logicaland', 'logicalor', 'logicalxor', 'logicalnot',
+        'listgetcount', 'listgetformindex', 'getsize', 'find')]
 
     #: Reference-valued names; the `ak*` event parameters need a downcast.
     + [(n, 'ObjectReference') for n in (

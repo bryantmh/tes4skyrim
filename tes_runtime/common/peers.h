@@ -42,6 +42,8 @@ struct Peers {
     // setting `setting`'s value, and an actor's level into `out`.
     bool (*customSkillUse)(const char* skill, const char* setting) = nullptr;
     bool (*customSkillLevel)(void* actor, const char* skill, float* out) = nullptr;
+    // Whether a form is a converted Fallout plugin's: one that ships guns.
+    bool (*falloutForm)(std::uint32_t form) = nullptr;
     // How many ranks of a More Perks star (its lowercase key) the player holds.
     int (*perkHeld)(const char* star) = nullptr;
     // Fallout's karma notice with its icon (legacy/karma_notice.h): shown,

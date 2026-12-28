@@ -134,6 +134,7 @@ Function Arrive(Int game)
   If CurrentGameGlobal != None
     CurrentGameGlobal.SetValue(game)
   EndIf
+  Selector.EnterWasteland(game)
 EndFunction
 
 ; Bit N set when game N has been started: the travel menu variant to show.

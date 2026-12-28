@@ -1244,6 +1244,22 @@ every append now carries a [claim](../reference/tes_runtime_fragments.md#claims)
 applied, so with both installed every gun, Fallout 3's included, plays New Vegas's clips through New
 Vegas's graph. The composer's first-wins rule for a repeated append only decides ties.
 
+## <a id="sleeping-items"></a>Loose items sleep one by one
+
+**Code:** `sleeping_items.cpp`, from `bhkWorld::AddEntities` (id 77930) on
+
+Both engines hand the loose bodies that appear together (a cell's clutter, whatever one enable parent switches on) to
+Havok's `hkpWorld::addEntityBatch`, asleep, which makes one simulation island of them. New Vegas's `AddEntities`
+(0x00c674d0) next calls `splitSimulationIsland`, so each body, or group in contact, sleeps by itself. Skyrim's
+(1.6.1170 0xe8a3f0) is the same function without that call: all seven bottles behind the Prospector Saloon were in one
+island (read from memory), and one shot woke them all. An awake bottle does not stay on a rail narrower than its base, so
+four fell with the one that was hit. The hook sits on that one `addEntityBatch` call and makes the missing split, only
+while the player is in a converted Fallout cell.
+
+Ruled out in game first, each with the same shot: the hull's convex radius sunk into the rail (0.7 units), any overlap at
+all, the bottle's split hulls against New Vegas's single one, Skyrim's own wine bottle in its place, two-sided collision,
+long rail triangles, a solid rail, and the test game's several physics steps a frame.
+
 ## <a id="junk-gun"></a>**A gun that throws junk.** Fallout 3's Rock-It Launcher names a list of 112 misc items as its ammo.
 The engine treats a gun this way when the first entry of its ammo list is no AMMO (`BGSAmmoForm::IsRockItLauncher`,
 0x00474a80); one gun in the two games is one. It has no magazine: the reload key, or the trigger with nothing loaded,
@@ -1320,6 +1336,16 @@ to the muzzle, and whatever stands in between takes the impact there. `shot_ray.
 same from `LaunchHook`: when that ray is blocked the round starts at the eye (`NPC Head [Head]`) along the ray, with
 no spread, so it strikes the same point. With it the laser hits with 241 of 241 at 62 and at 80 units. A test that
 aims a few degrees down at a man this close shoots past his head, which reads as the same bug: aim at the chest.
+
+<a id="crosshair"></a>**A round goes to what the crosshair is on.** The barrel sits about 10 units right of the
+camera, and a round flown parallel to the view misses a bottle 200 units away with the crosshair on it (five shots of
+five hit the wall behind). New Vegas turns the round first: `Projectile::AimProjectile` (0x009bd860) calls
+`PlayerCharacter::ApplyAutoAimActor` (0x00965620), which aims from the muzzle at the point `UpdateAutoAimActor`
+(0x00964260) found under the crosshair, by at most `fAutoAimMaxDegrees` (3, first person) or
+`fAutoAimMaxDegrees3rdPerson` (10, the executable's default), within `fAutoAimMaxDistance` (1800). `TurnToReticle`
+(`shot_ray.cpp`) does the same to the launch data before the spread is added. It leaves alone a scoped gun that is
+aimed (its line is the scope's), a round that starts at the eye, and VR, where the hand aims. The pull toward an actor
+near the crosshair is not ported.
 
 <a id="beam-reuse"></a>**Every shot makes its own beam.** The Gatling laser lost its beams after the first
 burst: the user's log showed 4 hits on the first press, then 0 hits from 41 shots over three presses, and

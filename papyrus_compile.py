@@ -144,12 +144,14 @@ class _Compiler:
         self.partial = len(self.psc_files) != len(list(script_src.glob("*.psc")))
 
     def _header_args(self) -> list:
-        """`-h`: vanilla headers, SKSE's, this plugin's, then its masters'."""
+        """`-h`: vanilla headers, SKSE's, the masters' in load order, then this plugin's; the last holder of a name wins.
+
+        See: docs/commentary/script_convert.md#the-last-header-wins
+        """
         args = ["-h", str(self.headers)]
         if self.skse_headers:
             args += ["-h", str(self.skse_headers)]
-        args += ["-h", str(self.script_src)]
-        for d in self.master_src_dirs:
+        for d in (*self.master_src_dirs, self.script_src):
             args += ["-h", str(d)]
         return args
 
@@ -311,7 +313,7 @@ def _own_psc_files(file_name: str, script_src: Path) -> list:
 
 
 def _master_source_dirs(file_name: str, out_root: Path) -> list:
-    """Header dirs for the masters' converted scripts, ancestors included.
+    """Header dirs for the masters' converted scripts, ancestors included, in load order.
 
     A plugin two levels from the masterless root still needs that root's
     static scripts -- TES4Polyfill is owned by the masterless plugin alone,
@@ -320,9 +322,9 @@ def _master_source_dirs(file_name: str, out_root: Path) -> list:
     """
     export_root = str(DATA_ROOT / "export")
     dirs = []
-    for m in reversed(master_chain(record_dir(export_root, file_name))):
+    for m in master_chain(record_dir(export_root, file_name)):
         d = plugin_out_root(out_root, m, export_root) / "scripts" / "source"
-        found = ([d] if d.is_dir() else []) + _archived_copies(d)
+        found = _archived_copies(d) + ([d] if d.is_dir() else [])
         if found:
             dirs += found
         else:
@@ -423,7 +425,7 @@ def _prepare(file_name: str, config: dict, output_dir):
 
     script_out.mkdir(parents=True, exist_ok=True)
     return _Compiler(file_name, compiler, headers, script_src, script_out,
-                     _archived_copies(script_src) + _master_source_dirs(file_name, out_root),
+                     _master_source_dirs(file_name, out_root) + _archived_copies(script_src),
                      find_skse_source_scripts(config)), None
 
 

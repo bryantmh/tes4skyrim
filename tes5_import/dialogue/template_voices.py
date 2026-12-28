@@ -15,6 +15,12 @@ _TEMPLATE_FLAGS_AT, _USE_TRAITS = 18, 0x01
 TEMPLATE_VOICES: dict = {}
 
 
+def converted_voice(fid: int, master_index) -> int:
+    """The VTYP a master's converted actor speaks with, 0 for none."""
+    data = next((data for tag, data in _subs(b'NPC_', fid, master_index) if tag == b'VTCK'), None)
+    return struct.unpack('<I', data)[0] if data else 0
+
+
 def load_template_voices(actors: list, master_index) -> int:
     """Fill TEMPLATE_VOICES from the exported `actors`; returns how many have a voice."""
     TEMPLATE_VOICES.clear()

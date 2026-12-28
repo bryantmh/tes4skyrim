@@ -19,7 +19,7 @@ import sys
 from core.plugin_masters import master_dirs
 from output_layout import record_dirs_for_assets
 from tes5_import.base.text_reader import parse_export_file, unescape_value
-from tes5_import.record_types.world_falloutnv import FALLOUT_ONLY_SIGS, is_fallout_export
+from tes5_import.record_types.world_falloutnv import is_fallout_export_dir
 from tools.live.full_run import MW, STAGES, TES
 
 #: Case folders that are not quests (the MWScript opcode sweep).
@@ -47,9 +47,7 @@ def journal_ids(record_dir: str) -> set:
     ids = set()
     qust = os.path.join(record_dir, 'QUST.txt')
     if os.path.isfile(qust):
-        fallout = is_fallout_export({s: os.path.isfile(os.path.join(record_dir, s + '.txt'))
-                                     for s in FALLOUT_ONLY_SIGS})
-        text = OBJECTIVE_TEXT if fallout else LOG_TEXT
+        text = OBJECTIVE_TEXT if is_fallout_export_dir(record_dir) else LOG_TEXT
         ids |= {r['EditorID'].lower() for r in parse_export_file(qust)
                 if r.get('EditorID') and any(text.match(k) and v for k, v in r.items())}
     mwdi = os.path.join(record_dir, 'MWDI.txt')

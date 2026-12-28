@@ -9,6 +9,7 @@ See: docs/commentary/tes5_import_package.md#fallout-dialogue-packages
 See: docs/commentary/tes5_import_package.md#fallout-linked-references
 """
 
+import math
 import struct
 
 from ..base.text_reader import PLAYER_REF_FID, get_formid, get_int
@@ -60,13 +61,30 @@ def says_to_player(rec: dict) -> bool:
     return _player_dialogue(rec) and rec.get('PKDD.Type') == 'SayTo'
 
 
+#: {trigger box a package's PLD2 names: the radius of the sphere through its corners}, FormIDs as converted.
+_BOX_RADII = {}
+
+
+def index_trigger_boxes(packs, refs) -> None:
+    """Find the size of each trigger box among `refs` that one of `packs` names as its trigger location.
+
+    See: docs/commentary/tes5_import_package.md#a-trigger-box-is-the-trigger
+    """
+    _BOX_RADII.clear()
+    named = {place for rec in packs if (place := get_formid(rec, 'PLD2.Location'))}
+    for rec in refs if named else ():
+        if 'XPRM.BoundX' in rec and get_formid(rec, 'FormID') in named:
+            corner = math.hypot(*(float(rec[f'XPRM.Bound{axis}']) for axis in 'XYZ'))
+            _BOX_RADII[get_formid(rec, 'FormID')] = math.ceil(corner)
+
+
 def trigger_place(rec: dict):
     """(reference, radius) of a Dialogue package's trigger location (PLD2, a placed reference), else None.
 
     See: docs/commentary/tes5_import_package.md#placed-player-conversation
     """
     place = get_formid(rec, 'PLD2.Location')
-    radius = get_int(rec, 'PLD2.Radius', 0)
+    radius = _BOX_RADII.get(place) or get_int(rec, 'PLD2.Radius', 0)
     if get_int(rec, 'PLD2.Type', -1) != 0 or not place or radius <= 0:
         return None
     return place, radius

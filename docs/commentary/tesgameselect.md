@@ -188,6 +188,38 @@ the player is Cyrus. Both FormIDs are hashes of fixed export keys
 (`qust:RGStart`, `place:0:0`), so they stay put across builds
 ([tes4_export_redguard.md](tes4_export_redguard.md#new-game)).
 
+## <a id="default-race"></a>Default race
+
+A new game's race menu opens on the race of that game's own player record
+(NPC_ `Player`), not on Skyrim's Nord. As the menu opens, `PickRace` moves its
+list onto that race through the menu's own movie (`moveListUp` from the entry
+before it), exactly what the player's pick does. `Actor.SetRace` before the menu
+shows the right name but counts as a passing change: the menu then keeps the
+race's stock head and never loads its first preset.
+
+| Game | Authored race | Skyrim race |
+|---|---|---|
+| Oblivion, Morroblivion | Imperial | ImperialRace |
+| Morrowind, Myar Aranath (English) | Dark Elf | DarkElfRace |
+| Myar Aranath (German) | Imperial | ImperialRace |
+| Redguard | (Cyrus) | RedguardRace |
+| Nehrim | Alemanne | NordRace |
+| Arktwend | Nord | NordRace |
+| New Vegas, Fallout 3 | Caucasian | NordRace |
+
+Morroblivion does not override the player record, so it inherits Oblivion's.
+
+## <a id="two-wastelands"></a>Tale of Two Wastelands
+
+TTW's scripts ask two globals which wasteland the player is in: `bInDCWasteland` and `bInNVWasteland`. Its own start menu
+(`TTWStartScript`, on the main menu's new game) sets them, and a converted game never runs that. With both 0, no DLC of
+either wasteland can begin (`DelayDLCRedux.esp` tests them too). `EnterWasteland` sets the pair when a Fallout game begins and
+on every trip of the travel scroll; the train between the wastelands sets them itself.
+
+`SkipVault101` does what that menu does for a Mojave start: Vault 101 is behind the player, who holds Dad's note and looks
+for him, and Mojave Music Radio's country station is on. Beginning Fallout 3 takes it back, since the player is then born and
+walks out of the vault. Without `TaleOfTwoWastelands.esm` neither does anything.
+
 ## <a id="travel-scroll"></a>The travel scroll
 
 A BOOK carrying vanilla `DA04ElderScroll`'s bounds, model and inventory art

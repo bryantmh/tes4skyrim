@@ -74,6 +74,16 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 
 
+def _line_reveals(st):
+    """A function giving the unlock globals an exported line's fragment moves, {name: FormID} or None."""
+    def reveals(rec: dict):
+        """Those of `rec`."""
+        names = st.unlock_plan['info_reveals'].get(get_formid(rec, 'FormID') & 0xFFFFFF, ())
+        return {name: st.unlock_globals[name] for name in names if name in st.unlock_globals} or None
+
+    return reveals
+
+
 def _build_dialogue(st, voice_map: dict) -> set:
     """Phase 5: emit the DIAL/INFO hierarchy.  Returns its SGE quest fids.
 
@@ -95,7 +105,7 @@ def _build_dialogue(st, voice_map: dict) -> set:
             unlock_globals=st.unlock_globals, script_vars=st._script_vars,
             plugin_stem=_plugin_stem(st))
 
-    st.ctx.bind_replies(st.xref, WELL_KNOWN_PROPERTIES)
+    st.ctx.bind_replies(st.xref, WELL_KNOWN_PROPERTIES, _line_reveals(st) if is_fallout_source() else None)
     unattached_dial = build_nested_overrides(st.by_type, ('DIAL', 'INFO'),
                                              st.ctx, st.writer, 'DIAL/INFO')
     if not unattached_dial:
@@ -116,7 +126,7 @@ def _build_dialogue(st, voice_map: dict) -> set:
         xref=st.xref, well_known_props=WELL_KNOWN_PROPERTIES,
         voice_map=voice_map, unlock_plan=st.unlock_plan,
         unlock_globals=st.unlock_globals, script_vars=st._script_vars,
-        master_index=st.ctx.master_index)
+        master_index=st.ctx.master_index, quest_dialog_ctdas=st.ctx.gates.after)
 
 
 def _build_all_dialogue(st, voice_map: dict):
@@ -232,7 +242,7 @@ def _patch_late_bindings(st, export_dir: str) -> None:
 
     See: docs/commentary/tes5_import_pipeline.md#patch-pass-runs-last
     """
-    from .dialogue.converter import make_player_script_quest
+    from .dialogue.player_quests import make_player_script_quest
     make_player_script_quest(
         st.writer, master_index=(st.ctx.master_index if st.ctx else None))
     n_udf = write_udf_host_quests(st.writer)
@@ -309,10 +319,12 @@ def _finalize_records(st) -> None:
     if st.ctx:
         st.ctx.report()
         _finalize_adoption(st.writer)
+        if st.ctx.rebind:
+            print(f"  Edited master scripts: {st.ctx.rebind.add_top_records(st.writer)} master records overridden for them")
     if getattr(st, 'pack_ctx', None) is not None:
         keeps = add_keep_copies(st.writer, st.by_type, st.pack_ctx)
         add_rest_travel(st.writer, st.by_type, st.ctx, keeps)
-        write_held_list(st.writer, getattr(st.ctx, 'master_index', None))
+        write_held_list(st.writer, getattr(st.ctx, 'master_index', None), is_fallout_source())
 
 
 def run_finalize_phases(st, export_dir: str, phase_done, is_esm: bool) -> tuple:

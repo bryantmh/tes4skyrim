@@ -130,11 +130,19 @@ def run(args) -> int:
                           **POPEN_FLAGS).returncode
 
 
+def set_off(bridge, lines: list) -> None:
+    """Sends each console line, or `<line> on <FormID>`, that starts what is captured."""
+    for line in lines or []:
+        command, _, ref = line.partition(' on ')
+        bridge.console(command, ref=int(ref, 16) if ref else None)
+
+
 def shot(args) -> int:
     """Frames the checked-out instance's game into the proof folder (a burst keeps every frame for `pick`)."""
     path = proof_store.item_path(args.task, args.phase, args.name)
     bridge = connect(args.instance, args.token)
     fingerprint = build_fingerprint(args.instance)
+    set_off(bridge, args.do)
     if args.burst > 1:
         stem = os.path.splitext(path)[0] + '_burst'
         paths = proof_capture.burst(bridge, stem, args.burst, args.every)
@@ -176,10 +184,9 @@ def sample(args) -> int:
     """Samples console values from the game over time and charts them."""
     path = proof_store.item_path(args.task, args.phase, args.name)
     bridge = connect(args.instance, args.token)
-    for line in args.do or []:
-        command, _, ref = line.partition(' on ')
-        bridge.console(command, ref=int(ref, 16) if ref else None)
-    rows = proof_capture.sample(bridge, args.ref, args.read, args.seconds, args.every)
+    set_off(bridge, args.do)
+    rows = proof_capture.sample(bridge, args.ref, args.read, args.seconds, args.every,
+                                test_instance.press_message_button if args.answer else None)
     with open(os.path.splitext(path)[0] + '.json', 'w', encoding='utf-8') as f:
         json.dump(rows, f, indent=1)
     proof_capture.plot(rows, path, '%s %s: %s' % (args.phase, args.ref, args.shows), args.seconds)
@@ -328,7 +335,10 @@ def parse_args():
     m.add_argument('--read', action='append', required=True, help='a console read, e.g. "GetPos z"')
     m.add_argument('--seconds', type=float, required=True)
     m.add_argument('--every', type=float, default=0.5)
-    m.add_argument('--do', action='append', help='a console line, or `<line> on <FormID>`, sent as the sampling starts (what sets it off)')
+    m.add_argument('--answer', action='store_true', help='answer each message box that opens with its first button')
+    for each in (t, m):
+        each.add_argument('--do', action='append', metavar='LINE',
+                          help='a console line, or `<line> on <FormID>`, sent as the capture starts (what sets it off)')
     file_parsers(sub)
     sub.add_parser('exempt', help='no behavior to show (a refactor, a speed-up)').add_argument('--why', required=True)
     sub.add_parser('check', help='verify every pair and print the report links')

@@ -78,6 +78,18 @@ Int Property Fallout3StartMarkerID = 0x00039562 Auto
 Int Property Fallout3ChargenStage  = 0          Auto
 Int Property Fallout3ProbeID       = 0x00014E83 Auto
 
+; Tale of Two Wastelands: the globals its scripts read to know which wasteland
+; the player is in, and what its own start menu (TTWStartScript, which never
+; runs here) does for a Mojave start. See: docs/commentary/tesgameselect.md#two-wastelands
+String Property TTWPlugin          = "TaleOfTwoWastelands.esm" Auto
+Int Property TTWInCapitalID        = 0x00001E0F Auto
+Int Property TTWInMojaveID         = 0x0000DFAA Auto
+Int Property MojaveCountryRadioID  = 0x0016B74C Auto
+Int Property Fallout3DadNoteID     = 0x000A6A47 Auto
+Int Property Fallout3MainQuestID   = 0x00014E87 Auto
+Int Property Fallout3VaultDoorID   = 0x00067944 Auto
+Int Property Fallout3SunBlindID    = 0x000ACD96 Auto
+
 ; Redguard   RGStart 009AEC6B — no stage: starting it gives Cyrus's starting
 ;            inventory (TMRgStart), and RGStartMarker 00436EFC is WORLD.INI's
 ;            start (START, marker 0) on Brennan's boat. The opening is the START
@@ -573,11 +585,59 @@ Bool Function BeginNehrim()
   Return true
 EndFunction
 
+; Tell Tale of Two Wastelands which wasteland the player is in; nothing for any
+; other game or without it.
+Function EnterWasteland(Int game)
+  If game != GAME_FALLOUTNV && game != GAME_FALLOUT3
+    Return
+  EndIf
+  GlobalVariable capital = Game.GetFormFromFile(TTWInCapitalID, TTWPlugin) as GlobalVariable
+  GlobalVariable mojave = Game.GetFormFromFile(TTWInMojaveID, TTWPlugin) as GlobalVariable
+  If capital == None || mojave == None
+    Return
+  EndIf
+  capital.SetValue((game == GAME_FALLOUT3) as Int)
+  mojave.SetValue((game == GAME_FALLOUTNV) as Int)
+  If game == GAME_FALLOUTNV
+    GetRefFrom(MojaveCountryRadioID, FalloutNVPlugin).Enable()
+  EndIf
+EndFunction
+
+; A Mojave start has left Vault 101 behind: the player holds Dad's note, looks
+; for him, and the vault's leaving moments are over. Beginning Fallout 3 itself
+; takes that back, since the player is then born and walks out of the vault.
+; See: docs/commentary/tesgameselect.md#two-wastelands
+Function SkipVault101(Bool skip)
+  If !IsPluginPresent(TTWPlugin, TTWInMojaveID)
+    Return
+  EndIf
+  Actor player = Game.GetPlayer()
+  Form note = Game.GetFormFromFile(Fallout3DadNoteID, Fallout3Plugin)
+  Quest search = GetQuestFrom(Fallout3MainQuestID, Fallout3Plugin)
+  ObjectReference door = GetRefFrom(Fallout3VaultDoorID, Fallout3Plugin)
+  ObjectReference sun = GetRefFrom(Fallout3SunBlindID, Fallout3Plugin)
+  If skip
+    player.AddItem(note, 1, true)
+    search.Start()
+    door.Disable()
+    sun.Disable()
+  Else
+    player.RemoveItem(note, player.GetItemCount(note), true)
+    search.Stop()
+    search.Reset()
+    door.Enable()
+    sun.Enable()
+    GetRefFrom(MojaveCountryRadioID, FalloutNVPlugin).Disable()
+  EndIf
+EndFunction
+
 Bool Function BeginFalloutNV()
   Quest chargen = GetQuestFrom(FalloutNVChargenID, FalloutNVPlugin)
   If chargen == None
     Return false
   EndIf
+  EnterWasteland(GAME_FALLOUTNV)
+  SkipVault101(true)
   HandOff(chargen, FalloutNVChargenStage, \
           GetRefFrom(FalloutNVStartMarkerID, FalloutNVPlugin))
   Return true
@@ -592,6 +652,8 @@ Bool Function BeginFallout3()
     Return false
   EndIf
   PlayIntro(Fallout3Plugin)
+  EnterWasteland(GAME_FALLOUT3)
+  SkipVault101(false)
   HandOff(chargen, Fallout3ChargenStage, \
           GetRefFrom(Fallout3StartMarkerID, Fallout3Plugin))
   Return true

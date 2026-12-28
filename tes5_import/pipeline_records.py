@@ -39,6 +39,7 @@ from collections import defaultdict
 from core.spawn_guard import init_once_pool
 
 from .registry import IMPORT_DISPATCH, TYPE_MAP
+from .overrides.fragment_edits import merged_quest
 from .overrides.nested import (build_nested_overrides)
 from .dialogue.quest import compute_quest_priorities, convert_QUST, package_host
 from .dialogue.player_voice import write_player_voice_sidecar
@@ -176,7 +177,7 @@ def _stage_runtime_sidecars(st, export_dir: str) -> None:
                                          persuasion=bool(disposition_faction()))
     if tes3 or is_fallout_source():
         staged += write_skill_table(st.by_type, st.writer, st.output_path, is_fallout_source(),
-                                    getattr(st.ctx, 'master_export', None))
+                                    getattr(st.ctx, 'master_export', None), export_dir)
     if not is_fallout_source():
         staged += write_chargen_table(st.chargen_plan, st.writer, st.output_path, export_dir)
         staged += write_stats_table(st.by_type, st.writer, st.output_path, export_dir)
@@ -336,7 +337,7 @@ def _convert_qust(st, export_dir: str, phase_done, skip_types) -> None:
         for rec in qust_records:
             try:
                 ov = st.ctx.build(rec, 'QUST') if st.ctx else None
-                if ov is not None:
+                if ov is not None and ov.status != 'reconvert':
                     if ov.record_bytes:
                         st.writer.add_record('QUST', ov.record_bytes)
                         st.converted += 1
@@ -348,6 +349,8 @@ def _convert_qust(st, export_dir: str, phase_done, skip_types) -> None:
                                           unlock_globals=st.unlock_globals,
                                           pack_plan=st.pack_plan, xref=st.xref,
                                           script_vars=st._script_vars)
+                if ov is not None:
+                    qust_bytes = merged_quest(qust_bytes, ov.record_bytes)
                 st.writer.add_record('QUST', qust_bytes)
                 st.converted += 1
             except Exception as e:

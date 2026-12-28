@@ -932,10 +932,8 @@ class ScriptConverter:
                 # TES4 stored a test's answer in a `short`; Papyrus will not
                 # put a Bool (or a Float) in an Int without the cast.
                 return f'{target} = {self._cast(value, "Int")}'
-            # Int -> Float needs NOTHING: Papyrus converts freely UP, and the
-            # cast only differs from HEAD's output while changing no meaning.
-            if want == 'Float' and got == 'Int':
-                return f'{target} = {value}'
+            if want == 'Float' and got in ('Int', 'Bool'):
+                return f'{target} = {self._cast(value, want) if got == "Bool" else value}'
             # An ObjectReference into an Actor slot needs the downcast; the
             # reverse is implicit (Actor extends ObjectReference).  A property
             # typed as the SCRIPT attached to a record (`TES4_MS45MonsterScript`)
@@ -945,6 +943,8 @@ class ScriptConverter:
             if want == 'Actor' and (got == 'ObjectReference'
                                     or is_generated_script_type(got)):
                 return f'{target} = {self._cast(value, "Actor")}'
+            if got == 'Form' and want not in PAPYRUS_VALUE_TYPES:
+                return f'{target} = {self._cast(value, want)}'
         return f'{target} = {value}'
 
     def emit_command_statement(self, expr, extends: str) -> str:
@@ -1938,13 +1938,6 @@ class ScriptConverter:
             fids = self.xref.script_owner_actors(self.sc.edid) if self.sc.edid else []
         return self.xref.walk_speed_formula(fids)
 
-        if ref_name and not _resolve_name.names_self(self.sc, ref_name):
-            return self.xref.get_actor_packages_of_type(ref_name, pkg_type)
-        if self.sc.edid:
-            return self.xref.get_script_owner_packages_of_type(
-                self.sc.edid, pkg_type)
-        return []
-
     # Music cues converted for THIS plugin: {source_rel -> cue EditorID}.
     # Populated by set_music_cues() from the same music_tracks.json the importer
     # builds MUSC from, so the two sides cannot drift apart.
@@ -2109,9 +2102,10 @@ class ScriptConverter:
         """True when `target` names a GlobalVariable-typed property.
 
         A Papyrus global is an object written through SetValue(), never by
-        assignment.  Shared by the `set` and `let` assignment paths so both
-        spellings of a global write emit the same call.
+        assignment. A script's own `ref` that holds one is assigned like any other.
         """
+        if target.lower() in self.sc.local_vars:
+            return False
         tgt_low = target.lower().split('.')[-1]
         return self.sc.property_refs.get(
             target, self.sc.property_refs.get(tgt_low, '')) == 'GlobalVariable'

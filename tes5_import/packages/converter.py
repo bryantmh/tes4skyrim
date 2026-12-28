@@ -1645,23 +1645,25 @@ def dialogue_gate(template) -> bytes:
     return pack_subrecord('CTDA', _subject_ctda(CTDA_GET_GLOBAL_VALUE, gate, 0.0)) if gate else b''
 
 
-def _source_conditions(rec: dict, ctx: PackContext) -> bytes:
-    """The package's own gates: each TES4 condition, a script-variable test as GetVMScriptVariable + CIS2.
+def authored_condition_pairs(rec: dict, script_vars) -> list:
+    """Each TES4 condition of the package as (CTDA, trailing subrecords).
 
-    A run-on-target test of a package aimed at one reference runs on that reference.
     See: docs/commentary/tes5_import_package.md#run-on-target-conditions
     """
+    target = get_formid(rec, 'PTDT.Target') if get_int(rec, 'PTDT.Type', -1) == 0 else 0
+    return [(ctda, pack_string_subrecord('CIS2', cis2) if cis2 else b'')
+            for ctda, cis2 in convert_ctda_list_with_strings(rec, script_vars, run_on_target_ref=target or None)]
+
+
+def _source_conditions(rec: dict, ctx: PackContext) -> bytes:
+    """The package's own gates, a greeting's own check first."""
     out = b''
     if get_formid(rec, 'FormID') in ctx.own_checks:
         ref, variable, value = ctx.own_checks[get_formid(rec, 'FormID')]
         out += pack_subrecord('CTDA', _subject_ctda(GET_VM_SCRIPT_VARIABLE, ref, float(value)))
         out += pack_string_subrecord('CIS2', variable)
-    target = get_formid(rec, 'PTDT.Target') if get_int(rec, 'PTDT.Type', -1) == 0 else 0
-    for ctda, cis2 in convert_ctda_list_with_strings(rec, ctx.script_vars, run_on_target_ref=target or None):
-        out += pack_subrecord('CTDA', ctda)
-        if cis2:
-            out += pack_string_subrecord('CIS2', cis2)
-    return out
+    return out + b''.join(pack_subrecord('CTDA', ctda) + extra
+                          for ctda, extra in authored_condition_pairs(rec, ctx.script_vars))
 
 
 def _seek_record(rec: dict, ctx: PackContext, src_fid: int, seek_fid: int,

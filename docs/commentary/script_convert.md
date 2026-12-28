@@ -2853,6 +2853,9 @@ Reach, by the scripts whose passthrough sits on an item that is no book: Nehrim 
 Vegas 1 (`VCG02TargetSCRIPT`), Fallout 3 1 (`MQ04BrochureScript`), Oblivion and Knights 0. Books keep theirs
 ([read books](#carried-items-and-read-books)); doors, containers and actors were not measured.
 
+The same holds for the script of a Fallout radio (an activator with `RNAM`): its activation switches the radio, so two
+switch it back ([world radios](tes5_import_radio_falloutnv.md#world-radios)).
+
 Not handled: a `Return` ahead of the top-level `Activate` swallows the click on that path in TES4, but the block still
 counts as a passthrough (Nehrim `MQ11AspheronSCN`, `MQ34EliathSchwertNoPickup`, `MQ19PalaceDoorScript`; Oblivion
 `Dark05MotierreDoorScript`, `SE10DSScript`; New Vegas 3).
@@ -5937,6 +5940,11 @@ Jauffre's greeting. Its GameMode had counted 60 s within 400 of a practicing
 Blade, and the box held the conversation, so his topic never answered. In
 Oblivion that box could only come after the dialogue closed.
 
+**A poll that calls StartConversation carries it too** (`sc.starts_talk`, 2026-12-28). New Vegas's VCG03SCRIPT calls
+`SunnyREF.StartConversation Player` on every pass until objective 40 shows, which her last line sets. The poll ran on during
+that talk and filled a greeting slot again, so she greeted the player a second time as the menu closed ("Hi there. Sticking
+around Goodsprings"). Scripts it adds the gate to: Oblivion 78, Nehrim 13, FalloutNV 21, Fallout3 5.
+
 The exception is a script whose bare `MenuMode` block shares the poll: that work
 must run in menus. The change moved Oblivion.esm from 151 gated scripts to 249.
 The new ones are altars, Doomstones, Daedric statues, Arena combatants,
@@ -6171,6 +6179,92 @@ term is dropped from an `&&` chain: `GetCasinoWinningsLevel SierraMadreCasinoDat
 `bBanned == 0`. Four passes of Dead Money's `NVDLC01CasinoCompsScript` then gave a new player every comp, the
 voucher for 1,000 chips included, and banned them from the tables. FalloutNV.esm has five such scripts. The row
 emits a plain `0` with no note, so the comparison stays in the chain and is false.
+
+## A gun is told by New Vegas's own number
+<a id="weapon-anim-type"></a>
+
+**Code:** `tes5_import/record_types/weapon_anim_falloutnv.py`, `script_convert/static_scripts/TES4_WeaponAnim.psc`
+
+`GetWeaponAnimType` answers from a table over the held weapon's authored animation type (FalloutNV.exe 0x0118a838,
+read by 0x005a09b0): 1 for bare hands and fist weapons, 2 and 3 for melee, 4 for pistols, 5 to 8 for rifles, carried
+guns and launchers, 9 to 11 for what is thrown or placed. It was converted as `GetEquippedItemType(1)`, where every
+gun is a crossbow (12), so a script that asks for `> 3 && < 9` never saw one: the bottles Sunny Smiles has the player
+shoot (`VCG02TargetSCRIPT`) counted no hit. Each FO3/FNV weapon now carries the keyword `TES4WeaponAnim<number>`, and
+`TES4_WeaponAnim.Get` reads it. New Vegas asks in 11 comparisons, Dead Money in 2 and Honest Hearts in 1; Fallout 3
+never does. Oblivion's numbers are its own and keep the shared row.
+
+## New Vegas script-extender functions
+<a id="a-loaded-game"></a>
+### A loaded game
+
+**Code:** `script_convert/game_loads_falloutnv.py`, `tes5_import/dialogue/player_quests.py`
+
+The script extender's `GetGameLoaded` and `GetGameRestarted` answer 1 the first time a script asks after a save is loaded or
+the game is started. Both read as 0 until 2026-12-28, so everything Tale of Two Wastelands and Delay DLC set up "on every
+load" never ran. Skyrim tells the player's alias of each load: `TES4_GameLoads` counts them in the global `TES4GamesLoaded`
+(made only for a plugin whose scripts ask; a master's is shared), and each script compares the count with the one it last
+saw. A start of the game cannot be told from a load, so both commands answer alike; every script seen sets up again
+what a save does not hold. An effect's first ask answers 0: the extender answers once per script, so an effect that begins
+in the middle of the game is told nothing. Oblivion's scripts are unchanged.
+
+<a id="nvse-functions"></a>
+
+**Code:** `script_convert/commands_nvse.py`, rows in `script_convert/constants_falloutnv.py`
+
+Tale of Two Wastelands' own scripts call NVSE. An unknown name failed its whole script. What each becomes:
+
+- `GetHitAttacker` is the attacker the running event hands over (`akAggressor`, `akCaster`), and None elsewhere.
+- `GetKiller` is Skyrim's own `Actor.GetKiller`.
+- `GetGameDaysPassed <year> <month> <day>` counts from that date. Skyrim keeps its own calendar, so the date is read
+  against the day its game starts counting: 2277-08-17 for Fallout 3, 2281-10-13 for New Vegas (18 October with
+  `GameDaysPassed` 5), both from their `GLOB` records. TTW's two dates are those days, give or take one.
+- `GetCombatDisabled` and `ToggleCraftingMessages` are a decided 0, in the chain like
+  [a casino's winnings](#casino-winnings).
+- `GetHitWeapon` is the event's source, or the caster's weapon where a weapon's enchantment starts.
+- `GetEquippedObject <slot>` is the weapon at slot 5, else `GetWornForm` of the slot the wearable's armor converts to
+  (`FNV_BIPED_SLOT_MAP`). It read the weapon for every slot before.
+- `ListGetCount`, `ListGetNthForm`, `ListGetFormIndex`, `ListAddForm`, `GetParentWorldspace`, `GetBaseObject`,
+  `LogicalAnd`, `LogicalOr` and `IsFormValid` are natives of Skyrim or SKSE. TTW tells the Capital Wasteland from
+  the Mojave by them.
+- `GetNVSEVersion`, `GetPluginVersion`, `IsPluginInstalled` and `GetIsLAA` answer as if the newest extender, its
+  plugins and the memory patch were there: TTW shows a "please install" box for each one it misses at a new game.
+- `Call <variable>` reaches the one function the plugin's form lists hold (TTW: `TTWFNWorldspaceMapper`, first in
+  all eleven of its worldspace lists), and is a note where they hold none or several.
+- `GetProjectileRefImpactRef`, `GetProjectileRefSource`, `GetHitProjectile`, `GetAshPileSource` and `GetCreatureType`
+  have no Papyrus equivalent: None (or -1) with a note.
+
+<a id="loops-with-steps-and-breaks"></a>
+### Loops with steps and breaks
+
+**Code:** `script_convert/emit/loops.py`
+
+`while (iIndex += 1) < iCount` steps the counter before every test. Papyrus has no assignment inside an expression:
+the step went missing and `While (iIndex)` never ended (15 loops, all in Tale of Two Wastelands, the repair kit's
+among them). The step now runs before the loop and at the end of each pass. `break` and `continue` have no Papyrus
+form either: they set the loop's own counter, which guards the rest of the pass and the loop's test.
+
+<a id="a-reference-whose-script-comes-later"></a>
+### A reference whose script comes later
+
+**Code:** `script_convert/script_owners.py`
+
+New Vegas took the script off some of Fallout 3's actors (`CG04Andy`), and TTW's last plugin puts it back. Fallout
+3's own scripts are converted before that plugin, so `set CG04AndyREF.startTalking to 2` had no script to write to
+and the file failed. The base takes the one script that declares the variable and names the reference or its base.
+
+<a id="the-type-of-a-ref-variable"></a>
+### The type of a `ref` variable
+
+TES4 has one `ref` type for placed references, base records and integer flags, so only its use decides:
+
+- only ever given integers and never used as a reference: Int;
+- given a call with a narrow return type: that type, since Papyrus converts in neither direction. `Form` is a
+  fallback, and a more specific record type wins over it;
+- called through an actor-only command: Actor, unless it is given items (an `EquipItem rWeap` argument);
+- given integers and records both (`set r to 0` clears it): `Form`, the one handle that takes every record;
+- given records only: their type when they agree (`stockFX` holds only `EFSH`, and `.Play` needs that), else Form.
+  `= None` says nothing, and `Player` is an Actor, never its `NPC_` record;
+- a variable that is called through stays a reference, and the value given to it is cast.
 
 ## Weather holds are RE-APPLICATION in TES4, a LOCK in Skyrim
 <a id="weather-holds-reapplication-vs-lock"></a>
@@ -7284,6 +7378,11 @@ that master's SCRI, and those `.psc` live in the master's own output — 198 of
 Translation.esp's scripts fail with "undefined type" without them. They are
 headers only; the master's own run compiles and ships the `.pex`.
 
+<a id="the-last-header-wins"></a>**The last header folder wins (2026-12-27).** Given one script name in two `-h` folders,
+`papyrus.exe` compiles against the last. The folders were passed newest first, so a script a DLC overrides was read from
+the oldest master: Broken Steel's `RadioGNRScript` adds `MQ11Clear`, and every quest of `TaleOfTwoWastelands.esm` that sets
+it failed on Fallout 3's copy. They now go vanilla, SKSE, masters in load order, the plugin itself.
+
 **The walk is TRANSITIVE, not one level.** `TES4Polyfill` is owned by the
 MASTERLESS plugin alone (see the static-script deploy in `pipeline.py`), and
 every generated body calls it, so a plugin whose own master is itself a
@@ -7645,6 +7744,16 @@ FNV's call does not do. `SetQuestDelay Q secs` kicks one
 A quest with authored objectives gets no synthesized `SetObjectiveDisplayed(stage)`
 in its stage fragments: the objective indices are not stage indices, and the
 authored scripts already display them.
+
+### <a id="showing-an-objective-starts-its-quest"></a>Showing an objective starts its quest
+
+**Code:** `commands_falloutnv._start_for_objective`. 2026-12-27.
+
+In Fallout, displaying an objective of a quest that is not completed also enables the quest (fnv_decomp
+`BGSQuestObjective::SetState` 0x005ec5d0: `powner->SetEnabled(true)`). Skyrim's `SetObjectiveDisplayed` does nothing on a
+stopped quest, and a later start clears its objectives. Sunny's "couple ingredients" line shows VCG03's objective 10 and
+only then sets its stage 10: the objective never appeared, and VCG03SCRIPT, which waits for it, never moved on. So the
+converted call first starts a quest that neither runs nor is completed, through its `TES4Start` when it has a script.
 
 ### <a id="fnv-unknown-objective-index"></a>Indices the quest never authored
 

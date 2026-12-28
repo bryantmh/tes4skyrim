@@ -27,10 +27,6 @@ namespace {
 constexpr std::size_t kVtQueueEvent = 0x24;
 constexpr std::uint64_t kInventoryItem = 1ull << 48;
 
-constexpr std::size_t kCameraRoot = 0x20;   // TESCamera::cameraRoot
-constexpr std::size_t kWorldRotate = 0x7c;  // NiAVObject world rotation, row-major
-constexpr float kLongestReach = 50000.0f;   // PlaceAtReticle's own limit (0x005df040)
-
 // An effect material's source texture (its CopyMembers, 0x14e9cf0).
 constexpr std::size_t kSourceTexture = 0x58;
 
@@ -54,25 +50,6 @@ constexpr std::size_t kVtGetModel = 4;
 constexpr std::size_t kVtSetModel = 5;
 
 LoadTextureFn g_loadTexture = nullptr;
-
-void** g_camera = nullptr;
-
-// Where the screen's center meets the world within `reach`, as PlaceAtReticle (FalloutNV.exe 0x005df040) finds it:
-// a projectile's ray from the camera that passes the player.
-bool ReticlePoint(float reach, float* out) {
-    void* camera = g_camera ? *g_camera : nullptr;
-    void* root = camera ? At<void*>(camera, kCameraRoot) : nullptr;
-    if (!root) return false;
-    float from[3], step[3], fraction = 1.0f;
-    reach = (std::min)(reach, kLongestReach);
-    for (int i = 0; i < 3; ++i) {
-        from[i] = At<float>(root, kWorldTranslate + 4 * i);
-        step[i] = At<float>(root, kWorldRotate + 4 * (3 * i + 1)) * reach;
-    }
-    if (!ShotRay(from, step, &fraction)) return false;
-    for (int i = 0; i < 3; ++i) out[i] = from[i] + step[i] * fraction;
-    return true;
-}
 
 // Writes the point under the reticle into `marker`'s own position, for the script that placed it to read back; on
 // a miss it stays where it is.
@@ -168,7 +145,6 @@ CommandSink g_sink;
 
 void InstallGunScripts(SKSEMessagingInterface* messaging) {
     g_loadTexture = reinterpret_cast<LoadTextureFn>(Resolve("BSShaderManager::GetTexture", ids::kLoadTexture, nullptr));
-    g_camera = reinterpret_cast<void**>(Resolve("PlayerCamera singleton", ids::kPlayerCamera, nullptr));
     AddModEventSink(messaging, &g_sink, "gun scripts");
 }
 

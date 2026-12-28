@@ -49,6 +49,19 @@ def info_result_scripts(rec: Record) -> tuple:
     return tuple(texts)
 
 
+def info_script_parts(rec: Record) -> dict:
+    """{'Begin.' / 'End.': the subrecords of that script} of a FO3/FNV INFO, scripts without a form left out.
+
+    A TES4 INFO, which has no NEXT marker, gives nothing: its names never go stale.
+    See: docs/commentary/script_convert.md#scro-table-outranks-script-text
+    """
+    split = next((i for i, sub in enumerate(rec.subrecords) if sub.type == 'NEXT'), None)
+    if split is None:
+        return {}
+    parts = {'Begin.': rec.subrecords[:split], 'End.': rec.subrecords[split:]}
+    return {prefix: subs for prefix, subs in parts.items() if any(sub.type == 'SCRO' for sub in subs)}
+
+
 def is_fallout(hedr_version: float) -> bool:
     """True when a plugin's HEDR version marks it FO3/FNV rather than TES4."""
     return hedr_version >= FALLOUT_HEDR_MIN

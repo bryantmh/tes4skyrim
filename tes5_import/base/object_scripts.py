@@ -184,6 +184,14 @@ def attach_scripts_to_record(record_fid: int, scris) -> int:
     return n
 
 
+def edited_script_props(by_type: dict, master_export) -> dict:
+    """{script name: bound properties} of each script that overrides a master's; run after build_object_script_plan."""
+    index = _PLAN_CTX.get('scpt_by_fid', {})
+    edited = [rec['FormID'] for rec in by_type.get('SCPT', [])
+              if rec.get('FormID') in index and (master_export or {}).get(rec['FormID'].upper())]
+    return {papyrus_script_name(index[fid][0] or f'Script_{fid}'): _memo_props(fid) for fid in edited}
+
+
 def add_object_script(record_fid: int, script: str, object_props: dict) -> None:
     """Adds `script` to the record's script list; run after build_object_script_plan."""
     existing = _OBJECT_VMAD.get(record_fid, b'')[6:]

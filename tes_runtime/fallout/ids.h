@@ -387,6 +387,13 @@ constexpr std::uint64_t kBipedAttachAmmo = 15688;
 // Gun scripts (gun_script.cpp, docs/commentary/tes_runtime_guns.md#on-fire)
 // ---------------------------------------------------------------------------
 
+// void bhkWorld::AddEntities(bhkWorld*, hkpEntity** entities, std::uint32_t count) (0xe8a3f0), which adds a batch asleep
+// through hkpWorld::addEntityBatch(hkpWorld*, hkpEntity* const*, int count, int activation) (0xb38130), and
+// void hkpWorldOperationUtil::splitSimulationIsland(hkpWorld*, hkpSimulationIsland*) (0xb43ea0).
+constexpr std::uint64_t kWorldAddEntities = 77930;
+constexpr std::uint64_t kAddEntityBatch = 61306;
+constexpr std::uint64_t kSplitIsland = 61513;
+
 // std::uint32_t* Actor::GetCollisionFilterInfo(actor, std::uint32_t* out) (0x67e120): the character controller's.
 constexpr std::uint64_t kActorCollisionFilter = 37560;
 // void BSShaderManager::GetTexture(const char* path, bool demand, NiPointer<NiTexture>* out, bool heightMap)

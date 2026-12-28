@@ -811,20 +811,34 @@ def _special_ctda(raw: bytes, head: tuple, offset: int) -> 'bytes | None':
     return _pack_ctda(type_byte, comp, FUNC_GET_FACTION_RANK, form, 0, run_on, reference) if form else b''
 
 
+def _closed_groups(steps: list) -> list:
+    """The converted pairs of `steps`: (whether the source's OR joins this condition to the next, its pairs, maybe none).
+
+    An OR left behind by a dropped member ends there, so it never joins the next group.
+    See: docs/commentary/tes5_import_conditions.md#a-dropped-members-or
+    """
+    out, start = [], 0
+    for joined, pairs in steps + [(0, [])]:
+        out += pairs
+        if not joined:
+            if len(out) > start and out[-1][0][0] & CTDA_OR:
+                out[-1] = (bytes([out[-1][0][0] & ~CTDA_OR]) + out[-1][0][1:], out[-1][1])
+            start = len(out)
+    return out
+
+
 def convert_ctda_list(rec: dict, offset: 'int | None' = None,
                       prefix: str = '') -> list:
     """Convert all of a record's TES4 conditions, repairing the OR chain.
 
     Reads [prefix]Condition[i].Raw (24-byte hex blobs) and returns a list of
     32-byte TES5 CTDAs. prefix selects nested condition lists (e.g.
-    'Target[2].' for quest target conditions). Dropping a condition that
-    participated in an OR group is safe — it's simply removed from the group —
-    but the LAST surviving condition must not retain a dangling OR flag, so we
-    clear it.
+    'Target[2].' for quest target conditions). A dropped condition
+    leaves its OR group.
     """
     if offset is None:
         offset = get_formid_index_offset()
-    out = []
+    steps = []
     i = 0
     while True:
         raw_hex = rec.get(f'{prefix}Condition[{i}].Raw')
@@ -836,13 +850,9 @@ def convert_ctda_list(rec: dict, offset: 'int | None' = None,
         try:
             ctda = convert_ctda(bytes.fromhex(raw_hex), offset)
         except (ValueError, struct.error):
-            continue
-        if ctda is not None:
-            out.append(ctda)
-    # Repair: a trailing OR flag with nothing after it is invalid.
-    if out and (out[-1][0] & CTDA_OR):
-        out[-1] = bytes([out[-1][0] & ~CTDA_OR]) + out[-1][1:]
-    return out
+            ctda = None
+        steps.append((int(raw_hex[:2], 16) & CTDA_OR, [] if ctda is None else [(ctda, None)]))
+    return [ctda for ctda, _name in _closed_groups(steps)]
 
 
 def convert_ctda_list_with_strings(rec: dict, script_vars: dict = None,
@@ -864,7 +874,7 @@ def convert_ctda_list_with_strings(rec: dict, script_vars: dict = None,
         offset = get_formid_index_offset()
     script_vars = script_vars or {}
     speak_as = is_speak_as_record(rec)
-    out = []
+    steps = []
     i = 0
     while True:
         raw_hex = rec.get(f'{prefix}Condition[{i}].Raw')
@@ -887,8 +897,7 @@ def convert_ctda_list_with_strings(rec: dict, script_vars: dict = None,
             pair = convert_script_var_ctda(
                 raw, script_vars, offset, ref, drop,
                 rec.get(f'{prefix}Condition[{i - 1}].Variable', ''))
-            if pair is not None:
-                out.append(pair)
+            steps.append((raw[0] & CTDA_OR, [] if pair is None else [pair]))
             continue
 
         try:
@@ -896,13 +905,9 @@ def convert_ctda_list_with_strings(rec: dict, script_vars: dict = None,
                                 drop_run_on_target=drop,
                                 in_speak_as_topic=speak_as)
         except (ValueError, struct.error):
-            continue
-        out.extend((c, None) for c in split_skill_ctdas(raw, ctda))
-
-    if out and (out[-1][0][0] & CTDA_OR):
-        fixed = bytes([out[-1][0][0] & ~CTDA_OR]) + out[-1][0][1:]
-        out[-1] = (fixed, out[-1][1])
-    return order_condition_groups(expand_cell_families(out))
+            ctda = None
+        steps.append((raw[0] & CTDA_OR, [(c, None) for c in split_skill_ctdas(raw, ctda)]))
+    return order_condition_groups(expand_cell_families(_closed_groups(steps)))
 
 
 def _group_cost(group: list) -> tuple:

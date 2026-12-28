@@ -32,6 +32,8 @@ from script_convert.context_setup import add_topic_call
 from script_convert.symbols import RESTRAINED, SCRIPTED_USES, owned_formlist
 from script_convert.emit.commands import emit_row
 from script_convert.commands_falloutnv import FALLOUT_HANDLERS
+from script_convert.game_loads_falloutnv import LOAD_HANDLERS
+from script_convert.commands_nvse import NVSE_HANDLERS
 from script_convert.message_menus import PAGE_OPTIONS, parse_button_box, resolve_pipe_box
 from script_convert.poll_motion import rate_scale
 from script_convert.spin_stops import move_key
@@ -56,7 +58,7 @@ from script_convert.misc_stats import is_script_kept, misc_stat_global
 from tes5_import.base.owned_records import CHARGEN_REQUEST_GLOBAL
 
 #: TES4 command name (lowercase) -> handler `(ctx, call) -> str | None`.
-REGISTRY: dict = dict(FALLOUT_HANDLERS)
+REGISTRY: dict = {**FALLOUT_HANDLERS, **NVSE_HANDLERS, **LOAD_HANDLERS}
 
 
 def command(*names: str):
@@ -115,7 +117,8 @@ class Call:
         """
         text = self._conv.arg_expr(n, self.extends, default)
         want = param_types(self.name).get(n)
-        if want and self._conv.type_of(text) in CASTABLE.get(want, ()):
+        got = self._conv.type_of(text)
+        if want and (got in CASTABLE.get(want, ()) or want == 'Actor' and is_generated_script_type(got)):
             return self._conv._cast(text, want)
         return text
 
@@ -220,6 +223,14 @@ def reset_interior(ctx, call) -> str:
     return f'TES4Polyfill.ResetInterior({cell}, {movers})'
 
 
+def _held_as(ctx, name: str, kind: str, text: str = '') -> str:
+    """`text` (default `name`) as a `kind`: cast when it is the script's own Form variable, else a property of that type."""
+    if ctx.sc.var_types.get(name.lower()) == 'Form':
+        return f'({text or name} as {kind})'
+    ctx.sc.property_refs[name] = kind
+    return text or name
+
+
 @command('getglobalvalue', 'setglobalvalue')
 def global_value(ctx, call) -> str:
     """OBSE GetGlobalValue / SetGlobalValue -- reach a global by NAME.
@@ -232,10 +243,9 @@ def global_value(ctx, call) -> str:
     gname = call.source(0).strip()
     if not gname:
         return None
-    safe = safe_property_name(gname)
-    ctx.sc.property_refs[safe] = 'GlobalVariable'
+    safe = _held_as(ctx, safe_property_name(gname), 'GlobalVariable')
     if call.name == 'getglobalvalue':
-        return ctx._global_read(safe)
+        return ctx._global_read(safe) if safe in ctx.sc.property_refs else f'{safe}.GetValue()'
     return f'{safe}.SetValue({call.arg(1) if len(call) > 1 else 0})'
 
 
@@ -289,11 +299,16 @@ def udf_call(ctx, call) -> str:
     The property is typed as the callee script and keyed on its CANONICAL
     EditorID, so two spellings of one script never declare two properties.
     The calling reference is the function's `Self`; a quest script has none.
+    A variable in the name's place holds the one function the form lists do.
     See: docs/commentary/script_convert.md#udf-calling-reference
     """
     target = call.source(0).strip().rstrip(',')
     if not target:
         return None
+    if target.lower() in ctx.sc.local_vars:
+        target = ctx.xref.listed_function if ctx.xref else ''
+        if not target:
+            return ctx.note(f'{call.written()} - calls whichever function its variable holds')
     fid = ctx.xref.edid_to_formid.get(target.lower(), '') if ctx.xref else ''
     canon = ctx.xref.formid_to_edid.get(fid, target) if fid else target
     prop = safe_property_name(canon)
@@ -415,7 +430,8 @@ def _force_greet(ctx, ref: str, parts: list) -> str:
 
     Papyrus cannot open dialogue, so the actor joins a ForceGreet package that
     walks over and opens the topic; '' when the target is not the player or
-    the importer planned no pool for this topic.
+    the importer planned no pool for this topic. A poll's own request says so.
+    See: docs/commentary/tes5_import_dialogue.md#a-polls-request-loses-to-the-talk
     """
     if not parts or parts[0].strip().lower() not in PLAYER_TOKENS:
         return ''
@@ -425,7 +441,8 @@ def _force_greet(ctx, ref: str, parts: list) -> str:
     if not slot:
         return ''
     ctx.sc.property_refs[FORCE_GREET_QUEST] = 'Quest'
-    return (f'TES4Polyfill.ForceGreet({FORCE_GREET_QUEST}, {slot[0]}, '
+    greet = 'PolledGreet' if ctx._current_event == 'Event OnUpdate()' else 'ForceGreet'
+    return (f'TES4Polyfill.{greet}({FORCE_GREET_QUEST}, {slot[0]}, '
             f'{slot[1]}, {ref})')
 
 
@@ -1595,8 +1612,7 @@ def dispel(ctx, call) -> str:
     if kind in ('ENCH', 'ALCH'):
         return ctx.note(f'Dispel {raw} names a {kind} record, which has no '
                         f'Skyrim Spell to dispel')
-    arg = call.arg(0)
-    ctx.sc.property_refs[raw] = 'Spell'
+    arg = _held_as(ctx, raw, 'Spell', call.arg(0))
     ref = ctx._resolve_self_ref(call.ref, call.extends, actor_func=True)
     return f'{ref}.DispelSpell({arg})'
 

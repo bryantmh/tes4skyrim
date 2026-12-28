@@ -25,6 +25,7 @@
 #include "settings.h"
 #include "sever.h"
 #include "shot_ray.h"
+#include "sleeping_items.h"
 #include "terminal.h"
 
 namespace tesruntime {
@@ -34,6 +35,7 @@ namespace {
 bool g_gunsInstalled = false;
 bool g_sleevesInstalled = false;
 bool g_severInstalled = false;
+bool g_itemsInstalled = false;
 SKSEMessagingInterface* g_messaging = nullptr;
 
 void AddPreAe(std::uint32_t runtime) {
@@ -45,11 +47,12 @@ void Load(const PartStart& start) {
     g_gunsInstalled = start.engine && InstallGuns();
     g_sleevesInstalled = start.engine && InstallPipBoySleeves();
     g_severInstalled = start.engine && InstallSevering();
+    g_itemsInstalled = start.engine && FalloutInstalled() && InstallSleepingItems();
     fallout::LoadTerminals();
     PeerCalls().pickTerminal = fallout::TestPick;
-    Log("hooks: gun routing %s, Pip-Boy sleeves %s, limb severing %s",
+    Log("hooks: gun routing %s, Pip-Boy sleeves %s, limb severing %s, loose items asleep one by one %s",
         g_gunsInstalled ? "installed" : "NOT installed", g_sleevesInstalled ? "installed" : "NOT installed",
-        g_severInstalled ? "installed" : "NOT installed");
+        g_severInstalled ? "installed" : "NOT installed", g_itemsInstalled ? "installed" : "NOT installed");
 }
 
 void SeverLoaded(bool) {

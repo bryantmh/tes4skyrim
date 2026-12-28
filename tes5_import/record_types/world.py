@@ -21,7 +21,7 @@ from .world_falloutnv import (activate_parent_subrecords, is_fallout_source, mar
                                terminal_lock_level,
                               parent_use_flags, tes5_world_flags, world_map_offset)
 from .world_morrowind import (actor_placement_z, held_light_vmad, is_tes3_source, lock_is_exit_only, placement_angles,
-                              tes3_refr_flags)
+                              resting_refr_flags)
 from .vendor_stock_morrowind import stock_owner
 from .npc_markers_morrowind import final_base, linked_ref_subrecord
 from .items import get_base_origin_shift
@@ -1089,7 +1089,7 @@ def convert_REFR(rec: dict) -> bytes:
         # Map markers must be persistent references — the map/fast-travel system
         # resolves them outside the loaded cell.  All 397 vanilla markers set it.
         flags |= REFR_PERSISTENT_FLAG
-    return pack_record('REFR', get_formid(rec, 'FormID'), tes3_refr_flags(flags), subs)
+    return pack_record('REFR', get_formid(rec, 'FormID'), resting_refr_flags(flags), subs)
 
 
 def _achr_links(rec: dict) -> bytes:

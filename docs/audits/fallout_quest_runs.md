@@ -171,6 +171,11 @@ one-off `shot` misses it; a 0.5 s capture loop during the run caught it). CASES:
 | fo3 gl_1 (12-12) | cg04_amata .. cg04_vault_door on the three-valued GetLocked / GetMapMarkerVisible scripts (instance 1) | **4** | 🟢 no false lockout box over Amata's talk (the full2 bug stays fixed), terminals and vault door PASS (temp/getlocked_1212/after_vault_door.png). The 12-10 Bool fix had made every `== 2` test dead; now TES4Polyfill.GetLocked / GetMapMarkerVisible answer 0/1/2 (script_convert.md#a-bool-against-another-number). Scripts (all compile): FO3 17 changed, FNV 22, Oblivion 27 and Nehrim 6 (wording only, no terminals). Also: actor-only rows resolve ACTOR, so Nehrim MQ19DachScript's bare `EVP` on its ACTI is cast (3528 / 3528 compile again). Oblivion regression: oblivion_quest_runs.md |
 | fo3 fm_1..3, fc_1..3 (12-11) | floor-marker import (USER approved; esm_diff: +2 REFR, 2 PACK and 2 LCTN changed, 0 moved / removed; scenes planned 42 as before); mq11_autumn..mq11_purifier x3, cg02_intercom x3 (instance 3) | 2/3; 3/3 | mq11_purifier PASS twice (whole talk, code in, EndTimerInit 1, EndDeath 1); fm_3 never heard Sarah's intercom line (not traced; the stair-edge stall of fg_1 is the one failure left on this build). cg02_intercom 3/3. |
 | nv fnv3 (12-22) | NEW GAME, scripts and records of 12-22 (calls on a copy of the script's own reference; effect ends; package aliases) | 5 of 5 | The first start died on `tgm` during FNVIntro.bik (290 s): harness, `god_mode_on` now retries (headless_testing.md#a-movie-is-not-a-hang) |
+| nv fullA, fullB (12-28) | NEW GAME, all 14 cases (VCG01, VCG02, VCG03) | 14; 7 | fullA clean. fullB stopped at vcg02_first_well: "Goodbye is locked by a pending choice" -> HARNESS: a Goodbye line holds the exit until its talk closes by itself, so `bye` is now pressed again while refused, as a player does. |
+| nv fullA2 (12-28) | NEW GAME | 6 | Stop vcg02_meet_sunny: the saloon's back door "never loaded": Sunny was in the street. CONVERSION, not a flake: her greeting's trigger is a box in the saloon, radius 0, which counted as no trigger, so she went to look for the player ([a trigger box is the trigger](../commentary/tes5_import_package.md#a-trigger-box-is-the-trigger)). Proof temp/sunny_waits_inside/proof/compare_street.png. |
+| nv fullA3, fullB3 (12-28) | NEW GAME twice, trigger-box import | **14 of 14, twice** | ðŸŸ¢ PROVEN: Doc Mitchell, Back in the Saddle and By a Campfire's Light. New Vegas quest testing stops here (USER 12-27). |
+| nv fullA4, fullB4 (12-28) | NEW GAME twice, on the final build (quest gates, OR groups, directions, unlocks) | **14 of 14, twice** | clean, back to back |
+| fo3 open (12-28) | GOTY, NEW GAME, cg00_birth .. cg04_leave_vault | 18, then 4 | Stop cg04_terminal_locks: CONVERSION, no hacking words in any Fallout plugin ([Words](../commentary/tes_runtime_terminals.md)). Fixed; cg04_overseer_tunnel .. cg04_leave_vault PASS |
 
 ## Conversion fixes (this worklog's)
 - **Gun graphs, classes without gaits** (fork `3f8d112ce`): FO3's third-person rifles have no walk clips; the
@@ -390,16 +395,17 @@ one-off `shot` misses it; a 0.5 s capture loop during the run caught it). CASES:
   DLC ([round-owner](../commentary/tes_runtime_guns.md#round-owner)).
 
 ## Open
+- 12-28 (FNV and TTW, not fixed): a choice that only a greeting offers is also listed as a topic of its own (379 FNV,
+  419 TTW Fallout 3).
+- 12-28 (not fixed): `PlayerInRegion` (612) conditions are dropped (102); Skyrim's `IsPlayerInRegion` (117) would fit.
+- 12-28 (TTW, not fixed): 62 lines that TaleOfTwoWastelands moves to another quest stay under the old quest.
 - 12-26 (FNV items, cause proven, not fixed): `IsHardcore` (586) has no Skyrim function, so a condition on it is dropped
   and an effect meant for hardcore mode alone also runs. A Stimpak heals 30 at once and 5 a second for 6 s: 60 in all,
   not 30. The 191 conditions are all on item (179) and spell (12) effects; hardcore mode is never on here, so an effect
   that asks for `IsHardcore == 1` should not be written.
-- 12-23 (vcg01_farewell, 1 fail after 12-22's clean pass; not fixed): Doc Mitchell greeted the player again 3 ticks
-  after his farewell conversation closed, so stage 200 never came. Measured on the kept game: his package's rest
-  global (`TES4GreetRest_105BD2`) was set (1.36 days), so its OnEnd ran, but after the package was picked again; and
-  `VGenericTimer` stood one pass short (`fTimer` -1.24, `nEvent` 3), held by the new conversation. The dialogue gate
-  opens 500 ms after a conversation and the runtime re-checks the speaker at once, while the timer's poll waits up to
-  0.5 s and the rest waits for Papyrus: two races the source game does not have. vcg01_wake .. psych_test passed.
+- 12-28 (FNV, not fixed): an Ambush's own trigger location (`PLD2`, 22 packages: Black Mountain's road blocks, Hoover
+  Dam's snipers) is not read; only a Dialogue package's is. Black Mountain's one shout "I won't let you have my Raul!"
+  is not heard (`StartRadioConversation` naming a topic); the station still goes off the air as authored.
 - 12-23 (FNV, not investigated): `REPCONSuperMutantNightkin` 00096C9F, 00096CA0, 00096CA1 and 000CCFEE run package
   000BAC8F's begin fragment several times a second from Doc's house, each time `Say(None)`: its `AvoidThreat` topic
   property cannot be bound (4,368 Papyrus errors in one run).

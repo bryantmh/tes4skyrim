@@ -244,7 +244,7 @@ carry
 Before anything is applied, CreatureRuntime keeps, per `set`, only the claims of the highest `precedence`
 (ties all stay) and drops the rest, logging `claim: <set> from <plugin> dropped; <winner> ships it`. Entries
 without a claim are untouched. The converter's precedence table is `GUN_SET_PRECEDENCE`
-(`gun_vocabulary_falloutnv.py`): New Vegas 2, Fallout 3 1, so with both installed every gun, Fallout 3's
+(`gun_vocabulary_falloutnv.py`): New Vegas over Fallout 3, a DLC over its masters ([why](../commentary/asset_convert_falloutnv.md#gun-set-of-a-dlc)), so with both installed every gun, Fallout 3's
 included, plays New Vegas's clips through New Vegas's graph. Morrowind's thrown weapons claim their own set
 (`TES3Throw.txt`).
 

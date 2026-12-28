@@ -19,6 +19,7 @@
 #include "engine_ids.h"
 #include "gun_bash.h"
 #include "gun_casing.h"
+#include "gun_scope.h"
 #include "gun_script.h"
 #include "gun_jam.h"
 #include "gun_npc_aim.h"
@@ -382,6 +383,8 @@ constexpr std::uint32_t kProjectileTypesStraight = 0x10000 | kProjectileTypeBeam
 constexpr std::size_t kLaunchNewBeam = 0x9f;
 // True for the length of a gun's Fire call.
 bool g_firingGun = false;
+// False while the gun fired is aimed down its scope: its rounds keep the barrel's line.
+bool g_turnShot = false;
 
 // Takes `count` of an item, on the main thread.
 void TakeRounds(void* actor, void* item, int count) {
@@ -416,7 +419,7 @@ bool InstallPairRounds() {
     return PatchVtableSlot(slots, slot, reinterpret_cast<void*>(&UseAmmoHook), "player's UseAmmo") != nullptr;
 }
 
-// Every Projectile::Launch; a gun's shot rolls its spread, gives a beam a beam of its own, and the
+// Every Projectile::Launch; a gun's shot turns to the crosshair, rolls its spread, gives a beam a beam of its own, and the
 // handle is noted while a flying round is fired.
 std::uint32_t* LaunchHook(std::uint32_t* out, void* launchData) {
     void* base = At<void*>(launchData, kLaunchProjectile);
@@ -425,7 +428,10 @@ std::uint32_t* LaunchHook(std::uint32_t* out, void* launchData) {
         At<std::uint8_t>(launchData, kLaunchNewBeam) = 1;
     }
     const bool straight = g_firingGun && base && (At<std::uint32_t>(base, kProjectileTypeFlags) & kProjectileTypesStraight);
-    if (!straight || !StartAtEyeWhenBlocked(launchData)) ApplyGunSpread(launchData, g_shotSpread);
+    if (!straight || !StartAtEyeWhenBlocked(launchData)) {
+        if (straight && g_turnShot) TurnToReticle(launchData);
+        ApplyGunSpread(launchData, g_shotSpread);
+    }
     std::uint32_t* result = g_origLaunch(out, launchData);
     if (g_catchLaunch && out) g_caught = *out;
     return result;
@@ -454,6 +460,7 @@ void FireRound(void* weapon, void* actor, void* round, const Gun& gun, bool left
     if (gun.projectile) launched = gun.projectile;
     g_shotSpread = condition::AmmoOf(round).spread(GunSpreadRadians(actor, weapon, IsPlayer(actor)));
     t_firedRound = HoldsPair(actor) && round != CurrentAmmo(actor) ? round : nullptr;
+    g_turnShot = IsPlayer(actor) && !(ZoomAimed() && HasGunScope(weapon));
     g_firingGun = true;
     g_fire(weapon, actor, round, nullptr, nullptr);
     g_firingGun = false;

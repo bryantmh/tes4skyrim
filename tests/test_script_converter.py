@@ -3170,9 +3170,13 @@ class TestSayTimerConversion:
             converter._property_refs['GaiusRef'] = 'Actor'
             result = conv_lines(converter,
                 'GaiusRef.StartConversation Player SE01GaiusForceGreet', 'Quest')
+            converter._current_event = 'Event OnUpdate()'
+            polled = conv_lines(converter,
+                'GaiusRef.StartConversation Player SE01GaiusForceGreet', 'Quest')
         finally:
             ScriptConverter.force_greet_slots = saved
         assert 'TES4Polyfill.ForceGreet(TES4ForceGreets, 1, 1, GaiusRef)' in result
+        assert 'TES4Polyfill.PolledGreet(TES4ForceGreets, 1, 1, GaiusRef)' in polled
 
     def test_startconversation_on_a_talking_activator_is_the_player_activating_it(self, converter):
         """A TACT receiver opens its dialogue the Skyrim way: the player activates it.
@@ -3459,6 +3463,9 @@ class TestSayTimerConversion:
         obj = converter.convert_standalone('T', src.replace('sayto player', 'ArmandRef.sayto player'),
                                            'ObjectReference', 'T')
         assert 'If TES4Polyfill.PlayerIsInDialogue()' in obj.split('Event OnUpdate()', 1)[1]
+        greets = converter.convert_standalone('T', src.replace('sayto player SomeTopic', 'ArmandRef.StartConversation Player'),
+                                              'Quest', 'T')
+        assert 'If TES4Polyfill.PlayerIsInDialogue()' in greets.split('Event OnUpdate()', 1)[1]
         # A poll that never speaks is NOT gated: the gate on ~210 quest polls
         # starved the VM (End fragments 11-17s late -> repeats).
         silent = ('scn T\n\nshort x\n\nbegin gamemode\nset x to 1\nend\n')
@@ -6490,10 +6497,15 @@ class TestFalloutObjectiveCommands:
     """
 
     def test_set_displayed_defaults_the_flag_to_true(self, converter_with_quests):
-        """`SetObjectiveDisplayed Q 10` is Q.SetObjectiveDisplayed(10)."""
-        line = conv_line(converter_with_quests,
-                         'SetObjectiveDisplayed MQ01 10', 'Quest')
-        assert line == 'MQ01.SetObjectiveDisplayed(10)'
+        """`SetObjectiveDisplayed Q 10` is Q.SetObjectiveDisplayed(10), on a quest it starts first."""
+        lines = conv_lines(converter_with_quests, 'SetObjectiveDisplayed MQ01 10', 'Quest').splitlines()
+        assert lines[0] == 'If !MQ01.IsRunning() && !MQ01.IsCompleted()'
+        assert 'Start(' in lines[1] and lines[2:] == ['EndIf', 'MQ01.SetObjectiveDisplayed(10)']
+
+    def test_hiding_an_objective_starts_nothing(self, converter_with_quests):
+        """Only a shown objective enables its quest."""
+        assert conv_lines(converter_with_quests, 'SetObjectiveDisplayed MQ01 10 0', 'Quest') == (
+            'MQ01.SetObjectiveDisplayed(10, 0)')
 
     def test_set_completed_passes_an_explicit_zero(self, converter_with_quests):
         """The trailing 0 un-completes, as in the GECK."""

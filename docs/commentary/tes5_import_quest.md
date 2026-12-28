@@ -2132,12 +2132,12 @@ deliberately narrow: a stage must have MULTIPLE texts and the pair must split
 cleanly into one gamepad-only and one PC-only reading, otherwise all texts are
 kept untouched.
 
-Oblivion's journal text also embeds control-name tokens (`&sUActnForward;`) that
-its UI expanded to the player's live key binding. Skyrim has no such expansion
-and prints the token verbatim, so the tutorial read "To move forward,
-&sUActnForward;". Skyrim's DEFAULT PC bindings are substituted, phrased to fit
-the surrounding sentence ("To move forward, press W"). Only MQ01 uses these --
-9 occurrences.
+<a id="control-codes"></a>**Control codes.** Oblivion's journal text (9, all MQ01) and Fallout's messages (29 records in New
+Vegas, 24 in Fallout 3) name controls by code: `&sUActnForward;` is an instruction and `&-sUActnForward;` the key alone,
+and the source UI fills in the player's binding. Skyrim prints them as written ("To aim, &sUActnBlock;."). Its own
+`[Jump]` names are no substitute: only the HUD help prompt (`ShowAsHelpMessage`) swaps them; in a message box and in the
+corner vanilla's `HelpMovementLongPC` prints its brackets (seen in game). `tes5_import/control_tokens.py` spells Skyrim's
+default keys ("press W", "W"), and the button names (`&sXBLStick;`) as words. VATS keeps Fallout's own default key, V.
 
 ### <a id="stage-fragments-and-property-refs"></a>Stage fragments and property refs
 
@@ -2268,3 +2268,15 @@ quests (the G.O.A.T. tally quest appeared after the exam) and wrote the note as
 a journal entry. For a Fallout source the text reads as empty everywhere: no
 `CNAM`, no derived objective, and journal type 8 comes only from authored
 `Objective[]` blocks. The stage's result script and conditions are untouched.
+
+## Constant globals
+<a id="constant-globals"></a>
+
+**Code:** `record_types/common.py` (`convert_GLOB`). 2026-12-28.
+
+A Fallout GLOB can carry the Constant flag (record flag 0x40). There it only keeps the global out of the save
+(`IsConstantGlobal` is asked in fnv_decomp's `bgssaveloadglobaldata.cpp` alone); a script writes it like any other. Skyrim's
+`GlobalVariable.SetValue` refuses: "Cannot set the value of a constant GlobalVariable". Tale of Two Wastelands writes eight of
+its own at every start (its script extender versions, `TTWRestart`), so its "xNVSE is missing" boxes came back for good, and
+Dead Money's `NVDLC01DeathTimer` never moved. The flag is dropped. Such a global now goes into the save, where Fallout starts it
+at the plugin's value again after each load.

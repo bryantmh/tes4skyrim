@@ -144,6 +144,19 @@ def is_redguard_export(record_dir: str) -> bool:
     return export_source(record_dir) == REDGUARD_SOURCE
 
 
+#: The plugin format versions Oblivion's own files carry; Fallout 3 writes 0.94, New Vegas 1.32 to 1.34.
+_OBLIVION_VERSIONS = (0.8, 1.0)
+
+
+def is_fallout_header(record_dir: str) -> bool:
+    """True when this export came from Fallout 3 or New Vegas, by the format version in its `_HEADER.txt`.
+
+    See: docs/commentary/tes4_export_falloutnv.md#which-game
+    """
+    version = next((float(value) for key, value in _export_header(record_dir) if key == 'HEDR.Version'), 1.0)
+    return not export_source(record_dir) and round(version, 2) not in _OBLIVION_VERSIONS
+
+
 def _export_header(record_dir: str) -> list:
     """(key, value) for every line of an export's `_HEADER.txt`; [] if none."""
     header = os.path.join(record_dir, '_HEADER.txt')

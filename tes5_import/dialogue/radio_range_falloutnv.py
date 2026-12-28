@@ -43,7 +43,7 @@ def _spot(ref: dict) -> tuple:
     return tuple(get_float(ref, axis) for axis in ('PosX', 'PosY', 'PosZ'))
 
 
-class _Doors:
+class Doors:
     """The teleport doors of one plugin, by the space each stands in: an interior cell or a worldspace."""
 
     def __init__(self, by_type: dict):
@@ -85,7 +85,7 @@ class _Doors:
         return heard
 
 
-def _reach(ref: dict, doors: _Doors, refs: dict) -> dict:
+def _reach(ref: dict, doors: Doors, refs: dict) -> dict:
     """{'world', 'place', 'radius', 'cells'} hearing a station of any range but Everywhere; only with a radius does
     `cells` give the ways in."""
     kind, own = get_int(ref, 'XRDO.Range'), doors.space(ref)
@@ -106,7 +106,7 @@ def _numbers(*values) -> str:
     return ','.join(f'{n:g}' for n in values)
 
 
-def _reach_rows(at: str, ref: dict, doors: _Doors, refs: dict, own) -> list:
+def reach_rows(at: str, ref: dict, doors: Doors, refs: dict, own) -> list:
     """The rows of who hears the station at `ref`."""
     if get_int(ref, 'XRDO.Range') == _EVERYWHERE:
         return [f'{at}.everywhere=1']
@@ -185,7 +185,7 @@ def radio_rows(by_type: dict, plugin: str, writer, field) -> list:
         """The row of a source form."""
         return owner_row(key, get_formid({'FormID': form}, 'FormID'), plugin, writer.masters)
 
-    doors = _Doors(by_type)
+    doors = Doors(by_type)
     refs = {ref['FormID']: ref for sig in ('REFR', 'ACHR', 'ACRE') for ref in by_type.get(sig, ())}
     sounds = {rec['FormID']: rec for rec in by_type.get('SOUN', ())}
     named = {get_str(rec, 'EditorID'): rec for rec in sounds.values()}
@@ -199,7 +199,7 @@ def radio_rows(by_type: dict, plugin: str, writer, field) -> list:
     for number, station in enumerate(found, 1):
         rec, at = station['rec'], f'radio.{number}'
         rows += _station_rows(number, station, writer, plugin, field)
-        rows += _reach_rows(at, station['ref'], doors, refs, own)
+        rows += reach_rows(at, station['ref'], doors, refs, own)
         sound = sounds.get(rec.get('INAM')) or named.get(_SPEAKER_SOUND)
         if rec['FormID'] in radios and sound:
             rows += _speaker_sound_rows(at, sound, writer, plugin)

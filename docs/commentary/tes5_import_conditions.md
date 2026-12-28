@@ -19,6 +19,7 @@ Parameter remapping and the crash rule are in
 - [Speak-as topics drop the actor-interrogating conditions](#non-actor-speaker-drop)
 - [GetInCell names a prefix family, not a cell](#getincell-prefix-family)
 - [Condition order: cheapest OR group first](#condition-order)
+- [A dropped member's OR](#a-dropped-members-or)
 - [How the engine evaluates conditions and builds the topic list](#engine-evaluation)
 - [Engine-fixed FormID parameters](#engine-fixed-params)
 - [GameDaysPassed reads a whole-day copy](#whole-days)
@@ -148,6 +149,16 @@ A dialogue open cost 1.1 and 2.0 million CTDA evaluations (two opens, counted on
 id 29924), against about 40,000 for one pass over every converted INFO with her
 as the subject. The bridge's generic hook on id 35304 (the branch loop) crashed
 the game at +0x44 on the next dialogue open.
+
+## <a id="a-dropped-members-or"></a>A dropped member's OR
+
+**Code:** `_closed_groups` in `tes5_import/base/conditions.py`. 2026-12-28.
+
+A condition's OR flag joins it to the next one. When the last member of an OR group has no Skyrim form and is dropped, the
+member before it still carries its flag, which then joins the next group: "(A or B) and C" became "A or C". Only the end of the
+whole list was repaired. `YUPTTW.esm` made "I'm getting real tired of talking." "(GetStageDone = 0 or PlayerInRegion) and
+GetIsID <a man in Boulder City>"; with PlayerInRegion dropped, everyone in both wastelands could say it. The flag now ends with
+its own group.
 
 ## <a id="condition-order"></a>Condition order: cheapest OR group first
 

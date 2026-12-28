@@ -5026,7 +5026,7 @@ class TestDismemberGoreCaps:
             'MaleBody[0].Model=characters\\\\_Male\\\\UpperBody.nif\n'
             'FemaleBody[0].Model=Characters\\\\_Male\\\\FemaleUpperBody.NIF\n---RECORD_END---\n', encoding='utf-8')
         if fallout:
-            (folder / 'TERM.txt').write_text('', encoding='utf-8')
+            (folder / '_HEADER.txt').write_text('HEDR.Version=1.340000033378601', encoding='utf-8')
         return folder
 
     def test_a_fallout_plan_converts_the_cap_bodies_as_worn(self, tmp_path):

@@ -16,6 +16,9 @@ void RegisterGunScope(void* weapon, const std::string& movie);
 // Registers the overlay menu (after DataLoaded). True when no gun has a scope.
 bool InstallGunScope();
 
+// Whether `weapon` has a scope to look through.
+bool HasGunScope(void* weapon);
+
 // Shows `weapon`'s scope for `player`, or takes it down when `weapon` is null
 // or has none. Main thread.
 void GunScopeShow(void* player, void* weapon);

@@ -1089,6 +1089,14 @@ house behind; with the console's pitch from the player's feet to his, it hit him
 turns the player both ways on the bridge call before the cast. Only an actor is aimed at: a shooting target's
 origin says nothing about its height, and those casts (`fallout3_main`, cg02) stay as the case faces them.
 
+### <a id="a-gun-is-aimed-at-a-thing"></a>A gun is aimed at a thing
+
+**Code:** `look.sight`, `tes4_cases.SIGHT_AT`
+
+`player.sight <ref> [<up>]` in a `run` switches to first person and turns the player until the crosshair lies `up`
+units above the reference's origin, wherever it is by then; `press 5 Right Attack/Block` then shoots it. In third person
+the crosshair's ray starts at the camera behind the shoulder, and a shot set by angles passed beside a bottle 300 away.
+
 ### <a id="approach-a-chair"></a>Approaching a chair
 
 **Code:** `CanTalkFrom` in `tes_runtime/legacy/test_game.cpp`, `save_to_load` in `tools/live/test_instance.py`

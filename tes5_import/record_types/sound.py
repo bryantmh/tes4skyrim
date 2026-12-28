@@ -152,6 +152,31 @@ def master_sound_descriptor(master_index, soun_fid: int) -> int:
     return struct.unpack('<I', sdsc)[0] if sdsc and len(sdsc) == 4 else 0
 
 
+#: What `sound_descriptor` resolves with, and the output FormIDs of this plugin's SOUNs that carry a file.
+_links = {'writer': None, 'master_index': None}
+_sounding = set()
+
+
+def begin_sound_links(writer, soun_records, master_index=None) -> None:
+    """Start a plugin: its SOUNs that get an SNDR, and its masters' records."""
+    _links.update(writer=writer, master_index=master_index)
+    _sounding.clear()
+    _sounding.update(get_formid(r, 'FormID') for r in soun_records if get_str(r, 'FNAM.Filename'))
+
+
+def sound_descriptor(soun: int) -> int:
+    """The SNDR of a SOUN link -- this plugin's or a master's -- 0 when it has none.
+
+    See: docs/commentary/tes5_import_sound.md#a-link-to-a-masters-sound
+    """
+    writer = _links['writer']
+    if not soun or writer is None:
+        return 0
+    if soun in _sounding:
+        return writer.derive_formid('SNDR', soun)
+    return master_sound_descriptor(_links['master_index'], soun)
+
+
 #: TES4 SOUN id (low 24) -> (EditorID, FNAM); loaded up front (incl. the MASTER export) for the weather classifier.
 _SOUN_IDENTITY = {}
 

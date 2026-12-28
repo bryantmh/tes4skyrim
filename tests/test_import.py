@@ -1216,6 +1216,12 @@ class TestConverters:
         fnam = self._get_subrecord_data(result, 'FNAM')
         assert fnam == bytes([ord('f')])
 
+    def test_glob_loses_the_constant_flag(self):
+        """Skyrim refuses a script's write to a Constant global; Fallout only leaves it out of the save."""
+        rec = {'Signature': 'GLOB', 'FormID': '00003000', 'RecordFlags': '64',
+               'EditorID': 'NVDLC01DeathTimer', 'FNAM.Type': 'f', 'FLTV.Value': '10.0'}
+        assert struct.unpack_from('<I', convert_GLOB(rec), 8)[0] & 0x40 == 0
+
     def test_glob_engine_time_global_dropped(self):
         """GameHour etc. collide with Skyrim engine globals; script references
         are canonicalized to the vanilla forms, so our copy must not be

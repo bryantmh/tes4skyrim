@@ -47,6 +47,8 @@ class ScriptContext:
     uses_hour_window: bool = False
     uses_timer: bool = False
     uses_say: bool = False
+    #: The script calls StartConversation, which no GameMode pass did while the player was talking.
+    starts_talk: bool = False
     #: The script calls MessageBox, which a GameMode pass must not raise over an open dialogue.
     shows_box: bool = False
     #: A standalone script, which declares the halted flag; a fragment only returns.
@@ -90,6 +92,8 @@ class ScriptContext:
     sweep_movers: list = field(default_factory=list)
     #: GetInCell family helpers this script needs.
     cell_families: dict = field(default_factory=dict)
+    #: The loaded-game tests this script makes, whose helper functions it needs.
+    load_tests: set = field(default_factory=set)
     #: SCRO alias map, scoped to ONE fragment.
     scro_aliases: dict = field(default_factory=dict)
 

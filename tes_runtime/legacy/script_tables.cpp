@@ -173,6 +173,7 @@ LayeredTable<std::string> g_karmaText{false};
 // Its `reputation.<key>` rows, and the reputations in the order they came.
 constexpr const char* kReputationPrefix = "reputation.";
 constexpr const char* kRadioPrefix = "radio.";
+constexpr const char* kMovedPrefix = "moved.";
 std::map<int, Radio> g_radios;
 constexpr const char* kReputationName = "name.";
 LayeredTable<std::string> g_reputationText{false};
@@ -425,20 +426,8 @@ void AddRadioStatic(Radio& radio, const std::string& value) {
     radio.staticVolume = static_cast<float>(std::atof(fields[1].c_str()));
 }
 
-void AddRadioRow(int layer, const std::string& key, const std::string& value) {
-    Radio& radio = g_radios[layer];
-    if (key.rfind("line.", 0) == 0) return AddRadioLine(radio, key.substr(std::strlen("line.")), value);
-    if (key == "last") radio.last = ParseFormRef(value);
-    if (key == "tuned") radio.tuned = ParseFormRef(value);
-    if (key == "found") radio.foundSound = ParseFormRef(value);
-    if (key == "lost") radio.lostSound = ParseFormRef(value);
-    if (key == "click") radio.clickSound = ParseFormRef(value);
-    if (key == "static") AddRadioStatic(radio, value);
-    const std::size_t dot = key.find('.');
-    const int number = std::atoi(key.c_str());
-    if (number <= 0 || dot == std::string::npos) return;
-    RadioStation& station = radio.stations[number];
-    const std::string field = key.substr(dot + 1);
+// One field of a station: what it is and who hears it.
+void AddStationRow(RadioStation& station, const std::string& field, const std::string& value) {
     AddRadioTalkRow(station, field, value);
     if (field == "name") station.name = Unescape(value);
     if (field == "ref") station.ref = ParseFormRef(value);
@@ -452,6 +441,28 @@ void AddRadioRow(int layer, const std::string& key, const std::string& value) {
         std::sscanf(value.c_str(), "%f,%f,%f,%f", &station.place[0], &station.place[1], &station.place[2],
                     &station.radius);
     }
+}
+
+void AddRadioRow(int layer, const std::string& key, const std::string& value) {
+    Radio& radio = g_radios[layer];
+    if (key.rfind("line.", 0) == 0) return AddRadioLine(radio, key.substr(std::strlen("line.")), value);
+    if (key == "last") radio.last = ParseFormRef(value);
+    if (key == "tuned") radio.tuned = ParseFormRef(value);
+    if (key == "found") radio.foundSound = ParseFormRef(value);
+    if (key == "lost") radio.lostSound = ParseFormRef(value);
+    if (key == "click") radio.clickSound = ParseFormRef(value);
+    if (key == "static") AddRadioStatic(radio, value);
+    const bool moves = key.rfind(kMovedPrefix, 0) == 0;
+    const std::string row = moves ? key.substr(std::strlen(kMovedPrefix)) : key;
+    const std::size_t dot = row.find('.');
+    const int number = std::atoi(row.c_str());
+    if (number <= 0 || dot == std::string::npos) return;
+    const std::string field = row.substr(dot + 1);
+    if (!moves) return AddStationRow(radio.stations[number], field, value);
+    MovedStation& moved = radio.moved[number];
+    if (field == "reach") moved.reach = ParseFormRef(value);
+    if (field == "listened") moved.listened = ParseFormRef(value);
+    AddStationRow(moved.station, field, value);
 }
 
 void AddKarmaRow(int layer, const std::string& key, const std::string& value) {

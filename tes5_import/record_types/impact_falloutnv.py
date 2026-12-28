@@ -18,7 +18,7 @@ from ..base.text_reader import get_hex_bytes
 from ..base.writer import (pack_formid_subrecord, pack_obnd, pack_record,
                            pack_string_subrecord, pack_subrecord)
 from .common import get_float, get_formid, get_int, get_str, prefix_path
-from .projectile_falloutnv import sndr_of
+from .sound import sound_descriptor
 from .reference_falloutnv import convertible
 
 #: IPCT DATA flag bit 0: the impact places no decal.
@@ -91,7 +91,7 @@ def convert_IPCT(rec: dict, writer=None, own_id: int = 0) -> bytes:
         subs += pack_subrecord('DODT', dodt)
         subs += pack_formid_subrecord('DNAM', get_formid(rec, 'DNAM'))
     for sig in ('SNAM', 'NAM1'):
-        fid = sndr_of(writer, get_formid(rec, sig))
+        fid = sound_descriptor(get_formid(rec, sig))
         if fid:
             subs += pack_formid_subrecord(sig, fid)
     return pack_record('IPCT', own_id or get_formid(rec, 'FormID'),
@@ -127,8 +127,8 @@ def convert_EXPL(rec: dict, writer=None) -> bytes:
             subs += pack_formid_subrecord(sig, _link(rec, sig))
     subs += pack_subrecord('DATA', struct.pack(
         '<6I5f2I', _link(rec, 'DATA.Light'),
-        sndr_of(writer, get_formid(rec, 'DATA.Sound1')),
-        sndr_of(writer, get_formid(rec, 'DATA.Sound2')),
+        sound_descriptor(get_formid(rec, 'DATA.Sound1')),
+        sound_descriptor(get_formid(rec, 'DATA.Sound2')),
         _link(rec, 'DATA.ImpactDataSet'), _link(rec, 'INAM') or burst_object(writer, rec), 0,
         get_float(rec, 'DATA.Force'), get_float(rec, 'DATA.Damage'),
         get_float(rec, 'DATA.Radius'), get_float(rec, 'DATA.ISRadius'), 0.0,
@@ -151,7 +151,7 @@ def convert_ADDN(rec: dict, writer=None) -> bytes:
         subs += pack_string_subrecord('MODL', prefix_path(model))
     subs += pack_subrecord('DATA', struct.pack(
         '<I', addon_index(get_int(rec, 'DATA.Index'))))
-    sound = sndr_of(writer, get_formid(rec, 'SNAM'))
+    sound = sound_descriptor(get_formid(rec, 'SNAM'))
     if sound:
         subs += pack_formid_subrecord('SNAM', sound)
     cap, flags = struct.unpack('<HH', get_hex_bytes(rec, 'DNAM').ljust(4, b'\0')[:4])

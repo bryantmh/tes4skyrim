@@ -50,6 +50,21 @@ character in Redguard's RGISLAND had already found Mojave Music Radio. The finds
 `radio|found everywhere` in the save; those an older save holds under `radio|found` count again once the player is in
 their game, without a second notice.
 
+### <a id="moved-stations"></a>Stations a script moves
+
+**Code:** `tes5_import/dialogue/radio_moved_falloutnv.py`, `tes_runtime/legacy/radio.cpp`
+
+JohnnyGuitar's `SetRadioBroadcastType`, `SetRadioPosRef`, `SetRadioRadius` and `SetRadioStatic` change `XRDO` in play.
+`DelayDLCRedux.esp` uses them so a DLC's broadcast is heard only near where the DLC begins, not everywhere from the first
+minute. The export turns them into a global per station
+([why](tes4_export_falloutnv.md#station-settings)); the import walks the doors from the new place and writes a second reach,
+`radio.moved.<n>.*`, in the plugin's own rows, naming the master's station. LegacyRuntime takes that reach while the global
+is 0, everywhere while it is 1, and the authored one while it is below 0. `GetPipboyRadio == <station>` reads
+`TES4RadioListened<station>`, which the runtime keeps once a second.
+
+The walk needs the masters' doors and cells. Only the matching records are read from their exports, and only for a plugin
+with such a global.
+
 ## <a id="playing"></a>How a converted station plays
 
 LegacyRuntime holds the conversation, as Fallout's engine does; no scene, speaker or Papyrus update is involved. (Until
@@ -70,6 +85,10 @@ a station clicked on the sheet was silent until the sheet closed, and one speake
 - **A tenth of a second** is the longest a click waits: the runtime looks that often, in menus too.
 - **A line said once** keeps the engine's Say Once. The said-once globals of a choice chain
   ([why](tes5_import_dialogue.md#said-once-retires-at-the-chain-end)) pass over radio lines, whose links are no choices.
+
+- **A radio topic is never a choice.** Some topics of type Radio (7) belong to no station the importer finds (New Vegas 5,
+  Fallout 3 18). They were written as top-level topics, so Sunny Smiles offered "RadioGoodbye" (2026-12-28). Their branch is
+  now a normal one (`groups._branch_is_linked`).
 
 ## <a id="world-radios"></a>The radios in the world
 
@@ -128,4 +147,10 @@ encodes it as that line's file. The text of a song's line is a note to Fallout's
 ## <a id="commands"></a>Script commands
 
 `SetBroadcastState` puts a station on or off the air; `PipBoyRadio tune <station>` tunes to it, `1` turns
-the radio on, `0` and `PipBoyRadioOff` turn it off.
+the radio on, `0` and `PipBoyRadioOff` turn it off. `StartRadioConversation`, bare or naming `RadioHello`, puts a station on
+the air: one without continuous broadcast begins its talk again, which is how the DLCs repeat their distress calls. Naming
+another topic (Black Mountain, twice) stays a comment.
+
+Every plugin with stations has a quest `TES4Radio` of its own, and a script reaches the nearest one, so a plugin that
+overrides a master's script (Tale of Two Wastelands, 10 such calls) sets a master's station by its global
+`TES4RadioOn<station>` instead.

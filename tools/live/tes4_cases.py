@@ -18,6 +18,7 @@ import time
 from core.plugin_masters import REDGUARD_SOURCE
 from tes5_import.base.tes5_reader import masters, subrecords, walk, zstr
 from tools.live.game_bridge import Bridge, BridgeError
+from tools.live.look import sight
 from tools.live.quest_debug import parse_sqv
 
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -51,6 +52,8 @@ MOVE_ONTO = re.compile(r'^player\.moveto ([0-9A-F]{8})$', re.I)
 MOVE_ASIDE = re.compile(r'^player\.moveto ([0-9A-F]{8}) aside ([0-9A-F]{8})$', re.I)
 #: A resolved `player.cast <spell> <target> <hand>`.
 CAST_AT = re.compile(r'^player\.cast [0-9A-F]{8} ([0-9A-F]{8})\b', re.I)
+#: A resolved `player.sight <ref> [<units above its origin>]`.
+SIGHT_AT = re.compile(r'^player\.sight ([0-9A-F]{8})(?: (-?\d+(?:\.\d+)?))?$', re.I)
 #: How far off the caster's line the player steps.
 ASIDE = 120.0
 #: How far in front of an actor the player lands: the runner's `kTalkStandOff`.
@@ -377,6 +380,9 @@ def console(bridge: Bridge, text: str, names: Names) -> tuple:
     def send():
         """The engine's output for the resolved line."""
         ref, command = resolved(text, names)
+        sighted = SIGHT_AT.match(command)
+        if sighted:
+            return sight(bridge, int(sighted.group(1), 16), float(sighted.group(2) or 0))
         command = clear_landing(bridge, command, names)
         aim_cast(bridge, command, names)
         return bridge.console(command, ref=None if ref is None else int(ref, 16))

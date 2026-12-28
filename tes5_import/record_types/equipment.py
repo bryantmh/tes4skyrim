@@ -53,6 +53,7 @@ from ..base.conditions_falloutnv import FALLOUT_AV_TO_TES5
 from ..actors.vampirism_morrowind import vampire_disease_effects
 from .world_falloutnv import is_fallout_source
 from .item_ui_keywords import item_keywords
+from .weapon_anim_falloutnv import anim_keywords
 from .equipment_falloutnv import (add_thrown_ammo, ammo_flags, arma_coverage_table, armor_rating, biped_addons,
                                   embedded_node_subs, first_addon_write, gun_flags2, gun_speed, weapon_flags)
 from asset_convert.character.wearable_plan_falloutnv import uses_weight_slider
@@ -545,8 +546,8 @@ def _weapon_model_and_sounds(rec: dict, writer, anim_type: int,
         subs += pack_formid_subrecord('WNAM', wnam_fid)
     draw, sheathe = 0, 0
     if writer is not None:
-        subs += gun_sound_subs(rec, writer)
-        draw, sheathe = gun_sheathe_sounds(rec, writer)
+        subs += gun_sound_subs(rec)
+        draw, sheathe = gun_sheathe_sounds(rec)
     subs += pack_formid_subrecord(
         'NAM9', draw or WEAPON_ANIM_NAM9.get(anim_type, 0x0003C72E))
     subs += pack_formid_subrecord(
@@ -619,7 +620,8 @@ def convert_WEAP(rec: dict, writer=None) -> bytes:
     subs += pack_formid_subrecord('BIDS', WEAPON_ANIM_BIDS.get(anim_type, 0x000183FF))
     subs += pack_formid_subrecord('BAMT', WEAPON_ANIM_BAMT.get(anim_type, 0x000774C2))
     vendor = get_str(rec, 'Skyrim.VendorKeyword') or ('Staff' if tes4_type == 4 else 'Weapon')
-    subs += pack_keywords([VENDOR_KYWD[vendor]] + item_keywords(rec) + weapon_perk_keywords(rec))
+    subs += pack_keywords([VENDOR_KYWD[vendor]] + item_keywords(rec) + weapon_perk_keywords(rec)
+                          + anim_keywords(rec))
     subs += embedded_node_subs(rec)
     subs += pack_formid_subrecord(
         'INAM', get_formid(rec, 'INAM')

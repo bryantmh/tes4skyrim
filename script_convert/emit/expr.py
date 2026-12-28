@@ -244,17 +244,11 @@ def emit(conv, node: N.Expr, extends: str) -> str:
         # OBSE `$x` is a string cast, not an operator Papyrus knows.
         if node.op == '$':
             return f'({inner} as String)'
-        # `- (a + b)` needs its parens; `-x` does not.
-        if isinstance(node.operand, N.BinOp) and node.operand.op in _ARITH:
+        if isinstance(node.operand, N.BinOp) and (node.operand.op in _ARITH or node.op == '!'):
             inner = f'({inner})'
         return f'{node.op}{inner}'
 
     if isinstance(node, N.Call):
-        # OBSE `eval <expr>` only forces evaluation order; the value is the
-        # inner expression.  The parser cannot know that (`eval` looks like any
-        # other command), so unwrap here: `eval Call Foo a` is `Call Foo a`.
-        if node.name.lower() == 'eval' and node.args:
-            return emit(conv, _as_call(node.args), extends)
         return conv.emit_call(node, extends)
 
     if isinstance(node, N.Index):
@@ -384,18 +378,11 @@ def _mismatch(conv, a, b, node, extends):
 
 
 def _base_object(conv, ref, base, node, extends):
-    """`someRef == SomeMiscObject` -> `someRef.GetBaseObject() == ...`.
+    """`someRef == SomeMiscObject` -> `someRef.GetBaseObject() == ...`, matched on the BASE operand's record type.
 
-    `_base_record_type` reads the RECORD, so it answers before the property
-    that will carry it has been registered.  Matched on the BASE operand's
-    type -- the old text pass matched the reference by NAME (any identifier
-    ending in "Ref"), which missed refs named otherwise and fired on any
-    variable whose name happened to end that way.
-
-    GetBaseObject() is declared on ObjectReference, so an OBSE user-function
-    parameter is excluded: a `ref` parameter is emitted as `Form` when nothing
-    narrows it, and its local type still reads `ObjectReference` here because
-    the signature is decided after the body.
+    GetBaseObject() is declared on ObjectReference, so a user function's `ref` parameter is excluded (`Form` when
+    nothing narrows it, which its signature decides after the body), and so is a variable typed `Form`, which holds
+    a base record itself.
     """
     if not isinstance(base, N.Ident):
         return None
@@ -403,7 +390,8 @@ def _base_object(conv, ref, base, node, extends):
              or conv._base_record_type(base.name))
     if btype not in BASE_FORM_TYPES or not is_ref_typed(conv, ref):
         return None
-    if isinstance(ref, N.Ident) and ref.name.lower() in conv.sc.udf_params:
+    if isinstance(ref, N.Ident) and (ref.name.lower() in conv.sc.udf_params
+                                     or conv.sc.var_types.get(ref.name.lower()) == 'Form'):
         return None
     return (f'{emit(conv, ref, extends)}.GetBaseObject()',
             emit(conv, base, extends))
@@ -712,7 +700,15 @@ def _plain_binop(conv, left, right, op: str, node: N.BinOp, extends: str) -> str
     rhs = _operand(conv, right, node, extends, right=True)
     if op in _ARITH and _is_bool_valued(conv, left) and _is_bool_valued(conv, right):
         return f'({lhs} as Int) {op} ({rhs} as Int)'
+    if op in ('==', '!=') and _is_other_script(conv, lhs, rhs):
+        lhs = f'({lhs} as ObjectReference)'
     return f'{lhs} {op} {rhs}'
+
+
+def _is_other_script(conv, lhs: str, rhs: str) -> bool:
+    """Whether `lhs` is Self and `rhs` a property of another script's type, which Papyrus will not compare."""
+    ptype = conv.sc.property_refs.get(rhs.strip('()'), '')
+    return lhs == 'Self' and is_generated_script_type(ptype)
 
 
 #: `a op b` reversed, so a literal-first comparison folds on the same path.
@@ -810,15 +806,3 @@ def _operand(conv, child: N.Expr, parent: N.BinOp, extends: str,
 def _rank(op: str) -> int:
     """Papyrus binding tier of `op`; unknown operators bind tightest (atoms)."""
     return L.PAPYRUS_RANK.get(op, L.RANK_ATOM)
-
-
-def _as_call(args) -> N.Expr:
-    """Re-form `eval`'s flattened arguments into the call they spell.
-
-    `eval Call Foo a b` parses as four arguments; the value is `Call Foo a b`,
-    i.e. the first argument is the command and the rest are its own.
-    """
-    head, rest = args[0], args[1:]
-    if isinstance(head, N.Ident):
-        return N.Call(head.name, tuple(rest), None, line=head.line)
-    return head

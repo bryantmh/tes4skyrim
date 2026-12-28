@@ -130,6 +130,9 @@ _IGNORED_CHANGES = frozenset({
     'SLSD[]',
     'SCVR[]',
     'ResultScript',         # INFO result script; re-emitted as a VMAD fragment
+    'ResultScriptEnd',
+    'Begin.SCDA', 'Begin.SCRO[]', 'End.SCDA', 'End.SCRO[]',
+    'LinkFrom[]',           # the lines that lead here; each of those holds the link
     'ParentDIAL',           # grouping metadata, not a field on the record
     'ParentCELL',
     'ParentWRLD',
@@ -587,8 +590,11 @@ def generic_substitutions(plugin_rec: dict, master_rec: dict):
     """Subrecords that differ between the two exports' own conversions.
 
     Returns {sig: [payloads]} to substitute wholesale (the full run of that
-    signature, so repeated subrecords stay consistent), or None when the
+    signature, so repeated subrecords stay consistent) in the plugin's own
+    emission order, which new subrecords are appended in, or None when the
     record's converter cannot be run standalone.
+
+    See: docs/commentary/tes5_import_override.md#new-subrecords-keep-their-order
     """
     if plugin_rec.get('Signature') in _NO_GENERIC_CONVERT:
         return None
@@ -598,10 +604,8 @@ def generic_substitutions(plugin_rec: dict, master_rec: dict):
     m_subs = _converted_subrecords(master_rec)
     if m_subs is None:
         return None
-    # sorted: this dict's order can reach the emitted subrecord order, and
-    # set order over strings varies per process (see diff_records).
     out = {sig: p_subs.get(sig, [])
-           for sig in sorted(set(p_subs) | set(m_subs))
+           for sig in (*p_subs, *(sig for sig in m_subs if sig not in p_subs))
            if p_subs.get(sig) != m_subs.get(sig)}
     # A REFR that places a LEVELLED CREATURE becomes an ACHR aimed at a SHELL
     # NPC_ the MASTER's run minted (see leveled_actors) — an index a plugin run

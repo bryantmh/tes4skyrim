@@ -31,6 +31,7 @@ from script_convert.spin_stops import spin_stops
 from script_convert.away_polls import pass_while_away
 from script_convert.timer_limits import limit_timer_steps
 from script_convert.effect_target import act_on_event_target
+from script_convert.game_loads_falloutnv import load_helpers
 from script_convert.held_receivers import call_on_copies
 from script_convert.line_first import greeting_before_fight
 from script_convert.movie_last import movie_last
@@ -76,7 +77,7 @@ def build(conv, name: str, source: str, extends: str, editor_id: str) -> str:
     body = lifecycle(conv, tree, extends, body)
     body = block_activation(conv, tree, extends, body)
     body = unequip_guard(conv, fall_damage(conv, extends, body))
-    body += helpers(conv)
+    body += helpers(conv) + load_helpers(conv.sc, extends)
     body += chargen_latch(conv)
     body += stage_latches(conv)
     body += quest_restart(conv, tree, extends, name)
@@ -288,6 +289,7 @@ def _load_facts(conv, tree) -> None:
     _load_time_facts(sc, tree, called, btypes)
     sc.uses_timer = 'timer' in names
     sc.uses_say = bool(called & {'say', 'sayto'})
+    sc.starts_talk = 'startconversation' in called
     sc.shows_box = 'messagebox' in called
     sc.uses_say_timer = any(
         isinstance(st, N.Assign)
@@ -1095,16 +1097,16 @@ def _arm(conv, secs: str, load_gated: bool, indent: str = '  ') -> list:
 def _dialogue_gate(conv, extends: str, load_gated: bool) -> list:
     """Skip this pass while the player is in a dialogue menu.
 
-    TES4 GameMode never ran while a menu was open.  Scripts that SPEAK carry
-    the gate, and so do those that raise a MessageBox (unless MenuMode work
-    shares the poll); a poll that does neither cannot cut a conversation.  The
+    TES4 GameMode never ran while a menu was open.  Scripts that SPEAK or
+    start a conversation carry the gate, and so do those that raise a MessageBox (unless MenuMode
+    work shares the poll); a poll that does none of these cannot cut a conversation.  The
     runtime's DIALOGUE_OPEN_GLOBAL covers a dialogue whose lines carry no fragment.
 
     See: docs/commentary/script_convert.md#the-dialogue-poll-gate
     """
     sc = conv.sc
     boxes = sc.shows_box and not sc.has_menumode
-    if extends not in ('Actor', 'Quest', 'ObjectReference') or not (sc.uses_say or boxes):
+    if extends not in ('Actor', 'Quest', 'ObjectReference') or not (sc.uses_say or sc.starts_talk or boxes):
         return []
     held = _symbols.owned_global(conv, DIALOGUE_OPEN_GLOBAL)
     test = f'TES4Polyfill.PlayerIsInDialogue() || ({held} && {held}.GetValue() > 0)'

@@ -25,7 +25,7 @@ from ..base.writer import (pack_obnd, pack_record, pack_string_subrecord,
                            pack_subrecord)
 from .common import prefix_path
 from .magic_art_morrowind import area_burst
-from .sound import master_subrecord, master_sound_descriptor
+from .sound import begin_sound_links, master_subrecord, sound_descriptor
 
 #: ARTO DNAM art type: 0 Magic Casting, 1 Magic Hit Effect.
 ART_CASTING = 0
@@ -52,8 +52,6 @@ _state = {'writer': None, 'mesh_root': '', 'master_index': None}
 _phases: dict = {}
 #: {(record type, key): output FormID} of every companion already written.
 _companions: dict = {}
-#: Output FormIDs of the SOUN records that carry a sound file, and so an SNDR.
-_sounding: set = set()
 #: EditorIDs of the MGEFs this plugin's own export defines.
 _own_effects: set = set()
 
@@ -66,9 +64,7 @@ def begin(writer, mesh_root: str, soun_records, master_index=None,
     _state['master_index'] = master_index
     _phases.clear()
     _companions.clear()
-    _sounding.clear()
-    _sounding.update(get_formid(r, 'FormID') for r in soun_records
-                     if get_str(r, 'FNAM.Filename'))
+    begin_sound_links(writer, soun_records, master_index)
     _own_effects.clear()
     _own_effects.update(get_str(r, 'EditorID') for r in own_effects)
 
@@ -102,14 +98,8 @@ def _companion(sig: str, key, build) -> int:
 
 
 def _sndr(rec: dict, key: str) -> int:
-    """The SNDR of the SOUN a MGEF field names -- this plugin's or a master's -- 0 when it has none."""
-    soun = get_formid(rec, key)
-    writer = _state['writer']
-    if not soun or writer is None:
-        return 0
-    if soun in _sounding:
-        return writer.derive_formid('SNDR', soun)
-    return master_sound_descriptor(_state['master_index'], soun)
+    """The SNDR of the SOUN a MGEF field names, 0 when it has none."""
+    return sound_descriptor(get_formid(rec, key))
 
 
 def _edid(model: str, what: str) -> str:

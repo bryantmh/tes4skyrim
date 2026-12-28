@@ -45,6 +45,7 @@ from collections import defaultdict
 from ..base.conditions import read_getisid_fids
 from ..base.text_reader import info_result_script
 from ..overrides.adoption import generated_formid
+from ..record_types.world_falloutnv import is_fallout_export
 from .goodbye_fallback import goodbye_fallbacks
 from .radio_lines_falloutnv import is_radio_line
 
@@ -393,6 +394,22 @@ def said_once_global(fid24: int) -> str:
     return f'{SAID_ONCE_PREFIX}{fid24:06X}'
 
 
+def said_late_global(fid24: int) -> str:
+    """The global of a say-once INFO without choices whose quest starts late."""
+    return f'{SAID_ONCE_PREFIX}Late_{fid24:06X}'
+
+
+def _said_late_reveals(infos: list, qusts: list, chained: dict) -> dict:
+    """{INFO fid24 -> its own global} for say-once lines of quests that do not start with the game.
+
+    See: docs/commentary/tes5_import_dialogue.md#a-late-quests-say-once-mark-is-lost
+    """
+    late = {_low24(q.get('FormID', '')) for q in qusts if not int(q.get('DATA.Flags') or 0) & 0x01}
+    fids = {_low24(rec.get('FormID', '')) for rec in infos
+            if int(rec.get('DATA.Flags') or 0) & 0x04 and _low24(rec.get('QSTI.Quest', '')) in late}
+    return {f: {said_late_global(f)} for f in fids - {0} if said_once_global(f) not in chained.get(f, ())}
+
+
 def _kept_choices(rec: dict, infos_by_topic: dict, dial_by_fid24: dict,
                   should_skip_dial, classify_topic) -> set:
     """The choice topics an INFO offers that are spoken, kept and not barks; a radio line offers none."""
@@ -467,7 +484,8 @@ def _unreachable_topics(dials: list, added: set, infos: list, own_index: int,
     """This plugin's regular topics that nothing adds, links to or names.
 
     Oblivion lists a regular topic only once something adds it, so these
-    never reach the player's menu; a script `Say` still plays them.
+    never reach the player's menu; a script `Say` still plays them. `own_index`
+    is the first index of a topic judged here.
 
     See: docs/commentary/tes5_import_dialogue.md#addtopic-unlock-gates
     """
@@ -540,16 +558,18 @@ def build_unlock_plan(by_type: dict, own_index: int = 0) -> dict:
     gated = _drop_orphan_gates(gated, info_reveals, stage_reveals)
     unreachable = _unreachable_topics(
         by_type.get('DIAL', []), explicit | listed | _choice_targets(infos),
-        infos, own_index, classify_topic)
+        infos, 0 if is_fallout_export(by_type) else own_index, classify_topic)
     said_once = _said_once_reveals(infos, dial_by_fid24, should_skip_dial,
                                    classify_topic)
-    return {'gated': gated,
-            'info_reveals': _merge_said_once(_merge_said_once(info_reveals, said_once),
-                                             goodbye_fallbacks(infos, dial_by_fid24)),
+    said_late = _said_late_reveals(infos, qusts, said_once)
+    for more in (said_once, said_late, goodbye_fallbacks(infos, dial_by_fid24)):
+        info_reveals = _merge_said_once(info_reveals, more)
+    return {'gated': gated, 'info_reveals': info_reveals,
             'stage_reveals': stage_reveals, 'listed': listed,
             'unreachable': unreachable,
             'said_once': {f: said_once_global(f) for f, gs in said_once.items()
-                          if said_once_global(f) in gs}}
+                          if said_once_global(f) in gs}
+            | {f: said_late_global(f) for f in said_late}}
 
 
 def create_unlock_globals(writer, plan: dict) -> dict:

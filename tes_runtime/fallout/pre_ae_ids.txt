@@ -242,3 +242,8 @@ kDebrisCtor
 kActorCollisionFilter
 kLoadTexture
 kSpawnParticle
+
+# Loose items asleep one by one (legacy/sleeping_items.cpp).
+kWorldAddEntities
+kAddEntityBatch
+kSplitIsland

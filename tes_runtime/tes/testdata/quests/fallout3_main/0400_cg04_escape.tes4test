@@ -56,6 +56,7 @@ wait 30
 expect 000B5719.GetLocked == 1
 activate 000B5719
 wait 60
+shot main -- the locked terminal opens on its word puzzle
 pick fail
 wait 60
 close FalloutTerminalMenu

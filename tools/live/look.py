@@ -23,6 +23,8 @@ OFF_STATE, OFF_POSE = 0x28, 0x30
 #: Views: degrees around the subject from its facing, horizontal distance, eye height, aim height above its feet.
 VIEWS = {'front': (0, 230, 110, 90), 'side': (90, 260, 110, 80), 'back': (180, 230, 110, 90),
          'top': (180, 120, 420, 60)}
+#: The player's eye above the feet in first person (measured on a bottle 200 away, 2026-12-27).
+EYE_HEIGHT = 112.0
 #: Farther than this from the player, a reference is outside the loaded area (another cell or worldspace).
 LOADED = 20000.0
 #: A camera state's id, and the free camera's.
@@ -123,6 +125,20 @@ def place(bridge: Bridge, written: tuple) -> tuple:
     if max(abs(a - b) for a, b in zip(written[:3], landed[:3])) > 1.0 or max(turns) > 0.01:
         raise NotInView('the camera did not take the pose (is tfc on?)')
     return written
+
+
+def sight(bridge: Bridge, ref: int, up: float) -> str:
+    """The player, in first person, puts the crosshair `up` units above the origin of `ref`; the angles set.
+
+    See: docs/commentary/headless_testing.md#a-gun-is-aimed-at-a-thing
+    """
+    bridge.call(id=FIRST_PERSON, args_=[0, 0, 0])
+    x, y, z = (asked(bridge, PLAYER, 'getpos %s' % axis) for axis in 'xyz')
+    tx, ty, tz = (asked(bridge, ref, 'getpos %s' % axis) for axis in 'xyz')
+    pitch, yaw = (math.degrees(turn) for turn in facing_point((x, y, z + EYE_HEIGHT), (tx, ty, tz + up))[3:])
+    bridge.console('player.setangle z %.2f' % (yaw % 360))
+    bridge.console('player.setangle x %.2f' % pitch)
+    return 'sighted at pitch %.1f, heading %.1f' % (pitch, yaw % 360)
 
 
 def parse(words: list) -> tuple:

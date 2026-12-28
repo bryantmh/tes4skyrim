@@ -317,10 +317,15 @@ _ENGINE_GLOBALS = {'gamehour', 'gamedayspassed', 'gameday', 'gamemonth',
 _GLOBAL_DEFAULTS = {'vardistantblur': -1.0}
 
 
+#: A global's Constant flag: Fallout only leaves it out of the save, Skyrim refuses every script write.
+_CONSTANT = 0x40
+
+
 def convert_GLOB(rec: dict) -> bytes:
-    """GLOB → GLOB, dropping the globals Skyrim's engine already defines.
+    """GLOB → GLOB, dropping the globals Skyrim's engine already defines and Fallout's Constant flag.
 
     See: docs/commentary/tes5_import_quest.md#engine-globals
+    See: docs/commentary/tes5_import_quest.md#constant-globals
     """
     subs = b''
     edid = get_str(rec, 'EditorID')
@@ -332,7 +337,7 @@ def convert_GLOB(rec: dict) -> bytes:
     subs += pack_uint8_subrecord('FNAM', ord(type_char[0]) if type_char else ord('f'))
     value = _GLOBAL_DEFAULTS.get((edid or '').lower(), get_float(rec, 'FLTV.Value'))
     subs += pack_float_subrecord('FLTV', value)
-    return pack_record('GLOB', get_formid(rec, 'FormID'), get_int(rec, 'RecordFlags'), subs)
+    return pack_record('GLOB', get_formid(rec, 'FormID'), get_int(rec, 'RecordFlags') & ~_CONSTANT, subs)
 
 
 def convert_GMST(rec: dict) -> bytes:

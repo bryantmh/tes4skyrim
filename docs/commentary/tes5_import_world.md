@@ -181,7 +181,7 @@ copy.
 
 ## <a id="tes3-dont-havok-settle"></a>TES3 refs ship Don't Havok Settle
 
-**Code:** `tes5_import/record_types/world_morrowind.py:tes3_refr_flags`
+**Code:** `tes5_import/record_types/world_morrowind.py:resting_refr_flags`
 
 The flag goes on every REFR of a TES3-sourced plugin, whatever plugin defines
 the base — a TR ref to a `Morrowind_ob.esm` sword gets it. "TES3-sourced" is
@@ -228,6 +228,13 @@ community's, not a disassembly.
 
 Morroblivion mode is untouched: `Morrowind_ob.esm` is a TES4 source whose
 placements its authors made under Oblivion's own settling.
+
+<a id="fallout-dont-havok-settle"></a>**Fallout 3 and New Vegas set it on every REFR too (2026-12-27).** Neither game has the
+flag (New Vegas's bit 29 is Refracted by Auto Water, on 124 statics) nor a settle to turn off: `bhkWorld::AddEntities`
+(FalloutNV.exe 0x00c674d0) adds a cell's loose bodies asleep and wakes only one that already moves. So a pose Skyrim's
+physics cannot hold is still a pose the game keeps. The seven bottles Sunny Smiles sets on a fence rail 5 units wide
+(0010A202 to 0010A209) all stand in New Vegas; here a load behind the saloon dropped four and slid the rest. The other
+half, one touch waking all seven, is the runtime's: [sleeping items](tes_runtime_guns.md#sleeping-items).
 
 ## <a id="tes3-script-named-refs-persist"></a>TES3 script-named refs ship persistent
 

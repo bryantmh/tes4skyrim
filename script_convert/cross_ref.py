@@ -15,6 +15,7 @@ from script_convert.command_rows import (
 )
 from script_convert.held_package import HOLDS
 from script_convert.remote_adds import index_adds
+from script_convert.script_owners import adopt_ref_scripts, listed_function
 from tes5_import.base.mesh_bounds import get_mesh_physics_flags
 from tes5_import.base.text_reader import parse_export_file
 from asset_convert.game_paths import current_namespace
@@ -72,7 +73,7 @@ def _new_scan_out() -> dict:
         'gate_scripts': set(), 'radio_scripts': set(),
         'mgef_models': set(), 'spell_effects': {},
         'global_types': {}, 'global_values': {},
-        'pack_type': {}, 'once_per_day_packs': set(), 'holding_packs': set(), 'actor_packages': {},
+        'pack_type': {}, 'once_per_day_packs': set(), 'holding_packs': {}, 'actor_packages': {},
         'actor_speed': {}, 'move_gmsts': {},
         'record_model': {},
         # CELL geometry, for GetInCell: {formid: (is_interior, wrld_fid, x, y)}.
@@ -235,7 +236,7 @@ def scan_pack(rec: dict, formid: str, _edid: str, out: dict) -> None:
     if flags & 0x400:
         out['once_per_day_packs'].add(formid)
     if flags & HOLDS:
-        out['holding_packs'].add(formid)
+        out['holding_packs'][formid] = flags & HOLDS
 
 
 def _scan_qust(rec: dict, _formid: str, edid: str, out: dict) -> None:
@@ -417,6 +418,7 @@ class CrossRefGraph:
         self.worldspace_renames: dict[str, str] = renames_for()
         #: Record FormID -> SCRI FormID.
         self.record_scri: dict[str, str] = {}
+        self.listed_function = ''
         #: Record FormID -> record signature.
         self.record_type: dict[str, str] = {}
         #: Record FormID -> Model.MODL as authored, so the converter can ask the converted mesh about its physics.
@@ -429,6 +431,8 @@ class CrossRefGraph:
         self.enchanted_books: set[str] = set()
         #: Placed ref FormID -> base record FormID (NAME).
         self.record_base: dict[str, str] = {}
+        #: How many masters the plugin has: a FormID whose index is below it is a master's.
+        self.master_count: int = 0
         #: Base FormID (upper) -> its ONE placed ref FormID; inverted lazily by unique_placed_ref().
         self._base_to_unique_ref: 'dict[str, str] | None' = None
         #: Placed ref FormID -> its ENABLE PARENT's FormID (XESP), what `getParentRef` returns.
@@ -483,8 +487,8 @@ class CrossRefGraph:
         self.pack_type: dict[str, int] = {}
         #: PACK FormIDs flagged Once Per Day.
         self.once_per_day_packs: set[str] = set()
-        #: PACK FormIDs flagged Continue If PC Near.
-        self.holding_packs: set[str] = set()
+        #: PACK FormID -> the PKDT flags that hold its actor (held_package.HOLDS).
+        self.holding_packs: dict[str, int] = {}
         #: NPC_/CREA FormID -> [PACK FormID, ...] in AIPackage[n] order.
         self.actor_packages: dict[str, list] = {}
         #: NPC_/CREA FormID -> authored DATA.Speed attribute.
@@ -523,6 +527,7 @@ class CrossRefGraph:
 
         jobs = []
         dirs, self.worldspace_renames = _scan_chain(export_dir)
+        self.master_count = len(masters_from_export_header(export_dir))
         for d, remap in zip(dirs, _index_remaps(export_dir, dirs)):
             if remap == {}:
                 continue
@@ -1222,6 +1227,8 @@ class CrossRefGraph:
         scpt_path = os.path.join(export_dir, 'SCPT.txt')
         self.build_ref_as_int_map(scpt_path)
         texts = _script_texts(export_dir)
+        adopt_ref_scripts(self, texts, [pair for text in texts for pair in _REMOTE_WRITE_RE.findall(text)])
+        self.listed_function = listed_function(export_dir, self.script_formid_to_edid)
         self.index_remote_writes(texts)
         own = _own_script_edids(scpt_path)
         self.own_scripts = {papyrus_script_name(edid).lower() for edid in own}

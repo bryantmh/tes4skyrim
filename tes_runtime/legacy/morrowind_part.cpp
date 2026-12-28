@@ -130,6 +130,7 @@ void FillPeers() {
     peers.customSkillLevel = [](void* actor, const char* skill, float* out) {
         return actor && skill && out && gamecalls::ActorCustomSkill(actor, skill, out);
     };
+    peers.falloutForm = [](std::uint32_t form) { return gamecalls::IsFalloutForm(form); };
     peers.perkHeld = [](const char* star) { return PerkRanksHeld(star); };
     peers.playerAttribute = [](int index, float* out) {
         if (!SheetEnabled()) return false;

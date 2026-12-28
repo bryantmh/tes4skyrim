@@ -20,7 +20,7 @@ from .common import (
     emit_u8,
     escape_value,
 )
-from .falloutnv import info_result_scripts
+from .falloutnv import info_result_scripts, info_script_parts
 
 
 def _emit_formid_list(lines: list, rec: Record, sig: str, name: str):
@@ -99,6 +99,9 @@ def export_INFO(rec: Record) -> list:
         lines.append(f"ResultScript={escape_value(begin)}")
     if end:
         lines.append(f"ResultScriptEnd={escape_value(end)}")
+    for prefix, subs in info_script_parts(rec).items():
+        lines.extend(f"{prefix}SCDA={sub.data.hex()}" for sub in subs if sub.type == "SCDA")
+        emit_script_refs(lines, subs, prefix)
     return lines
 
 
@@ -331,23 +334,23 @@ def export_SCPT(rec: Record) -> list:
         i += 1
     if i:
         lines.append(f"VariableCount={i}")
-    emit_script_refs(lines, rec)
+    emit_script_refs(lines, rec.subrecords)
     return lines
 
 
-def emit_script_refs(lines: list, rec: Record) -> None:
+def emit_script_refs(lines: list, subrecords: list, prefix: str = "") -> None:
     """`SCRO[i]=<FormID>` per form reference, and `SCRV[i]=<slot>` for each local-variable reference.
 
     SCRO and SCRV entries share one list, numbered from 1 in record order: the slot SCDA's bytecode names.
     See: docs/commentary/script_convert.md#bytecode-names-stale-script-text
     """
     forms = variables = 0
-    for slot, sub in enumerate((s for s in rec.subrecords if s.type in ("SCRO", "SCRV") and len(s.data) >= 4), 1):
+    for slot, sub in enumerate((s for s in subrecords if s.type in ("SCRO", "SCRV") and len(s.data) >= 4), 1):
         if sub.type == "SCRO":
-            lines.append(f"SCRO[{forms}]={get_formid_str(struct.unpack_from('<I', sub.data, 0)[0])}")
+            lines.append(f"{prefix}SCRO[{forms}]={get_formid_str(struct.unpack_from('<I', sub.data, 0)[0])}")
             forms += 1
         else:
-            lines.append(f"SCRV[{variables}]={slot}")
+            lines.append(f"{prefix}SCRV[{variables}]={slot}")
             variables += 1
 
 

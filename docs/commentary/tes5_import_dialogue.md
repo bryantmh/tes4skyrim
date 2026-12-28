@@ -1700,6 +1700,22 @@ converted line carries one of those or the plugin-origin gate
 ([origin faction](tes5_import_actors.md#origin-faction)). All 42 vanilla creature
 voice types clear it too.
 
+### The voice types of a Fallout dependent
+
+**Code:** `tes5_import/base/voice_types_falloutnv.py`, `template_voices.converted_voice`
+
+FO3/FNV author their voice types (VTYP), and a line names the voices that may say it with
+GetIsVoiceType. Only a plugin without masters had them bound. In a dependent one no source
+voice type had a converted id, so every actor fell back to a race voice
+(`TES4MaleImperial`, `TES4FemaleImperial`) and every GetIsVoiceType kept the source id,
+which names nothing: the line could never be said. Conditions naming no record, before
+the fix: The Pitt 14,966, TTW's Fallout 3 10,231, Anchorage 2,505, Honest Hearts 898, Dead
+Money 624. A Tenpenny Tower resident talked to said nothing at all.
+
+A dependent now finds each master's VTYP by EditorID and writes its own that no master
+wrote. The records of a master's export keep that master's numbering inside, so a
+master's actor is read from its converted NPC_ (VTCK) and never from the export field.
+
 Two sources, in order:
 
 1. **The fixed Oblivion set** (`CUSTOM_VTYP_EDIDS`), emitted first so its
@@ -1821,6 +1837,15 @@ unchanged). `is_authored_top_level` puts such a topic in the plan's `listed` set
 targets): never gated, never unreachable, always a top-level branch. Measured on Fallout3.esm: 0 FormIDs
 moved, 0 records added, 13 unlock globals gone, 677 DLBRs changed. In game (fo3 r3): Walter's menu now lists
 the Megaton topics ("What do you do around here?" ...), which it did not before.
+
+**A master's topic is judged by its flag too** (`_unreachable_topics`, 2026-12-28). A plugin that gives lines to a topic its
+master has but never wrote (it has no lines there) writes the topic itself. Such a topic counted as the master's and was
+listed: TTW's `Fallout3.esm` re-adds the engine's reaction topics, and a resident of Tenpenny Tower offered "PLAYER LOCKED
+OBJECT", "PLAYER PICKPOCKET", "PLAYER SWING MELEE WEAPON" and "PLAYER Z KEY OBJECT". In a Fallout plugin the flag decides
+whoever owns the topic; Oblivion has no flag, so there a master's topic is still left alone.
+
+**Open:** a topic that is only a greeting's choice still gets a top-level branch (`bark_choice_targets`), so it is listed whenever
+its own conditions pass and not only under that greeting: 379 topics of `FalloutNV.esm`, about 540 of TTW's `Fallout3.esm`.
 
 ### <a id="a-line-unlocks-at-its-start"></a>Unlocks stay in OnEnd (moving them to OnBegin was reverted)
 
@@ -2132,6 +2157,11 @@ Dropping the conversation ones too was a real regression: it left greetings with
 a line but no selectable response (FGC01Rats -- Arvena asks what happened but the
 player cannot answer).
 
+A plugin's new line under a master's topic converts before its topics are grouped, so
+`set_unemitted_topics` names the plugin's own zero-INFO topics as well (The Pitt's and Point
+Lookout's five dead choices stopped Skyrim's load,
+[why](tes5_import_override.md#unresolvable-list-entry-loops)).
+
 Choices into a zero-INFO topic are dropped as well. Those topics are never
 emitted (`EMPTY_DIAL_FIDS`) and Oblivion never showed them either.
 
@@ -2183,6 +2213,11 @@ offered "Rumors" and nothing else. A target that already has a top-level branch
 (Rumors, or a greeting-reached response promoted with its inherited timing gate)
 is in the menu anyway, so the TCLT did nothing but hide the other topics. A
 target whose branch is Normal keeps the TCLT, because that is its only way in.
+
+Not in Fallout (2026-12-27): `MenuTopicManager::LoadNextTopicList` (FalloutNV.exe 0x83ec30) clears the list and fills it
+from the line's choices alone, so its greetings keep every one. Dropped, the Top-level choices went and the others stayed:
+Sunny Smiles's first greeting (00104E7E) has ten choices, nine of them Top-level, and offered "Goodbye." and nothing
+else, so "Back in the Saddle" could not begin.
 
 ## <a id="bark-pass"></a>The bark pass: one topic per quest and subtype
 
@@ -2274,6 +2309,22 @@ notes `TES4_firstSay` (the global still 0) before moving the global, and the res
 part and its End part) runs only when it is set (`script_convert/pipeline.py` `_first_say_only`). A
 line that is part of a polled conversation (it has a sequence gate) is left as it was.
 
+### A late quest's Say Once mark is lost with the process
+<a id="a-late-quests-say-once-mark-is-lost"></a>
+
+**Code:** `unlocks._said_late_reveals`, `script_convert/pipeline.py` `_said_once_lines`, `converter._said_once_gate`. 2026-12-27.
+
+Skyrim saves an INFO's said-once mark (`TESTopicInfo` +0x3A, 1.6.1170), but on a load in a fresh process it reaches only
+INFOs already in memory: a quest that starts with the game has its lines loaded, any other quest's are read when the quest
+starts, after the save's marks were handed out. Measured with one save: Sunny's five spoken lines in New Vegas's VCG02
+(not start-enabled) read 0 after launching the game and loading, and 1 after loading the same save again in that session;
+her spoken 0010A1E4 in VFreeformGoodsprings (start-enabled) read 1 both times. In play she repeated "Now, see those
+sarsaparilla bottles" at stage 40 instead of "Okay, you're on. Go give 'em hell."
+
+So such a line without choices gets a global as well, `TES4SaidOnce_Late_<info>`: its Begin fragment sets it to 2 and the
+condition `global < 2` retires the line. The engine's flag stays. Say-once lines in late quests (choices or not):
+FNV 150, FO3 468, Oblivion 678, Nehrim 179, Morrowind_ob 217.
+
 ## <a id="fallout-prompts"></a>FO3/FNV prompts: the player's line is the INFO's RNAM
 
 **Code:** `falloutnv._emit_info_deltas` (export), `converter._info_prompt` (import).
@@ -2286,6 +2337,18 @@ leaves a topic's FULL at its EditorID when its responses carry prompts, so
 EditorIDs (Michael Masters's greeting in Warrington Station offered
 `WarringtonGreetingChoiceGood`). Skyrim's INFO has the same field, written
 after the conditions and before the speaker, so the prompt converts as is.
+
+## <a id="fallout-directions"></a>Directions to the voice actor are not shown
+
+**Code:** `base/directions_falloutnv.py`, called by `base/text_reader.py` (`parse_export_directory`). 2026-12-28.
+
+New Vegas writes notes to the voice actor inside a line, in braces: "{slight threat}I'm getting real tired of talking." The game
+takes them out of a response and of a prompt (`BSStringT::RemoveCurlyContent`, FalloutNV.exe 0x0083D8B0, called by the
+dialogue response and `menutopic.cpp`), nested ones and a stray closing brace too. The subtitles showed them: 5,634 lines of
+`FalloutNV.esm`, 1,592 of Dead Money, 599 of Honest Hearts, 850 of Old World Blues, 763 of Lonesome Road, 1,390 of `YUPTTW.esm`,
+and 1 of Fallout 3. They are taken out as the export is read, a master's as well, so an edit that only changes a note is no
+edit. A line of nothing but a note ("{Grunt.}", 347 of them) is one space: its sound still plays. A topic whose whole name is
+a note ("{Speech >= 65}") keeps it; its lines carry their own prompt.
 
 ## <a id="fallout-follow-ups"></a>FO3/FNV Follow Up lines continue unasked
 
@@ -2312,6 +2375,67 @@ leading lines was wrong (nv-18): Doc's farewell then outranked his earlier psych
 stage 80, since a Blocking topic beats the greeting the original order would pick. The fork's wider
 layout (greetings with choices also Blocking, resume topics for a chain left mid-line) is not
 ported; it reworks Oblivion's greetings too, which pass today.
+
+### <a id="a-lead-topic-never-outranks-a-higher-quest"></a>A lead topic never outranks a higher quest
+
+**Code:** `follow_ups_falloutnv._outranking`. 2026-12-27.
+
+A Blocking topic is asked before every Hello, whatever the quests' priorities. So the lead topic of VCG02 (priority 75)
+silenced Sunny's greetings of VCG03 (80): with both ingredients in hand she said VCG02's "Everything all right?" instead
+of "Let me see what you got", and the quest could not go on. A quest with a greeting by a speaker of a lead quest and a
+higher priority therefore gets a lead topic as well, and the priorities decide between the two. Census: FNV 1 quest
+(VCG03) of 197 with greetings, 15 of them lead quests; FO3 none (it has no Follow Ups on greetings).
+
+### <a id="a-scripted-greeting-that-leads-on"></a>A scripted greeting that leads on opens by activation
+
+**Code:** `follow_ups_falloutnv.leading_speakers`, `force_greets._lead_package`, `TES4_ForceGreetDone.Fragment_Activate`.
+2026-12-27.
+
+`StartConversation Player` opens the Hello pool, and a Hello line cannot continue. New Vegas's Sunny Smiles, called by
+VCG03SCRIPT once the player has made Healing Powder, has "Hey, that's not bad!" there, which follows up by itself: her
+ForceGreet step (procedure 11) ran for about 0.08 s, once a second, and no menu opened, so VCG03 never showed objective 40.
+Activating her said the line: the engine asks every quest's Blocking lead topic first. One lead topic for the package
+would not do, as the calling script's quest (VCG03) is not the one that owns the line (VCG02).
+
+A speaker with a GREETING line that has Follow Ups therefore takes another package from the same slot: travel to within
+the same distance of the player, then `Activate(player, True)` in its OnEnd (default processing only, so no OnActivate block runs).
+The slot stays held until the talk is open (`ForceGreet` hands no second one to a speaker who holds one), and `ForceGreet`
+fills none when the talk opened after it was called. From the activation until the first line begins the speaker is in
+dialogue while `PlayerIsInDialogue` still says no, so the polls run: a request in that window waits to see whether the
+talk is opening (dropped) or closing (served). Emptying it before the activation was wrong: VCG01DocMitchellCouchTriggerSCRIPT asks for the talk every 2 s until the psych test has begun;
+a request traced at 0.1 s after the activation filled the slot 0.5 s later, stayed pending through the whole test,
+and Doc greeted once more as its menu closed ("Here. These are yours"), in place of the `SayTo` at VCG01 95 that sets 98
+(1 of 2 full runs). The source ignores the request, since he is talking to the player already.
+Ruled out: a ForceGreet with no topic (procedure -1, it never starts), the crafting menu, distance and line of sight.
+
+### <a id="a-polls-request-loses-to-the-talk"></a>A poll's request loses to the talk that opened meanwhile
+
+**Code:** `commands._force_greet`, `TES4Polyfill.PolledGreet`. 2026-12-28.
+
+A GameMode block never runs while a menu is open, so its `StartConversation` never reaches a talk in progress. Ours
+tests that at the top of the poll, and Papyrus takes time: the couch script passed the test, Doc's first line began,
+and its request then looked like one a line's own script makes in the middle of a talk. Those are kept until the menu
+closes, so Doc greeted once more after the psych test (1 of 5 untraced runs; none of 14 traced ones, whose tracing
+moves the request; every run once the request is held back until the line has begun). A poll's request is now its own
+function, dropped when its speaker is already talking to the player. The shared scripts' functions keep their
+parameters: a script compiled for four fails with "Incorrect number of arguments" against one that takes five, and
+the newest game's copy serves every installed plugin.
+
+### <a id="shared-lines-load-after-their-source"></a>A shared line's topic id comes after its source's topic
+
+**Code:** `writer.derive_formid(above=)`, `groups._source_floor`, `follow_ups_falloutnv.plan_follow_ups` / `lead_topic`
+
+A shared INFO (DNAM) holds no words: the engine turns DNAM into a pointer when the INFO initializes
+(`TESTopicInfo::InitItem`, 1.6.1170 0x3eaab0), and drops it for good when the source is not loaded yet. The lines of a
+quest that starts with the game all load before any initializes. Any other quest loads its lines when it starts
+(0x3d3310): its topics sorted by FormID, each loaded and initialized before the next (0x3e6e70). So a copy whose topic
+id is lower than its source's topic id is mute, and in a force greet the Dialogue Menu stays open on it, empty.
+
+Found in New Vegas's "Back in the Saddle" (VCG02): Sunny's talk after the bottles opened on `GREETING_..._Lead`
+(2B3F0B) before the greeting it copies (9759B1). Read in the running game: 2,634 of 2,645 copies linked, the other 11
+all VCG02's. With the topic after its source she speaks and both answers show. Such topics now rehash until their id is
+higher; a quest that starts with the game keeps every id. Ruled out first, each on the same save: "Nice shot" still
+being said, the Blocking branch, the answers' branch, the runtime DLL, and the copy's choices.
 
 ## <a id="fallout-package-topics"></a>FO3/FNV package topics count as script-spoken
 

@@ -36,6 +36,7 @@ PARAM_TYPES = {
     'setfactionrank': {0: 'Faction'},
     'modfactionrank': {0: 'Faction'},
     'tes4polyfill.update3d': {0: 'ObjectReference'},
+    'kill': {0: 'Actor'},
 }
 
 
@@ -346,6 +347,7 @@ COMMAND_ROWS = {
     'getcurrentpackage': Cmd(note='{f}'),
     'getfullgoldvalue': Cmd(note='{f} has no Papyrus equivalent (read as 0)'),
     #: Bare literal, operand position. See: docs/commentary/script_convert.md#reads-skyrim-cannot-answer
+    'getgameloaded': Cmd(note='{f} has no Papyrus equivalent (read as 0)'),
     'getgamerestarted': Cmd(note='{f} has no Papyrus equivalent (read as 0)'),
     'getignorefriendlyhits': Cmd('{ref}.IsIgnoringFriendlyHits()', OBJREF, flags='bare_bool cmp_bool zero_arg'),
     'getisalerted': Cmd(note='{f}', flags='zero_arg'),
@@ -562,6 +564,7 @@ COMMAND_ROWS = {
 
     #: --- Movement / Position ---
     'getdistance': Cmd('GetDistance', MAP, flags='actor_only objref_shared'),
+    'getdistance2d': Cmd('TES4Polyfill.GetDistance2D({ref}, {a0})', OBJREF, types={0: 'ObjectReference'}),
     'getparentcell': Cmd('GetParentCell', MAP, flags='objref_self'),
     'setposition': Cmd('SetPosition', MAP),
     'getlinkedref': Cmd('GetLinkedRef', MAP, flags='objref_self'),
@@ -572,8 +575,8 @@ COMMAND_ROWS = {
     'disable': Cmd('Disable', MAP, flags='objref_self'),
     'isenabled': Cmd('IsEnabled', MAP, flags='bare_bool cmp_bool'),
     'activate': Cmd('Activate', MAP, flags='objref_self'),
-    'delete': Cmd('Delete', MAP, flags='objref_self'),
-    'markfordelete': Cmd('Delete', MAP, flags='objref_self zero_arg'),
+    'delete': Cmd('Delete', MAP, flags='objref_self', max_args=0),
+    'markfordelete': Cmd('Delete', MAP, flags='objref_self zero_arg', max_args=0),
     'placeatme': Cmd('PlaceAtMe', MAP, flags='actor_only objref_shared'),
     #: Native SetDestroyed (4300/0x10CC) has NO reader, so the polyfill mirrors every write into TES4DestroyedRefs.
 
@@ -681,7 +684,7 @@ COMMAND_ROWS = {
     'setav2': Cmd('SetActorValue', MAP, flags='av'),
     'rand': Cmd('Utility.RandomFloat', MAP, bare=True),
     'islocked': Cmd('IsLocked', MAP, flags='bare_bool objref_self'),
-    'getequippedobject': Cmd('GetEquippedWeapon', MAP),
+    'getequippedobject': Cmd('{ref}.GetEquippedWeapon()', ACTOR, flags='actor_only'),
     #: PlayGamebryoAnimation is Skyrim's own looping-animation call.
     'loopgroup': Cmd('PlayGamebryoAnimation', MAP),
     #: See: docs/commentary/script_convert.md#equivalent-in-a-different-subsystem

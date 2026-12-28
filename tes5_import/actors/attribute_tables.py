@@ -33,6 +33,7 @@ from .disposition import disposition_rows
 from .karma_falloutnv import karma_rows
 from .misc_stats import stat_lines
 from .reputation_falloutnv import reputation_rows
+from ..dialogue.radio_moved_falloutnv import moved_rows
 from ..dialogue.radio_range_falloutnv import radio_rows
 from .special_falloutnv import START_ATTRIBUTE, custom_governing_rows, skill_rows
 from .perks_falloutnv import perk_rows
@@ -279,7 +280,8 @@ def skill_text_rows(avifs: list) -> list:
     return rows
 
 
-def write_skill_table(by_type: dict, writer, output_path: str, fallout: bool, master_export=None) -> int:
+def write_skill_table(by_type: dict, writer, output_path: str, fallout: bool, master_export=None,
+                      export_dir: str = '') -> int:
     """Stage a plugin's custom skill rows for MorrowindRuntime: a FO3/FNV
     plugin's stat factions, attribute globals, training weapons, names, karma and
     start tables, and any plugin's skill books and skill effects; files written.
@@ -297,7 +299,7 @@ def write_skill_table(by_type: dict, writer, output_path: str, fallout: bool, ma
              + skill_text_rows(by_type.get('AVIF', []))
              + karma_rows(by_type, master_export, plugin, writer.masters, table_field)
              + reputation_rows(plugin, writer.masters, table_field)
-             + radio_rows(by_type, plugin, writer, table_field)
+             + radio_rows(by_type, plugin, writer, table_field) + moved_rows(by_type, plugin, writer, export_dir)
              + global_lines(plugin, writer.masters) + custom_governing_rows() if fallout else [])
     lines += custom_skill_item_rows(by_type.get('BOOK', []), plugin, writer.masters)
     reset_skill_effects()

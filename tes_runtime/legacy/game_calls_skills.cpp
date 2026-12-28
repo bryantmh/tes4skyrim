@@ -407,6 +407,12 @@ bool WeaponTrainsSkill(void* weapon, std::uint32_t av, CustomSkill* out) {
     return true;
 }
 
+bool IsFalloutForm(std::uint32_t form) {
+    return std::any_of(g_weapons.begin(), g_weapons.end(), [form](const auto& weapon) {
+        return weapon.first >> 24 == form >> 24;
+    });
+}
+
 void PaySkillUse(CustomSkill skill, float points) {
     RunOnGameThread([skill, points]() { UseCustomSkill(skill, points); });
 }

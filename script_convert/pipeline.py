@@ -42,6 +42,7 @@ from script_convert.context_setup import (
     service_menu_topics, topic_reveals, add_topic_call)
 from script_convert.chargen_plan import chargen_menu_plan
 from script_convert.commands_falloutnv import sign_after_race
+from script_convert.edited_lines_falloutnv import edited_lines
 from script_convert.ownership import departed_owners, owner_key, write_owned
 from script_convert.message_menus import build_message_plan
 from script_convert.movie_last import movie_last
@@ -81,7 +82,7 @@ from tes5_import.dialogue.say_topics import build_force_flee_slots
 from tes5_import.packages.touch_cast_calls import build_touch_cast_slots
 from tes5_import.packages.use_weapon_calls import build_use_weapon_slots
 from tes5_import.dialogue.unlocks import (SAID_ONCE_PREFIX, build_unlock_plan,
-                                          said_once_global)
+                                          said_late_global, said_once_global)
 from tes5_import.dialogue.goodbye_fallback import GOODBYE_PREFIX, goodbye_says, property_type
 
 
@@ -295,7 +296,7 @@ def build_script_context(export_dir: str, output_dir: str) -> dict:
     stats = _new_stats()
     stats['scpt_total'] = len(by_type['SCPT'])
     scpt_work = [r for r in by_type['SCPT'] if r.get('SCTX', '').strip()]
-    info_work = [r for r in by_type['INFO'] if r.get('FormID')]
+    info_work = edited_lines(export_dir, [r for r in by_type['INFO'] if r.get('FormID')], by_type.fallout)
     qust_work = [r for r in by_type['QUST'] if r.get('EditorID', '')]
     pack_work = [r for r in by_type.get('PACK', ()) if package_sections(r)]
     term_work = terminal_work(export_dir)
@@ -366,7 +367,7 @@ def _write_conversation_driver(export_dir: str, output_dir: str,
     """
     if masters_from_export_header(export_dir):
         return
-    conv_by_type = dict(by_type)
+    conv_by_type = by_type.copy()
     conv_by_type.update(load_records(export_dir, ('ACHR', 'ACRE')))
     stem = os.path.splitext(
         os.path.basename(os.path.normpath(export_dir)))[0]
@@ -858,12 +859,12 @@ def _said_once_lines(fid24: int, reveals) -> list:
     """Begin-fragment lines moving the said-once globals among `reveals`.
 
     The INFO's own global goes 0 -> 1 (begun); the global of a line it
-    answers goes 1 -> 2, which retires that line.
+    answers goes 1 -> 2, which retires that line. One without choices is retired at once.
     """
-    own = said_once_global(fid24)
-    out = []
+    own, late = said_once_global(fid24), said_late_global(fid24)
+    out = [f'  {late}.SetValue(2)'] if late in reveals else []
     for gname in reveals:
-        if gname.startswith(SAID_ONCE_PREFIX):
+        if gname.startswith(SAID_ONCE_PREFIX) and gname != late:
             before, after = (0, 1) if gname == own else (1, 2)
             out += [f'  If {gname}.GetValue() == {before}',
                     f'    {gname}.SetValue({after})', '  EndIf']
@@ -890,9 +891,16 @@ def _info_parts(rec: dict, result_script: str) -> tuple:
     return rec.get('ResultScript') or '', rec.get('ResultScriptEnd') or ''
 
 
-def _convert_info_part(conv: ScriptConverter, source: str) -> list:
-    """One result-script part as TopicInfo fragment lines, a movie moved last ([] for none)."""
-    return movie_last(conv.convert_fragment(source, 'TopicInfo')) if source.strip() else []
+def _convert_info_part(conv: ScriptConverter, rec: dict, prefix: str, source: str) -> list:
+    """One result-script part as TopicInfo fragment lines, a movie moved last ([] for none).
+
+    `prefix` is where the export keeps that part's forms, which a name no record carries is read from.
+    """
+    if not source.strip():
+        return []
+    conv.set_scro_aliases(resolve_scro_aliases(source, scro_list(rec, prefix), conv.xref,
+                                               compiled_slots(rec, prefix)))
+    return movie_last(conv.convert_fragment(source, 'TopicInfo'))
 
 
 def _info_fragment_psc(rec: dict, xref: CrossRefGraph, reveals: list,
@@ -907,7 +915,8 @@ def _info_fragment_psc(rec: dict, xref: CrossRefGraph, reveals: list,
     body_lines, begun, prop_refs, conv = [], [], {}, None
     if result_script.strip():
         conv = primed_converter(rec, xref, result_script)
-        begun, body_lines = (_convert_info_part(conv, part) for part in _info_parts(rec, result_script))
+        begun, body_lines = (_convert_info_part(conv, rec, prefix, part) for prefix, part in
+                             zip(('Begin.', 'End.'), _info_parts(rec, result_script)))
         prop_refs = dict(conv.sc.property_refs)
         begun = redress_runs(begun, armor_names(prop_refs))
         body_lines = redress_runs(body_lines, armor_names(prop_refs))
@@ -1307,6 +1316,11 @@ def build_vmad_quest_script(script_name: str, value_props: dict, alias_scripts: 
             + struct.pack('<bH', 2, 0) + _pack_wstring('') + _alias_scripts(alias_scripts, quest_fid))
 
 
+def object_property(name: str, fid: int) -> bytes:
+    """One attached script's object property bound to `fid` (status Edited)."""
+    return _pack_wstring(name) + struct.pack('<BBHhI', _VMAD_PROP_OBJECT, 1, 0, -1, fid)
+
+
 def _script_entry(script_name: str, object_props: dict = None,
                   value_props: dict = None) -> bytes:
     """One attached script: its name, flags 0, then its properties (status Edited)."""
@@ -1314,7 +1328,7 @@ def _script_entry(script_name: str, object_props: dict = None,
     value_props = value_props or {}
     out = _pack_wstring(script_name) + struct.pack('<BH', 0, len(object_props) + len(value_props))
     for pname, fid in object_props.items():
-        out += _pack_wstring(pname) + struct.pack('<BBHhI', _VMAD_PROP_OBJECT, 1, 0, -1, fid)
+        out += object_property(pname, fid)
     for pname, (kind, value) in value_props.items():
         out += _pack_wstring(pname) + _property_value(kind, value)
     return out

@@ -570,6 +570,16 @@ FALLOUT_VTYP_BY_EDID: dict = {}
 FALLOUT_VTYP_BY_SOURCE: dict = {}
 
 
+def write_vtyp(writer, edid: str, female: bool) -> int:
+    """Write one VTYP; its FormID."""
+    fid = writer.derive_formid('VTYP', edid)
+    subs = pack_string_subrecord('EDID', edid)
+    subs += pack_subrecord('DNAM', struct.pack('<B', _VTYP_FEMALE if female else 0))
+    writer.add_record('VTYP', pack_record('VTYP', fid, 0, subs))
+    VTYP_EDID_BY_FID[fid] = edid
+    return fid
+
+
 def _emit_authored_vtyps(records: list, emit) -> None:
     """Write a FO3/FNV plugin's own VTYP records under their own EditorIDs.
 
@@ -635,14 +645,8 @@ def create_vtyp_records(writer: PluginWriter, export_dir: str = None,
         fid = edid_to_fid.get(vtyp_edid)
         if fid is not None:
             return fid
-        fid = writer.derive_formid('VTYP', vtyp_edid)
-        dnam = _VTYP_FEMALE if gender == 'Female' else 0
-        subs = pack_string_subrecord('EDID', vtyp_edid)
-        subs += pack_subrecord('DNAM', struct.pack('<B', dnam))
-        writer.add_record('VTYP', pack_record('VTYP', fid, 0, subs))
-        edid_to_fid[vtyp_edid] = fid
-        VTYP_EDID_BY_FID[fid] = vtyp_edid
-        return fid
+        edid_to_fid[vtyp_edid] = write_vtyp(writer, vtyp_edid, gender == 'Female')
+        return edid_to_fid[vtyp_edid]
 
     for vtyp_edid, (race_edid, gender) in CUSTOM_VTYP_EDIDS.items():
         set_voice_type(race_edid, gender, _emit(vtyp_edid, gender))

@@ -9,17 +9,45 @@ See docs/commentary/tes5_import_dialogue.md#a-spent-greeting-gives-way}
 
 Int Property Slot Auto
 Bool spent = False
+Bool activating = False
 
 ; The conversation this package opened is over, though its actor still runs it.
 Bool Function IsSpent()
   Return spent
 EndFunction
 
-Function Fragment_0(Actor akActor)
+; Take the package back from akActor, if it is still theirs.
+Function EmptySlot(Actor akActor)
   ReferenceAlias owner = GetOwningQuest().GetAlias(Slot) as ReferenceAlias
   If owner && owner.GetReference() == akActor
     owner.Clear()
   EndIf
+EndFunction
+
+Function Fragment_0(Actor akActor)
+  EmptySlot(akActor)
+EndFunction
+
+; OnEnd of a slot whose speaker's greeting leads on by itself: they have come to the player, and the talk opens as
+; the player's own activation opens it.  Default processing only: StartConversation runs no OnActivate block.
+; See docs/commentary/tes5_import_dialogue.md#a-scripted-greeting-that-leads-on
+Function Fragment_Activate(Actor akActor)
+  If activating
+    Return   ; the slot is held until the talk is open, so the package ends again meanwhile
+  EndIf
+  If !akActor || akActor.IsInCombat() || akActor.IsInDialogueWithPlayer() || TES4Polyfill.PlayerIsInDialogue()
+    EmptySlot(akActor)
+    Return
+  EndIf
+  activating = True
+  akActor.Activate(Game.GetPlayer(), True)
+  Int waits = 0
+  While waits < 10 && !akActor.IsInDialogueWithPlayer()
+    Utility.Wait(0.1)
+    waits += 1
+  EndWhile
+  EmptySlot(akActor)
+  activating = False
 EndFunction
 
 Function Fragment_Hold(Actor akActor)
