@@ -132,6 +132,9 @@ using VisibleRectFn = float* (*)(void* movie, float* rect);
 using IsMenuOpenFn = bool (*)(void* manager, void** name);
 using FixedStringFn = void* (*)(void** out, const char* text);
 using ReleaseManagedFn = void (*)(void* iface, void* value, void* data);
+using CreateObjectFn = void (*)(void* movie, void* value, const char* className, void* args,
+                                std::uint32_t count);
+using CreateArrayFn = void (*)(void* movie, void* value);
 using CreateFunctionFn = void (*)(void* movie, void* value, GFxFunctionHandler* handler, void* refCon);
 using ObjectInvokeFn = bool (*)(void* iface, void* object, void* result, const char* name, void* args,
                                 std::uint32_t count, bool isDisplayObject);
@@ -153,6 +156,7 @@ void**         g_allocator = nullptr;
 SetStringFn    g_setString = nullptr;
 bool           g_resolved = false;
 MenuOpenGate   g_openGate = nullptr;
+MovieVariant   g_variant = nullptr;
 
 // The vtable every window's object carries. Only the slots the engine calls
 // on a simple menu are implemented; the rest return without touching anything.
@@ -294,6 +298,7 @@ void __fastcall Menu_NextFrame(EngineMenu* menu, float seconds, std::uint32_t) {
 // behalf.
 void __fastcall Menu_Render(EngineMenu* menu) {
     if (!menu || !menu->view) return;
+    if (menu->owner) menu->owner->OnDraw();
     VCall<RenderFn>(menu->view, ids::kMovieViewRenderSlot)(menu->view);
 }
 
@@ -371,7 +376,16 @@ BOOL CALLBACK KeepLargestOwnWindow(HWND window, LPARAM kept) {
 
 void SetMenuOpenGate(MenuOpenGate gate) { g_openGate = gate; }
 
+void SetMovieVariant(MovieVariant variant) { g_variant = variant; }
+
 void** ControlMapSlot() { return g_controlMap; }
+
+bool TextInputRaised() {
+    const std::size_t counter = IsVr()      ? ids::kVrOffControlMapTextInput
+                                : IsPreAe() ? ids::kSeOffControlMapTextInput
+                                            : ids::kOffControlMapTextInput;
+    return g_controlMap && *g_controlMap && At<std::uint8_t>(*g_controlMap, counter) > 0;
+}
 
 CustomMenu::CustomMenu(const char* name, const char* movie, bool overlay)
     : mName(name), mMovie(movie), mOverlay(overlay) {}
@@ -416,19 +430,30 @@ void* CustomMenu::Create() {
     menu->vtable = g_vtable;
     menu->owner = this;
     InstallScaleformLog(*g_gfxLoader);
-    bool ok = false;
-    {
-        LoadMovieScope scope(mMovie);
-        ok = g_loadMovie(*g_gfxLoader, menu, &menu->view, mMovie,
-                         ids::kScaleModeShowAll, 0.0f);
-    }
+    const bool ok = LoadView(menu);
     ArmMenu(menu, mOverlay, mDepth);
-    Log("menu: LoadMovie('%s') %s, view=%p flags=%08x", mMovie,
-        ok ? "ok" : "FAILED", menu->view, menu->flags);
-    if (!ok) LogMovieLookup(mMovie);
     mLive = menu;
     mKept = ok ? menu : nullptr;
     return menu;
+}
+
+// Gives the menu the movie it should show now: one loaded before, or a new
+// one. A load that fails leaves it the movie it had.
+bool CustomMenu::LoadView(EngineMenu* menu) {
+    const std::string movie = g_variant ? g_variant(mMovie) : mMovie;
+    if (menu->view && movie == mShown) return true;
+    void*& kept = mViews[movie];
+    if (!kept) {
+        LoadMovieScope scope(movie.c_str());
+        const int fit = IsVr() ? ids::kScaleModeExactFit : ids::kScaleModeShowAll;
+        const bool ok = g_loadMovie(*g_gfxLoader, menu, &kept, movie.c_str(), fit, 0.0f);
+        Log("menu: LoadMovie('%s') %s, view=%p", movie.c_str(), ok ? "ok" : "FAILED", kept);
+        if (!ok) LogMovieLookup(movie.c_str());
+    }
+    if (!kept) return menu->view != nullptr;
+    menu->view = kept;
+    mShown = movie;
+    return true;
 }
 
 // 🛑 The OPEN, driven by the kMessage_Open the engine delivers to slot 4. It
@@ -438,6 +463,7 @@ void* CustomMenu::Create() {
 // See: docs/commentary/morrowind_runtime.md#open-and-close-come-from-slot-4
 void CustomMenu::OnOpen(EngineMenu* menu) {
     if (mOpen) return;
+    LoadView(menu);
     // 🛑 A menu with no movie still pauses the game and takes the cursor,
     // and draws nothing: the player sees the game freeze. Hand it straight
     // back instead.
@@ -541,6 +567,7 @@ std::uint32_t CustomMenu::OnUserEvent(char* data) {
         if (mInput.cancel) mInput.cancel();
         return ids::kResultHandled;
     }
+    if (mInput.pressed && mInput.pressed(name)) return ids::kResultHandled;
     double x = 0, y = 0;
     const bool clicks = mInput.click && !mInput.typed;
     if (_stricmp(name, kAcceptEvent) == 0 && clicks && MousePosition(&x, &y)) {
@@ -707,10 +734,34 @@ bool MovieGetNumber(void* view, const char* path, double* out) {
     return true;
 }
 
+bool MovieIsTrue(void* view, const char* path) {
+    if (!view) return false;
+    alignas(8) char value[ids::kGfxValueSize] = {0};
+    const bool found = VCall<GetVariableFn>(view, ids::kMovieViewGetVariableSlot)(view, value, path);
+    return found && (At<std::uint32_t>(value, ids::kGfxValueTypeOffset) & ids::kGfxValueTypeMask) == ids::kGfxValueBool &&
+           At<bool>(value, ids::kGfxValueDataOffset);
+}
+
 void MovieSetNumber(void* view, const char* path, double number) {
     if (!view) return;
     NumberValue value(number);
     VCall<SetVariableFn>(view, ids::kMovieViewSetVariableSlot)(view, path, value.raw, 0);
+}
+
+void MovieCreate(void* view, const char* path, MovieObject what) {
+    static const auto release = reinterpret_cast<ReleaseManagedFn>(
+        Resolve("GFxValue release", ids::kGfxReleaseManaged, nullptr));
+    if (!view || !release) return;
+    alignas(8) char value[ids::kGfxValueSize] = {0};
+    if (what == MovieObject::kArray) {
+        VCall<CreateArrayFn>(view, ids::kMovieViewCreateArraySlot)(view, value);
+    } else {
+        VCall<CreateObjectFn>(view, ids::kMovieViewCreateObjectSlot)(view, value, nullptr, nullptr, 0);
+    }
+    VCall<SetVariableFn>(view, ids::kMovieViewSetVariableSlot)(view, path, value, 0);
+    if (At<std::uint32_t>(value, ids::kGfxValueTypeOffset) & ids::kGfxValueManaged) {
+        release(At<void*>(value, 0), value, At<void*>(value, ids::kGfxValueDataOffset));
+    }
 }
 
 bool MovieInvoke(void* view, const char* path, const double* args, std::size_t count,
@@ -726,27 +777,52 @@ bool MovieInvoke(void* view, const char* path, const double* args, std::size_t c
     *result = out.Number();
     return true;
 }
-bool MovieInvokeMethod(void* view, const char* object, const char* method, const double* args,
-                       std::size_t count) {
+namespace {
+
+// Calls `method` on the object at `object` with `count` GFxValues at `args`; true when it ran.
+bool InvokeOn(void* view, const char* object, const char* method, void* args, std::size_t count) {
     static const auto invoke =
         reinterpret_cast<ObjectInvokeFn>(Resolve("GFxValue Invoke", ids::kGfxObjectInvoke, nullptr));
     static const auto release =
         reinterpret_cast<ReleaseManagedFn>(Resolve("GFxValue release", ids::kGfxReleaseManaged, nullptr));
-    if (!view || !invoke || !release || count > 4) return false;
+    if (!view || !invoke || !release) return false;
     alignas(8) char target[ids::kGfxValueSize] = {0};
     VCall<GetVariableFn>(view, ids::kMovieViewGetVariableSlot)(view, target, object);
     const auto type = At<std::uint32_t>(target, ids::kGfxValueTypeOffset);
     const std::uint32_t kind = type & ids::kGfxValueTypeMask;
     void* iface = At<void*>(target, 0);
     void* data = At<void*>(target, ids::kGfxValueDataOffset);
-    NumberValue argv[4];
-    for (std::size_t i = 0; i < count; ++i) argv[i] = NumberValue(args[i]);
-    NumberValue out;
+    alignas(8) char out[ids::kGfxValueSize] = {0};
     const bool ok = (kind == ids::kGfxValueObject || kind == ids::kGfxValueDisplayObject) && iface &&
-                    invoke(iface, data, out.raw, method, argv, static_cast<std::uint32_t>(count),
+                    invoke(iface, data, out, method, args, static_cast<std::uint32_t>(count),
                            kind == ids::kGfxValueDisplayObject);
+    if (At<std::uint32_t>(out, ids::kGfxValueTypeOffset) & ids::kGfxValueManaged) {
+        release(At<void*>(out, 0), out, At<void*>(out, ids::kGfxValueDataOffset));
+    }
     if (type & ids::kGfxValueManaged) release(iface, target, data);
     return ok;
+}
+
+}  // namespace
+
+bool MovieInvokeMethod(void* view, const char* object, const char* method, const double* args,
+                       std::size_t count) {
+    if (count > 4) return false;
+    NumberValue argv[4];
+    for (std::size_t i = 0; i < count; ++i) argv[i] = NumberValue(args[i]);
+    return InvokeOn(view, object, method, argv, count);
+}
+
+bool MovieInvokeTexts(void* view, const char* object, const char* method, const char* const* args, std::size_t count) {
+    if (count > 4 || !g_setString) return false;
+    alignas(8) char argv[4 * ids::kGfxValueSize] = {0};
+    for (std::size_t i = 0; i < count; ++i) g_setString(argv + i * ids::kGfxValueSize, args[i]);
+    return InvokeOn(view, object, method, argv, count);
+}
+
+void MovieAdvance(void* view, float seconds) {
+    constexpr std::uint32_t kEveryFrame = 120;
+    VCall<AdvanceFn>(view, ids::kMovieViewAdvanceSlot)(view, seconds, kEveryFrame);
 }
 
 bool MovieWrapMethod(void* view, const char* object, const char* method, const char* keep,

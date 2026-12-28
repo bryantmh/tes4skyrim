@@ -22,6 +22,9 @@ OBSTACLE_FLAG = 1 << 25
 #: Export key on a base whose scripts are not SCPTs (Redguard): 1 when they only remove its own objects.
 REMOVES_ITSELF = 'RemovesItself'
 
+#: Export key on a DOOR drawn on a solid wall, with nobody's way through it (Redguard): 1.
+LEADS_NOWHERE = 'LeadsNowhere'
+
 #: The base types whose Skyrim record carries the Obstacle flag and whose source record carries a script.
 OBSTACLE_SIGS = frozenset({'ACTI', 'CONT', 'FURN'})
 
@@ -34,6 +37,9 @@ _REMOVING_SCRIPTS = set()
 
 #: SCPT FormIDs (export hex, upper) whose script opens and closes its own object's paths; built by index_obstacles.
 _PATH_SCRIPTS = set()
+
+#: Base FormIDs (export hex, upper) that toggle their paths and carry people; set by path_floors.
+_FLOOR_BASES = set()
 
 
 def code_lines(text: str):
@@ -59,6 +65,7 @@ def index_obstacles(by_type: dict, master_export: dict) -> int:
     """Record every SCPT that removes its own object or toggles its paths, masters' too; returns the count."""
     _REMOVING_SCRIPTS.clear()
     _PATH_SCRIPTS.clear()
+    _FLOOR_BASES.clear()
     scpts = [(get_str(r, 'FormID'), r) for r in by_type.get('SCPT', [])]
     scpts += records_of(master_export, 'SCPT')
     _REMOVING_SCRIPTS.update(fid.upper() for fid, r in scpts
@@ -77,9 +84,29 @@ def is_obstacle(rec: dict, sig: str) -> bool:
                                          or get_str(rec, 'SCRI').upper() in _REMOVING_SCRIPTS)
 
 
+def _toggles_paths(rec: dict, sig: str) -> bool:
+    """True when the base's own script opens and closes its paths."""
+    return sig in OBSTACLE_SIGS and get_str(rec, 'SCRI').upper() in _PATH_SCRIPTS
+
+
+def path_toggling(by_type: dict) -> list:
+    """This plugin's bases whose own script opens and closes their paths."""
+    return [r for sig in sorted(OBSTACLE_SIGS) for r in by_type.get(sig, []) if _toggles_paths(r, sig)]
+
+
+def set_floor_bases(bases: set) -> None:
+    """Take the path-toggling `bases` (FormIDs, export hex, upper) people walk on out of the obstacles.
+
+    See: docs/commentary/tes5_import_navmesh.md#a-path-toggle-that-is-a-floor
+    """
+    _FLOOR_BASES.clear()
+    _FLOOR_BASES.update(bases)
+
+
 def has_obstacle_flag(rec: dict, sig: str) -> bool:
-    """True when the base cuts the navmesh at runtime: it removes itself or opens and closes its own paths.
+    """True when the base cuts the navmesh at runtime: it removes itself, or toggles its paths and is no floor.
 
     See: docs/commentary/tes5_import_navmesh.md#path-point-toggles-are-obstacles
     """
-    return is_obstacle(rec, sig) or (sig in OBSTACLE_SIGS and get_str(rec, 'SCRI').upper() in _PATH_SCRIPTS)
+    return is_obstacle(rec, sig) or (_toggles_paths(rec, sig)
+                                     and get_str(rec, 'FormID').upper() not in _FLOOR_BASES)

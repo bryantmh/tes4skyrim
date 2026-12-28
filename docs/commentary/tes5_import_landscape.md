@@ -155,6 +155,26 @@ the first place.
 `LTMP` is not part of this. It is the lighting template, and 5 vanilla Has
 Water interiors leave it null, so a null `LTMP` does not suppress water.
 
+### <a id="interior-water-plane"></a>An interior's water is a placed plane
+
+**Code:** `tes5_import/actors/interior_water.py`
+
+Oblivion, Morrowind and Fallout draw an interior's water from the cell itself: the Has Water flag, `XCLW` and `XCWT`.
+**Skyrim draws nothing from them** (they still decide what counts as under water). Until 2026-12-27 every converted wet
+interior looked dry: 136 in Oblivion.esm, 138 in Nehrim, 193 in Morrowind.esm, 84 in FalloutNV.esm. Measured in game by
+switching water off (`tws`) and comparing the two frames: no change in ImperialSewers03, UndertowCavern02, Nornal03,
+Silorn02 or FortMagia02, whatever their height, nor in Skyrim's own BronzeWaterCave, which has the flag and places no water.
+
+Skyrim places an `ACTI` with a water type (`WNAM`) instead: 128 of its 175 wet interiors do, 406 references, every one
+persistent, scaled 0.2 to 8. So each wet interior gets one `Water\Water2048.nif` activator drawing its own `XCWT` (the
+plugin's default water without one), centered on the cell's placements, scaled over their whole extent plus 1,024 units a
+side, at the authored height. A cell whose water is lava, or that places water itself (Fallout's placeable water,
+Redguard's pools), gets none. Nehrim has placements at impossible coordinates; those are left out of the extent.
+
+Ids are `derive_formid('INTERIOR_WATER_REFR', cell)` and `('INTERIOR_WATER', water)`; in Oblivion.esm
+two generated INFOs that hashed onto a plane's id moved (0120712C, 016ACDBC), nothing else. A cell that a
+plugin only overrides keeps the plane its master placed.
+
 ### <a id="cell-xclr-regions"></a>`XCLR` — how region weather reaches the sky
 
 The engine activates a region's `RDWT` list **only** in cells whose `XCLR`

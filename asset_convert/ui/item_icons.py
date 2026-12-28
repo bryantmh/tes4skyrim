@@ -14,7 +14,7 @@ from PIL import Image
 from asset_convert.ui import swf
 from asset_convert.ui.avm1 import (UNDEFINED, Register, assemble, assign, call, get,
                                    local, ret, set_member, text)
-from asset_convert.ui.ui_menus import premultiplied_argb
+from asset_convert.ui.ui_menus import picture_tag
 
 #: Side of every icon frame's square, in pixels.
 ICON_PX = 128
@@ -50,6 +50,18 @@ _ICON_DEPTH = 1
 
 #: Name of the row-owned clip the hook draws our icon in.
 _ROW_CLIP = 'TESRT_Icon'
+
+#: The row member holding a weapon's or armor's condition in percent (tes_runtime/legacy/condition_ui.cpp), and its column.
+CONDITION_MEMBER = 'TESRT_condition'
+CONDITION_LABEL = 'CND'
+_CONDITION_COLUMN = 'TESRT_conditionColumn'
+
+#: SkyUI's list views that show it: the weapons, the armor, and every item together.
+_CONDITION_VIEWS = ('weaponView', 'armorView', 'defaultItemView')
+
+#: Flash's Array.sortOn options, as SkyUI's own number columns combine them.
+_ANY_CASE = 1
+_DESCENDING_NUMERIC, _ASCENDING_NUMERIC = 2 | 16, 16
 
 #: Where the hook keeps its functions and tables.
 _MODULE = ('_global', 'TESRT_ItemIcons')
@@ -100,7 +112,7 @@ def square_icon(image) -> Image.Image:
 def _frame_definitions(index: int, image) -> list:
     """Bitmap, shape and sprite tags of frame `index`; the sprite id is 3 * index + 3."""
     bitmap, shape, sprite = 3 * index + 1, 3 * index + 2, 3 * index + 3
-    return [swf.define_bits_lossless2(bitmap, ICON_PX, ICON_PX, premultiplied_argb(square_icon(image))),
+    return [picture_tag(bitmap, square_icon(image)),
             swf.define_shape3_bitmap_rects(shape, [(bitmap, 0, 0, ICON_PX, ICON_PX)]),
             swf.define_sprite(sprite, [swf.place_object2(1, shape)])]
 
@@ -156,6 +168,9 @@ def _tag_body() -> list:
     """tag(entry): the type column's text from the type keyword, the icon from the icon keyword."""
     cut = len(TYPE_PREFIX)
     return (set_member(('entry',), 'TESRT_Movie', [('push', UNDEFINED)])
+            + _if_not(get('entry', CONDITION_MEMBER) + [('push', UNDEFINED), 'StrictEquals'], 'kept')
+            + set_member(('entry',), CONDITION_MEMBER, text('-'))
+            + [('label', 'kept')]
             + local('kw', get('entry', 'keywords'))
             + _if_not(get('kw'), 'none')
             + local('icon', [('push', UNDEFINED)])
@@ -239,14 +254,47 @@ def _paint_body() -> list:
             + ['Pop'])
 
 
-def _wrap(prototype: str, method: str, params: tuple, after: list) -> list:
-    """Replace `_global.<prototype>.prototype.<method>` with: the original, then `after`; once."""
-    proto = ('_global', prototype, 'prototype')
+def _condition_state(options: int) -> list:
+    """Push one sort state of the condition column: its label, its row member, and what it sorts by."""
+    member = text('@' + CONDITION_MEMBER)
+    label = text('text') + text(CONDITION_LABEL) + text('arrowDown') + [('push', options == _DESCENDING_NUMERIC),
+                                                                       ('push', 2), 'InitObject']
+    entry = text('text') + member + [('push', 1), 'InitObject']
+    by = text('text') + text(CONDITION_MEMBER) + [('push', 2), 'InitArray']
+    how = [('push', _ANY_CASE), ('push', options), ('push', 2), 'InitArray']
+    return (text('label') + label + text('entry') + entry + text('sortAttributes') + by
+            + text('sortOptions') + how + [('push', 4), 'InitObject'])
+
+
+def _column_body() -> list:
+    """column(layout): give an item list layout the condition column, left of the weight, in _CONDITION_VIEWS; once."""
+    model = ('layout', '_columnData', 'damageColumn')
+    code = _if_not(get(*model), 'end') + _if_not(get('layout', '_viewData', _CONDITION_VIEWS[0]), 'end')
+    code += _if_not(get('layout', '_columnData', _CONDITION_COLUMN) + ['Not'], 'end')
+    code += local('c', [('push', 0), 'InitObject'])
+    for name in ('type', 'states', 'width', 'border'):
+        code += set_member(('c',), name, get(*model, name))
+    code += set_member(('c',), 'name', text('Condition'))
+    code += set_member(('c',), 'state1', _condition_state(_DESCENDING_NUMERIC))
+    code += set_member(('c',), 'state2', _condition_state(_ASCENDING_NUMERIC))
+    code += set_member(('layout', '_columnData'), _CONDITION_COLUMN, get('c'))
+    for view in _CONDITION_VIEWS:
+        columns = ('layout', '_viewData', view, 'columns')
+        at = call(columns, 'indexOf', [text('weightColumn')])
+        code += call(columns, 'splice', [at, [('push', 0)], text(_CONDITION_COLUMN)]) + ['Pop']
+    return code + [('label', 'end')]
+
+
+def _wrap(prototype, method: str, params: tuple, after: list, before: tuple = ()) -> list:
+    """Replace `<method>` of the class at `prototype` (a `_global` name or path) with: `before`, the original, then
+    `after`; once."""
+    path = (prototype,) if isinstance(prototype, str) else prototype
+    proto = ('_global', *path, 'prototype')
     saved = 'TESRT_' + method
     original = call(('this',), saved, [get(p) for p in params]) + ['Pop']
     return (_if_not(get(*proto, saved) + [('push', UNDEFINED), 'StrictEquals'], f'{method}_done')
             + set_member(proto, saved, get(*proto, method))
-            + set_member(proto, method, [('function', params, original + after)])
+            + set_member(proto, method, [('function', params, list(before) + original + after)])
             + [('label', f'{method}_done')])
 
 
@@ -266,6 +314,8 @@ def _refresh_open_lists() -> list:
                             'Equals2', ('if', 'done')]
             + assign('m', get('_root') + [('push', Register(0)), 'GetMember'])
             + _if_not(get('m', 'inventoryLists'), 'next')
+            + _if_not(get('m', 'inventoryLists', 'itemList', 'layout'), 'draw')
+            + call(('m', 'inventoryLists', 'itemList', 'layout'), 'refresh', []) + ['Pop', ('label', 'draw')]
             + call(('m', 'inventoryLists', 'itemList'), 'InvalidateData', []) + ['Pop']
             + [('jump', 'next'), ('label', 'done')])
 
@@ -273,7 +323,9 @@ def _refresh_open_lists() -> list:
 def hook_program() -> list:
     """Frame 1 of the script movie: the module, both wraps, a redraw, then stop."""
     loaded = call(_MODULE, 'paint', [get('this')]) + ['Pop']
+    column = call(_MODULE, 'column', [get('this')]) + ['Pop']
     return (set_member(('_global',), _MODULE[1], [('push', 0), 'InitObject'])
+            + set_member(_MODULE, 'column', [('function', ('layout',), _column_body())])
             + set_member(_MODULE, 'labels', _object(TYPE_LABELS))
             + set_member(_MODULE, 'tag', [('function', ('entry',), _tag_body())])
             + set_member(_MODULE, 'show', [('function', ('row', 'field', 'entry'), _show_body())])
@@ -282,6 +334,7 @@ def hook_program() -> list:
             + _wrap('InventoryIconSetter', 'processList', ('list',), _tag_each())
             + _wrap('InventoryListEntry', 'formatItemIcon', ('field', 'entry', 'state'),
                     call(_MODULE, 'show', [get('this'), get('field'), get('entry')]) + ['Pop'])
+            + _wrap(('skyui', 'components', 'list', 'ListLayout'), 'changeFilterFlag', ('flag',), [], column)
             + _refresh_open_lists()
             + ['Stop'])
 

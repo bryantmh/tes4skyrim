@@ -11,6 +11,7 @@ See: docs/commentary/tes5_import_quest.md#authored-objectives
 import struct
 
 from ..base.conditions import convert_ctda_list_with_strings
+from .quest_markers import marker_gate
 from ..record_types.common import (
     get_formid,
     get_int,
@@ -28,7 +29,7 @@ def has_authored_objectives(rec: dict) -> bool:
 
 def _target_subrecords(rec: dict, pfx: str, alias_by_fid: dict,
                        script_vars: dict, offset: int) -> bytes:
-    """QSTA + converted CTDA/CIS2 for every target of one objective."""
+    """QSTA, the source game's marker gate and converted CTDA/CIS2 for every target of one objective."""
     subs = b''
     for t in range(get_int(rec, f'{pfx}.TargetCount')):
         tpfx = f'{pfx}.Target[{t}]'
@@ -37,7 +38,7 @@ def _target_subrecords(rec: dict, pfx: str, alias_by_fid: dict,
             continue
         alias_id = alias_by_fid.setdefault(tfid, len(alias_by_fid))
         subs += pack_subrecord('QSTA', struct.pack(
-            '<iB3x', alias_id, get_int(rec, f'{tpfx}.Flags') & 0x01))
+            '<iB3x', alias_id, get_int(rec, f'{tpfx}.Flags') & 0x01)) + marker_gate()
         for ctda, cis2 in convert_ctda_list_with_strings(
                 rec, script_vars, offset, prefix=f'{tpfx}.'):
             subs += pack_subrecord('CTDA', ctda)

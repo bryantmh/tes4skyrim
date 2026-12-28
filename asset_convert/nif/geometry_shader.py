@@ -25,7 +25,8 @@ from asset_convert.nif.shaders import (ALPHA_BLEND_ENABLED, ALPHA_DST_ONE,
                                        apply_parallax,
                                        attach_tex_transform_ctrls,
                                        collect_shader_inputs, collect_uv_ctrls,
-                                       has_spec_mask, is_cutout_mask, MORROWIND_SOURCE, plan_flipbook_atlas,
+                                       CREATURE_MESH, diffuse_coverage, has_spec_mask, is_cutout_mask,
+                                       MORROWIND_SOURCE, plan_flipbook_atlas,
                                        resolve_texture, resolve_normal_for)
 from asset_convert.collision.collision_original import current_mesh
 from asset_convert.nif.morroblivion_textures import ALPHA_TEST_ENABLE, substitute, twin_cutoff
@@ -426,8 +427,8 @@ def _effect_emissive(eff_shader, si):
     See: docs/commentary/asset_convert_shader.md#effect-shader-emissive
     """
     eff_shader.emissive_multiple = 1.0
-    authored = (si.emissive_r > 0.0 or si.emissive_g > 0.0
-                or si.emissive_b > 0.0)
+    authored = si.emissive_mult > 0.0 and (si.emissive_r > 0.0 or si.emissive_g > 0.0
+                                           or si.emissive_b > 0.0)
     if authored:
         eff_shader.emissive_color.r = si.emissive_r
         eff_shader.emissive_color.g = si.emissive_g
@@ -477,6 +478,8 @@ def _build_effect_shader(ts, tex_set, si, flip_ctrl, diffuse_path,
     if apply_fx_soft_effect(eff_shader, si.alpha_prop,
                             authored) and stats is not None:
         stats['fx_soft_effect'] = stats.get('fx_soft_effect', 0) + 1
+    if authored and si.emissive_mult != 1.0:
+        eff_shader.emissive_multiple = si.emissive_mult
     if atlas is not None:
         _atlas_controller(eff_shader, flip_ctrl, atlas)
     return eff_shader
@@ -499,31 +502,33 @@ def _set_material_defaults(shader):
     shader.specular_strength = SPEC_STRENGTH
 
 
-def _set_emissive(shader, sf1, r, g, b, animated):
+def _set_emissive(shader, sf1, si):
     """Carry NiMaterialProperty's emissive color onto the Skyrim shader.
 
-    Skyrim MULTIPLIES the color by emissive_multiple, so the multiple is
-    stamped to 1.0 whenever the flag goes on. The flag is cleared on a shape
-    with neither an emissive color nor an emissive animation.
+    Skyrim MULTIPLIES the color by emissive_multiple: the authored multiplier,
+    or 1.0 where the source has none. The flag is cleared on a shape with
+    neither an emissive color nor an emissive animation, or a multiplier of 0.
     See: docs/commentary/asset_convert_shader.md#emissive-own-emit
+    See: docs/commentary/asset_convert_shader.md#fallout-emissive-multiplier
     """
-    if not (r > 0.0 or g > 0.0 or b > 0.0 or animated):
+    r, g, b = si.emissive_r, si.emissive_g, si.emissive_b
+    if not (r > 0.0 or g > 0.0 or b > 0.0 or si.emissive_animated) or si.emissive_mult <= 0.0:
         sf1.slsf_1_own_emit = 0
         return
     sf1.slsf_1_own_emit = 1
     shader.emissive_color.r = r
     shader.emissive_color.g = g
     shader.emissive_color.b = b
-    shader.emissive_multiple = 1.0
+    shader.emissive_multiple = si.emissive_mult
 
 
-def _make_refractive(shader, sf1, strength=None):
+def _make_refractive(shader, sf1, strength=None, fire=True):
     """Convert the lighting preset into a refraction distortion surface, at the authored strength if any.
 
     See: docs/commentary/asset_convert_shader.md#refraction-surfaces
     """
     sf1.slsf_1_refraction = 1
-    sf1.slsf_1_fire_refraction = 1
+    sf1.slsf_1_fire_refraction = int(fire)
     shader.refraction_strength = REFRACTION_STRENGTH if strength is None else strength
 
 
@@ -551,14 +556,13 @@ def _build_lighting_shader(ts, tex_set, si, has_double_sided):
     if ts.data.has_vertex_colors:
         sf2.slsf_2_vertex_colors = 1
     if si.is_refraction:
-        _make_refractive(shader, sf1, si.refraction_strength)
+        _make_refractive(shader, sf1, si.refraction_strength, si.fire_refraction)
 
     shader.texture_clamp_mode = 3
     apply_static_uv(shader, si.base_map, si.clamp_mode)
     shader.texture_set = tex_set
 
-    _set_emissive(shader, sf1, si.emissive_r, si.emissive_g, si.emissive_b,
-                  si.emissive_animated)
+    _set_emissive(shader, sf1, si)
     shader.alpha = si.material_alpha
     return shader
 
@@ -592,6 +596,10 @@ def _record_overlay(tex_set, tex_apply_mode, stats, norm_tex_ref):
     key = norm_tex_ref(tex_set.textures[0])
     if key:
         stats.setdefault('overlay_diffuses', set()).add(key)
+
+
+#: Material or vertex alpha below this makes a shape see-through (Oblivion's ghosts are 0.90).
+_SOLID_OPACITY = 0.95
 
 
 def _tested(alpha_prop, flags, threshold, stats, stat):
@@ -634,6 +642,36 @@ def cut_mask_cards(alpha_prop, shader, is_mask, stats):
     return _tested(alpha_prop, cut, CUTOUT_THRESHOLD, stats, 'mask_blend_cut')
 
 
+def _sees_through(ts, alpha_prop) -> bool:
+    """Whether the shape's material, vertex colors or an alpha controller make it see-through by themselves."""
+    data = ts.data
+    faded = data.has_vertex_colors and min((c.a for c in data.vertex_colors), default=1.0) < _SOLID_OPACITY
+    return faded or ts.bs_properties[0].alpha < _SOLID_OPACITY or alpha_prop.controller is not None
+
+
+def settle_creature_blend(ts, alpha_prop, coverage, stats):
+    """A creature's lit shape as vanilla draws bodies: alpha-tested or opaque, blended only when see-through.
+
+    `coverage()` is the diffuse's `parallax.alpha_coverage`; None drops the property.
+    See: docs/commentary/asset_convert_shader.md#creature-blend
+    """
+    if alpha_prop is None or not isinstance(ts.bs_properties[0], NifFormat.BSLightingShaderProperty):
+        return alpha_prop
+    flags, threshold = int(alpha_prop.flags), int(alpha_prop.threshold)
+    if flags & BLEND_BITS != SOURCE_ALPHA_BLEND or _sees_through(ts, alpha_prop):
+        return alpha_prop
+    if flags & ALPHA_TEST_ENABLE and threshold > 0:
+        return _tested(alpha_prop, flags & ~ALPHA_BLEND_ENABLED, threshold, stats, 'creature_blend_cut')
+    kind = coverage()
+    if kind == 'soft':
+        return alpha_prop
+    if kind == 'opaque':
+        stats['creature_blend_dropped'] = stats.get('creature_blend_dropped', 0) + 1
+        return None
+    cut = (flags & ~(ALPHA_BLEND_ENABLED | TEST_FUNC_BITS)) | ALPHA_TEST_ENABLE | TEST_GREATER
+    return _tested(alpha_prop, cut, CUTOUT_THRESHOLD, stats, 'creature_blend_cut')
+
+
 def _carry_alpha(ts, tex_set, si, stats):
     """Carry the Oblivion NiAlphaProperty across, unless HILIGHT2 drops it.
 
@@ -642,6 +680,9 @@ def _carry_alpha(ts, tex_set, si, stats):
     diffuse = tex_set.textures[0] if tex_set.textures else None
     alpha_prop = cut_mask_cards(_twin_alpha(si.alpha_prop, si.diffuse_path, stats), ts.bs_properties[0],
                                 lambda: is_cutout_mask(path_text(diffuse) if diffuse else '', stats), stats)
+    if (stats or {}).get(CREATURE_MESH):
+        alpha_prop = settle_creature_blend(
+            ts, alpha_prop, lambda: diffuse_coverage(path_text(diffuse) if diffuse else '', stats), stats)
     if alpha_prop is None:
         return
     if si.tex_apply_mode == APPLY_HILIGHT2 and (int(alpha_prop.flags) & 0x0001):

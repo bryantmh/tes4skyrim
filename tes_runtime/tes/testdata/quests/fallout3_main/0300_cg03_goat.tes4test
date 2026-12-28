@@ -69,6 +69,13 @@ button 0
 until 3600 GetStage CG03 >= 70
 talk CG03MrBrotchREF
 ask Wow! That's what I've always wanted to be. My dreams are finally coming true!
+# the class menu, where Fallout 3 picks tag skills; its pick lets the line go on to 80
+wait 150
+shot goat_class_menu -- the class menu where Fallout 3 picks tag skills
+pick Warrior
+until 300 GetGlobalValue TES4PlayerStrength == 60
+# 50, a Warrior's 10 and The Lady's 25
+expect GetGlobalValue TES4PlayerEndurance == 85
 until 900 GetStage CG03 >= 80
 bye if open
 end

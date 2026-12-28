@@ -11,7 +11,7 @@ See: docs/commentary/asset_convert_falloutnv.md#embedded-gun-origin
 import os
 
 from asset_convert.havok.creature_sounds import crea_folder
-from asset_convert.havok.hkx_skeleton import Bone
+from asset_convert.havok.hkx_skeleton import AIM_HEIGHT, Bone, bound_top
 from asset_convert.havok.ragdoll_math import bone_worlds
 from asset_convert.havok.gun_vocabulary_falloutnv import ANIM_TYPE_CLASS
 from asset_convert.nif.nifcore import NifFormat
@@ -21,8 +21,6 @@ from asset_convert.sources import source_files
 WEAPON_BONE, HAND_BONE = 'WEAPON', 'TES4WeaponHand'
 #: FO3/FNV WEAP DNAM Flags1 "Embedded Weapon".
 _EMBEDDED = 0x20
-#: The share of an actor's bound height Skyrim aims a ranged weapon from (measured: Liberty Prime, 532 of 709).
-_AIM_HEIGHT = 0.75
 
 
 def _embedded_gun_nodes(weap_path: str) -> dict:
@@ -52,16 +50,12 @@ def embedded_gun_nodes(export_dir: str) -> dict:
     return out
 
 
-def bound_top(skeleton_nif: str) -> float:
+def skeleton_top(skeleton_nif: str) -> float:
     """The top of the skeleton's BSBound (centre z + half height), or 0 without one."""
     data = NifFormat.Data()
     with source_files.open_binary(skeleton_nif) as f:
         data.read(f)
-    for root in data.roots:
-        for extra in getattr(root, 'extra_data_list', []) or []:
-            if isinstance(extra, NifFormat.BSBound):
-                return float(extra.center.z + extra.dimensions.z)
-    return 0.0
+    return max((bound_top(root) for root in data.roots), default=0.0)
 
 
 def aim_weapon(bones: list, node: str, top: float):
@@ -69,7 +63,7 @@ def aim_weapon(bones: list, node: str, top: float):
     cannot be placed.
 
     WEAPON_BONE is a skeleton.nif node only (no track moves it), under the root bone, where the engine looks it
-    up; the root plays at the actor's frame, so its offset is `node`'s x / y and _AIM_HEIGHT of `top` as is.
+    up; the root plays at the actor's frame, so its offset is `node`'s x / y and AIM_HEIGHT of `top` as is.
     """
     names = [b.name for b in bones]
     if WEAPON_BONE not in names or top <= 0:
@@ -78,5 +72,5 @@ def aim_weapon(bones: list, node: str, top: float):
     anchor = next((i for i, b in enumerate(bones) if b.source == node), names.index(WEAPON_BONE))
     renamed = [Bone(HAND_BONE, b.parent, b.translation, b.quat_xyzw, b.scale, b.source)
                if b.name == WEAPON_BONE else b for b in bones]
-    model = [float(worlds[anchor][1][0]), float(worlds[anchor][1][1]), top * _AIM_HEIGHT]
+    model = [float(worlds[anchor][1][0]), float(worlds[anchor][1][1]), top * AIM_HEIGHT]
     return renamed, {'parent': bones[0].name, 'translation': model, 'quat_xyzw': [0.0, 0.0, 0.0, 1.0]}

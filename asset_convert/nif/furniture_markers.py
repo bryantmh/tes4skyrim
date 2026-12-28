@@ -331,9 +331,7 @@ def furniture_model_info(nif_path, travels=None):
         data.read(fh)
 
     roots = list(data.roots)
-    marker_blocks = [ed for root in roots
-                     for ed in getattr(root, 'extra_data_list', []) or []
-                     if _is_superseded_marker(ed)]
+    marker_blocks = [ed for root in roots for ed in source_markers(root)]
     seats, shift = marker_seats(marker_blocks, lambda: geometry_center_xy(roots[0]), travels)
     for s in seats:
         s['z'] += shift
@@ -382,6 +380,15 @@ def furniture_model_info_job(args):
         return key, furniture_model_info(nif_path, travels), None
     except Exception as exc:
         return key, None, f'{type(exc).__name__}: {exc}'
+
+def source_markers(root) -> list:
+    """A root's source BSFurnitureMarker blocks, from its extra data list or an older NIF's extra data chain."""
+    found, link = list(getattr(root, 'extra_data_list', None) or ()), getattr(root, 'extra_data', None)
+    while link is not None:
+        found.append(link)
+        link = link.next_extra_data
+    return [ed for ed in found if _is_superseded_marker(ed)]
+
 
 def _is_superseded_marker(ed):
     """True for a source BSFurnitureMarker, excluding the Skyrim Node form."""

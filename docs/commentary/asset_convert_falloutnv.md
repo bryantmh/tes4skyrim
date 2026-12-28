@@ -96,10 +96,18 @@ plugin or file name: `Bip01 L Thumb1` and `Bip01 LUpArmTwistBone` exist only
 in FO3/FNV skeletons. A plugin name would break for any mod built on a
 Fallout skeleton, and per the project rule the authored data is the indicator.
 
-## <a id="fnv-body-fitting"></a>FNV body fitting: Oblivion's field, FNV's pose deltas
+The bones alone are not enough: 80 of 699 skinned FO3/FNV wearables name none of the marker bones and were fitted
+from Oblivion's rest pose. Most are helmets, but the MkII metal armor, ranger, legate, General Oliver, NCR power
+armor and BOS underarmor bodies had their arms up to 24.8 units off. The source file's version (`is_fallout_source`)
+now decides first, and the bones cover a mesh saved in another version.
 
-The body-wrap field stays Oblivion's (the torso and leg rest poses agree
-within half a unit) but the wrap's FK base did not. `deform_geoms_wrap`
+## <a id="fnv-body-fitting"></a>FNV body fitting: a field of its own for women, FNV's pose deltas
+
+**Code:** `body_wrap_build_falloutnv.py`, `skin_retarget.source_game`.
+
+Men's gear uses Oblivion's body-wrap field (the torso and leg rest poses agree
+within half a unit), women's a field of its own ([below](#fnv-female-field)). The
+wrap's FK base is FNV's either way. `deform_geoms_wrap` once
 called `load_animation_deltas()` with no source skeleton, so it posed every
 mesh with **Oblivion's** `inv(rest) @ pose` matrices. FNV's rest pose holds the
 arms lower (rest hand z 85.3 vs Oblivion 100.8, forearm 94.4 vs 101.9), so
@@ -115,7 +123,7 @@ twist bones) to the Oblivion bone sharing their Skyrim target for the field's
 bone-centroid gate (`oblivion_alias_map`), so those weights count toward the
 region instead of being skipped.
 
-The size argument that justified sharing the field still holds:
+The rests, side by side:
 
 | Bone | Oblivion z | FNV z | Skyrim z |
 |---|---:|---:|---:|
@@ -123,10 +131,50 @@ The size argument that justified sharing the field still holds:
 | `Bip01 Head` | 112.44 | 112.82 | 120.34 |
 | `Bip01 L Foot` | 6.75 | 7.07 | 6.08 |
 
-Under half a unit apart on the torso and legs, so FNV proportions are
-Oblivion's there and a separate field would fit the same shape twice. The
-arms are where the two rests differ, and that is a POSE difference the deltas
-own, not a shape difference for the field.
+Under half a unit apart on the torso and legs. The arms are where the two rests
+differ, and that is a pose difference the deltas own, not a shape difference for
+the field.
+
+### <a id="fnv-female-field"></a>The women's field
+
+The bones agree but the women's bodies do not. The bust peak (|x|, y, z) is at 5.2/10.6/96.0 on Oblivion's body,
+4.4/11.8/93.9 on FNV's and FO3's (the same body), and near 98 high on Skyrim's. Fitted through Oblivion's field, cups
+stayed about 2 units low: the negligee's lace sat under the bust and Skyrim's underwear showed above it.
+`body_wrap_falloutnv_female.npz` is fitted from FNV's `femaleupperbody.nif` and hands, gore caps left out, the
+feet cut off the body by skin weight for Skyrim's separate feet.
+
+- **The fit starts with each whole bust moved to Skyrim's height** (`match_bust`). The fit moves each point to the
+  nearest surface, so on its own it left FNV's peak at z 95.1. All within 4 units of the peak (the crease under it too:
+  91 on FNV, 94 on Skyrim) takes the whole shift, fading out by 9. The shift is 1.7 times the peaks' difference,
+  since the fit and the field's smoothing lose part of it: at 1.0 worn cups still peaked at 95-97 (`_0`, `_1`), at 1.7
+  at 97-98, on Skyrim's bust (94-103, peak 98). A wider area sat no higher and showed more of the breastbone in a crouch.
+- **Above the bust it gives way to Oblivion's correction** (`lift_neckline`, z 99-104). FNV's body has no head, and
+  in Oblivion's field it is the head that lifts collars to Skyrim's longer neck; without it collars sat 2-4 units
+  low and left holes under the chin.
+
+Over the 171 women's body, leg and hand meshes of FalloutNV.esm (`tools.nif.worn_sweep`), against Oblivion's field: skin
+through cloth 2562 -> 1624 square units, holes 1266 -> 919 (the last figures with the [skin patch](asset_convert_armor.md#skin-patch)).
+
+**Tried and dropped:** the same field for men measured worse (skin through cloth 844 -> 1339, holes 992 -> 1142), so
+they keep Oblivion's. Splitting the reference triangles in four before the fit followed the skin more closely but
+left the men no better (1570). Dropping the sleeve rule below for the new field raised the pieces over 6 from 107 to 111.
+
+### <a id="childrens-clothes"></a>Children's clothes keep their own skin
+
+**Code:** `child_skin_falloutnv.py`, `wearable_plan_falloutnv.with_childrens`, `equipment_rig.retarget_worn_armor`
+
+Every outfit's bare skin was cut out and Skyrim's grown body spliced in. On a child the game then puts the child race's
+skin texture on it, whose layout is another: `FemaleChild/UpperBodyFemale.dds` has an undershirt painted on, which came out as a
+dark band over the girls' shoulders. The splice also gave girls a grown woman's figure.
+
+Skyrim's child textures keep the layout of Fallout's own body. So clothes only children wear keep the skin they shipped with,
+under the shader of Skyrim's `ChildBody.nif`, and are only posed on the skeleton, not stretched onto a grown body: `ChildBody` has the
+proportions of Fallout's children (median gap 0.6 to 1.1 units; through the men's field 1.2 to 1.4, with a man's arms). "Only children" is a record
+whose EditorID starts with `KID`, or one sharing the men's mesh of such a record (`MQ04PlayerOutfit`). MacCready's outfit names a
+grown woman's vault suit for girls; that mesh stays grown.
+
+The refit moves the skin's neck edge 0.6 to 2 units off the head's, a thin see-through crack at the collarbone, so the edge is
+drawn onto the foot of Skyrim's `ChildHead.nif`. Children have one weight: `_1` is the same mesh as `_0`.
 
 ### <a id="fnv-push-clearance"></a>Sleeves: authored clearance from the posed arm
 
@@ -255,7 +303,7 @@ rebuild (`dismember_falloutnv.authored_cap_partitions`, passed to
 number when its limb comes off: `200 + type` on the body, `100 + type` on the
 dropped limb, as `BGSBodyPart::HideLimb`/`ShowLimb` do. Body sections keep
 their Skyrim slot numbers, because an ARMA renders only the partitions of the
-slots it claims. The body loses a limb by bone fold instead (scale 0). On
+slots it claims. The body loses a limb's triangles instead ([cutting the mesh](#cutting-the-mesh)). On
 republicanF_01 the output cap partitions and triangle counts match the
 source's exactly: 210/207/203/205 with 156/156/146/146 triangles, and
 110/107/103/105, 201 and 101 likewise.
@@ -287,6 +335,13 @@ is cut. From there the ordinary path applies: the body shows `200 + type` and
 the dropped limb's clone shows `100 + type`. The RACE export writes the face
 (`NAM0`) and body (`NAM1`) part lists under the same `MalePart[n]` keys, body
 last, so the body model is the key's last value.
+
+**A borrowed cap is stretched to the body it lands on** (`sever_mesh.cpp`, `FitCaps`), since a Skyrim arm is thinner
+than the Fallout arm the cap was modeled for and the cap stood off it like a ring. The body's outline is where its own
+mesh crosses the cap's rim, the nearest surface along 32 rays (skin or sleeve, never a loose skirt), and the cap's points
+move outward or inward so the rim is 1.03 times that outline. That ratio is FO3's own: the median of every cap, stump
+and limb side alike, over 130 FNV outfits and both bare bodies. A cap the body has no closed outline for stays as
+modeled (the severed head's, which the head covers). It is done again when the clothes change.
 
 ## <a id="pipboy-sleeves"></a>Pip-Boy sleeves
 
@@ -634,6 +689,26 @@ face-first into the wall; with +π his back is to it. Fallout 3 meshes with id 1
 New Vegas adds the Pitt welding markers (19) and 20 meshes with 22. Skyrim has
 no per-station idles, so every work station becomes the counter lean.
 
+## <a id="gun-set-of-a-dlc"></a>A DLC's gun set holds its masters' guns
+
+**Code:** `asset_convert/havok/gun_masters_falloutnv.py`
+
+The runtime plays one plugin's gun set, the one with the highest [claim](../reference/tes_runtime_fragments.md#claims).
+Each plugin built its set from its own guns and its own archives, which for a DLC hold only what it adds: Dead
+Money ships 33 of the 636 third-person clips, `patch_master` found no draw clip for a class and the creature
+stage failed (`KeyError: None`). Had it not, its claim would have tied with New Vegas's and both graphs applied.
+
+- **The guns** are the masters' and the plugin's, and so are the clip files, the later plugin's winning.
+- **The clips** a master converted stay in the master: the set names them. Only a clip built from a file no
+  master holds is written (`split_plan`); the manifest's `converted` lists those.
+- **The claim** is the game's plus 1000 for each step down the chain of masters, plus the plugin name's CRC below
+  1000, so two mods beside each other never tie. Fallout 3's base is far below New Vegas's, DLCs included.
+- **New Vegas's DLCs do not master each other**, so an official plugin's set also holds the official plugins before
+  it (`core/official_plugins.py`) that are exported, and ships their clips itself.
+
+Clips the guns need beyond the plugins before them, third person (TTW, 2026-12-27): Dead Money 12, Honest Hearts
+4, Lonesome Road 18, Fallout 3 36, Point Lookout 4, Zeta 8, `TaleOfTwoWastelands.esm` 18; the others none.
+
 ## <a id="gun-graph"></a>Guns are hand type 13, not crossbows
 
 **Code:** `asset_convert/havok/gun_anim_falloutnv.py`,
@@ -915,6 +990,34 @@ there is no bob to amplify. A run without a `Bip01 Translate` track borrows the 
 own run (`_sprint_plan`'s `bob`, applied in `_amplify_bob` by phase about the clip's own pose). The `2hr` sprint now
 sways (2.2, 0, 1.6). Third person has no `Bip01 Translate` and ignores the donor.
 
+## <a id="gun-pair"></a>A pistol in each hand
+
+**Code:** `asset_convert/havok/gun_pair_falloutnv.py`
+
+Neither Fallout holds two guns, so no clip of either shows it; every clip is composed from the one-handed pistol set.
+- **Mirror:** Skyrim's humanoid skeletons are exact mirror images, left and right. The left arm takes the right
+  arm's model-space rotations reflected across the body's middle plane, so the left barrel points where the right
+  one does. The left gun hangs on `Shield`; its model is not mirrored, so its own side axis is flipped back.
+- **Torso (third person):** FNV's one-handed stance turns the right shoulder forward. Each spine bone goes halfway to
+  its own mirror image, which squares the shoulders; the head keeps its model-space rotation. In first
+  person the torso is not drawn, so it stays, and the left clavicle is placed at the mirror image about the look node.
+- <a id="pair-arms"></a>**Arms (third person):** the clavicle turns with the squared chest, then the whole arm swings
+  about the shoulder until the barrel of `1hpaim` points straight ahead (`PairComposer._face_arm`). While the arms kept
+  the stance's rotations, both barrels turned in 15 degrees and nearly met, and the shoulders stood 18 units apart
+  instead of the single pistol's 26.5, which pushed the elbows out around the chest. Now 26.2, barrels parallel.
+- **Classes:** `2gr`, `2gl` and `2gb` (right gun fires, left gun fires, both) follow the single classes in
+  `GUN_CLASSES`. Only the shots differ; `2gl` and `2gb` borrow every other clip from `2gr` (`GunClips.find`).
+- **Reload:** both guns are lowered (`1hpunequip`) and brought back (`1hpequip`), stretched to the length of
+  `1hpreloada`; each clip plays only while the gun is on the hand (its `prn:` key moves it to or from the hip) with its sounds. No hand is free for a magazine, so no authored reload can play.
+- <a id="pair-lines"></a>**Few registrations:** the engine reads a project's line count in
+  `animationdatasinglefile.txt` into 16 bits (`movzx esi, ax`, 0x536ff0 on 1.6.1170). Eight shots for each of the
+  three pair classes took the human project past 65,535 lines; the count wrapped and the game died at startup in
+  `atof(NULL)`. So a pair plays one shot clip and one loop (`PAIR_ATTACKS`), `2gl` and `2gb` share the `2gr`
+  generator for all but the shots, the events only our graph and runtime know (`TES4Gun...`, a clip's part event) are
+  not registered, since the engine looks up its own names only, and CreatureRuntime logs each project's count and refuses an append that would
+  not fit.
+- **Left out:** iron sights (two guns share no line of sight) and jams.
+
 ### <a id="stale-slot-13"></a>Vanilla already has a state 13
 
 `1HM_Readied_BehaviorGraph` (in `1hm_behavior` and its first-person copy)
@@ -1064,6 +1167,10 @@ Prime, whose race reach is 32, never reached a target (fo3 m11_8). Census of the
 fix: eyebot, mistergutsy, protectron, robobrain, sentrybot, sentryturret, minisentryturret and libertyprime carried
 HitFrame only.
 
+Melee clips a rig keeps only in `specialanims/` are read too (`add_special_melee`, 2026-12-22). One rig in each game
+does, Mister Handy / Mister Gutsy: `1hmattackleft_chop`, `right_chop`, `right_stab` and `right_uppercut` are its
+buzzsaw. Without them `CrMisterHandyNV` and REPCONN's eyebots stood beside the player with the saw out and never hit.
+
 Now the `<class>attack*` clips of the shot classes (`1hp`, `2hr`, `2ha`, `2hh`, `2hl`) leave the melee set. Each
 class keeps one shot clip (its `attackright`, else its first), and the graph's `GunFireState`, entered on the
 `TES4GunFire` that FalloutRuntime sends a gun holder for the AI's or the player's attack press
@@ -1087,6 +1194,25 @@ after it: FalloutRuntime fires once per press and releases the press only on the
 `TES4GunAttackEnd` ([one press](tes_runtime_guns.md#one-press)), which the humanoid gun graphs raise and the
 creature shot clip did not, and the AI never sends `ActionRightRelease`. The shot clip now raises
 `TES4GunAttackEnd` at its end beside `returnToDefault`.
+
+## <a id="creature-aim-stance"></a>A creature holds its gun up: the authored aim stance
+
+**Code:** `asset_convert/havok/creature_aim_falloutnv.py`, `behavior_gun_falloutnv.gun_stance` / `stance_modifier`,
+`behavior_locomotion.build_default`.
+
+New Vegas plays `<class>aim` (`2hraim`, `2hhaim`, `1hpaim`, ...) over the idle and the gaits for as long as a gun is
+out, each bone taken by the sequence with the higher controlled-block priority. 16 of its creature rigs author one.
+The converted graph had only the bare idle, so a super mutant stood slumped between shots with the rifle hanging:
+its muzzle sat 13 units under his feet as a shot was released and 133 above them half a second later. The AI aims
+from the muzzle, so it aimed 3.5 degrees up for a shot that then left from the shoulder: 1 hit in 62 rounds at a
+standing player 930 units away. A bandit with the same rifle, whose humanoid graph has the aim, hit 6 of about 30
+from 1,850. Guns fired from the hip or built into the body (Gatling laser, robobrain) barely moved and hit anyway.
+
+- `gunaim<class>.hkx` is the idle with the aim's pose on every bone where the aim outranks it. It replaces the combat
+  idle of a second standing machine.
+- A bone switch keeps the same pose over the walk on the bones where every aim of the rig outranks `mtforward`: the
+  super mutant's head, arms and hands (43 of 55), never the legs.
+- `iGunStance` picks that machine while the hand type is a gun (13) and `iCombatStance` is 1.
 
 ## <a id="creature-aim"></a>Creature aim: a graph aim modifier was the wrong fix (reverted)
 
@@ -1436,6 +1562,23 @@ arms in first, no gun animation at all. The sequence plays at 1.0 while a
 fire clip plays at `weaponSpeedMult`; reload and equip clips play at 1.0,
 so only the slide of an automatic can drift.
 
+<a id="gun-part-states"></a>**A clip also shows, lights and scrolls parts.** Besides moving a part, New Vegas's gun
+clips hide and show it (`NiVisController`), light it (`NiMaterialColorController` SELF_ILLUM,
+`BSMaterialEmittanceMultController`), fade it (`NiAlphaController`) and scroll or scale its texture
+(`NiTextureTransformController`, the C-Finder's messages, the grenade launcher's counter). 134 of New Vegas's weapon
+meshes take such a track, 102 of them a visibility, and no source mesh hides any of those parts at rest:
+until `gun_part_states_falloutnv.py` carried them, a fired missile stayed in its launcher and every speed loader and
+spent shell showed all the time. Each track becomes an entry of the part's sequence on the finished Skyrim shader or
+node.
+
+A clip belongs to a gun class, so it carries tracks meant for other guns: the Gatling laser's white glow names
+`##GatlingLaserGun:0`, which on the Plasma Caster is its whole body. New Vegas binds a track only where the mesh's node
+or property already has a controller of that type and id (`NiControllerSequence::StoreTargets`, `@fnv 0x00a32c70`; no gun
+clip brings its own), so `source_parts` reads those from the source mesh and every other track is left out.
+
+Not carried: the specular color (14 constant blacks), the refraction pair (constant, 20 meshes), a rubber
+band's morph and two particle emitters.
+
 <a id="gun-part-aim"></a>**The aim clip poses the parts too.** A drawn FNV weapon's parts are where
 its class's aim clip keys them, not at the mesh's rest: the throwing knife's whole body is the part
 `##Throwingkinfe`, whose rest lies 10.6 units and 63.8 degrees away from where `1gtaim` holds it, so an
@@ -1728,9 +1871,61 @@ Skill experience: New Vegas's `Actor::HitMe` gives none for a hit on a dead targ
 neither does Skyrim's weapon-XP site (hit function id 38627, +0x2d2: `IsDead` vtable +0x4c8
 checked first). Measured 2026-12-12: corpse hits with the 10mm paid no Guns experience.
 
-The part comes off by its FO3 partitions where the worn meshes carry them; otherwise
-(every Skyrim, Oblivion and Morrowind mesh) its bone gets **local scale 0**, folding it
-and its children into the joint. The ragdoll keeps the scale.
+The part comes off by its triangles; no bone moves ([cutting the mesh](#cutting-the-mesh)). As in
+`Actor::Dismember`, a child (`Actor::IsChild`) is never cut.
+
+### <a id="cutting-the-mesh"></a>Cutting the mesh
+
+**Code:** `tes_runtime/legacy/sever_mesh.cpp`; `dismember_falloutnv.authored_sections` / `write_sections`.
+
+FO3/FNV never move a bone for a cut: `BGSBodyPart::HideLimb` stops drawing the limb's body sections. The
+runtime used to fold the limb into the joint instead (bone scale 0). Every stump cap is weighted to that same
+bone (cap 207 is 99% left thigh), so each stump folded to a point with it and no wound was ever seen, on
+Fallout outfits and borrowed caps alike.
+
+The runtime now takes the limb's triangles off: the shape gets a `NiSkinPartition` of its own with index buffers
+that leave them out. Skyrim shares one partition between every actor in the same armor, so the original is never
+written. Which triangles are the limb's:
+
+1. **The authored section.** A converted mesh carries Skyrim's slot numbers, so the converter also writes each
+   triangle's FO3 section as `NiIntegersExtraData` named `TESSections`: `section << 16 | triangles` runs, in the
+   order the partitions list them.
+2. **The plane of the stump cap's open rim**, 5 units past it, in the space of the bone the cap hangs on, for every
+   other game's mesh. The caps lap over the skin: over 323 cuts of 160 FNV outfits the body's edge lies 4.6 to 4.9
+   units past the rim on arms and 6.6 to 7.1 on legs. Points across the plane are drawn in to it. A mesh without that
+   bone is reached through any bone it shares with the cap: Skyrim's body has no head bone, where the neck's cap hangs.
+3. **The weights**, for a shape that shares no bone with the cap or whose points the CPU does not keep.
+
+A face (`BSDynamicTriShape`) keeps its points in its own buffer (0x160, VR 0x1a0), written anew as it moves, so they
+cannot be drawn in: the triangles across the plane go, under the lap of the caps. Hair, and a face part that only the limb's bones move (a beard), goes whole with the head, as FNV hides it: with the
+limb as soon as any of its points is past the plane. A worn shape is hair when every partition is 31, 41, 131 or 141; a part
+of the head when any is, since vanilla numbers some hair in part as body (HairLine04 is 132 and 141, the Khajiit's 31 and 32)
+and left a fringe on the neck.
+
+Measured over 929 FNV meshes, as wrong triangles per limb triangle: people's outfits 26% by plane and 47% by
+weight, creatures 13% and 17%, plain bodies 7-12% by plane. Hence the authored sections.
+
+Two things of Skyrim's hide a limb's parts from a naive walk. Fingers and toes have no node: the engine folds
+them into the skeleton's `BSFlattenedBoneTree` and the skin's bone pointer is null, so a bone is found through
+the tree's entry for its world transform. And heads and hair use partitions 130, 131 and 230, so only 100-114
+and 200-214 are caps.
+
+SE 1.5.97 and VR 1.4.15 were read side by side with 1.6.1170 (2026-12-26): `NiSkinPartition` (0x28, partitions of
+0x50 at +0x18) and `NiIntegersExtraData` are the same on all three; `BSFlattenedBoneTree`'s count and entries are at
+0x128/0x130 on AE and SE, 0x150/0x158 on VR (destructors 0xd30bf0, 0xc69a60, 0xcafca0), with the same entries.
+
+### <a id="a-cut-body-loads-again"></a>A cut body loads again
+
+A cut takes the lost limb's bodies out of the havok world (id 77864), as `Actor::DismemberLimb` does in both games. Both
+games also flag them disabled (id 77878), and that flag must NOT be copied for a limb. Loading a save in the cell of a
+cut corpse reuses its 3D, and the engine's havok setup (id 37652) then puts back every joint of the ragdoll that has no
+world. The flag keeps the limb's bodies out, so the joint to one of them reads a null world: an access violation at
+AE 0xb42484 (id 61508, called from 63632). Skyrim itself never meets this because it only takes heads off, and nothing under
+a head has a body. Measured 2026-12-26 on AE 1.6.1170: a whole corpse loads in place, one without its left arm and head
+crashed 4 of 4 times; without the flag it loads.
+
+Without the flag a load puts the bodies back with the joints, unseen where the limb was, so `ReapplyAllTask` takes them
+out again after each load of a cut actor's 3D.
 
 ### <a id="what-a-cut-leaves-behind"></a>What a cut leaves behind
 
@@ -1742,8 +1937,8 @@ runtime runs the same sequence with the same engine calls:
 1. The limb bone is cloned (`NiObject::Clone`) and placed at the original's world transform
    under a new node on the 3D root.
 2. Every skinned shape bound to the limb, clothing included (`FillBoneArray` 37635,
-   `IsSkinnedToLimb` 37634), is cloned and re-bound to the cloned bones. A bone outside
-   the limb goes to a scale-0 node, so the part the body keeps folds away.
+   `IsSkinnedToLimb` 37634), is cloned, cut to the limb's triangles and re-bound to the
+   cloned bones; a bone outside the limb gets a node of its own where it was.
 3. The clone shows only `100 + type` of its caps (`BGSBodyPart::ShowLimb`). It is parented
    beside the piece, as the engine parents its own: a skinned shape draws relative to its
    skin's root.
@@ -1751,12 +1946,14 @@ runtime runs the same sequence with the same engine calls:
    up (id 78000 with `0x20`), made dynamic and added to the cell's world.
 5. The piece gets `TESHavokUtilities::AddVelocity` of (piece - body center) x
    fCombatDismemberedLimbVelocity 10 game units/s (the FalloutNV.exe default at 0x1017b78; no
-   ESM sets it). So it falls in place.
+   ESM sets it), through `NiAVObject::SetLinearVelocity` (26008; 26010 beside it sets the spin).
+   On 2026-12-12 six heads came to rest 330 to 690 units away. Measured again on 2026-12-26 with the cut above, a head
+   came to rest 31 units from its neck, and every one photographed since lies beside it.
 
-The body then hides the limb's section partitions and shows its `200 + type` cap
-(`BGSBodyPart::HideLimb`); a mesh without sections folds the bone instead. Caps come from
-the worn meshes ([gore caps](#dismemberment-gore-caps)); a body with none borrows the
-race's ([borrowed caps](#borrowed-gore-caps)).
+The body then loses the limb's triangles and shows its `200 + type` cap (`BGSBodyPart::HideLimb`). Caps come from
+the worn meshes ([gore caps](#dismemberment-gore-caps)); a body with none borrows the race's
+([borrowed caps](#borrowed-gore-caps)). Skyrim shows every cap again and rebuilds a worn mesh whenever what the actor
+wears changes (looting a corpse), so the cuts are checked every 100 ms and made again on what is new.
 
 **An explode** (`Actor::ExplodeLimb`) leaves no limb. The BPND limb replacement model (meat)
 is placed at the old limb's transform and scale with the same push, and the body shows the
@@ -1778,11 +1975,13 @@ The rest comes from BPND's severable or explodable effect set (`sever_effects.cp
   percent x count / 100 pieces, at least one while fewer than count are out, at rest
   (`NiPoint3::ZERO`) in a random orientation; models without collision are skipped.
 - **The explosion**, placed at the limb (else the first debris piece, else the actor).
-- **The impact data set** (blood), cast with `PlayImpactEffect` from the dropped piece toward
-  the body. Cast from the actor, the pick skips the actor and lands on the floor's
-  material. The piece spawns inside the body's collision, which a pick from there passes
-  through, so the cast repeats each tick as the throw carries it clear (before: 1 of 2
-  landed; after: 4 of 4).
+- **The impact data set** (blood, or a robot's sparks), as `Actor::DismemberLimb` does it, once from the stump and
+  once from the piece. Its model is spawned at the wound along the cut's normal, riding the bone
+  (`BSTempEffectParticle::Spawn`, id 30071). Its decals are `BGSDecalEmitter::Update`'s: one each tick for a second
+  until BPND's decal count is used up, along the same direction x fSprayDecalsDistance 64, up to 20 units aside on each
+  axis, falling up to fSprayDecalsGravity 128 over the second. FNV lays each flat on whatever it meets; Skyrim plays a set
+  only on the materials it lists, so the import mints one IPCT and IPDS per set (`gore_sprays`) that names every
+  material and lies along the surface's normal. The sidecar's `impacts` has the model and that set.
 
 Placed pieces load their 3D some frames later, and the SKSE task queue reruns a requeued
 task in the same frame, so pieces wait on a 50 ms main-thread tick (`StartMainThreadTick`,
@@ -1790,8 +1989,9 @@ up to 10 s).
 
 ### Setting
 
-`LegacyRuntime.ini` `[Dismemberment] Enabled`, off (`0`) by default, switchable mid-game from the MCM
-([settings](tes_runtime_settings.md#applied-live)). The hooks install either way; off, a hit
+`LegacyRuntime.ini` `[Dismemberment] Enabled`, switchable mid-game from the MCM
+([settings](tes_runtime_settings.md#applied-live)). With no value in the ini it is on when a converted Fallout game is
+installed (one with a `bodyparts.json` sidecar, `FalloutInstalled`). The hooks install either way; off, a hit
 records nothing, no death severs, and a 3D load puts no severed part back, so bodies stay whole.
 Switched back on, the actors already loaded get their severed parts back at once.
 
@@ -1832,8 +2032,8 @@ Skyrim attaches an equipped AMMO's model to the actor at the node its NIF
 names in the `Prn` NiStringExtraData (Oblivion arrows carry `Quiver`,
 remapped to `QUIVER`); a NIF without one attaches at the skeleton root, so
 FNV's ammo boxes, which never hang on an actor in FNV and carry no `Prn`,
-appeared at the player's feet and outside the QUIVER node FalloutRuntime culls
-for a gun holder. The wearable plan now flags every `AMMO` record's
+appeared at the player's feet. The wearable plan now flags every `AMMO` record's
 `Model.MODL` (`QUIVER`), and `convert_prn` gives such a root without an
 authored `Prn` the value `QUIVER` with no seating transform or inventory
-marker, so the box sits under the node the DLL hides.
+marker, so the box sits under the quiver. LegacyRuntime hides it
+there ([no quiver](tes_runtime_guns.md#quiver)).

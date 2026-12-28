@@ -14,6 +14,7 @@ from script_convert.constants import ACTOR_VALUE_MAP
 from script_convert.constants_falloutnv import (FALLOUT_COMMAND_ALIASES,
                                                 FALLOUT_COMMAND_ROWS,
                                                 FALLOUT_HANDLED_COMMANDS)
+from script_convert.timer_limits import STEP_TO
 from tes5_import.base.owned_records import TALKED_TO_PC_FACTION
 
 # --------------------------------------------------------------------------
@@ -35,6 +36,7 @@ PARAM_TYPES = {
     'setfactionrank': {0: 'Faction'},
     'modfactionrank': {0: 'Faction'},
     'tes4polyfill.update3d': {0: 'ObjectReference'},
+    'kill': {0: 'Actor'},
 }
 
 
@@ -125,8 +127,8 @@ COMMAND_ROWS = {
     #: IsInAir: cast to Int because TES4 call sites compare/assign 0/1.
     'isinair': Cmd('({ref}.IsFlying() as Int)', ACTOR),
 
-    #: IsAlarmed is the nearest state: noticed a hostile action.
-    'getattacked': Cmd('({ref}.IsAlarmed() as Int)', ACTOR, flags='zero_arg'),
+    #: IsInCombat: the engine's attacked flag is set by a hit and cleared when combat ends (script_convert.md).
+    'getattacked': Cmd('({ref}.IsInCombat() as Int)', ACTOR, flags='zero_arg'),
 
     #: IsActorUsingATorch: equipped-item type 11 is the torch slot.
     'isactorusingatorch': Cmd('({ref}.GetEquippedItemType(0) == 11)', ACTOR, flags='cmp_bool'),
@@ -171,8 +173,8 @@ COMMAND_ROWS = {
     'messageex': Cmd('Debug.MessageBox({fmt})'),
 
     #: The animation graph answers this natively; no SKSE dependency.
-    'iscasting': Cmd('({ref}.GetAnimationVariableBool("bIsCastingRight") || '
-                     '{ref}.GetAnimationVariableBool("bIsCastingLeft"))', ACTOR, flags='bare_bool zero_arg'),
+    'iscasting': Cmd('({ref}.GetAnimationVariableBool("IsCastingRight") || '
+                     '{ref}.GetAnimationVariableBool("IsCastingLeft"))', ACTOR, flags='bare_bool zero_arg'),
 
     #: Value only, AV implicit. See: docs/commentary/script_convert.md#argument-that-looks-ignorable
     'setcurrenthealth': Cmd('{ref}.SetActorValue("Health", {a0})', RAW,
@@ -315,6 +317,8 @@ COMMAND_ROWS = {
     'getrandompercent': Cmd('Utility.RandomInt(0, 99)'),
     #: VampireStatus is 1 exactly while the vampire has recently fed.
     'hasvampirefed': Cmd('TES4Polyfill.HasVampireFed()'),
+    #: Converter-made: a timer's step clipped at the limit it crosses.
+    STEP_TO: Cmd('TES4Polyfill.StepTo({f0}, {f1}, {f2}, {b3})'),
     #: Jail, NOT expulsion. See: docs/commentary/script_convert.md#equivalent-in-a-different-subsystem
     'isplayerinjail': Cmd('Game.GetPlayer().IsArrested()'),
     'isplayerinprison': Cmd('Game.GetPlayer().IsArrested()'),
@@ -343,6 +347,7 @@ COMMAND_ROWS = {
     'getcurrentpackage': Cmd(note='{f}'),
     'getfullgoldvalue': Cmd(note='{f} has no Papyrus equivalent (read as 0)'),
     #: Bare literal, operand position. See: docs/commentary/script_convert.md#reads-skyrim-cannot-answer
+    'getgameloaded': Cmd(note='{f} has no Papyrus equivalent (read as 0)'),
     'getgamerestarted': Cmd(note='{f} has no Papyrus equivalent (read as 0)'),
     'getignorefriendlyhits': Cmd('{ref}.IsIgnoringFriendlyHits()', OBJREF, flags='bare_bool cmp_bool zero_arg'),
     'getisalerted': Cmd(note='{f}', flags='zero_arg'),
@@ -409,8 +414,8 @@ COMMAND_ROWS = {
     'opencurrentcontainer': Cmd(note='{f}'),
     'pcb': Cmd(note='{f}'),
     #: PlayBink file [skippable 0] [pause audio 1] [fade 1] [borders 1]. See: docs/commentary/script_convert.md#playbink-flags
-    'playbink': Cmd('Game.PlayBink({a0}, {?11}, {?21}, false, {?41})',
-                    arms=('true', 'false'), defaults={1: '0', 2: '1', 4: '1'}),
+    'playbink': Cmd('Game.PlayBink({a0}, {?11}, {?21}, false, false)',
+                    arms=('true', 'false'), defaults={1: '0', 2: '1'}),
     'purgecellbuffers': Cmd(note='{f}'),
     'refreshtopiclist': Cmd(note='{f}'),
     'removeflames': Cmd(note='{f} has no Skyrim equivalent', flags='zero_arg'),
@@ -457,8 +462,10 @@ COMMAND_ROWS = {
     'setsceneiscomplex': Cmd(note='{f}'),
     'setshowquestitems': Cmd(note='{f}'),
     'showdialogsubtitles': Cmd(note='{f}'),
-    'showenchantment': Cmd(note='{f}'),
-    'showspellmaking': Cmd(note='{f}'),
+    #: ShowEnchantment: LegacyRuntime opens Skyrim's enchanting menu.
+    'showenchantment': Cmd('Game.GetPlayer().SendModEvent("LegacyRuntimeEnchanting")'),
+    #: ShowSpellMaking: LegacyRuntime's spellmaking window.
+    'showspellmaking': Cmd('Game.GetPlayer().SendModEvent("LegacyRuntimeSpellmaking")'),
     'stopsound': Cmd(note='StopSound has no Papyrus equivalent'),
     'trapupdate': Cmd(note='{f}'),
     #: Wait → no-op (TES4 Wait is a package instruction, not a time delay)
@@ -557,6 +564,7 @@ COMMAND_ROWS = {
 
     #: --- Movement / Position ---
     'getdistance': Cmd('GetDistance', MAP, flags='actor_only objref_shared'),
+    'getdistance2d': Cmd('TES4Polyfill.GetDistance2D({ref}, {a0})', OBJREF, types={0: 'ObjectReference'}),
     'getparentcell': Cmd('GetParentCell', MAP, flags='objref_self'),
     'setposition': Cmd('SetPosition', MAP),
     'getlinkedref': Cmd('GetLinkedRef', MAP, flags='objref_self'),
@@ -567,8 +575,8 @@ COMMAND_ROWS = {
     'disable': Cmd('Disable', MAP, flags='objref_self'),
     'isenabled': Cmd('IsEnabled', MAP, flags='bare_bool cmp_bool'),
     'activate': Cmd('Activate', MAP, flags='objref_self'),
-    'delete': Cmd('Delete', MAP, flags='objref_self'),
-    'markfordelete': Cmd('Delete', MAP, flags='objref_self zero_arg'),
+    'delete': Cmd('Delete', MAP, flags='objref_self', max_args=0),
+    'markfordelete': Cmd('Delete', MAP, flags='objref_self zero_arg', max_args=0),
     'placeatme': Cmd('PlaceAtMe', MAP, flags='actor_only objref_shared'),
     #: Native SetDestroyed (4300/0x10CC) has NO reader, so the polyfill mirrors every write into TES4DestroyedRefs.
 
@@ -676,7 +684,7 @@ COMMAND_ROWS = {
     'setav2': Cmd('SetActorValue', MAP, flags='av'),
     'rand': Cmd('Utility.RandomFloat', MAP, bare=True),
     'islocked': Cmd('IsLocked', MAP, flags='bare_bool objref_self'),
-    'getequippedobject': Cmd('GetEquippedWeapon', MAP),
+    'getequippedobject': Cmd('{ref}.GetEquippedWeapon()', ACTOR, flags='actor_only'),
     #: PlayGamebryoAnimation is Skyrim's own looping-animation call.
     'loopgroup': Cmd('PlayGamebryoAnimation', MAP),
     #: See: docs/commentary/script_convert.md#equivalent-in-a-different-subsystem
@@ -999,10 +1007,10 @@ COMMAND_ROWS = {
         'Game.EnableFastTravel({b1})', defaults={1: '1'},
         note='Skyrim fast travel is global, not per-worldspace'),
 
-    #: PickIdle / PlayIdle -> a behavior-graph event on the actor.
-    'pickidle': Cmd('Debug.SendAnimationEvent({ref}, "{s0}")', ACTOR,
+    #: See: docs/commentary/script_convert.md#an-idle-never-unseats-an-actor
+    'pickidle': Cmd('TES4Polyfill.PlayIdle({ref}, "{s0}")', ACTOR,
                     defaults={0: 'IdleForceDefaultState'}, flags='zero_arg'),
-    'playidle': Cmd('Debug.SendAnimationEvent({ref}, "{s0}")', ACTOR,
+    'playidle': Cmd('TES4Polyfill.PlayIdle({ref}, "{s0}")', ACTOR,
                     defaults={0: 'IdleForceDefaultState'}),
 
     #: Kept as ONE family. See: docs/commentary/script_convert.md#obse-constructs-no-shape-to-translate
@@ -1146,6 +1154,9 @@ DISPATCH_EVENTS = ('onpackagestart', 'onpackageend', 'onpackagechange',
 
 #: Tokens a Say command needs before its topic can be a speak-as target.
 SAY_SPEAKAS_MIN_TOKENS = {'say': 3, 'saycustom': 3, 'sayto': 4}
+
+#: The emitter a receiver-less speak-as Say names its scene by (`TES4Scene_self_<voice>_<topic>`).
+SELF_EMITTER = 'self'
 
 #: GMSTs Skyrim exposes only as an actor value.
 GMST_TO_ACTOR_VALUE = {

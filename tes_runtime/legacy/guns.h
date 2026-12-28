@@ -30,6 +30,24 @@ void ResolveGunForms();
 int SetActorGraphInt(void* actor, const char* name, int value);
 int SetActorGraphFloat(void* actor, const char* name, float value);
 
+// What GetEquippedItemType answers on this thread: a gun is a crossbow, unless it is to be a one-handed sword; an
+// empty hand is empty, unless it is to be the crossbow's other hand.
+enum class ItemTypes { kOwn, kOneHanded, kBothHands };
+void AnswerItemTypes(ItemTypes types);
+
+struct GunTraits;
+
+// The aim blend (0 hip .. 1 iron sights) of the actor's poses, and which of its
+// fire clips the next shot plays; a view whose iron-sight clips the gun bars
+// keeps the hip's. Graph 0 is the third-person body's, 1 the first-person arms'.
+// See: docs/commentary/tes_runtime_guns.md#sight-flags
+void SetActorAim(void* actor, const GunTraits& gun, float blend);
+void SetActorAimClips(void* actor, const GunTraits& gun, bool aimed);
+
+// Resolves the two setters SetActorGraph* call, for a caller that needs them
+// without guns loaded; false when one is missing.
+bool ResolveGraphSetters();
+
 // A routed gun with the Fallout hand type (not a Morrowind thrown weapon).
 bool IsFalloutGun(void* weapon);
 

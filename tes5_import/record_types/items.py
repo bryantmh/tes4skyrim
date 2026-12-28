@@ -10,14 +10,17 @@ from output_layout import assets_for
 
 from ..base.constants import LOD_SIZE_THRESHOLD
 from ..base.mesh_bounds import get_mesh_physics_flags
+from .moved_twins import activator_model
 from .script_moved import is_script_moved
 from .item_ui_keywords import item_keywords
+from ..base.item_entries import condition_sub, item_sub, worn
 from .common import (
     VENDOR_KYWD,
     common_header_subs,
     prefix_path,
     _resolve_obnd,
     _simple_object,
+    water_activator_fields,
     get_float,
     get_formid,
     get_int,
@@ -64,10 +67,6 @@ def convert_STAT(rec: dict) -> bytes:
     return pack_record('STAT', get_formid(rec, 'FormID'), flags, subs)
 
 
-#: Marker color on 58 of Skyrim.esm's 62 water activators.
-WATER_MARKER_COLOR = 0x00334CCC
-
-
 def convert_ACTI(rec: dict) -> bytes:
     """Convert an activator: PNAM SNAM WNAM FNAM in TES5 order, the water fields only on placeable water.
 
@@ -76,14 +75,11 @@ def convert_ACTI(rec: dict) -> bytes:
     See: docs/commentary/tes4_export_falloutnv.md#placeable-water
     """
     water_fid = get_formid(rec, 'DNAM.Water')
-    extra = pack_uint32_subrecord('PNAM', WATER_MARKER_COLOR) if water_fid else b''
     snam_fid = get_formid(rec, 'SNAM')
-    if snam_fid:
-        extra += pack_formid_subrecord('SNAM', snam_fid)
+    extra = pack_formid_subrecord('SNAM', snam_fid) if snam_fid else b''
     if water_fid:
-        extra += pack_formid_subrecord('WNAM', water_fid)
-        extra += pack_subrecord('FNAM', struct.pack('<H', 0))
-    return _simple_object(rec, 'ACTI', extra_subs=extra)
+        extra = water_activator_fields(water_fid, extra)
+    return _simple_object(rec, 'ACTI', extra_subs=extra, model=activator_model(rec))
 
 
 def convert_MISC(rec: dict) -> bytes:
@@ -682,12 +678,8 @@ def convert_GRAS(rec: dict) -> bytes:
     return pack_record('GRAS', get_formid(rec, 'FormID'), get_int(rec, 'RecordFlags'), subs)
 
 
-# TES5 TREE CNAM (48 bytes = 12 floats): Trunk Flexibility, Branch
-# Flexibility, Trunk Amplitude, Front Amplitude, Back Amplitude, Side
-# Amplitude, Front Frequency, Back Frequency, Side Frequency, Leaf
-# Flexibility, Leaf Amplitude, Leaf Frequency.  Values from vanilla
-# TreeReachTree01 — moderate sway that suits full-size trees.
-_TREE_CNAM = struct.pack('<12f', 1.0, 1.0, 0.04, 0.03, 0.04, 0.034,
+#: TREE CNAM of vanilla's TreeReachTree01, a moderate sway. See: docs/commentary/asset_convert_speedtree.md#wind
+TREE_CNAM = struct.pack('<12f', 1.0, 1.0, 0.04, 0.03, 0.04, 0.034,
                          0.5, 0.5, 0.4, 1.0, 2.0, 1.0)
 
 
@@ -726,7 +718,7 @@ def convert_TREE(rec: dict) -> bytes:
             'MODL',
             f'{current_namespace()}\\speedtrees\\{tree_nif_stem(rec)}.nif')
     subs += pack_subrecord('PFPC', struct.pack('<I', 0))
-    subs += pack_subrecord('CNAM', _TREE_CNAM)
+    subs += pack_subrecord('CNAM', TREE_CNAM)
     # Same size-derived LOD flags as STAT: trees flow through the standard
     # object-LOD pipeline (decimated _far.nif -> LODGen) like any other object.
     flags = get_int(rec, 'RecordFlags')
@@ -858,7 +850,7 @@ def convert_CONT(rec: dict) -> bytes:
         # and treats count < 1 as "adds nothing" (CK: "Container object has a
         # count of less then 1 ... will cause issues in game").
         count = abs(get_int(rec, f'Item[{i}].Count', 1)) or 1
-        extra += pack_subrecord('CNTO', struct.pack('<Ii', fid, count))
+        extra += item_sub(fid, count, *worn(rec, f'Item[{i}]'))
         i += 1
     # DATA: Flags(1) + Weight(4) = 5 bytes in TES4
     # TES5: same DATA structure
@@ -882,7 +874,7 @@ def convert_CONT(rec: dict) -> bytes:
 
 
 def leveled_entries(rec: dict) -> list:
-    """(level, FormID, count) per entry, skipping the null-FormID slots.
+    """(level, FormID, count) per entry, skipping the null-FormID slots; a worn one adds its condition.
 
     LVLO is `Level(U16) pad(U16) FormID(U32) Count(U16) pad(U16)`, 12 bytes.
 
@@ -895,7 +887,7 @@ def leveled_entries(rec: dict) -> list:
             continue
         level = get_int(rec, f'Entry[{i}].Level', 1)
         count = abs(get_int(rec, f'Entry[{i}].Count', 1)) or 1
-        entries.append((max(1, level), fid, count))
+        entries.append((max(1, level), fid, count, *worn(rec, f'Entry[{i}]')))
     return entries
 
 
@@ -915,8 +907,9 @@ def convert_leveled_list(rec: dict, tes5_sig: str, entry=None) -> bytes:
     entries = leveled_entries(rec)
     if entries:
         subs += pack_subrecord('LLCT', struct.pack('<B', min(len(entries), 255)))
-    for level, fid, count in entries:
+    for level, fid, count, *condition in entries:
         subs += pack_subrecord('LVLO', struct.pack('<HxxIHxx', level, entry(fid) if entry else fid, count))
+        subs += condition_sub(*condition)
 
     return pack_record(tes5_sig, get_formid(rec, 'FormID'), get_int(rec, 'RecordFlags'), subs)
 

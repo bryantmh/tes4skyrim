@@ -1,8 +1,8 @@
 """FO3/FNV terminal hacking: what FalloutRuntime's hacking screen needs from the source.
 
 The game's HackingMenu reads its words from `Data\\Menus\\FalloutDict.txt` (a
-space-separated list in the game's misc archive, which the export copies to
-`misc/menus/falloutdict.txt`), and its settings from the exe; a plugin GMST of
+space-separated list in the game's misc archive, `misc/menus/falloutdict.txt`
+under the export), and its settings from the exe; a plugin GMST of
 the same name overrides one. A terminal's word length is
 min(12, 4 + 2 * lock level + (TERM FormID & 1)).
 
@@ -11,11 +11,13 @@ See: docs/commentary/tes_runtime_terminals.md#hacking
 
 import os
 
+from asset_convert.sources import source_files
+
 from ..base.text_reader import get_formid, get_int, get_str
 from .sound import get_sndr_for_soun, master_sound_descriptor
 from .sound_falloutnv import TERMINAL_SOUNDS
 
-#: The export's copy of the hacking dictionary.
+#: The hacking dictionary, by its path under the export.
 DICTIONARY = os.path.join('misc', 'menus', 'falloutdict.txt')
 
 #: HackingMenu's settings and their FalloutNV.exe defaults (tes_runtime_terminals.md#hacking).
@@ -42,12 +44,12 @@ def word_length(rec: dict) -> int:
 
 
 def dictionary_words(export_dir: str) -> list:
-    """The export's hacking words, uppercase, unique and sorted; [] when it has none."""
+    """The game's hacking words, uppercase, unique and sorted, from the export or the archives; [] when it has none."""
     path = os.path.join(export_dir or '', DICTIONARY)
-    if not os.path.isfile(path):
+    if not source_files.exists(path):
         return []
-    with open(path, encoding='cp1252', errors='replace') as fh:
-        return sorted({word.upper() for word in fh.read().split() if word.isalpha()})
+    text = source_files.read_bytes(path).decode('cp1252', errors='replace')
+    return sorted({word.upper() for word in text.split() if word.isalpha()})
 
 
 def terminal_sounds(by_type: dict, master_index) -> dict:

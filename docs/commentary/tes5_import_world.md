@@ -21,7 +21,9 @@ owns it, and what it is linked to. Region decoration (REGN, LSCR, WATR) lives in
 - [Exterior cell names come from XLCN](#exterior-cell-names)
 - [LAND texture layers and DOOR flags](#land-layers-door-flags)
 - [Nested interiors inherit a location](#nested-interiors-inherit-location)
+- ["Can't Wait" cells with a bed lose the flag](#cant-wait-cells-with-a-bed)
 - [LAND DATA flags pass through VERBATIM](#land-data-flags-verbatim)
+- [LAND is compressed, and nothing else new is](#land-is-compressed)
 - [LAND quadrants with alpha layers and no base layer](#land-quadrants-without-a-base-layer)
 - [WRLD land and water defaults](#wrld-land-and-water-defaults)
 - [Float poison: NaN and FLT_MAX read as no value](#float-poison)
@@ -179,7 +181,7 @@ copy.
 
 ## <a id="tes3-dont-havok-settle"></a>TES3 refs ship Don't Havok Settle
 
-**Code:** `tes5_import/record_types/world_morrowind.py:tes3_refr_flags`
+**Code:** `tes5_import/record_types/world_morrowind.py:resting_refr_flags`
 
 The flag goes on every REFR of a TES3-sourced plugin, whatever plugin defines
 the base — a TR ref to a `Morrowind_ob.esm` sword gets it. "TES3-sourced" is
@@ -226,6 +228,13 @@ community's, not a disassembly.
 
 Morroblivion mode is untouched: `Morrowind_ob.esm` is a TES4 source whose
 placements its authors made under Oblivion's own settling.
+
+<a id="fallout-dont-havok-settle"></a>**Fallout 3 and New Vegas set it on every REFR too (2026-12-27).** Neither game has the
+flag (New Vegas's bit 29 is Refracted by Auto Water, on 124 statics) nor a settle to turn off: `bhkWorld::AddEntities`
+(FalloutNV.exe 0x00c674d0) adds a cell's loose bodies asleep and wakes only one that already moves. So a pose Skyrim's
+physics cannot hold is still a pose the game keeps. The seven bottles Sunny Smiles sets on a fence rail 5 units wide
+(0010A202 to 0010A209) all stand in New Vegas; here a load behind the saloon dropped four and slid the rest. The other
+half, one touch waking all seven, is the runtime's: [sleeping items](tes_runtime_guns.md#sleeping-items).
 
 ## <a id="tes3-script-named-refs-persist"></a>TES3 script-named refs ship persistent
 
@@ -382,6 +391,19 @@ fixed point. Iteration is over `sorted(interior_links)` and each
 established earlier are never overwritten and the output stays
 byte-reproducible.
 
+## <a id="cant-wait-cells-with-a-bed"></a>"Can't Wait" cells with a bed lose the flag
+
+**Code:** `tes5_import/base/bed_cells.py`
+
+CELL record flag `0x80000` ("Can't Wait") stops the wait key in every source game and nothing else: Oblivion.exe,
+Fallout3.exe and FalloutNV.exe have a "wait" refusal for the cell (`sNoWaitInCell`) and none for sleeping. Skyrim has
+both (`sNoWaitInCell`, `sNoSleepInCell`) and one flag for them, so a bed in such a cell answers "You cannot sleep in
+this location." Nehrim's MQ07 stopped there (2026-12-21): the ladder of the ship's cabin (`MQ07BessyUnterdeck`) locks
+until half a day has passed, which the player spends in bed.
+
+A flagged cell that holds a bed (FURN `MNAM` 0x80000000) is written without the flag. The player can then wait there
+too, where they could already sleep. Cells: Nehrim 13 of 33 flagged, Oblivion 1 of 22, Fallout 3 4 of 6, New Vegas 3 of 9.
+
 ## <a id="land-data-flags-verbatim"></a>LAND DATA flags pass through VERBATIM
 
 🛑 **Verified vanilla-legal — do NOT "normalize" these.** Bit 0 (`0x01`) is
@@ -395,6 +417,22 @@ value `TWMP_ValenwoodImproved` uses.
 
 Rewriting the flags-12 pair to 28 looked like a fix only because a PARTIAL
 census missed it. `convert_LAND` writes `DATA.Flags` through unchanged.
+
+## <a id="land-is-compressed"></a>LAND is compressed, and nothing else new is
+
+**Code:** `convert_LAND` (`pack_record(..., compress=True)`), `split_subrecords` / `join_subrecords` in
+`tes5_import/overrides/builder.py`.
+
+Census of Skyrim.esm (2026-12-26): LAND 15,563 of 15,564 compressed, NAVM and NPC_ all, CELL 43%, no other large type.
+Ours compressed only NAVM. LAND was 322 MB of Oblivion.esm's 603 MB and 80 MB of Nehrim.esm's 197 MB, and zlib level 6
+takes it to about 49% and 64%. NPC_ would save under 2 MB, CELL nothing, and a REFR (71 bytes on average) grows by a fifth.
+
+The pack runs inside `convert_LAND`, so the LAND pool does it in parallel. An override edits the master's converted
+bytes: `split_subrecords` inflates them and `join_subrecords` packs them again when the header carries the flag. It
+used to return nothing for a compressed record, which would have kept the master's terrain in every plugin that edits it.
+
+`from_pgrd.pack_navm_record` keeps its own copy of the packing: the navmesh cache tag hashes that file, so folding it
+into `pack_record` would throw away every user's navmesh cache.
 
 ## <a id="land-quadrants-without-a-base-layer"></a>LAND quadrants with alpha layers and no base layer
 
@@ -554,3 +592,14 @@ literal, which `%.4f` expands to 40 digits), and the worldspace baked zero `.bto
 
 FLT_MAX is finite, so `isfinite()` alone does not catch it. Clamping at this one choke point fixes
 every float consumer at once.
+
+## <a id="a-placement-outside-the-world"></a>A placement outside the world is written disabled
+
+**Code:** `tes5_import/record_types/lost_placements.py`
+
+Nehrim authors 23 references at impossible positions (22 REFR and one ACHR, mostly Y = 8.94e17 from a slip in the CS), Fallout 3
+one, the other games none (2026-12-23 census of every export). Oblivion never shows them. Skyrim does not accept such a
+position: it puts the reference on a marker of the cell. In `ZwergenHalle` the cave wall `001E57C4` landed across the king's
+archway, solid, so Haimon ran his greeting package against it and MQ12 stopped at stage 50. Whether and where one lands
+differs from game to game, so the case had passed many times. The record is kept with its position and gets Initially
+Disabled. No script, package or link names any of them.

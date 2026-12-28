@@ -4,26 +4,15 @@ Major Issues for V1:
 	2 - Havok feels off: small items (a cup) drag with too much inertia, like heavy objects; animated signs stick in one position after swinging a bit, defying gravity
 
 Later Issues:
-	1 - Bound items like the dagger are not removed from the inventory, only from the hands
-
-	2 - Arrows are held at an invisible spot behind the arrow while nocking, and can't be picked up after shooting (maybe just scale them?)
-
-	3 - Oblivion's NPC-to-NPC flavor chatter: the ~240 pure-flavor families are still dropped and need SCEN synthesis with invented actor pairing (the 15 quest-advancing chains are done; see docs/commentary/tes5_import_dialogue.md)
-
 	4 - Magic and spell conversion
-		Mixed-range spells: check the Self half of a Target+Self spell lands on the caster
-		pme (PlayMagicEffectVisuals) plays only the effect shader, not the hit art
 		Will-o'-the-wisp and land dreugh skeletons get no magic nodes, so casting art cannot attach (40 of 45 Oblivion creature skeletons have them)
-		Test Nehrim's own effect codes in game (BA01-BA10, DISE, DUMY; rebuilt 12-05)
-		Vanilla-effect clones and scripted bound-item clones have no name or menu art
-		Spell tomes: a dependent plugin's Spell[] override of a master's merchant does not update that merchant's tomes
-		Spellmaking and the enchanting altar (spell selling is done: merchants sell spell tomes through barter)
-
-	5 - Weapon and armor degradation through TESRuntime, plus a Repair service for Oblivion and Morrowind merchants, in a Skyrim-styled repair window
+		Fallout's crippled limbs: nothing here cripples a limb, so limb damage and what heals it (Doctor's Bag, Hydra, Morphine, the dart gun, a stimpak on a limb) do nothing. Needs the whole system: limb condition per actor, its penalties, and a place to see it
 
 	6 - Optional Skyrim creature remapping
 
 	7 - OBSE load-time scripting: convert GetGameLoaded (now always 0), RunBatchScript (now dropped) and a real FileExists (now always 1), and ship the INIs a script runs as loose files; this makes Better Cities' INI open cities on load (hand-flipping OBCSkingradToggle from an interior already works) and sets Morroblivion's mwFnInitialize defaults, but wakes 8 Morroblivion and 2 Nehrim on-load blocks, so rerun both games' cases
+
+	9 - Fallout guns: critical hit data (CRDT) and VATS are not converted (what else still differs: docs/plans/fnv_gun_parity.md)
 
 Minor Issues:
 	1 - Improve landscape layer blending
@@ -42,20 +31,12 @@ From TamrielMerge (github.com/Murray2k6/TamrielMerge; the author gave permission
 Confirm in game (a fix landed after the report; not yet seen):
 	Rings don't attach properly: authored Prn pieces now sit in their bone's own frame (12-04), which covers the 33 rings on Bip01 R Finger1
 	Morrowind water missing in flagged interiors: a Has Water cell with no WHGT now gets water level 0 (09-22)
+	Weapon condition and the new gun code on Skyrim SE 1.5.97 and VR: the addresses are mapped, but only 1.6.1170 was run (12-24)
+	The weapon condition page of the MCM, and worn weapons in the favorites menu (12-24)
 
-Guns (FalloutNV):
-	G9 - Weapon condition and weapon-specific reload speeds not implemented
-	G10 - NPC gun use: NPCs now load listed rounds, but an NPC reload is unverified in game; combat style for guns unverified
-	G15 - Dual-wield 1h guns: mirror the FNV 1hp clips for the left hand (left-hand type 13 in the graph, mirrored clip set, per-hand ammo and shot counts in the DLL, left click = left gun)
-	G16 - Melee/bash key: FNV guns have their own bash (attackbash / 1hpattackbash clips); bind a key that sends a gun bash event instead of the dropped ActionLeftAttack
-	G18 - Shell casings: FNV ejects the WEAP's MOD2 casing model from ShellCasingNode on each shot; Skyrim has no equivalent (needs a casing projectile launched by the DLL)
-	G21 - Weapon mods (WMOD): not converted, including the scopes a mod adds; the scope effect (EFSD) is not done either (the scope overlay for scoped guns is done)
-	G23 - NPC iron sights and hip fire: NPCs never zoom; iGunZoom / fGunZoom are only written for the player
+Redguard:
+	Recreate the end of the opening movie (from 4:54 on, about 2:45: Cyrus and S'rathra in the tavern) in game or in Blender with the new Skyrim character models and the remade meshes; the characters' movements are what is missing. The rest of the movie is pre-rendered and could be upscaled
 
 Morrowind:
-	1 - Magic effects with no Skyrim mechanism: Disintegrate Weapon/Armor, Detect Enchantment/Key and ExtraSpell are still inert; SwiftSwim reads its magnitude but swimming feels no faster; Sanctuary is untested (Mark, Recall, Interventions, Levitate and SlowFall work)
-	2 - Enchanting service: the NPC should enchant for a fee at the NPC's skill, not the player's (fee = enchantment cost x fEnchantmentValueMult, barter-adjusted; swap the player's Enchanting for the NPC's while the menu is open; no player skill gain). Today the row opens the player's own enchanting bench
-	3 - Spellmaking service row (sSpellmakingMenuTitle) has no Skyrim menu yet
 	5 - Dialogue filters on replaced NPCs: vanilla NPCs that Morroblivion replaced run Papyrus, so ~220 TR and Tamriel_Data dialogue filters give the wrong answer when one is the speaker (lost slave and vampire lines; lore topics on NPCs who shouldn't discuss lore)
 	6 - Animated banners can't be targeted: Tamriel_Data's tr_act_banner_inn_01.nif carries Morrowind's NCO marker ("actors walk through, still pickable" in Morrowind, which picks with the visible mesh). fixture_plan.py honors NCO on fixtures by shipping no collision body, so the activator shows no name and can't be activated (Morroblivion's static banner has a bhkBoxShape and works). Fix: for NCO activators, doors and containers, keep a body the crosshair hits but actors don't block on (like the exception carriable items already get). Census vanilla activator meshes for the layer Bethesda uses first; needs a mesh rebuild of the affected Tamriel_Data and TR activators
-	Traps

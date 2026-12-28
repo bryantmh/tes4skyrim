@@ -10,6 +10,8 @@ Int[] Property StartCounts Auto
 {How many of each.}
 Int Property DefaultWeapon Auto
 {The item Cyrus holds (ITEM.INI index; 0 none).}
+FormList Property Clothes Auto
+{What Cyrus wears.}
 
 Bool given = False
 
@@ -27,8 +29,16 @@ Event OnInit()
     EndIf
     i += 1
   EndWhile
+  i = 0
+  While i < Clothes.GetSize()
+    p.AddItem(Clothes.GetAt(i), 1, True)
+    p.EquipItem(Clothes.GetAt(i), False, True)
+    i += 1
+  EndWhile
   Form weapon = RG.Item(DefaultWeapon)
   If DefaultWeapon > 0 && weapon && p.GetItemCount(weapon) > 0
     p.EquipItem(weapon, False, True)
   EndIf
+  SendModEvent("LegacyRuntimeAskChargen", "Redguard.esm", 1.0)
+  SendModEvent("LegacyRuntimeAskChargen", "Redguard.esm", 2.0)
 EndEvent

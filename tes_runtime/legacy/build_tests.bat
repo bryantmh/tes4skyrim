@@ -44,11 +44,11 @@ cl %MWFLAGS% %MWINCLUDES% /I"%MWP%" /I"%RT%\legacy" plugin\store.cpp plugin\scop
    plugin\script_ops_query.cpp plugin\script_ops_stats.cpp ^
    plugin\script_ops_spell.cpp plugin\script_ops_control.cpp plugin\script_ops_anim.cpp ^
    plugin\object_script.cpp plugin\npc_anim.cpp ^
-   plugin\object_tick.cpp plugin\test_backend.cpp "%COMMON%\test_runner.cpp" plugin\main_thread.cpp "%COMMON%\main_tick.cpp" ^
+   plugin\object_tick.cpp "%RT%\legacy\test_backend.cpp" "%RT%\legacy\test_engine_stub.cpp" "%COMMON%\test_runner.cpp" plugin\main_thread.cpp "%COMMON%\main_tick.cpp" ^
    "%RT%\legacy\script_tables.cpp" plugin\persuasion.cpp ^
    plugin\travel.cpp plugin\script_test.cpp ^
    "%RT%\legacy\leveling.cpp" plugin\attribute_buffs.cpp "%RT%\legacy\leveling_test.cpp" ^
-   "%RT%\legacy\custom_skills.cpp" plugin\custom_skills_test.cpp "%RT%\legacy\karma.cpp" "%RT%\legacy\karma_test.cpp" "%COMMON%\peers.cpp" /Fo:objt\
+   "%RT%\legacy\custom_skills.cpp" "%RT%\legacy\perk_trees.cpp" plugin\custom_skills_test.cpp "%RT%\legacy\karma.cpp" "%RT%\legacy\karma_test.cpp" "%COMMON%\peers.cpp" /Fo:objt\
 if errorlevel 1 goto mwfail
 set BASE=objt\store.obj objt\chargen_tables.obj objt\scope.obj objt\log.obj objt\paths.obj
 set SCRIPTS=objt\game_actor.obj objt\dialogue_state.obj objt\script_context.obj ^
@@ -56,21 +56,21 @@ set SCRIPTS=objt\game_actor.obj objt\dialogue_state.obj objt\script_context.obj 
      objt\script_ops_move.obj objt\script_ops_ai.obj objt\script_ops_query.obj objt\script_ops_stats.obj ^
      objt\script_ops_spell.obj objt\script_ops_control.obj objt\script_ops_anim.obj ^
      objt\object_script.obj objt\npc_anim.obj objt\object_tick.obj objt\test_runner.obj objt\test_backend.obj ^
-     objt\main_thread.obj objt\main_tick.obj objt\persuasion.obj
+     objt\main_thread.obj objt\main_tick.obj objt\persuasion.obj objt\test_engine_stub.obj objt\peers.obj
 set LIBS=kernel32.lib user32.lib shell32.lib ole32.lib
-link /nologo /OUT:store_test.exe %BASE% objt\script_tables.obj objt\store_test.obj %MWOBJ% %LIBS%
+link /nologo /OUT:store_test.exe %BASE% objt\script_tables.obj objt\perk_trees.obj objt\store_test.obj %MWOBJ% %LIBS%
 if errorlevel 1 goto mwfail
-link /nologo /OUT:filter_test.exe %BASE% objt\script_tables.obj objt\filter.obj objt\filter_test.obj %MWOBJ% %LIBS%
+link /nologo /OUT:filter_test.exe %BASE% objt\script_tables.obj objt\perk_trees.obj objt\filter.obj objt\filter_test.obj %MWOBJ% %LIBS%
 if errorlevel 1 goto mwfail
-link /nologo /OUT:session_test.exe %BASE% objt\script_tables.obj objt\filter.obj objt\session.obj ^
+link /nologo /OUT:session_test.exe %BASE% objt\script_tables.obj objt\perk_trees.obj objt\filter.obj objt\session.obj ^
      objt\session_test.obj %SCRIPTS% %MWOBJ% %LIBS%
 if errorlevel 1 goto mwfail
-link /nologo /OUT:script_test.exe %BASE% %SCRIPTS% objt\script_tables.obj objt\travel.obj objt\script_test.obj ^
+link /nologo /OUT:script_test.exe %BASE% %SCRIPTS% objt\script_tables.obj objt\perk_trees.obj objt\travel.obj objt\script_test.obj ^
      objt\filter.obj %MWOBJ% %LIBS%
 if errorlevel 1 goto mwfail
-link /nologo /OUT:leveling_test.exe %BASE% %SCRIPTS% objt\script_tables.obj objt\travel.obj ^
+link /nologo /OUT:leveling_test.exe %BASE% %SCRIPTS% objt\script_tables.obj objt\perk_trees.obj objt\travel.obj ^
      objt\leveling.obj objt\attribute_buffs.obj objt\leveling_test.obj ^
-     objt\custom_skills.obj objt\custom_skills_test.obj objt\karma.obj objt\karma_test.obj objt\peers.obj ^
+     objt\custom_skills.obj objt\custom_skills_test.obj objt\karma.obj objt\karma_test.obj ^
      objt\filter.obj %MWOBJ% %LIBS%
 if errorlevel 1 goto mwfail
 popd
@@ -93,8 +93,32 @@ if errorlevel 1 (
     echo [build] ERROR: radiation_test failed
     exit /b 1
 )
+echo [build] compiling Redguard's moves and turns' test...
+cl /nologo /EHa /std:c++17 /O2 /MD /W3 /DNDEBUG redguard_motion_math.cpp redguard_motion_test.cpp ^
+   /Fo:objt\ /Fe:redguard_motion_test.exe
+if errorlevel 1 (
+    popd
+    echo [build] ERROR: redguard_motion_test failed
+    exit /b 1
+)
+echo [build] compiling weapon condition's test...
+cl /nologo /EHa /std:c++17 /O2 /MD /W3 /DNDEBUG condition_math.cpp condition_test.cpp ^
+   /Fo:objt\ /Fe:condition_test.exe
+if errorlevel 1 (
+    popd
+    echo [build] ERROR: condition_test failed
+    exit /b 1
+)
+echo [build] compiling spellmaking's test...
+cl /nologo /EHa /std:c++17 /O2 /MD /W3 /DNDEBUG spellmaking_math.cpp spellmaking_test.cpp ^
+   /Fo:objt\ /Fe:spellmaking_test.exe
+if errorlevel 1 (
+    popd
+    echo [build] ERROR: spellmaking_test failed
+    exit /b 1
+)
 popd
-echo [build] OK -^> old_cosave_test.exe, radiation_test.exe
+echo [build] OK -^> old_cosave_test.exe, radiation_test.exe, redguard_motion_test.exe, condition_test.exe, spellmaking_test.exe
 exit /b 0
 
 :tesfail

@@ -215,6 +215,7 @@ def _xwmaencode() -> 'Missing | None':
 
 
 def _lipgenerator() -> 'Missing | None':
+    from asset_convert import paths
     from asset_convert.audio.audio_converter import find_lipgenerator
     if find_lipgenerator():
         return None
@@ -223,7 +224,7 @@ def _lipgenerator() -> 'Missing | None':
         'Generating .lip lip-sync tracks for every voiced line',
         'Install the Skyrim SE Creation Kit (free on Steam) -- the tool lands in\n'
         '<Skyrim SE>\\Tools\\LipGen\\LipGenerator\\\n'
-        'or copy it (with its FonixData.cdf) to external/lipgen/',
+        f'or copy it (with its FonixData.cdf) to {paths.LIPGEN}',
     )
 
 
@@ -310,6 +311,7 @@ _REQUIREMENTS = {
 
     'speedtrees': [
         lambda: _native_missing('_nifcore_native', 'Writing the generated flora NIFs'),
+        lambda: _native_missing('_speedtree_native', 'Generating the trees'),
         lambda: _pip('numpy', 'numpy', 'Branch and leaf geometry generation'),
         lambda: _pip('scipy', 'scipy', 'Tree collision hull generation'),
     ],
@@ -367,6 +369,12 @@ _REQUIREMENTS = {
 
     'pack_bsa': [],
 
+    'remaster': [
+        lambda: _native_missing('_nifcore_native', 'Writing the redrawn item meshes'),
+        lambda: _pip('numpy', 'numpy', 'Reading Oblivion Remastered meshes'),
+        lambda: _pip('PIL', 'Pillow', 'Reading Oblivion Remastered textures'),
+    ],
+
     'pack_zip': [],
 
     # Both zip with the stdlib and need nothing installed, listed for the same
@@ -387,6 +395,7 @@ PHASE_LABELS = {
     'lod':          'LOD',
     'skyrim_patch': 'Body Slot Patch',
     'pack_bsa':     'Pack BSAs',
+    'remaster':     'Remastered Items',
     'pack_zip':     'Pack Mod Zip',
     'pack_lod':     'Pack LOD',
 }

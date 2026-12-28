@@ -33,6 +33,7 @@ import re
 import struct
 
 from ..base.master_export import records_of
+from ..base.record import matching_values
 from ..base.text_reader import (get_formid, get_int, get_str, remap_formid,
                           get_formid_index_offset)
 from .actor_wiring import authored_packages
@@ -104,12 +105,8 @@ def build_assigned_var_names(by_type: dict, master_export: dict = None) -> set:
     sources = list(master_export.values()) if master_export else []
     for sig in ('SCPT', 'QUST', 'INFO'):
         sources.extend(by_type.get(sig, []))
-    for rec in sources:
-        for key, val in rec.items():
-            if not val or (key != 'SCTX' and 'Script' not in key):
-                continue
-            for m in _SET_TARGET_RE.finditer(_ESCAPED_WS_RE.sub(' ', val)):
-                names.add(m.group(1).lower())
+    for val in matching_values(sources, lambda key: key == 'SCTX' or 'Script' in key):
+        names.update(m.group(1).lower() for m in _SET_TARGET_RE.finditer(_ESCAPED_WS_RE.sub(' ', val or '')))
     return names
 
 
@@ -507,6 +504,14 @@ def initially_disabled(by_type: dict, master_export: dict = None) -> frozenset:
         if get_int(rec, 'RecordFlags') & _INITIALLY_DISABLED)
 
 
+def keyless_locks(by_type: dict, master_export: dict = None) -> frozenset:
+    """Low-24 FormIDs of the placed references that start locked with no key to open them."""
+    return frozenset(
+        _raw_fid(rec, 'FormID') & 0x00FFFFFF
+        for rec in masters_then_own(by_type, master_export, 'REFR')
+        if get_int(rec, 'XLOC.Level') > 0 and not _raw_fid(rec, 'XLOC.Key') & 0x00FFFFFF)
+
+
 class PackagePlan:
     """The quest/alias wiring for every converted package.
 
@@ -530,6 +535,7 @@ class PackagePlan:
         self.greet_topics = None
         self.forced_on = {}
         self.starts_disabled = frozenset()
+        self.keyless_locks = frozenset()
         self.forced_lists = ({}, False)
 
     # -- build ----------------------------------------------------------

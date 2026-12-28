@@ -15,10 +15,10 @@ from pathlib import Path
 
 from asset_convert.sources import source_registry
 from asset_convert.sources.bsa_extract import get_bsa_files, read_bsa_files
-from asset_convert.ui.swf import (Swf, Tag, define_bits_lossless2, define_shape3_bitmap_rects, define_sprite,
+from asset_convert.ui.swf import (Swf, Tag, define_shape3_bitmap_rects, define_sprite,
                                   pack_rect, place_object2)
 from asset_convert.ui.menu_art_fallout import tinted
-from asset_convert.ui.ui_menus import premultiplied_argb, to_image
+from asset_convert.ui.ui_menus import picture_tag, to_image
 from core.chargen_source import exported_plugins
 from tes5_import.base.text_reader import parse_export_file
 from tools.generators.gen_morrowind_menu_swf import (ALIGN_LEFT, CHAR_FONT, STAGE_H, STAGE_W, TAG_END,
@@ -85,7 +85,7 @@ def _icon_tags(index: int, image) -> list:
     """Bitmap, shape and sprite of icon `index`, fitted to ICON_PX."""
     bitmap = _CHAR_ICONS + 3 * index
     icon = image.convert('RGBA').resize((ICON_PX, ICON_PX))
-    return [define_bits_lossless2(bitmap, ICON_PX, ICON_PX, premultiplied_argb(icon)),
+    return [picture_tag(bitmap, icon),
             define_shape3_bitmap_rects(bitmap + 1, [(bitmap, 0, 0, ICON_PX, ICON_PX)]),
             define_sprite(bitmap + 2, [place_object2(depth=1, character_id=bitmap + 1)])]
 

@@ -194,8 +194,28 @@ def pack_keywords(kwd_fids) -> bytes:
     return out
 
 
+def form_list(rec: dict, key: str) -> list:
+    """The FormIDs of a comma-separated value, each as `get_formid` reads one."""
+    return [get_formid({key: one}, key) for one in get_str(rec, key).split(',') if one]
+
+
+def mesh_path(rec: dict, model: str = '') -> str:
+    """The MODL of a record: Skyrim's own mesh (`Skyrim.GroundModel`), else `model` or its Model.MODL."""
+    return get_str(rec, 'Skyrim.GroundModel') or prefix_path(model or get_str(rec, 'Model.MODL'))
+
+
+#: Marker color on 58 of Skyrim.esm's 62 water activators.
+WATER_MARKER_COLOR = 0x00334CCC
+
+
+def water_activator_fields(water_fid: int, sound: bytes = b'') -> bytes:
+    """PNAM, `sound`, WNAM and FNAM (0: a displaced plane) of an activator drawing the WATR `water_fid`."""
+    return (pack_uint32_subrecord('PNAM', WATER_MARKER_COLOR) + sound + pack_formid_subrecord('WNAM', water_fid)
+            + pack_subrecord('FNAM', struct.pack('<H', 0)))
+
+
 def _simple_object(rec: dict, sig: str, has_full: bool = True,
-                   has_model: bool = True, extra_subs: bytes = b'') -> bytes:
+                   has_model: bool = True, extra_subs: bytes = b'', model: str = '') -> bytes:
     """Generic simple-object converter.
 
     Produces: EDID + OBND + FULL + MODL + extra_subs; an obstacle base gets the Obstacle flag.
@@ -203,9 +223,9 @@ def _simple_object(rec: dict, sig: str, has_full: bool = True,
     """
     subs = common_header_subs(rec, need_full=has_full, obnd_sig=sig)
     if has_model:
-        path = get_str(rec, 'Model.MODL')
+        path = mesh_path(rec, model)
         if path:
-            subs += pack_string_subrecord('MODL', prefix_path(path))
+            subs += pack_string_subrecord('MODL', path)
     subs += extra_subs
     flags = get_int(rec, 'RecordFlags')
     if has_obstacle_flag(rec, sig):
@@ -297,10 +317,15 @@ _ENGINE_GLOBALS = {'gamehour', 'gamedayspassed', 'gameday', 'gamemonth',
 _GLOBAL_DEFAULTS = {'vardistantblur': -1.0}
 
 
+#: A global's Constant flag: Fallout only leaves it out of the save, Skyrim refuses every script write.
+_CONSTANT = 0x40
+
+
 def convert_GLOB(rec: dict) -> bytes:
-    """GLOB → GLOB, dropping the globals Skyrim's engine already defines.
+    """GLOB → GLOB, dropping the globals Skyrim's engine already defines and Fallout's Constant flag.
 
     See: docs/commentary/tes5_import_quest.md#engine-globals
+    See: docs/commentary/tes5_import_quest.md#constant-globals
     """
     subs = b''
     edid = get_str(rec, 'EditorID')
@@ -312,7 +337,7 @@ def convert_GLOB(rec: dict) -> bytes:
     subs += pack_uint8_subrecord('FNAM', ord(type_char[0]) if type_char else ord('f'))
     value = _GLOBAL_DEFAULTS.get((edid or '').lower(), get_float(rec, 'FLTV.Value'))
     subs += pack_float_subrecord('FLTV', value)
-    return pack_record('GLOB', get_formid(rec, 'FormID'), get_int(rec, 'RecordFlags'), subs)
+    return pack_record('GLOB', get_formid(rec, 'FormID'), get_int(rec, 'RecordFlags') & ~_CONSTANT, subs)
 
 
 def convert_GMST(rec: dict) -> bytes:

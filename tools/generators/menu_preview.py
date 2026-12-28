@@ -6,7 +6,7 @@ It reads the subset the menu generators write -- DefineBitsLossless2, the
 bitmap- and solid-rect DefineShape3, DefineSprite, PlaceObject2 and
 DefineEditText -- and draws text in the look's face (`face`: MysticCards, or
 a look's own glyphs such as Fallout's Monofonto). A STATE stands in for the plugin: per instance name, `text`,
-`x`, `y`, `visible`, `width`, `height` and `color`, as the plugin sets them.
+`x`, `y`, `visible`, `width`, `height`, `color` and `alpha`, as the plugin sets them.
 
     python tools/generators/menu_preview.py --out DIR [--style morrowind|skyrim] [--icons morrowind|oblivion]
 
@@ -21,19 +21,24 @@ import os
 import struct
 import sys
 import zlib
+from typing import NamedTuple
 
 import numpy as np
 from PIL import Image, ImageChops, ImageFilter
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 
-from asset_convert.ui.menu_art import CUSTOM_SKILLS, ICON_SETS, STYLES, effect_icons, menu_art
-from asset_convert.ui.skyrim_skills import skill_table_text
+
+from asset_convert.ui.menu_art import ICON_SETS, STYLES, effect_icons, menu_art
 from asset_convert.ui.swf import TWIPS, BitReader
+from asset_convert.ui import ttf_glyphs
 from asset_convert.ui.text_faces import GlyphFace, TtfFace
+from core.chargen_source import SETS, built_in_signs
 from tools.generators import gen_morrowind_chargen_swf as cg
 from tools.generators import gen_morrowind_menu_swf as dlg
+from tools.generators import gen_sheet_swf as sh
 from tools.generators import gen_morrowind_stats_swf as st
+from tools.generators import sheet_doll as doll
 
 #: The tags drawn; anything else (the font, the frame tags) is skipped.
 TAG_BITS, TAG_SHAPE, TAG_SPRITE, TAG_PLACE, TAG_TEXT = 36, 32, 39, 26, 37
@@ -127,7 +132,7 @@ def _text(data: bytes) -> tuple:
 
 def _place(data: bytes, code: int = TAG_PLACE) -> dict:
     """A PlaceObject2's or PlaceObject3's depth, character, matrix and name, and the outline
-    (`(rgba, blur, strength, dx, dy)`, else None) its DropShadow filter draws."""
+    (`(rgba, blur, strength, dx, dy)`, else None) its DropShadow filter draws; `clip` is the last depth it masks."""
     three = code == TAG_PLACE_3
     flags, depth = data[0], struct.unpack_from('<H', data, 1 + three)[0]
     at, char = 3 + three, None
@@ -141,8 +146,9 @@ def _place(data: bytes, code: int = TAG_PLACE) -> dict:
         at = reader.offset
     name = data[at:data.index(b'\0', at)].decode('latin1') if flags & 0x20 else ''
     at += len(name) + 1 if flags & 0x20 else 0
+    clip = struct.unpack_from('<H', data, at)[0] if flags & 0x40 else 0
     outline = _drop_shadow(data, at) if three and data[1] & 0x01 else None
-    return {'depth': depth, 'char': char, 'matrix': matrix, 'name': name, 'outline': outline}
+    return {'depth': depth, 'char': char, 'matrix': matrix, 'name': name, 'outline': outline, 'clip': clip}
 
 
 def _drop_shadow(data: bytes, at: int):
@@ -257,6 +263,9 @@ class Renderer:
         """A shape's fills, or a sprite's children (each as the state names
         it), at `x`, `y` scaled `sx`, `sy`."""
         kind, body = self.chars[char]
+        if kind == 'sprite' and body and body[0]['clip']:
+            self._masked(canvas, body, x, y, sx, sy)
+            return
         if kind == 'sprite':
             for child in body:
                 state = self.state.get(child['name'], {})
@@ -270,6 +279,15 @@ class Renderer:
             return
         for fill in body:
             self._fill(canvas, fill, x, y, sx, sy)
+
+    def _masked(self, canvas, body: list, x: float, y: float, sx: float, sy: float) -> None:
+        """A sprite whose first child is a rect masking the second (the radio's waveform)."""
+        layer = Image.new('RGBA', canvas.size, (0, 0, 0, 0))
+        w, h = self._size(body[0]['char'])
+        _csx, _csy, cx, cy = body[1]['matrix']
+        self._draw(layer, body[1]['char'], x + cx * sx, y + cy * sy, sx, sy)
+        box = (round(x), round(y), round(x + w * sx), round(y + h * sy))
+        canvas.alpha_composite(layer.crop(box), box[:2])
 
     def _fill(self, canvas, fill: tuple, x: float, y: float, sx: float, sy: float) -> None:
         """One shape fill, scaled and placed."""
@@ -301,7 +319,7 @@ class Renderer:
             room = inner - self.font.getlength(line)
             dx = (0, room, room / 2)[field['align']]
             self.font.draw(layer, (x + dlg.TEXT_GUTTER + dx, y + dlg.TEXT_GUTTER + i * pitch),
-                           line, (*rgb, 255))
+                           line, (*rgb, state.get('alpha', 255)))
         if outline:
             canvas.alpha_composite(shadow_of(layer, *outline))
             canvas.alpha_composite(layer)
@@ -319,7 +337,7 @@ def shadow_of(layer, rgba: tuple, blur: float, strength: float, dx: int, dy: int
 def face(art):
     """The face `art`'s look draws text in: its own glyphs (Fallout's Monofonto), else MysticCards."""
     own = getattr(art, 'font', None)
-    return GlyphFace(own, dlg.FONT_PX) if own else TtfFace(dlg.MW_FONT_PATH, dlg.FONT_PX)
+    return GlyphFace(own, dlg.FONT_PX) if own else TtfFace(ttf_glyphs.MYSTIC_CARDS, dlg.FONT_PX)
 
 
 def render(movie, state: dict, font):
@@ -347,140 +365,161 @@ def caption(origin: tuple, rect: tuple, title: str, font) -> dict:
 
 def tip_hidden() -> dict:
     """Every tooltip piece hidden, as the plugin leaves them when nothing is hovered."""
-    names = ['TipTop', 'TipMid', 'TipBottom', 'TipName', 'TipAttr', 'TipText', 'TipLabel',
+    names = ['TipTop', 'TipMid', 'TipBottom', 'TipName', 'TipText', 'TipLabel',
              'TipProgress', 'TipBar', 'TipBarCover']
     names += [f'TipIcon{i}' for i in range(st.ATTRIBUTES)]
-    names += [f'TipSkill{av}' for av in st.SKYRIM_SKILLS]
-    names += [f'TipCustom{i}' for i in range(len(CUSTOM_SKILLS))]
     return hidden(*names)
 
 
 def tip_shown(tip: dict, at: tuple, font) -> dict:
     """One tooltip laid out as `StatTip::Place` lays it.
 
-    `tip`: `icon`, `name`, `attr` ('' for an attribute), `text`, `progress` (0..100 or None).
+    `tip`: `icon`, `name` and `text`.
     """
-    text_h, extra, (left, top, _w, _h) = tip_box(tip, at, font)
-    name_dy = dlg.text_top(st.TIP_PAD, st.TIP_LINE if tip['attr'] else st.TIP_ICON)
+    text_h, (left, top, _w, _h) = tip_box(tip, at, font)
     state = tip_hidden()
     state.update({
         'TipTop': {'x': left, 'y': top},
-        'TipMid': {'x': left, 'y': top + st.TIP_TOP, 'height': text_h + extra},
-        'TipBottom': {'x': left, 'y': top + st.TIP_TOP + text_h + extra},
+        'TipMid': {'x': left, 'y': top + st.TIP_TOP, 'height': text_h},
+        'TipBottom': {'x': left, 'y': top + st.TIP_TOP + text_h},
         tip['icon']: {'x': left + st.TIP_PAD, 'y': top + st.TIP_PAD},
-        'TipName': {'x': left + st.tip_name_x(), 'y': top + name_dy, 'text': tip['name']},
+        'TipName': {'x': left + st.tip_name_x(), 'y': top + dlg.text_top(st.TIP_PAD, st.TIP_ICON),
+                    'text': tip['name']},
         'TipText': {'x': left + st.TIP_PAD, 'y': top + st.TIP_TOP, 'text': tip['text']}})
-    if tip['attr']:
-        state['TipAttr'] = {'x': left + st.tip_name_x(), 'text': tip['attr'],
-                            'y': top + dlg.text_top(st.TIP_PAD + st.TIP_LINE, st.TIP_LINE)}
-    if tip['progress'] is not None:
-        state.update(tip_progress(left, top + st.TIP_TOP + text_h, tip['progress']))
     return state
 
 
 def tip_box(tip: dict, at: tuple, font) -> tuple:
-    """`(text height, progress rows' height, (left, top, w, h))` of `tip` for a pointer at `at`, as
+    """`(text height, (left, top, w, h))` of `tip` for a pointer at `at`, as
     `StatTip::Place` puts it: 32 px below, shifted left by the pointer's share of the stage, kept on
     it, and 8 px above the pointer where it would run off the bottom."""
     text_h = text_height(font, tip['text'], st.TIP_W - 2 * st.TIP_PAD)
-    extra = 0 if tip['progress'] is None else st.TIP_GAP + st.TIP_LABEL_H + st.TIP_BAR_H
-    h = st.TIP_TOP + text_h + extra + st.TIP_PAD
+    h = st.TIP_TOP + text_h + st.TIP_PAD
     left = min(at[0] - at[0] / dlg.STAGE_W * st.TIP_W, dlg.STAGE_W - st.TIP_W)
     top = at[1] + 32 if at[1] + 32 + h <= dlg.STAGE_H else at[1] - h - 8
-    return text_h, extra, (left, top, st.TIP_W, h)
+    return text_h, (left, top, st.TIP_W, h)
 
 
-def tip_progress(left: float, top: float, progress: int) -> dict:
-    """The label, the bar, its cover and its number, under the description."""
-    label_y = top + st.TIP_GAP
-    bar_x, bar_y = left + (st.TIP_W - st.TIP_BAR_W) / 2, label_y + st.TIP_LABEL_H
-    fill = st.TIP_BAR_W - 4
-    filled = fill * progress / 100
-    return {'TipLabel': {'x': left + st.TIP_PAD, 'y': label_y + dlg.text_top(0, st.TIP_LABEL_H),
-                         'text': 'Progress towards skill increase'},
-            'TipBar': {'x': bar_x, 'y': bar_y},
-            'TipBarCover': {'x': bar_x + 2 + filled, 'y': bar_y + 2, 'width': max(1, fill - filled)},
-            'TipProgress': {'x': bar_x, 'y': bar_y + dlg.text_top(0, st.TIP_BAR_H),
-                            'text': f'{progress}/100'}}
-
-
-#: The stats window's sample character.
+#: The sheet's sample character.
 ATTRIBUTES = (('Strength', 45), ('Intelligence', 52), ('Willpower', 38), ('Agility', 41),
               ('Speed', 50), ('Endurance', 44), ('Personality', 30), ('Luck', 40))
-#: Skyrim's skills in the runtime's three groups (stats_sheet.cpp `kSkillGroups`), as actor values.
-SKILL_GROUPS = (('Combat', (6, 7, 8, 9, 10, 11)), ('Magic', (18, 19, 20, 21, 22, 23)),
-                ('Stealth', (12, 13, 14, 15, 16, 17)))
-
-#: The runtime's English names, for a machine whose Skyrim strings cannot be read.
-ENGLISH_SKILLS = ('One-handed', 'Two-handed', 'Archery', 'Block', 'Smithing', 'Heavy Armor',
-                  'Light Armor', 'Pickpocket', 'Lockpicking', 'Sneak', 'Alchemy', 'Speech',
-                  'Alteration', 'Conjuration', 'Destruction', 'Illusion', 'Restoration',
-                  'Enchanting')
+INFO = (('Level', 3), ('Class', 'Battlemage'), ('Birth Sign', 'The Lady'))
 
 
-def skyrim_skills() -> dict:
-    """`{actor value: (name, description)}`: the packaged table's, else English and none."""
-    out = {6 + i: (name, '') for i, name in enumerate(ENGLISH_SKILLS)}
-    for line in skill_table_text().splitlines():
-        av, _, rest = line.partition('=')
-        name, _, text = rest.partition('|')
-        out[int(av)] = (name, text.replace(chr(92) + 'n', chr(10)))
-    return out
+class Row(NamedTuple):
+    """One line of a sample page, as `sheet_page.h` has a Line; `look` is heading, lit, faint or plain ("")."""
+
+    name: str
+    value: str = ''
+    look: str = ''
+    meter: float = -1.0
+    #: Whether a click on it does something, so it lights under the pointer.
+    click: bool = False
 
 
-def skill_rows(skills: dict) -> list:
-    """The skill list as the runtime builds it: each group's heading, then its
-    skills by name with a sample value (None marks a heading or a blank row)."""
-    rows = []
-    for heading, group in SKILL_GROUPS:
-        if rows:
-            rows.append(('', None))
-        rows.append((heading, None))
-        rows += sorted((skills[av][0], 10 + 3 * (av % 7)) for av in group)
-    return rows
-
-#: The three bars' sample values: label, now, most.
-BARS = (('Health', 85, 100), ('Magicka', 40, 90), ('Fatigue', 120, 120))
+def heading(name: str, value: str = '-', click: bool = True) -> Row:
+    """A heading, one that opens and closes unless `click` is off."""
+    return Row(name, value, 'heading', click=click)
 
 
-def stats_state(art, tip: dict, skills: dict, font) -> dict:
-    """The stats window with a sample character and `skills`' names, and `tip` over it."""
-    origin = st.stats_origin()
-    state = caption(origin, st.CAPTION, 'Nerevar', font)
-    state['Title'] = {'text': 'Nerevar'}
-    for row, (label, now, most) in enumerate(BARS):
-        x, _y, w, _h = st.on_stage(st.bar_fill_rect(row), origin)
-        filled = w * now / most
-        state[f'BarLabel{row}'] = {'text': label}
-        state[f'BarValue{row}'] = {'text': f'{now}/{most}'}
-        state[f'BarCover{row}'] = {'x': x + filled, 'width': max(1, w - filled),
-                                   'visible': filled < w}
-    for row, (name, value) in enumerate((('Level', 3), ('Race', 'Dark Elf'), ('Class', 'Battlemage'))):
-        state[f'InfoName{row}'], state[f'InfoValue{row}'] = {'text': name}, {'text': str(value)}
-    for row, (name, value) in enumerate(ATTRIBUTES):
-        state[f'AttrName{row}'], state[f'AttrValue{row}'] = {'text': name}, {'text': str(value)}
-    tab = 1 if tip is STATISTICS else 0
-    for i, label in enumerate(('Skills', 'Statistics')):
-        state[f'Tab{i}'] = {'text': label,
-                            'color': art.colors['normal_pressed' if i == tab else 'normal']}
-    rows = STATISTIC_ROWS if tab else skill_rows(skills)
-    for row, (name, value) in enumerate(rows[:st.skill_view()[3] // st.ROW_H]):
-        state[f'SkillName{row}'] = {'text': name}
-        state[f'SkillValue{row}'] = {'text': '' if value is None else str(value)}
-        if value is None:
-            state[f'SkillName{row}']['color'] = art.colors['header']
-    state.update(tip_hidden() if tab else tip)
+#: The sheet's topics, each with its sample lines.
+SHEET_PAGES = {
+    'Condition': (heading('Medicine', '', False), Row('Stimpak', '4', 'lit', click=True), Row("Doctor's Bag", '1', click=True),
+                  heading('Radiation', 'Minor Radiation Poisoning', False), Row('Rads', '240', meter=0.24),
+                  Row('Radiation Resistance', '12%'), Row('RadAway', '2', click=True), Row('Rad-X', '1', click=True)),
+    'Standing': (heading('Reputation'), Row('Karma', '120'), Row('Fame', '3'), heading('Factions'),
+                 Row('House Telvanni', 'Oathman'), Row('Fighters Guild', 'Apprentice'), heading('Bounty'), Row('Oblivion', '40')),
+    'Records': (heading('Oblivion'), Row('Quests Completed', '14'), Row('Locks Picked', '32'), Row('Creatures Killed', '87'),
+                heading('New Vegas'), Row('Quests Completed', '5'), Row('Locations Discovered', '21'), Row('Locks Picked', '9')),
+    'Radio': (Row('Radio New Vegas', look='lit', click=True), Row('Mojave Music Radio', click=True),
+              Row('Black Mountain Radio', look='faint'))}
+
+#: The topics only a Fallout game fills.
+FALLOUT_TOPICS = ('Condition', 'Radio')
+
+#: Each limb's condition on the Condition page, in limb order: two hurt, one crippled.
+LIMBS = (100, 80, 100, 45, 0, 100)
+
+#: A faint line's opacity, `sheet_view.cpp`'s kFaint.
+FAINT_ALPHA = 102
+
+
+def sheet_topics() -> tuple:
+    """The topics the sheet has a tab for: without a Fallout install, those no other game fills are left out."""
+    return tuple(t for t in SHEET_PAGES if doll.vault_boy() or t not in FALLOUT_TOPICS)
+
+
+def sheet_tabs(art, chosen: str) -> dict:
+    """The sheet's tabs, centered over the page as `DrawTabs` centers them, `chosen` lit."""
+    topics, step, wide = sheet_topics(), sh.TAB_STEP, sh.TAB[0]
+    left = sh.SHEET[0] + sh.RIGHT[0] + (sh.RIGHT[2] - (len(topics) * step - (step - wide))) // 2
+    state = hidden(*[f'{part}{i}' for part in ('TabBack', 'TabName') for i in range(len(topics), sh.TABS)])
+    for i, name in enumerate(topics):
+        state[f'TabBack{i}'] = {'x': left + i * step}
+        state[f'TabName{i}'] = {'x': left + i * step, 'text': name,
+                                'color': art.colors['header' if name == chosen else 'disabled']}
     return state
 
 
-#: The Statistics tab's sample rows (None marks a heading), and the marker that asks for them.
-STATISTIC_ROWS = (('Birth Sign', 'The Lady'), ('', None),
-                  ('Oblivion', None), ('Bounty', 40), ('Shivering Isles Bounty', 0),
-                  ('Fame', 3), ('Oblivion Gates Shut', 4), ('', None),
-                  ('Nehrim', None), ('Total XP', 4120), ('Learning Points', 7),
-                  ('Magical symbols found', 2), ('Bank balance', 1250), ('', None),
-                  ('Morroblivion', None), ('Reputation', 2), ('Bounty', 0))
-STATISTICS = {}
+def page_left(topic: str) -> int:
+    """Where the page's rows start on the stage: past the Vault Boy on his page, as `Indent` moves them."""
+    return sh.SHEET[0] + sh.page_row(0)[0] + (doll.SIZE[0] if topic == 'Condition' and doll.vault_boy() else 0)
+
+
+def row_top(row: int) -> int:
+    """Page row `row`'s top on the stage."""
+    return sh.SHEET[1] + sh.page_row(row)[1]
+
+
+def page_state(art, topic: str) -> dict:
+    """`topic`'s page as `DrawPage` draws it, with nothing highlighted."""
+    left, right, font = page_left(topic), sh.SHEET[0] + sh.page_row(0)[0] + sh.page_row(0)[2], face(art)
+    state = hidden('Highlight', 'PageScroll', 'PageThumb', 'Mark', 'PageTrack', 'PageFill', 'WaveLine')
+    state.update({} if topic == 'Radio' else hidden('WaveMeter', 'Wave'))
+    for i, row in enumerate(SHEET_PAGES[topic]):
+        lit, head = row.look == 'lit', row.look == 'heading'
+        state[f'RowName{i}'] = {'text': row.name, 'color': art.colors['header' if head or lit else 'normal'],
+                                'x': left + sh.TEXT_X + (sh.MARK + sh.TEXT_X // 2 if lit else 0),
+                                'alpha': FAINT_ALPHA if row.look == 'faint' else 255}
+        state[f'RowValue{i}'] = {'text': row.value}
+        state[f'RowLine{i}'] = {'visible': head, 'x': left, 'width': right - left}
+        if lit:
+            state['Mark'] = {'x': left + sh.TEXT_X, 'y': row_top(i) + (sh.ROW_H - sh.MARK) / 2}
+        if row.meter >= 0:
+            at = {'x': left + 4 * sh.TEXT_X + font.getlength(row.name), 'y': row_top(i) + (sh.ROW_H - sh.METER_H) / 2}
+            state.update(PageTrack=at, PageFill={**at, 'width': sh.PAGE_METER_W * row.meter})
+    for i in range(len(SHEET_PAGES[topic]), sh.PAGE_ROWS):
+        state[f'RowName{i}'] = state[f'RowValue{i}'] = {'text': ''}
+        state[f'RowLine{i}'] = {'visible': False}
+    return state
+
+
+def limb_state(shown: bool) -> dict:
+    """The Vault Boy with LIMBS as `DrawVaultBoy` draws him, or hidden."""
+    state = hidden(*[f'Face{i}' for i in range(int(shown), len(doll.FACES))])
+    at = [a + b for a, b in zip(sh.SHEET, sh.doll_at())]
+    for i, ((x, _y, w, _h), left) in enumerate(zip(doll.bar_rects(at), LIMBS)):
+        gone = (w - 4) * (100 - left) / 100
+        whole, broken = {'visible': shown and left > 0}, {'visible': shown and left == 0}
+        state.update({f'Whole{i}': whole, f'Bar{i}': whole, f'Broken{i}': broken,
+                      f'Crippled{i}': {'text': 'CRIPPLED' if broken['visible'] else ''},
+                      f'BarCover{i}': {'visible': whole['visible'] and gone > 0, 'x': x + w - 2 - gone, 'width': gone}})
+    return state
+
+
+def sheet_state(art, tip: dict, topic: str = 'Standing') -> dict:
+    """The character sheet with a sample character on its `topic` page, and `tip` over it."""
+    state = sheet_tabs(art, topic)
+    for row, (name, value) in enumerate(INFO):
+        state[f'InfoName{row}'], state[f'InfoValue{row}'] = {'text': name}, {'text': str(value)}
+    for row, (name, value) in enumerate(ATTRIBUTES):
+        state[f'AttrName{row}'], state[f'AttrValue{row}'] = {'text': name}, {'text': str(value)}
+        state[f'AttrFill{row}'] = {'width': sh.METER_W * value / 100}
+        state[f'AttrGain{row}'], state[f'AttrUp{row}'] = {'text': str(GAINS.get(row, ''))}, {'visible': row in GAINS}
+    state.update(page_state(art, topic))
+    state.update(limb_state(topic == 'Condition'))
+    state.update(tip)
+    return state
 
 
 #: The level-up sample: each attribute's multiplier, and the two already chosen.
@@ -591,21 +630,20 @@ def class_state(art, custom: bool) -> dict:
     return state
 
 
-#: The Lady's lines as the shared table writes them for Morrowind, and the icon they show.
-LADY_LINES = (('h', '', 'Abilities:'), ('s', '', "Lady's Favor"),
-              ('e', 'icons_s_tx_s_ftfy_attrib', 'Fortify Personality 25 pts'),
-              ('s', '', "Lady's Grace"),
-              ('e', 'icons_s_tx_s_ftfy_attrib', 'Fortify Endurance 25 pts'))
-LADY_ICONS = {'icons_s_tx_s_ftfy_attrib': 'icons\\s\\Tx_S_Ftfy_Attrib.dds'}
+def lady(signs: str) -> tuple:
+    """(The Lady's lines in sign set `signs`, `{icon key: install path}` of the icons they show)."""
+    rows, icons = built_in_signs(signs)
+    lines = next(row['display'] for row in rows if row['name'] == 'The Lady')
+    return lines, {key: icons[key] for _kind, key, _text in lines if key}
 
 
-def birth_state(art) -> dict:
-    """The birthsign menu on The Lady, its lines placed as the plugin places them."""
+def birth_state(art, lines: list) -> dict:
+    """The birthsign menu on The Lady, whose `lines` (`lady`) are placed as the plugin places them."""
     state = list_state(art, SIGN_ROWS, 2)
     birth = cg.origin(cg.BIRTH_W, cg.BIRTH_H)
     state['Sign_lady'] = {'x': birth[0] + cg.BIRTH_IMAGE[0]}
     left = birth[0] + cg.birth_line(0)[0]
-    for row, (kind, key, text) in enumerate(LADY_LINES):
+    for row, (kind, key, text) in enumerate(lines):
         color = art.colors['header'] if kind == 'h' else art.colors['normal']
         shift = cg.ICON_INDENT if kind == 'e' else 0
         state[f'Line{row}'] = {'text': text, 'color': color, 'x': left + shift}
@@ -628,31 +666,19 @@ def scenes(art, export_root: str) -> list:
     """`(file name, movie, state)` for every sample this writes; the birthsign
     menu's effect icon comes from whichever install holds it."""
     font = face(art)
-    stats, classes = st.stats_window(art), cg.class_window(art)
-    attr_x, attr_y, _w, _h = st.on_stage(st.row_rect(st.ATTRIBUTE_BOX, st.BOX_PAD),
-                                         st.stats_origin())
-    skill_x, skill_y, _w, _h = st.on_stage(st.skill_view(), st.stats_origin())
-    attribute_tip = tip_shown({'icon': 'TipIcon1', 'name': 'Intelligence', 'attr': '',
-                               'text': 'Affects your maximum amount of Magicka.',
-                               'progress': None}, (attr_x + 40, attr_y + st.ROW_H + 9), font)
-    skills = skyrim_skills()
-    skill_tip = tip_shown({'icon': 'TipSkill6', 'name': skills[6][0],
-                           'attr': 'Governing Attribute: Strength', 'text': skills[6][1],
-                           'progress': 64}, (skill_x + 40, skill_y + 5 * st.ROW_H + 9), font)
-    custom_tip = tip_shown({'icon': 'TipCustom0', 'name': 'Guns', 'attr': 'Governing Attribute: Agility',
-                            'text': 'The use of firearms, from pistols to rifles.',
-                            'progress': 40}, (skill_x + 40, skill_y + 5 * st.ROW_H + 9), font)
+    lines, icons = lady(next(iter(SETS)))
+    sheet, classes = sh.sheet_movie(art), cg.class_window(art)
+    attr_x, attr_y, _w, _h = st.on_stage(sh.attribute_row(1), sh.SHEET)
+    attribute_tip = tip_shown({'icon': 'TipIcon1', 'name': 'Intelligence', 'text': 'Affects your maximum amount of Magicka.'},
+                              (attr_x + 40, attr_y + sh.ATTR_H), font)
     return [('dialogue.png', dlg.dialogue_window(art), dialogue_state(font)),
-            ('stats.png', stats, stats_state(art, tip_hidden(), skills, font)),
-            ('stats_attribute_tip.png', stats, stats_state(art, attribute_tip, skills, font)),
-            ('stats_skill_tip.png', stats, stats_state(art, skill_tip, skills, font)),
-            ('stats_custom_skill_tip.png', stats, stats_state(art, custom_tip, skills, font)),
-            ('stats_statistics.png', stats, stats_state(art, STATISTICS, skills, font)),
+            ('stats.png', sheet, sheet_state(art, tip_hidden())),
+            ('stats_attribute_tip.png', sheet, sheet_state(art, attribute_tip)),
             ('levelup.png', st.levelup_dialog(art), levelup_state(font)),
             ('class.png', classes, class_state(art, False)),
             ('class_custom.png', classes, class_state(art, True)),
-            ('birthsign.png', cg.birth_window(art, effect_icons(export_root, LADY_ICONS)),
-             birth_state(art)),
+            ('birthsign.png', cg.birth_window(art, effect_icons(export_root, icons)),
+             birth_state(art, lines)),
             ('perks_button.png', st.perks_button(art), button_state(False, False)),
             ('perks_button_back_hover.png', st.perks_button(art), button_state(True, True))]
 

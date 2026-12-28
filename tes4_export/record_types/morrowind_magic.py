@@ -69,14 +69,25 @@ _SOUNDS = (('DATA.CastingSound', 'CSND', 'cast'), ('DATA.BoltSound', 'BSND', 'bo
 _SCHOOL_SOUNDS = ('alteration', 'conjuration', 'destruction', 'illusion',
                   'mysticism', 'restoration')
 
-#: Bound-item effect index -> (the GMST naming the item the engine conjures, that item's TES4 type).
-_BOUND_ITEMS = {
+#: Bound or summon effect index -> (the GMST naming what the engine conjures, its TES4 type).
+_CONJURED = {
     120: ('smagicbounddaggerid', 'WEAP'), 121: ('smagicboundlongswordid', 'WEAP'),
     122: ('smagicboundmaceid', 'WEAP'), 123: ('smagicboundbattleaxeid', 'WEAP'),
     124: ('smagicboundspearid', 'WEAP'), 125: ('smagicboundlongbowid', 'WEAP'),
     127: ('smagicboundcuirassid', 'ARMO'), 128: ('smagicboundhelmid', 'ARMO'),
     129: ('smagicboundbootsid', 'ARMO'), 130: ('smagicboundshieldid', 'ARMO'),
     131: ('smagicboundrightgauntletid', 'ARMO'),
+    102: ('smagicscampid', 'CREA'), 103: ('smagicclannfearid', 'CREA'),
+    104: ('smagicdaedrothid', 'CREA'), 105: ('smagicdremoraid', 'CREA'),
+    106: ('smagicancestralghostid', 'CREA'), 107: ('smagicskeletalminionid', 'CREA'),
+    108: ('smagicleastbonewalkerid', 'CREA'), 109: ('smagicgreaterbonewalkerid', 'CREA'),
+    110: ('smagicbonelordid', 'CREA'), 111: ('smagicwingedtwilightid', 'CREA'),
+    112: ('smagichungerid', 'CREA'), 113: ('smagicgoldensaintid', 'CREA'),
+    114: ('smagicflameatronachid', 'CREA'), 115: ('smagicfrostatronachid', 'CREA'),
+    116: ('smagicstormatronachid', 'CREA'), 134: ('smagiccenturionsphereid', 'CREA'),
+    137: ('smagicfabricantid', 'CREA'), 138: ('smagiccreature01id', 'CREA'),
+    139: ('smagiccreature02id', 'CREA'), 140: ('smagiccreature03id', 'CREA'),
+    141: ('smagiccreature04id', 'CREA'), 142: ('smagiccreature05id', 'CREA'),
 }
 
 #: Effect index -> the TES4 resist AV, which picks the element's projectile.
@@ -101,6 +112,12 @@ def effect_name(index: int) -> str:
 def effect_editor_id(index: int) -> str:
     """The EditorID the synthesized MGEF for one effect index carries."""
     return f'MW{index:03d}{effect_name(index)}'
+
+
+def display_name(index: int, settings: dict) -> str:
+    """The name players see, the plugin chain's `sEffect<name>` GMST (`settings`), else the canonical one."""
+    name = effect_name(index)
+    return (settings or {}).get(f'seffect{name.lower()}') or name
 
 
 def _actor_value(skill: int, attribute: int) -> int:
@@ -179,7 +196,7 @@ def export_MGEF(rec: Tes3Record, ctx) -> list:
         return []
     lines = [f'EditorID={effect_editor_id(index[0])}',
              f'MorrowindEffectIndex={index[0]}',
-             f'FULL={escape_value(effect_name(index[0]))}']
+             f'FULL={escape_value(display_name(index[0], getattr(ctx, "game_settings", None)))}']
     emit_str(lines, 'DESC', rec, 'DESC')
     emit_icon(lines, rec, 'ITEX')
     data = unpack(rec, 'MEDT', '<ifiiiifff')
@@ -194,16 +211,16 @@ def export_MGEF(rec: Tes3Record, ctx) -> list:
         lines.append(f'DATA.ResistValue={resist}')
     for key, sig in _VISUALS:
         emit_str(lines, key, rec, sig)
-    _emit_bound_item(lines, index[0], ctx)
+    _emit_conjured(lines, index[0], ctx)
     return lines
 
 
-def _emit_bound_item(lines: list, index: int, ctx) -> None:
-    """The item a bound effect conjures: TES3 names it in a GMST, not on the effect.
+def _emit_conjured(lines: list, index: int, ctx) -> None:
+    """What a bound or summon effect conjures: TES3 names it in a GMST, not on the effect.
 
     See: docs/commentary/tes4_export_morrowind.md#bound-items
     """
-    setting = _BOUND_ITEMS.get(index)
+    setting = _CONJURED.get(index)
     settings = getattr(ctx, 'game_settings', None) or {}
     item = settings.get(setting[0], '') if setting else ''
     form_id = ctx.resolve(item, setting[1]) if item else ''
@@ -352,7 +369,7 @@ def authored_indices(records) -> set:
     return found
 
 
-def synthesized_effects(authored: set, ranges: dict = None) -> list:
+def synthesized_effects(authored: set, ranges: dict = None, settings: dict = None) -> list:
     """`(index, lines)` for every effect index no MGEF record supplies.
 
     Morrowind.esm authors 137 of the 143, and a plugin that overrides none at
@@ -365,7 +382,7 @@ def synthesized_effects(authored: set, ranges: dict = None) -> list:
             continue
         lines = [f'EditorID={effect_editor_id(index)}',
                  f'MorrowindEffectIndex={index}',
-                 f'FULL={escape_value(effect_name(index))}']
+                 f'FULL={escape_value(display_name(index, settings))}']
         lines.append(f'DATA.Flags={_engine_flags(index) | (ranges or {}).get(index, 0)}')
         resist = _RESIST_AV.get(index)
         if resist is not None:

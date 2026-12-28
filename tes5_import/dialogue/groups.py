@@ -12,14 +12,18 @@ import struct
 from collections import Counter, defaultdict
 from ..base.text_reader import get_formid_index_offset, info_result_script
 from .quest import (bark_choice_gate_bytes, compute_quest_priorities,
-                    has_quest_state_condition, quest_state_ctdas)
+                    has_quest_state_condition)
+from .own_stage import quest_ids, revealer_gates
+from .quest_conditions import conditions_by_quest, line_quest_pairs, packed_pairs
 from ..base.vanilla_quests import engine_quest_edid
 from ..base.writer import pack_group
 from .arrest import force_greet_topic
+from .template_voices import TEMPLATE_VOICES
 from .voice_gate import bind_recordings, info_voice_types
 from ..base.equivalents import (CUSTOM_VTYP_EDIDS, VOICE_TYPE_MAP,
                                 VTYP_EDID_BY_FID)
-from ..record_types.world_falloutnv import is_fallout_export
+from ..record_types.world_falloutnv import is_fallout_export, is_fallout_source
+from ..record_types.repair_service import repair_gate
 from ..record_types.common import (get_formid, get_int, get_str,
                                    pack_record, pack_string_subrecord,
                                    pack_subrecord)
@@ -34,7 +38,6 @@ from ..base.conditions import (
     build_ctda,
     build_or_chain,
     convert_ctda,
-    convert_ctda_list_with_strings,
     get_speak_as_topics,
     has_any_conditions,
     has_audience_condition,
@@ -44,7 +47,7 @@ from ..base.conditions import (
 )
 
 from .scripted_greetings import greeting_gate
-from .converter import (DIAL_TYPE_CONVERSATION, SERVICE_MENU_SCRIPTS,
+from .converter import (DIAL_TYPE_CONVERSATION, DIAL_TYPE_RADIO, SERVICE_MENU_SCRIPTS,
     CONV_KEEP_EDIDS,
     is_npc_to_npc_conversation, make_conversation_quest,
     make_generic_quest, register_conversation_chains,
@@ -57,6 +60,7 @@ from .conversation_routes import reachable_topics
 from .goodbye_fallback import goodbye_topics
 from .say_topics import (FORCE_GREET_SLOTS, SAY_TOPIC_DISPOSITIONS,
                          build_say_topic_dispositions)
+from .radio_lines_falloutnv import RADIO_QUEST, is_station_line, note_radio_line, radio_quest, radio_state
 from .speak_as import SCENE_QUEST_EDID, scene_quest_fid, speaker_subrecords
 from .conversation_scenes_falloutnv import (build_conversation_scenes, capture_line, conversation_held,
                                             copied_by_scene, held_live_topic, scene_held)
@@ -75,9 +79,7 @@ def _scan_startable_quests(by_type: dict) -> set:
 
     See: docs/commentary/tes5_import_dialogue.md#branches-views-topic-ownership
     """
-    sge_quest_fids = {get_formid(r, 'FormID') for r in by_type.get('QUST', [])
-                      if (get_int(r, 'DATA.Flags') & 0x01)
-                      and get_formid(r, 'FormID')}
+    sge_quest_fids = _start_enabled(by_type)
     startable = set(sge_quest_fids)
     start_re = re.compile(r'\b(?:startquest|setstage)\s+"?([A-Za-z_]\w*)"?',
                           re.IGNORECASE)
@@ -106,13 +108,11 @@ def _scan_startable_quests(by_type: dict) -> set:
     return sge_quest_fids
 
 
-def _quest_lookup_tables(by_type, dials, fid_to_edid, generic_quest_fid,
-                         offset, script_vars):
-    """Quest tables: (EDID by FormID, FormID by EDID, quest-level CTDAs).
+def _quest_lookup_tables(by_type, dials, fid_to_edid, generic_quest_fid, offset, script_vars, conditions):
+    """Quest tables: (EDID by FormID, FormID by EDID, condition pairs by FormID: `conditions`, or the plugin's own).
 
     The EDID map drives voice filenames and falls back to `fid_to_edid`, which
     is keyed by RAW source FormID, so the index byte is un-shifted first.
-    CTDAs are keyed by RAW quest FormID.
 
     See: docs/commentary/tes5_import_dialogue.md#voice-files-lip-sync-audio
     """
@@ -132,21 +132,14 @@ def _quest_lookup_tables(by_type, dials, fid_to_edid, generic_quest_fid,
     quest_edid_by_fid[generic_quest_fid] = 'TES4DialogueGeneric'
     if scene_quest_fid():
         quest_edid_by_fid[scene_quest_fid()] = SCENE_QUEST_EDID
+    if radio_state['quest']:
+        quest_edid_by_fid[radio_state['quest']] = RADIO_QUEST
     quest_fid_by_edid = {e.lower(): f
                          for f, e in quest_edid_by_fid.items() if e}
 
-    quest_dialog_ctdas = {}
-    for qr in by_type.get('QUST', []):
-        qfid = get_formid(qr, 'FormID')
-        if not qfid:
-            continue
-        pairs = convert_ctda_list_with_strings(qr, script_vars, offset)
-        if pairs:
-            quest_dialog_ctdas[qfid] = b''.join(
-                pack_subrecord('CTDA', c)
-                + (pack_string_subrecord('CIS2', s) if s else b'')
-                for c, s in pairs)
-    return quest_edid_by_fid, quest_fid_by_edid, quest_dialog_ctdas
+    if conditions is None:
+        conditions = conditions_by_quest(by_type.get('QUST', []), script_vars)
+    return quest_edid_by_fid, quest_fid_by_edid, conditions
 
 
 def _is_script_topic(dial_rec, dial_fid) -> bool:
@@ -156,17 +149,29 @@ def _is_script_topic(dial_rec, dial_fid) -> bool:
             and (dial_fid & 0xFFFFFF) in SAY_TOPIC_DISPOSITIONS)
 
 
+def _said_off_menu(dial_rec, dial_fid, unlock_plan) -> bool:
+    """A topic only scripts speak: a script Conversation topic, or a said topic nothing reveals to the player.
+
+    See: docs/commentary/tes5_import_dialogue.md#a-said-topic-keeps-its-speaker
+    """
+    fid24 = dial_fid & 0xFFFFFF
+    return _is_script_topic(dial_rec, dial_fid) or (
+        fid24 in SAY_TOPIC_DISPOSITIONS and fid24 in unlock_plan.get('unreachable', ()))
+
+
 def _branch_is_linked(dial_rec, dial_fid, tclt_targets, bark_choice_targets,
                       unlock_plan) -> bool:
     """True when this topic's DLBR must be a Normal (non-top-level) branch.
 
     A TCLT target or a StartConversation force-greet topic never explicitly
     AddTopic'd stays off the menu; a TCLT target reached from a bark/greeting
-    choice does not.  Script-driven Conversation topics and topics nothing
-    ever adds are forced Normal.
+    choice does not.  Script-driven Conversation topics, a radio's topics and
+    topics nothing ever adds are forced Normal.
 
     See: docs/commentary/tes5_import_dialogue.md#branches-views-topic-ownership
     """
+    if get_int(dial_rec, 'DATA.Type') == DIAL_TYPE_RADIO:
+        return True
     fid24 = dial_fid & 0xFFFFFF
     never_added = (fid24 not in unlock_plan['gated']
                    and fid24 not in unlock_plan.get('listed', ()))
@@ -197,9 +202,11 @@ def _menu_topic_fids(dials, info_by_dial, tclt_targets, bark_choice_targets,
                      unlock_plan) -> set:
     """FormIDs of the conversation topics that get a top-level branch.
 
-    A bark's choice into one of these is dropped: see
+    A bark's choice into one of these is dropped, except in Fallout, where a line's choices are the whole list: see
     docs/commentary/tes5_import_dialogue.md#info-tclt-choice-filter
     """
+    if is_fallout_source():
+        return set()
     out = set()
     for d in dials:
         fid = get_formid(d, 'FormID')
@@ -210,6 +217,34 @@ def _menu_topic_fids(dials, info_by_dial, tclt_targets, bark_choice_targets,
                 d, fid, tclt_targets, bark_choice_targets, unlock_plan):
             out.add(fid)
     return out
+
+
+def _start_enabled(by_type: dict) -> set:
+    """FormIDs of the quests that start with the game."""
+    return {get_formid(r, 'FormID') for r in by_type.get('QUST', []) if get_int(r, 'DATA.Flags') & 0x01} - {0}
+
+
+def _source_floor(by_type: dict, writer):
+    """f(INFO) -> the highest FormID its topic can get, 0 when its quest starts with the game.
+
+    A bark's topic takes its source DIAL's id or, for every quest after the first, its own `BARK_DIAL` one.
+    See: docs/commentary/tes5_import_dialogue.md#shared-lines-load-after-their-source
+    """
+    started = _start_enabled(by_type)
+    barks = {}
+    for d in by_type.get('DIAL', []):
+        _cat, subtype, _snam, is_bark = classify_topic(get_str(d, 'EditorID', ''), get_int(d, 'DATA.Type'))
+        if is_bark:
+            barks[get_formid(d, 'FormID')] = subtype
+
+    def floor(info: dict) -> int:
+        """The bound for one source line."""
+        quest, topic = get_formid(info, 'QSTI.Quest'), get_formid(info, 'ParentDIAL')
+        if not quest or quest in started:
+            return 0
+        return max(topic, writer.derive_formid('BARK_DIAL', (quest, barks[topic]))) if topic in barks else topic
+
+    return floor
 
 
 def _bark_dial_fids(dials) -> set:
@@ -270,7 +305,7 @@ def _conversation_choices(info_rec: dict, bark_dial_fids) -> list:
     return [fid for fid in choice_fids(info_rec) if fid and fid not in bark_dial_fids]
 
 
-def _scan_bark_choice_links(dials, infos, offset, script_vars):
+def _scan_bark_choice_links(dials, infos, offset, script_vars, quests):
     """Bark topics and the conversation topics their choices reveal.
 
     Returns (bark_dial_fids, bark_choice_targets, bark_choice_gate).  A target
@@ -296,13 +331,13 @@ def _scan_bark_choice_links(dials, infos, offset, script_vars):
         if not is_bark_info:
             conv_choice_targets.update(targets_here)
             continue
-        gate = quest_state_ctdas(info_rec, offset, script_vars)
+        gates = revealer_gates(info_rec, offset, script_vars, quests)
         for cfid in targets_here:
-            bark_choice_gate[cfid].append(gate)
+            bark_choice_gate[cfid] += gates
             revealers[cfid].append(info_rec)
     for cfid, recs in revealers.items():
         if len(recs) == 1:
-            bark_choice_gate[cfid] = [quest_state_ctdas(recs[0], offset, script_vars, place=True)]
+            bark_choice_gate[cfid] = revealer_gates(recs[0], offset, script_vars, quests, place=True)
 
     for cfid, gates in bark_choice_gate.items():
         if cfid in conv_choice_targets:
@@ -382,7 +417,7 @@ def _emit_conversation_topics(dials, topic_args, bark_dials, conv_synth_fids,
     return all_dial_content, all_dlbr
 
 
-def _run_vtyp_edids() -> dict:
+def run_vtyp_edids() -> dict:
     """This run's {VTYP FormID: EditorID}, with the recorded-voice index bound to it.
 
     Read from what the writer RECORDED; the CUSTOM_VTYP_EDIDS table is only the
@@ -406,7 +441,8 @@ def build_dialog_groups(by_type: dict, writer, npc_to_vtyp: dict,
                         unlock_globals: dict = None,
                         script_vars: dict = None,
                         master_index=None,
-                        plugin_stem: str = '') -> set:
+                        plugin_stem: str = '',
+                        quest_dialog_ctdas=None) -> set:
     """Build the DIAL/INFO/DLBR/DLVW hierarchy with original-quest ownership.
 
     Returns the set of quest FormIDs that must go in the .seq file (the
@@ -447,11 +483,10 @@ def build_dialog_groups(by_type: dict, writer, npc_to_vtyp: dict,
 
     sge_quest_fids = _scan_startable_quests(by_type)
 
-    quest_edid_by_fid, quest_fid_by_edid, quest_dialog_ctdas = \
-        _quest_lookup_tables(by_type, dials, fid_to_edid, generic_quest_fid,
-                             offset, script_vars)
+    quest_edid_by_fid, quest_fid_by_edid, quest_dialog_ctdas = _quest_lookup_tables(
+        by_type, dials, fid_to_edid, generic_quest_fid, offset, script_vars, quest_dialog_ctdas)
 
-    vtyp_edid_by_fid = _run_vtyp_edids()
+    vtyp_edid_by_fid = run_vtyp_edids()
 
     # TES4 quest priorities: Oblivion picks the first passing INFO in QUEST
     # PRIORITY order (highest first), NOT file order. Our flattened topics are
@@ -465,7 +500,8 @@ def build_dialog_groups(by_type: dict, writer, npc_to_vtyp: dict,
     info_by_dial = _infos_by_topic(dials, infos)
     tclt_targets = collect_tclt_target_fids(by_type)
     bark_dial_fids, bark_choice_targets, bark_choice_gate = \
-        _scan_bark_choice_links(dials, [] if is_fallout_export(by_type) else infos, offset, script_vars)
+        _scan_bark_choice_links(dials, [] if is_fallout_export(by_type) else infos, offset, script_vars,
+                                quest_ids(by_type.get('QUST', [])))
     unlock_plan = unlock_plan or {'gated': {}, 'info_reveals': {},
                                   'stage_reveals': {}}
     unlock_globals = unlock_globals or {}
@@ -546,7 +582,7 @@ def _conversation_chains(by_type, writer, dials, infos, offset, master_index, sc
             register_conversation_chains(conv_plan, dials, infos, offset)
     skipped_fids = {get_formid(d, 'FormID') for d in dials if should_skip_dial(d)}
     _strip_dead_tclt(infos, skipped_fids)
-    print(f"    follow-up topics: {plan_follow_ups(by_type, writer, skipped_fids)}")
+    print(f"    follow-up topics: {plan_follow_ups(by_type, writer, skipped_fids, _source_floor(by_type, writer))}")
     n_conv = sum(1 for d in dials if is_npc_to_npc_conversation(d))
     n_chains = len(conv_plan['chains']) if conv_plan else 0
     print(f"    NPC-to-NPC conversation topics dropped: {n_conv}; "
@@ -640,7 +676,7 @@ def _topic_voice_types(child_infos: list, npc_to_vtyp: dict, offset: int) -> set
 
 
 def service_gate(service_kind: str) -> bytes:
-    """The CTDAs gating a Barter/Training menu topic, or b''.
+    """The CTDAs gating a Barter/Training/Repair menu topic, or b''.
 
     Two ANDed conditions: WHO offers the service (merchant marker faction for
     barter, trainer faction for training) and whether they offer it right now.
@@ -649,6 +685,8 @@ def service_gate(service_kind: str) -> bytes:
     """
     from ..record_types.actor_common import (get_merchant_faction_fid,
                                              get_trainer_faction_fid)
+    if service_kind == 'repair':
+        return repair_gate()
     gate_fid = (get_merchant_faction_fid() if service_kind == 'barter'
                 else get_trainer_faction_fid())
     if not gate_fid:
@@ -676,9 +714,7 @@ def _info_gate_bytes(info_rec, owner_qfid, ctx):
         quest_gate_bytes = pack_subrecord('CTDA', build_ctda(
             FUNC_GET_QUEST_RUNNING, param1=info_qfid))
 
-    quest_cond_bytes = ctx['quest_dialog_ctdas'].get(info_qfid, b'')
-    if quest_cond_bytes and _is_speak_as(info_rec):
-        quest_cond_bytes = _drop_non_actor_speaker_ctdas(quest_cond_bytes)
+    quest_cond_bytes = packed_pairs(line_quest_pairs(info_rec, ctx['quest_dialog_ctdas'].get(info_qfid, [])))
     if quest_cond_bytes:
         ctx['stats']['quest_cond_gated'] += 1
 
@@ -691,7 +727,7 @@ def _info_gate_bytes(info_rec, owner_qfid, ctx):
     return quest_gate_bytes, quest_cond_bytes, bc_gate
 
 
-def _record_voice_entry(info_rec, owner_qfid, ctx) -> None:
+def record_voice_entry(info_rec, owner_qfid, ctx) -> None:
     """Record one INFO's voice-file prefix and response transcripts.
 
     The prefix is built from the OWNING quest's EditorID; an NPC-specific line
@@ -707,16 +743,16 @@ def _record_voice_entry(info_rec, owner_qfid, ctx) -> None:
         rtext = get_str(info_rec, f'Response[{ri}].ResponseText')
         rnum = (get_int(info_rec, f'Response[{ri}].ResponseNumber')
                 or (ri + 1))
-        if rtext:
+        if rtext and not is_station_line(info_rec):
             lip_texts[(info_fid & 0xFFFFFF, rnum)] = rtext
     own_npcs = read_getisid_fids(info_rec, offset=ctx['offset'],
                                  positive_only=True)
     vt_edids = sorted({
         ctx['vtyp_edid_by_fid'].get(ctx['npc_to_vtyp'][n], '')
-        for n in own_npcs if n in ctx['npc_to_vtyp']} - {''})
+        for n in own_npcs if n in ctx['npc_to_vtyp']}.union(*(TEMPLATE_VOICES.get(n, ()) for n in own_npcs)) - {''})
     if vt_edids:
         prefix = prefix + '\t' + ','.join(vt_edids)
-    ctx['voice_map'][info_fid & 0xFFFFFF] = prefix
+    ctx['voice_map'][info_fid & 0xFFFFFF] = note_radio_line(info_rec, prefix)
 
 
 def _topic_shape(edid: str, dtype: int, dial_fid: int) -> tuple:
@@ -746,6 +782,8 @@ def _topic_owner(dial_rec, generic_quest_fid: int, is_scene: bool, child_infos=(
     named = {get_formid(info, 'QSTI.Quest') for info in child_infos} - {0}
     if len(named) == 1 and orig not in named and get_int(dial_rec, 'QuestCount') <= 1:
         orig = next(iter(named))
+    if radio_quest(get_formid(dial_rec, 'FormID')):
+        return orig, radio_quest(get_formid(dial_rec, 'FormID'))
     if is_scene and scene_quest_fid():
         return orig, scene_quest_fid()
     if (orig and get_int(dial_rec, 'QuestCount') <= 1
@@ -756,18 +794,20 @@ def _topic_owner(dial_rec, generic_quest_fid: int, is_scene: bool, child_infos=(
 
 def _topic_audience(child_infos, conversation: bool, service_kind,
                     orig_quest_fid: int, offset: int, quest_npc_fids: dict,
-                    npc_to_vtyp: dict) -> dict:
+                    npc_to_vtyp: dict, said: bool = False) -> dict:
     """The NPCs and voice types a conversation topic's generic lines reach.
 
     A service topic inherits neither: its lines serve every vendor or trainer,
-    and the service-faction gate is its filter.
+    and the service-faction gate is its filter. A topic a script says (`said`)
+    does not inherit its quest's NPCs: the script names who speaks it.
+    See: docs/commentary/tes5_import_dialogue.md#a-said-topic-keeps-its-speaker
     """
     npcs = set()
     if conversation:
         npcs = read_getisid_fids_for_topic(child_infos)
         for info_rec in child_infos:
             npcs |= read_getisid_fids(info_rec, offset=offset)
-        if not npcs and orig_quest_fid:
+        if not npcs and orig_quest_fid and not said:
             npcs = quest_npc_fids.get(orig_quest_fid, set())
     vtyps = (set() if service_kind
              else _topic_voice_types(child_infos, npc_to_vtyp, offset))
@@ -860,7 +900,7 @@ def _build_one_topic(dial_rec, info_by_dial, writer, offset,
         topic_gate_bytes=service_gate_bytes + no_rumors_gate(dial_rec),
         unlock_gate_bytes=_unlock_gate(dial_fid, unlock_plan, unlock_globals),
         shared_state_bytes=(_shared_state_gate(child_infos, offset)
-                            if conversation else b''),
+                            if conversation and not radio_quest(dial_fid) else b''),
         bark_choice_gate_bytes=bark_choice_gate_bytes(
             bark_choice_gate.get(dial_fid, [])),
         service_kind=service_kind,
@@ -874,7 +914,7 @@ def _build_one_topic(dial_rec, info_by_dial, writer, offset,
         stats=stats, script_vars=script_vars,
         **_topic_audience(child_infos, conversation, service_kind,
                           orig_quest_fid, offset, quest_npc_fids,
-                          npc_to_vtyp))
+                          npc_to_vtyp, _said_off_menu(dial_rec, dial_fid, unlock_plan)))
 
     # Bark topics are handled by the global bark pass (grouped by quest+subtype
     # across ALL bark DIALs), never here — see _build_bark_pass.
@@ -965,7 +1005,7 @@ def _convert_topic_infos(child_infos, owner_qfid, ctx):
                 if first_gated_bytes is None:
                     first_gated_bytes = info_bytes
             if ctx['voice_map'] is not None:
-                _record_voice_entry(info_rec, owner_qfid, ctx)
+                record_voice_entry(info_rec, owner_qfid, ctx)
         except Exception as e:
             print(f"  ERROR info under {ctx['edid'] or '?'}: {e}")
 
@@ -990,25 +1030,9 @@ def _convert_topic_infos(child_infos, owner_qfid, ctx):
     return topic_children, child_count
 
 
-def _ctdas_scope_audience(ctda_bytes: bytes) -> bool:
-    """True if these packed CTDAs already restrict WHO a line reaches.
-
-    A quest whose own conditions name a faction or an actor (GetInFaction /
-    GetIsID) has already scoped its dialogue's audience, so its conditionless
-    lines must not be further narrowed by a sibling's conditions.
-    """
-    if not ctda_bytes:
-        return False
-    pos = 0
-    while pos + 6 <= len(ctda_bytes):
-        size = struct.unpack_from('<H', ctda_bytes, pos + 4)[0]
-        body = ctda_bytes[pos + 6:pos + 6 + size]
-        if len(body) >= 10:
-            func = struct.unpack_from('<H', body, 8)[0]
-            if func in (FUNC_GET_IN_FACTION, FUNC_GET_IS_ID):
-                return True
-        pos += 6 + size
-    return False
+def _scopes_audience(pairs: list) -> bool:
+    """Whether a quest's condition pairs already name WHO its lines reach."""
+    return any(struct.unpack_from('<H', ctda, 8)[0] in (FUNC_GET_IN_FACTION, FUNC_GET_IS_ID) for ctda, _extra in pairs)
 
 
 def _bark_owner_quest(info_rec, snam, writer, bark_generic_quests, ctx,
@@ -1132,7 +1156,7 @@ def _bark_group_ctx(ctx, g, edid: str) -> dict:
     group_ctx['topic_vtyps'] = _topic_voice_types(
         g['infos'], ctx['npc_to_vtyp'], ctx['offset'])
     raw_q = get_formid(g['infos'][0], 'QSTI.Quest')
-    if not _ctdas_scope_audience(ctx['quest_dialog_ctdas'].get(raw_q, b'')):
+    if not _scopes_audience(ctx['quest_dialog_ctdas'].get(raw_q, [])):
         for ir in g['infos']:
             group_ctx['sibling_factions'] |= read_func_param_fids(
                 ir, FUNC_GET_IN_FACTION, ctx['offset'])
@@ -1170,7 +1194,8 @@ def _emit_bark_group(writer, key, g, ids: tuple, ctx) -> bytes:
         content += force_greet_topic(
             writer, g['src'], owner_qfid,
             [(get_formid(r, 'FormID'), r) for r in g['infos']], children)
-        lead, lead_branch = lead_topic(writer, owner_qfid, edid, g['infos'], children, ctx['offset'])
+        lead, lead_branch = lead_topic(writer, owner_qfid, edid, g['infos'], children, ctx['offset'],
+                                       0 if owner_qfid in ctx['sge_quest_fids'] else dial_fid)
         content += lead
         ctx.setdefault('blocking_branches', []).append(lead_branch)
     return content
@@ -1181,6 +1206,7 @@ def _emit_bark_group(writer, key, g, ids: tuple, ctx) -> bytes:
 SERVICE_FALLBACK_TEXT = {
     'barter': 'Take a look.',
     'training': "Let's begin.",
+    'repair': 'Let me see it.',
 }
 
 
@@ -1269,50 +1295,6 @@ def _is_speak_as(info_rec: dict) -> bool:
     return is_speak_as_record(info_rec)
 
 
-def _drop_non_actor_speaker_ctdas(cond_bytes: bytes) -> bytes:
-    """Remove subject-run actor-identity CTDAs from a packed condition block.
-
-    Used only on QUST-level conditions inherited by a speak-as INFO, whose
-    speaker is a non-actor reference (see _NON_ACTOR_SPEAKER_DROP).  Walks the
-    packed CTDA/CIS2 subrecords, drops the offending conditions with any CIS2
-    that trails them, and clears a dangling OR flag on whatever ends up last --
-    the same OR repair convert_ctda_list does.
-    """
-    from ..base.conditions import NON_ACTOR_SPEAKER_DROP, CTDA_OR, CTDA_RUN_ON_TARGET
-    from ..record_types.common import pack_subrecord
-    kept, pos = [], 0
-    while pos + 6 <= len(cond_bytes):
-        sig = cond_bytes[pos:pos + 4]
-        size = struct.unpack_from('<H', cond_bytes, pos + 4)[0]
-        data = cond_bytes[pos + 6:pos + 6 + size]
-        pos += 6 + size
-        if sig == b'CTDA' and len(data) >= 32:
-            type_byte = data[0]
-            func = struct.unpack_from('<H', data, 8)[0]
-            run_on = struct.unpack_from('<I', data, 20)[0]
-            if (func in NON_ACTOR_SPEAKER_DROP and run_on == 0
-                    and not (type_byte & CTDA_RUN_ON_TARGET)):
-                # Skip a CIS2/CIS1 that belongs to this condition.
-                if (pos + 6 <= len(cond_bytes)
-                        and cond_bytes[pos:pos + 4] in (b'CIS1', b'CIS2')):
-                    nsz = struct.unpack_from('<H', cond_bytes, pos + 4)[0]
-                    pos += 6 + nsz
-                continue
-        kept.append((sig, data))
-    if not kept:
-        return b''
-    # Repair: a trailing OR flag with nothing after it is invalid.
-    for idx in range(len(kept) - 1, -1, -1):
-        if kept[idx][0] == b'CTDA':
-            sig, data = kept[idx]
-            if data[0] & CTDA_OR:
-                kept[idx] = (sig, bytes([data[0] & ~CTDA_OR]) + data[1:])
-            break
-    # `sig` is a 4-byte slice off the packed buffer; pack_subrecord takes str.
-    return b''.join(pack_subrecord(sig.decode('ascii'), data)
-                    for sig, data in kept)
-
-
 def _build_injected_ctdas(info_rec, is_bark, npc_to_vtyp, topic_vtyps,
                           topic_npc_fids, quest_gate_bytes, unlock_gate_bytes,
                           offset, stats, sibling_factions=None,
@@ -1322,8 +1304,11 @@ def _build_injected_ctdas(info_rec, is_bark, npc_to_vtyp, topic_vtyps,
     Order (outermost AND first): [quest-running gate] [AddTopic unlock gate]
     [voice-type OR-chain] [identity OR-chain]. Each OR-chain is internally
     isolated. Single-quest topics get no quest gate — quest ownership
-    provides it natively.
+    provides it natively. A speak-as line, whose speaker is no actor, gets none
+    of the gates on who speaks.
+    See: docs/commentary/tes5_import_dialogue.md#speak-as-lines-get-no-speaker-gate
     """
+    speak_as = _is_speak_as(info_rec)
     vtyps = (set() if authors_voice_type(info_rec)
              else info_voice_types(info_rec, npc_to_vtyp, topic_vtyps, offset))
     voice_bytes = b''
@@ -1338,7 +1323,8 @@ def _build_injected_ctdas(info_rec, is_bark, npc_to_vtyp, topic_vtyps,
     # GetIsID OR-chain onto it narrows it to a handful of NPCs (AnvilTopic is
     # GetInCell(Anvil)-gated; injecting GetIsID stripped it from most of Anvil).
     id_bytes = b''
-    if not is_bark and topic_npc_fids and not has_audience_condition(info_rec):
+    if (not is_bark and topic_npc_fids and not speak_as
+            and not has_audience_condition(info_rec)):
         id_bytes = build_or_chain(FUNC_GET_IS_ID, sorted(topic_npc_fids))
         stats['id_gated'] += 1
 
@@ -1351,7 +1337,7 @@ def _build_injected_ctdas(info_rec, is_bark, npc_to_vtyp, topic_vtyps,
     # GetIsID), so a conditionless line inherits their OR-chain rather than
     # going universal. Only fires when the INFO has zero conditions of its own.
     sib_bytes = b''
-    if is_bark and not has_any_conditions(info_rec):
+    if is_bark and not speak_as and not has_any_conditions(info_rec):
         if sibling_factions:
             sib_bytes = build_or_chain(FUNC_GET_IN_FACTION,
                                        sorted(sibling_factions))
@@ -1375,7 +1361,7 @@ def _build_injected_ctdas(info_rec, is_bark, npc_to_vtyp, topic_vtyps,
         stats['quest_gated'] += 1
 
     from ..record_types.actor_common import origin_gate
-    origin_bytes = origin_gate(info_rec)
+    origin_bytes = b'' if speak_as else origin_gate(info_rec)
     if origin_bytes:
         stats['origin_gated'] = stats.get('origin_gated', 0) + 1
 

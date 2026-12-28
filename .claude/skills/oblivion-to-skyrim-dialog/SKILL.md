@@ -100,8 +100,8 @@ DLVW) that Oblivion has no direct source for, derived from the topic type and th
 TCLT/TCLF link graph. See `references/dial-info.md`.
 
 > Two more Skyrim requirements have **no Oblivion source** and must be generated:
-> **VTYP** assignment per NPC (above), and a **SEQ file** per Start-Game-Enabled
-> quest (or its dialogue/scenes never initialize). Both are on the checklist.
+> **VTYP** assignment per NPC (above), and one **SEQ file** per plugin listing every
+> Start-Game-Enabled quest (or their dialogue/scenes never initialize). Both are on the checklist.
 
 ---
 
@@ -112,13 +112,13 @@ Full per-record detail in the reference files. This is the index.
 | Oblivion | Skyrim | Fidelity difficulty | Key transformation |
 |----------|--------|---------------------|--------------------|
 | **DIAL** | DIAL (+ synthesized DLBR, DLVW) | High | Topic Type → Category+Subtype+SNAM; QSTI → QNAM; synthesize branch; AddTopic gating → conditions. `dial-info.md` |
-| **INFO** | INFO | **Highest** | DATA(3B)→ENAM+structure; add GetIsVoiceType; re-express AddTopic visibility as conditions; TCLT choices→TCLT; result scripts→VMAD (or drop, see below); responses TRDT 12B→24B. `dial-info.md` |
+| **INFO** | INFO | **Highest** | DATA(3B)→ENAM+structure; add GetIsVoiceType; re-express AddTopic visibility as conditions; TCLT choices→TCLT; result scripts→VMAD; responses TRDT 12B→24B. `dial-info.md` |
 | **QUST** | QUST | Medium | DATA(2B)→DNAM(12B); priority; stages INDX(S16)→INDX(4B); result scripts→VMAD; targets QSTA→QSTA; SCRI→VMAD. `quest.md` |
 | **IDLE** | IDLE | Low–Medium | Conditions translate; DATA(parent/prev)→IDLE's anim-group fields; verify anim event names. `idle-pack.md` |
-| **PACK** | PACK | **Very high (lossy)** | TES4 type-based (Find/Follow/Eat/…) → TES5 procedure-tree. No faithful 1:1; skeleton-only. `idle-pack.md` |
+| **PACK** | PACK | **Very high** | TES4 type (Find/Follow/Eat/…) → a vanilla package template (`tes5_import/packages/`). Design and verified behavior: `docs/commentary/tes5_import_package.md` |
 | NPC voice (race+gender / VNAM) | VTCK → VTYP | High (judgment) | Map race+gender → a Skyrim VTYP; assign VTCK to every speaker. `voice.md` |
 | (none) | DLBR, DLVW | n/a (synthesize) | Built from topic type + link graph. `dial-info.md` |
-| (none) | SEQ file | n/a (generate) | One per SGE quest. `checklist.md` |
+| (none) | SEQ file | n/a (generate) | One per plugin, listing every SGE quest. `checklist.md` |
 | CTDA (24B) | CTDA (32B) | Medium | Re-pack; reconcile function indices; remap FormIDs; inject voice/identity gates. `conditions.md` |
 
 ---

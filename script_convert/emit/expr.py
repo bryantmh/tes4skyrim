@@ -17,6 +17,7 @@ bindings.  So every function here takes the converter and may write to it.
 
 from __future__ import annotations
 
+import operator
 
 from script_convert.constants import (
     BASE_FORM_TYPES, EVENT_REF_PARAMS, MISMATCH_TYPES, OP_MAP,
@@ -27,6 +28,8 @@ from script_convert.emit.commands import (
     BOOL_TEMPLATE_COMMANDS, COMPARISON_COMMANDS, INERT_COMMANDS,
 )
 from script_convert import resolve_name as _resolve
+from script_convert.poll_motion import POLL_GLIDE
+from script_convert.resolve import is_placed_object
 from script_convert.tes4 import lexer as L, nodes as N
 
 # Papyrus binds `as` tighter than the arithmetic operators, so a cast applied
@@ -241,17 +244,11 @@ def emit(conv, node: N.Expr, extends: str) -> str:
         # OBSE `$x` is a string cast, not an operator Papyrus knows.
         if node.op == '$':
             return f'({inner} as String)'
-        # `- (a + b)` needs its parens; `-x` does not.
-        if isinstance(node.operand, N.BinOp) and node.operand.op in _ARITH:
+        if isinstance(node.operand, N.BinOp) and (node.operand.op in _ARITH or node.op == '!'):
             inner = f'({inner})'
         return f'{node.op}{inner}'
 
     if isinstance(node, N.Call):
-        # OBSE `eval <expr>` only forces evaluation order; the value is the
-        # inner expression.  The parser cannot know that (`eval` looks like any
-        # other command), so unwrap here: `eval Call Foo a` is `Call Foo a`.
-        if node.name.lower() == 'eval' and node.args:
-            return emit(conv, _as_call(node.args), extends)
         return conv.emit_call(node, extends)
 
     if isinstance(node, N.Index):
@@ -381,18 +378,11 @@ def _mismatch(conv, a, b, node, extends):
 
 
 def _base_object(conv, ref, base, node, extends):
-    """`someRef == SomeMiscObject` -> `someRef.GetBaseObject() == ...`.
+    """`someRef == SomeMiscObject` -> `someRef.GetBaseObject() == ...`, matched on the BASE operand's record type.
 
-    `_base_record_type` reads the RECORD, so it answers before the property
-    that will carry it has been registered.  Matched on the BASE operand's
-    type -- the old text pass matched the reference by NAME (any identifier
-    ending in "Ref"), which missed refs named otherwise and fired on any
-    variable whose name happened to end that way.
-
-    GetBaseObject() is declared on ObjectReference, so an OBSE user-function
-    parameter is excluded: a `ref` parameter is emitted as `Form` when nothing
-    narrows it, and its local type still reads `ObjectReference` here because
-    the signature is decided after the body.
+    GetBaseObject() is declared on ObjectReference, so a user function's `ref` parameter is excluded (`Form` when
+    nothing narrows it, which its signature decides after the body), and so is a variable typed `Form`, which holds
+    a base record itself.
     """
     if not isinstance(base, N.Ident):
         return None
@@ -400,7 +390,8 @@ def _base_object(conv, ref, base, node, extends):
              or conv._base_record_type(base.name))
     if btype not in BASE_FORM_TYPES or not is_ref_typed(conv, ref):
         return None
-    if isinstance(ref, N.Ident) and ref.name.lower() in conv.sc.udf_params:
+    if isinstance(ref, N.Ident) and (ref.name.lower() in conv.sc.udf_params
+                                     or conv.sc.var_types.get(ref.name.lower()) == 'Form'):
         return None
     return (f'{emit(conv, ref, extends)}.GetBaseObject()',
             emit(conv, base, extends))
@@ -475,12 +466,64 @@ def _names_get_container(node: N.Expr) -> bool:
     return False
 
 
-#: Comparison rules, each `(ops, fn)`.  `fn(conv, a, b, node, extends)` is
-#: tried with the operands both ways round and returns either a whole
-#: replacement expression (a string) or the rewritten `(a, b)` pair -- the
-#: driver restores the operand order it was called with, so a rule never has
-#: to track which way round it saw them.
+#: Floats of TES4_Sweeps one swept site keeps (x, y, z, distance, pass); a moving poll holds at most SWEEP_SITES sites.
+SWEEP_SLOTS, SWEEP_SITES = 5, 16
+
+_GET_DISTANCE = '.GetDistance('
+
+#: The widest radius a running actor can cross between two passes of a 0.5 s poll, in units.
+OWN_SWEEP_RADIUS = 125.0
+
+
+def _own_sweep(conv, a, b, extends) -> bool:
+    """True for a polling actor's own test against a placed object, in a circle it can run through between passes."""
+    return (extends == 'Actor' and conv._current_event == 'Event OnUpdate()' and a.receiver is None and len(a.args) == 1
+            and is_placed_object(conv.xref, getattr(a.args[0], 'name', '')) and float(getattr(b, 'text', 'inf')) <= OWN_SWEEP_RADIUS)
+
+
+def _swept_distance(conv, a, b, node, extends):
+    """`A.GetDistance(B) <= R` in a moving poll -> the distance from B to A's path since this test last ran.
+
+    TES4 tests every frame; a pass samples, so a glided ref, or an actor running, skips past a marker.
+    See: docs/commentary/script_convert.md#a-moving-ref-is-tested-along-its-path
+    """
+    sc = conv.sc
+    if not (a is node.left and _is_number(b) and len(sc.sweep_movers) < SWEEP_SITES
+            and isinstance(a, N.Call) and a.name.lower() == 'getdistance'
+            and (sc.glide_secs == POLL_GLIDE or _own_sweep(conv, a, b, extends))):
+        return None
+    text = emit(conv, a, extends)
+    if text.startswith(_GET_DISTANCE[1:]):
+        text = 'Self' + _GET_DISTANCE + text[len(_GET_DISTANCE) - 1:]
+    at = text.rfind(_GET_DISTANCE)
+    if at <= 0 or not text.endswith(')'):
+        return None
+    mover, site = text[:at], len(sc.sweep_movers)
+    sc.sweep_movers.append(mover)
+    share = sc.sweep_movers.index(mover)
+    return (f'TES4Polyfill.SweptDistance({mover}, {text[at + len(_GET_DISTANCE):-1]}, TES4_Sweeps, {site}, {share}, TES4_SweepPass)',
+            emit(conv, b, extends))
+
+
+def _own_far_distance(conv, a, b, node, extends):
+    """The script's own `GetDistance X > R`, false once its reference is in a cell that is not loaded.
+
+    See: docs/commentary/script_convert.md#own-distance-after-a-door
+    """
+    if not (a is node.left and extends in ('ObjectReference', 'Actor') and isinstance(a, N.Call)
+            and a.name.lower() == 'getdistance'):
+        return None
+    text = emit(conv, a, extends)
+    own = text.removeprefix('Self.')
+    if not own.startswith(_GET_DISTANCE[1:]) or not own.endswith(')'):
+        return None
+    return f'TES4Polyfill.OwnDistance(Self, {own[len(_GET_DISTANCE) - 1:-1]})', emit(conv, b, extends)
+
+
+#: Comparison rules `(ops, fn)`, in order; see `_apply_cmp_rules` for the contract.
 _CMP_RULES = (
+    (('<', '<='), _swept_distance),
+    (('>', '>='), _own_far_distance),
     (('==', '!=', '>=', '<=', '>', '<'), _mismatch),
     (('==', '!='), _base_object),
     (('==', '!='), _self_cast),
@@ -490,7 +533,11 @@ _CMP_RULES = (
 
 
 def _apply_cmp_rules(conv, node: N.BinOp, extends: str):
-    """First rule that rewrites this comparison, or None."""
+    """First rule that rewrites this comparison, or None.
+
+    Each `fn(conv, a, b, node, extends)` is tried with the operands both ways round and returns a whole
+    replacement (a string) or the rewritten `(a, b)` pair; the operand order it was called with is restored.
+    """
     for ops, fn in _CMP_RULES:
         if node.op not in ops:
             continue
@@ -504,6 +551,11 @@ def _apply_cmp_rules(conv, node: N.BinOp, extends: str):
             x, y = got
             return f'{y} {node.op} {x}' if swapped else f'{x} {node.op} {y}'
     return None
+
+
+#: What each comparison says of two numbers.
+_COMPARE = {'==': operator.eq, '!=': operator.ne, '>': operator.gt, '>=': operator.ge,
+            '<': operator.lt, '<=': operator.le}
 
 
 #: Depth of the `&&`/`||` chain being emitted; only there may a term drop out.
@@ -553,11 +605,27 @@ def _bool_literal_cmp(conv, left, right, op: str, extends: str,
         return f'{inner} {op} {emit(conv, right, extends)}'
     if not isinstance(right, N.Literal) or right.text.strip() not in ('0', '1'):
         return f'{_as_number(inner, right)} {op} {emit(conv, right, extends)}'
-    if (op == '==') == (right.text.strip() == '1'):
+    when_false, when_true = (_COMPARE[op](bit, int(right.text)) for bit in (0, 1))
+    if when_false == when_true:
+        return str(when_true)
+    if when_true:
         return inner
     if inner.startswith('(') and L.unwrap_parens(inner) == inner[1:-1].strip():
         return f'!{inner}'
     return f'!({inner})'
+
+
+def _ref_against_number(conv, node: N.BinOp, right, extends: str):
+    """A ref variable `==` / `!=` a non-zero number, else None: 1 asks whether it is set, no other can match.
+
+    See: docs/commentary/script_convert.md#ref-compared-to-one
+    """
+    if not (_is_number(right) and _is_ref_variable(conv, node.left)):
+        return None
+    equal = OP_MAP.get(node.op, node.op) == '=='
+    if isinstance(right, N.Literal) and right.text.strip() == '1':
+        return f"{_operand(conv, node.left, node, extends)} {'!=' if equal else '=='} None"
+    return str(not equal)
 
 
 def _binop(conv, node: N.BinOp, extends: str) -> str:
@@ -581,11 +649,7 @@ def _binop(conv, node: N.BinOp, extends: str) -> str:
             return f'{_operand(conv, left, node, extends)} {op} None'
         if _is_zero(left) and is_ref_typed(conv, right):
             return f'None {op} {_operand(conv, right, node, extends, right=True)}'
-        if isinstance(right, N.Literal) and not right.is_string \
-                and right.text.strip() == '1' and _is_ref_variable(conv, left):
-            null_op = '!=' if op == '==' else '=='
-            return f'{_operand(conv, left, node, extends)} {null_op} None'
-        equality = _numeric_cmp(conv, left, right, op, extends)
+        equality = _ref_against_number(conv, node, right, extends) or _numeric_cmp(conv, left, right, op, extends)
         if equality is not None:
             return equality
 
@@ -636,7 +700,15 @@ def _plain_binop(conv, left, right, op: str, node: N.BinOp, extends: str) -> str
     rhs = _operand(conv, right, node, extends, right=True)
     if op in _ARITH and _is_bool_valued(conv, left) and _is_bool_valued(conv, right):
         return f'({lhs} as Int) {op} ({rhs} as Int)'
+    if op in ('==', '!=') and _is_other_script(conv, lhs, rhs):
+        lhs = f'({lhs} as ObjectReference)'
     return f'{lhs} {op} {rhs}'
+
+
+def _is_other_script(conv, lhs: str, rhs: str) -> bool:
+    """Whether `lhs` is Self and `rhs` a property of another script's type, which Papyrus will not compare."""
+    ptype = conv.sc.property_refs.get(rhs.strip('()'), '')
+    return lhs == 'Self' and is_generated_script_type(ptype)
 
 
 #: `a op b` reversed, so a literal-first comparison folds on the same path.
@@ -706,9 +778,8 @@ def _split_note(text: str) -> tuple:
 
 
 
-#: Operators where `a op (b op c)` differs from `(a op b) op c`, so an
-#: equal-ranked RIGHT child still needs its parentheses.
-_NON_ASSOCIATIVE = frozenset({'-', '/', '%'})
+#: Ops where `a op (b op c)` differs from `(a op b) op c`: an equal-ranked RIGHT child keeps its parentheses.
+_NON_ASSOCIATIVE = frozenset({'-', '/', '%'} | set(L.PAPYRUS_RANK) - {'&&', '||'})
 
 
 def _operand(conv, child: N.Expr, parent: N.BinOp, extends: str,
@@ -733,17 +804,5 @@ def _operand(conv, child: N.Expr, parent: N.BinOp, extends: str,
 
 
 def _rank(op: str) -> int:
-    """Binding tier of `op`; unknown operators bind tightest (atoms)."""
-    return L.RANK.get(op, L.RANK_ATOM)
-
-
-def _as_call(args) -> N.Expr:
-    """Re-form `eval`'s flattened arguments into the call they spell.
-
-    `eval Call Foo a b` parses as four arguments; the value is `Call Foo a b`,
-    i.e. the first argument is the command and the rest are its own.
-    """
-    head, rest = args[0], args[1:]
-    if isinstance(head, N.Ident):
-        return N.Call(head.name, tuple(rest), None, line=head.line)
-    return head
+    """Papyrus binding tier of `op`; unknown operators bind tightest (atoms)."""
+    return L.PAPYRUS_RANK.get(op, L.RANK_ATOM)

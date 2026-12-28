@@ -19,6 +19,7 @@ Parameter remapping and the crash rule are in
 - [Speak-as topics drop the actor-interrogating conditions](#non-actor-speaker-drop)
 - [GetInCell names a prefix family, not a cell](#getincell-prefix-family)
 - [Condition order: cheapest OR group first](#condition-order)
+- [A dropped member's OR](#a-dropped-members-or)
 - [How the engine evaluates conditions and builds the topic list](#engine-evaluation)
 - [Engine-fixed FormID parameters](#engine-fixed-params)
 - [GameDaysPassed reads a whole-day copy](#whole-days)
@@ -81,6 +82,14 @@ when the plugin or a master exports `GameDaysPassed` as Short. FalloutNV.esm
 declares it Float (`FNAM.Type=f`), so FO3/FNV conditions keep reading Skyrim's.
 A dependent plugin adopts its master's global by EditorID.
 
+**A plugin without the record (Nehrim, 2026-12-24).** Nehrim.esm carries no GLOB 0x39; `Oblivion.exe` makes the
+global itself (0x44c98e: FormID 0x39, value 1.0) and still counts whole days (xOBSE: total hours are
+`GameDaysPassed * 24 + GameHour`). The script reader's branch for a clock global with no record
+(`script_convert/resolve_name.py`) skipped the `as Int`, so `GameDaysPassed + GameHour / 24` counted the hours twice
+and dropped a day at midnight: MQ12's train ride of 12 hours took 6, or 18 when boarded in the evening. 23 reads in 9
+Nehrim scripts, none in Oblivion (it has the record). FO3/FNV keep the fraction: their global is a float. No Nehrim
+condition names the global, so the importer's day clock is not made there.
+
 ## <a id="engine-evaluation"></a>How the engine evaluates conditions and builds the topic list
 
 Read from SkyrimSE 1.6.1170 (unpacked). Stable ids are Address Library ids.
@@ -140,6 +149,16 @@ A dialogue open cost 1.1 and 2.0 million CTDA evaluations (two opens, counted on
 id 29924), against about 40,000 for one pass over every converted INFO with her
 as the subject. The bridge's generic hook on id 35304 (the branch loop) crashed
 the game at +0x44 on the next dialogue open.
+
+## <a id="a-dropped-members-or"></a>A dropped member's OR
+
+**Code:** `_closed_groups` in `tes5_import/base/conditions.py`. 2026-12-28.
+
+A condition's OR flag joins it to the next one. When the last member of an OR group has no Skyrim form and is dropped, the
+member before it still carries its flag, which then joins the next group: "(A or B) and C" became "A or C". Only the end of the
+whole list was repaired. `YUPTTW.esm` made "I'm getting real tired of talking." "(GetStageDone = 0 or PlayerInRegion) and
+GetIsID <a man in Boulder City>"; with PlayerInRegion dropped, everyone in both wastelands could say it. The flag now ends with
+its own group.
 
 ## <a id="condition-order"></a>Condition order: cheapest OR group first
 
@@ -462,9 +481,15 @@ the player by reference, any other actor's attribute faction rank
 (`conditions._special_ctda`); Charisma is Personality, Perception is Agility. A
 comparand global flagged Constant (0x40) is inlined at its value × 10 (FO3's
 speech checks against `SpeechSpecialHigh` 7 and its Medium and Low siblings,
-92 of FO3's 125 SPECIAL checks); any other global comparand drops. Action Points, XP, limb condition, rads and Survival
+92 of FO3's 125 SPECIAL checks); any other global comparand drops. Action Points, XP, rads and Survival
 have none and drop (fail open), for the reason TES4 attributes do (below).
 `Variable01`-`10` keep their names, as the converted FNV scripts do.
+
+**Limb condition (25-31) reads Skyrim's own (2026-12-26).** `FALLOUT_CONDITION_AVS` adds it for conditions. Skyrim still
+registers the seven values, 46 to 52 in Fallout's order (`0x43c807` on 1.6.1170; xEdit calls them Unknown), and they read
+100 in game. Dropping the test made its gate always true: `GenericScript` casts `PlayerConcussed` on every player, whose
+Perception penalty is gated on `PerceptionCondition <= 0`, so every New Vegas and Fallout 3 player was 40 Agility short.
+Magic effects on a limb (Doctor's Bag, Hydra, the dart gun) still move nothing, so no limb can stay crippled.
 
 ## <a id="convert-ctda-phases"></a>`convert_ctda`: the three phases and why each is shaped as it is
 

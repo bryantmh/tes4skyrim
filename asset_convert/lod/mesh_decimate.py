@@ -13,14 +13,12 @@ See: docs/commentary/asset_convert_terrain.md#qem-decimation-tuning
 """
 
 import heapq
-import json
 import math
-import os
 from typing import Optional, Tuple
 
 import numpy as np
 
-_REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from core import settings_file
 
 #: Detail presets: (stitch fraction, ratio, level-4 floor, far-ring floor).
 LOD_DETAIL_PRESETS = (
@@ -44,10 +42,8 @@ def _configured_detail() -> int:
     See: docs/commentary/asset_convert_terrain.md#object-lod-detail-presets
     """
     try:
-        with open(os.path.join(_REPO, 'conversion_config.json'),
-                  encoding='utf-8') as fh:
-            v = int(json.load(fh).get('lodDetail', LOD_DETAIL_DEFAULT))
-    except (FileNotFoundError, OSError, ValueError, TypeError):
+        v = int(settings_file.load().get('lodDetail', LOD_DETAIL_DEFAULT))
+    except (ValueError, TypeError):
         return LOD_DETAIL_DEFAULT
     return max(0, min(v, len(LOD_DETAIL_PRESETS) - 1))
 

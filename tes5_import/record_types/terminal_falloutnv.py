@@ -25,7 +25,7 @@ from ..base.conditions import convert_ctda_list_with_strings
 from ..base.owned_records import WELL_KNOWN_PROPERTIES
 from ..base.text_reader import get_formid, get_int, remap_formid
 from ..base.writer import pack_record, pack_string_subrecord, pack_subrecord
-from .bodypart_falloutnv import SIDECAR_DIR, source_file
+from .bodypart_falloutnv import SIDECAR_DIR, form_row
 from .terminal_hacking_falloutnv import hacking_block, terminal_sounds, word_length
 
 #: Message box text past this many characters crashes the game (CK wiki, Message); longer text is cut.
@@ -140,18 +140,13 @@ def _script(root: dict, menus: list, xref) -> tuple:
     return terminal_script_name(root['FormID']), props, values
 
 
-def _form(fid: int, plugin: str) -> dict:
-    """A converted FormID as the sidecar names it: plugin-local id and file."""
-    return {'id': f'{fid & 0xFFFFFF:06X}', 'file': source_file(fid, plugin)}
-
-
 def _note_text(notes: dict, fid: str) -> str:
     """The text a note shows on the screen; '' for none (a Voice note's TNAM is a topic)."""
     rec = notes.get((fid or '').upper())
     return rec.get('TNAM', '') if rec and get_int(rec, 'DATA.Type') != _VOICE_NOTE else ''
 
 
-def _menu_entry(rec: dict, index: dict, numbers: dict, messages: dict, notes: dict, plugin: str) -> dict:
+def _menu_entry(rec: dict, index: dict, numbers: dict, messages: dict, notes: dict, form) -> dict:
     """One menu as the screen shows it: welcome text, server and each item with the button deciding it."""
     items = []
     for page in menu_pages(rec):
@@ -163,15 +158,15 @@ def _menu_entry(rec: dict, index: dict, numbers: dict, messages: dict, notes: di
                           'sub': index.get(sub_menu(rec, i), -1),
                           'note': _note_text(notes, rec.get(f'Item[{i}].Note')),
                           'script': numbers[(rec['FormID'].upper(), i)] if script else -1,
-                          'page': _form(mesg, plugin), 'button': b})
+                          'page': form(mesg), 'button': b})
     return {'text': rec.get('DESC') or '', 'server': get_int(rec, 'DNAM.Server'), 'items': items}
 
 
-def terminal_entry(menus: list, messages: dict, notes: dict, plugin: str) -> dict:
-    """A root terminal and every menu it reaches, sub-menus named by their index."""
+def terminal_entry(menus: list, messages: dict, notes: dict, form) -> dict:
+    """A root terminal and every menu it reaches, sub-menus named by their index; `form(fid)` is a sidecar row."""
     index = {rec['FormID'].upper(): n for n, rec in enumerate(menus)}
     numbers = {(rec['FormID'].upper(), i): k for k, (rec, i) in enumerate(plan_items(menus))}
-    return {'menus': [_menu_entry(rec, index, numbers, messages, notes, plugin) for rec in menus]}
+    return {'menus': [_menu_entry(rec, index, numbers, messages, notes, form) for rec in menus]}
 
 
 def _settings(by_type: dict) -> dict:
@@ -185,13 +180,13 @@ def _settings(by_type: dict) -> dict:
             'result_timeout': int(pick['iComputersResultDisplayTimeout'])}
 
 
-def write_terminal_sidecar(terminals: dict, by_type: dict, output_path: str, export_dir: str = '',
+def write_terminal_sidecar(terminals: dict, by_type: dict, output_path: str, form, export_dir: str = '',
                            master_index=None) -> str:
     """Write `<plugin>.terminals.json` beside the guns sidecar; its path ('' with no terminal)."""
     if not terminals:
         return ''
     plugin = os.path.basename(output_path)
-    sounds = {role: _form(fid, plugin) for role, fid in terminal_sounds(by_type, master_index).items()}
+    sounds = {role: form(fid) for role, fid in terminal_sounds(by_type, master_index).items()}
     doc = {'version': 1, 'source': plugin, **_settings(by_type), 'hacking': hacking_block(by_type, export_dir),
            'sounds': sounds, 'terminals': terminals}
     out_dir = os.path.join(os.path.dirname(output_path), SIDECAR_DIR)
@@ -212,13 +207,17 @@ def build_terminals(by_type: dict, writer, xref, script_vars: dict, output_path:
     for fid, rec in terms.items():
         messages.update(_write_pages(writer, rec, script_vars, fid in opened))
     plugin, scripts, screens = os.path.basename(output_path), {}, {}
+
+    def form(fid: int) -> dict:
+        return form_row(fid, plugin, writer.masters)
+
     for root in roots:
         menus, fid = reachable_menus(root, terms), get_formid(root, 'FormID')
         scripts[fid] = _script(root, menus, xref)
-        form = _form(fid, plugin)
-        screens[form['id']] = {'file': form['file'], 'hack_length': word_length(root),
-                               **terminal_entry(menus, messages, notes, plugin)}
-    write_terminal_sidecar(screens, by_type, output_path, export_dir, master_index)
+        own = form(fid)
+        screens[own['id']] = {'file': own['file'], 'hack_length': word_length(root),
+                               **terminal_entry(menus, messages, notes, form)}
+    write_terminal_sidecar(screens, by_type, output_path, form, export_dir, master_index)
 
     def patch(blob: bytes) -> bytes:
         """The ACTI with its terminal's script appended, or unchanged."""

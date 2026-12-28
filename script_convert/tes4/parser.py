@@ -106,15 +106,21 @@ _FIXED_ARITY = {
 
 #: Commands whose first argument may be a tight negative number (`PositionWorld -3328.02`, `IsLimbGone -1`).
 _NEGATIVE_FIRST_ARG = frozenset({
-    'positionworld', 'positioncell', 'emcsetmusictype', 'islimbgone', 'rewardkarma',
+    'positionworld', 'positioncell', 'emcsetmusictype', 'islimbgone', 'rewardkarma', 'modweaponhealthperc',
 })
+
+
+#: OBSE's assignments that keep the target's own value.
+_COMPOUND_OPS = ('+=', '-=', '*=', '/=')
 
 
 class Parser:
     def __init__(self, tokens: list[Token]):
+        """`steps` collects the assignments inside a `while` condition, and is None outside one."""
         self.toks = tokens
         self.i = 0
         self.saw_leading_comma = False
+        self.steps = None
 
     # -- token helpers -----------------------------------------------------
 
@@ -216,12 +222,8 @@ class Parser:
             self.i = j
 
     def _parse_unary(self) -> Expr:
-        # OBSE's `$x` is a string CAST, written as a prefix on the operand:
-        # `let sTime := "0" + $ihour + ":"`.  Parsed as an ordinary unary so
-        # the emitter can turn it into `(x as String)`; left as a stray
-        # operator it reached Papyrus verbatim and the scanner rejected the
-        # `$` outright, failing the script and the three that import it.
-        tok = self.accept_op('-', '+', '$')
+        """A prefixed operand. OBSE's `$x` is a string cast the emitter writes as `(x as String)`; NVSE has `!x`."""
+        tok = self.accept_op('-', '+', '$', '!')
         if tok:
             return Unary(tok.text, self._parse_unary(), line=tok.line)
         return self._parse_postfix()
@@ -267,10 +269,14 @@ class Parser:
             return Literal(tok.text, is_string=True, line=tok.line)
         if tok.kind is T.IDENT:
             self.advance()
+            if (tok.text.lower() == 'eval' and self.cur.text.lower() != 'to'
+                    and (self._starts_operand(self.cur) or self.cur.is_op('!', '-'))):
+                return self.parse_expression()
             return Ident(tok.text, line=tok.line)
         if tok.is_op('('):
             self.advance()
-            inner = self.parse_expression()
+            step = self._inline_assignment()
+            inner = step.target if step else self.parse_expression()
             self.accept_op(')')
             # Record that the author parenthesised this, so the emitter can
             # echo it.  Frozen dataclass, so replace rather than mutate.
@@ -485,6 +491,8 @@ class Parser:
             name = self.advance()
             return VarDecl(vtype=low, name=name.text, line=tok.line,
                            comment=self.take_line_end())
+        if any(self.toks[self.i + n].is_op(':=') for n in (1, 3) if self.i + n < len(self.toks)):
+            return self._parse_let(tok.line, self.i)
         handler = _KEYWORD_PARSERS.get(low)
         return handler(self, tok, tok.line, self.i) if handler else None
 
@@ -538,13 +546,13 @@ class Parser:
                       comment=self.take_line_end())
 
     def _parse_let(self, line: int, start: int) -> Stmt:
-        """OBSE `let <target> := <value>` / `let x += 1`."""
-        self.advance()  # 'let'
+        """OBSE `let <target> := <value>` / `let x += 1`, and NVSE's same without the `let`."""
+        self.accept_ident('let')
         target = self._parse_postfix()
         op = ''
         if self.accept_op(':='):
             pass
-        elif self.cur.kind is T.OP and self.cur.text in ('+=', '-=', '*=', '/='):
+        elif self.cur.kind is T.OP and self.cur.text in _COMPOUND_OPS:
             op = self.advance().text[0]
         elif self.accept_op('='):
             pass
@@ -609,22 +617,30 @@ class Parser:
             self.take_line_end()
         return node
 
+    def _inline_assignment(self):
+        """The `x += 1` of a loop's `while (x += 1) < n`, kept in `self.steps`; None for any other parenthesis."""
+        ahead = self.toks[self.i + 1] if self.i + 1 < len(self.toks) else self.cur
+        if self.steps is None or self.cur.kind is not T.IDENT or ahead.text not in _COMPOUND_OPS or ahead.kind is not T.OP:
+            return None
+        step = self._assignment(self._parse_postfix(), self.advance().text, self.cur.line)
+        self.steps.append(step)
+        return step
+
+    def _assignment(self, target: Expr, op: str, line: int) -> Assign:
+        """`target <op> <expression>`, the operator consumed; a compound `+=` keeps its `+`."""
+        return Assign(target=target, value=self.parse_expression(), op=op[0] if op in _COMPOUND_OPS else '',
+                      is_let=True, line=line)
+
     def _parse_while(self, line: int) -> Stmt:
-        self.advance()  # 'while'
+        """OBSE `while <cond> ... loop`; an assignment inside the condition is a step taken before every test."""
+        self.advance()
+        self.steps = []
         cond = self.parse_expression()
+        steps, self.steps = self.steps, None
         comment = self.take_line_end()
-        node = While(cond=cond, line=line, comment=comment)
+        node = While(cond=cond, steps=steps, line=line, comment=comment)
         node.body = self._parse_body(_WHILE_TERMINATORS)
         if self.cur.is_ident('loop', 'endwhile'):
-            self.advance()
-            self.take_line_end()
-        return node
-
-    def _parse_foreach(self, header: Expr, line: int) -> Stmt:
-        """OBSE `forEach <it> <- <container>` through its closing `loop`, as one block."""
-        node = ForEach(expr=header, line=line, comment=self.take_line_end())
-        node.body = self._parse_body(_WHILE_TERMINATORS)
-        if self.cur.is_ident('loop'):
             self.advance()
             self.take_line_end()
         return node
@@ -841,7 +857,7 @@ def parse(source: str, mode: Mode = Mode.SCRIPT) -> Script:
 
 
 def _hoist_block_vars(script: Script, seen_vars: set) -> None:
-    """Move every declaration inside a block into `script.variables`.
+    """Move every declaration inside a block, or a fragment's own body, into `script.variables`.
 
     A TES4 variable is script-global wherever it is written, including nested
     inside an `if`, so the walk has to be recursive -- a hoist over a block's
@@ -849,7 +865,7 @@ def _hoist_block_vars(script: Script, seen_vars: set) -> None:
     assignment to it fails the checker.
     See: docs/commentary/script_convert.md#declarations-nest-at-any-depth
     """
-    for block in script.blocks:
+    for block in (*script.blocks, script):
         for stmt in walk_stmts(block.body):
             if isinstance(stmt, VarDecl) \
                     and stmt.name.lower() not in seen_vars:

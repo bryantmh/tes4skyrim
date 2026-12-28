@@ -1,0 +1,51 @@
+# Weapon condition on Skyrim's own weapons (docs/commentary/tes_runtime_condition.md#skyrims-own-weapons): with
+# SkyrimWeapons=1 an iron sword wears by Oblivion's rules, Adrianne lists "I need something repaired." and mends it
+# for gold, and the Blacksmith's Hammer (0005CAE1) mends it too.
+# Run: build an instance of TESRuntime alone, set SkyrimWeapons=1 in ITS LegacyRuntime.ini, then
+# python -m tools.live.test_instance questtest --cases <this file> --fast
+
+case skyrim_smith
+run
+player.additem #00012EB7 1
+player.additem f 500
+set gamehour to 12
+wait 30
+equip Skyrim:12EB7
+wait 60
+run
+coc BleakFallsBarrow01
+wait 200
+strike 5 Skyrim:39FE4
+wait 60
+run
+coc WhiterunOrigin
+wait 200
+approach Skyrim:1A67C
+wait 200
+talk Skyrim:1A67C
+shot smith_topics -- a vanilla smith's topics with Skyrim's own weapons wearing
+ask "I need something repaired."
+wait 200
+shot window -- a smith's repair window after the iron sword took five blows: the sword must be listed
+pick "Iron Sword"
+wait 30
+pick "OK"
+wait 30
+end
+
+case skyrim_hammer
+run
+player.additem #0005CAE1 5
+coc BleakFallsBarrow01
+wait 200
+strike 5 Skyrim:39FE4
+wait 60
+run
+coc WhiterunWarmaidens
+wait 200
+equip Skyrim:5CAE1
+wait 30
+pick "Iron Sword"
+wait 30
+pick "OK"
+end

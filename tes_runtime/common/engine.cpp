@@ -2,12 +2,15 @@
 
 #include <windows.h>
 
+#include <algorithm>
+#include <cstdlib>
 #include <fstream>
 #include <functional>
 #include <mutex>
 #include <sstream>
 #include <unordered_map>
 #include <utility>
+#include <vector>
 
 #include "addresses.h"
 #include "engine_ids.h"
@@ -20,8 +23,36 @@ namespace tesruntime {
 
 EngineApi g_api;
 
-FixedString::FixedString(const char* text) { g_api.fixedStringCtor(&ptr, text); }
-FixedString::~FixedString() { g_api.fixedStringDtor(&ptr); }
+namespace {
+
+// The strings made while the engine's table is not there yet, with their texts; null once it is.
+std::vector<std::pair<FixedString*, std::string>>* g_waiting = nullptr;
+
+}  // namespace
+
+void DeferFixedStrings() {
+    if (!g_waiting) g_waiting = new std::vector<std::pair<FixedString*, std::string>>();
+}
+
+void MakeDeferredFixedStrings() {
+    if (!g_waiting) return;
+    for (const auto& [string, text] : *g_waiting) g_api.fixedStringCtor(&string->ptr, text.c_str());
+    Log("engine: %zu string(s) made since the load", g_waiting->size());
+    delete g_waiting;
+    g_waiting = nullptr;
+}
+
+FixedString::FixedString(const char* text) {
+    if (g_waiting) g_waiting->emplace_back(this, text);
+    else g_api.fixedStringCtor(&ptr, text);
+}
+
+FixedString::~FixedString() {
+    if (ptr) g_api.fixedStringDtor(&ptr);
+    if (!g_waiting) return;
+    const auto mine = [this](const auto& entry) { return entry.first == this; };
+    g_waiting->erase(std::remove_if(g_waiting->begin(), g_waiting->end(), mine), g_waiting->end());
+}
 
 namespace {
 
@@ -100,6 +131,13 @@ void* FormFromFile(std::uint32_t local, const std::string& file) {
     return g_api.getFormFromFile(g_api.vm, 0, nullptr, static_cast<std::int32_t>(local), &name.ptr);
 }
 
+void* FormFromRef(const std::string& ref) {
+    const std::size_t colon = ref.rfind(':');
+    if (colon == std::string::npos) return nullptr;
+    return FormFromFile(static_cast<std::uint32_t>(std::strtoul(ref.c_str() + colon + 1, nullptr, 16)),
+                        ref.substr(0, colon));
+}
+
 bool RefPosition(void* ref, float* out) {
     void* root = VCall<void* (*)(void*)>(ref, kVtGet3D)(ref);
     if (!root) return false;
@@ -123,12 +161,25 @@ constexpr std::size_t kNodeFlagsSe = 0xf4, kNodeFlagsVr = 0x10c;
 constexpr std::size_t kNodeChildren = 0x118, kNodeChildCount = 0x122;
 constexpr std::size_t kChildrenVr = 0x140, kChildCountVr = 0x14a;
 constexpr std::uint32_t kNodeHiddenBit = 1;
+// The perks menu's read of its cImage shapes: 0x9652cc on 1.6.1170, and in the function of 0x8f1fd3 on VR.
+constexpr std::size_t kGeometryEffectSe = 0x128, kGeometryEffectVr = 0x168;
 
 std::uint32_t& NodeFlags(void* node) {
     return At<std::uint32_t>(node, IsVr() ? kNodeFlagsVr : kNodeFlagsSe);
 }
 
 }  // namespace
+
+constexpr std::size_t kObjectRefCount = 0x08;
+constexpr std::size_t kVtDeleteThis = 1;
+
+void HoldObject(void* object) { InterlockedIncrement(&At<long>(object, kObjectRefCount)); }
+
+void ReleaseObject(void* object) {
+    if (object && InterlockedDecrement(&At<long>(object, kObjectRefCount)) == 0) {
+        VCall<void (*)(void*)>(object, kVtDeleteThis)(object);
+    }
+}
 
 void** NodeChildren(void* node) {
     return At<void**>(node, IsVr() ? kChildrenVr : kNodeChildren);
@@ -145,6 +196,10 @@ bool NodeHidden(void* node) {
 void SetNodeHidden(void* node, bool hidden) {
     std::uint32_t& flags = NodeFlags(node);
     flags = hidden ? (flags | kNodeHiddenBit) : (flags & ~kNodeHiddenBit);
+}
+
+void* GeometryEffect(void* geometry) {
+    return At<void*>(geometry, IsVr() ? kGeometryEffectVr : kGeometryEffectSe);
 }
 
 void ForEachSidecar(const char* suffix,
@@ -195,6 +250,12 @@ void RunOnMainThread(TaskDelegate* task) {
 
 bool StartMainThreadTick(int ms, void (*fn)()) {
     return g_api.task && StartTick(PostToTaskInterface, ms, fn);
+}
+
+bool GameKeyDown(int vk) {
+    DWORD process = 0;
+    GetWindowThreadProcessId(GetForegroundWindow(), &process);
+    return process == GetCurrentProcessId() && (GetAsyncKeyState(vk) & 0x8000) != 0;
 }
 
 }  // namespace tesruntime

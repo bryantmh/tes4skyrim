@@ -197,6 +197,8 @@ void TestLayers() {
     Check(LayersRelated(tb, bm), "siblings on one master see each other");
     Check(LayersRelated(mw, bm), "a master and its dependent see each other");
     Check(!LayersRelated(ak, tb), "an unrelated root stays apart");
+    Check(LayerOfFile(LayerName(tb) + ".esm") == tb, "a plugin file names its layer");
+    Check(LayerOfFile("NoSuch.esm") == -1, "a file without a sidecar has no layer");
     NoteId(tb, "tr_dbattack");
     NoteId(bm, "tr_dbattack");
     std::string fromTribunal, fromBloodmoon;

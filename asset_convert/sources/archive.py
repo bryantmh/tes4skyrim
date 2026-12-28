@@ -24,6 +24,7 @@ import shutil
 import struct
 import subprocess
 import zipfile
+import zlib
 from pathlib import Path
 
 from core.subprocess_flags import POPEN_FLAGS, windows_cmd
@@ -40,6 +41,17 @@ ARCHIVE_EXTS = frozenset({'.zip', '.7z', '.rar'})
 # 7-Zip writes "Path = ..." / "Size = ..." blocks in `l -slt` output, one block
 # per entry, separated by blank lines.
 _SLT_KEY_RE = re.compile(r'^([A-Za-z0-9_ ]+) = (.*)$')
+
+#: The first bytes of each archive kind; a download's name often has the wrong extension.
+_MAGIC = ((b'PK', '.zip'), (b"7z\xbc\xaf'\x1c", '.7z'), (b'Rar!', '.rar'))
+_LOCKED = '{} needs a password, so it cannot be read. Unpack it yourself, then add the unpacked folder.'
+_DAMAGED = '{} is damaged or incomplete. Download it again.'
+_WEB_PAGE = '{} is a web page, not a mod: the site sent a page instead of the file. Download it again.'
+_DISK_FULL = 'There is not enough free disk space to unpack {}.'
+#: What 7-Zip prints -> the message for it; the first match wins.
+_FAILURES = (('password', _LOCKED), ('not enough space', _DISK_FULL), ('Unexpected end', _DAMAGED),
+             ('CRC Failed', _DAMAGED), ('Data Error', _DAMAGED), ('Headers Error', _DAMAGED),
+             ('annot open the file as', _DAMAGED), ('Is not archive', _DAMAGED))
 
 
 class ArchiveError(RuntimeError):
@@ -79,6 +91,16 @@ class Member:
 def is_archive(path) -> bool:
     """True if `path` looks like an archive this module can open."""
     return os.path.splitext(str(path))[1].lower() in ARCHIVE_EXTS
+
+
+def kind(path) -> str:
+    """'.zip', '.7z' or '.rar', told by the file's content; raises ArchiveError saying why when it is none."""
+    with open(path, 'rb') as fh:
+        head = fh.read(512)
+    found = next((ext for magic, ext in _MAGIC if head.startswith(magic)), '')
+    if found or zipfile.is_zipfile(path):
+        return found or '.zip'
+    raise ArchiveError((_WEB_PAGE if head.lstrip().startswith(b'<') else _DAMAGED).format(Path(path).name))
 
 
 def safe_relpath(member_path: str) -> str:
@@ -143,14 +165,14 @@ def sevenzip_available() -> bool:
 
 
 def _run_7z(args, timeout=1800):
-    """Invoke the bundled 7-Zip, returning completed process stdout."""
+    """Run the bundled 7-Zip on `args` (command, archive, ...); returns its stdout, raising ArchiveError."""
     if not sevenzip_available():
         raise ArchiveError(
             f'Bundled 7-Zip not found at {SEVENZIP_EXE}. It ships with the '
             f'repo -- restore it with: git checkout -- external/7zip')
     cmd = windows_cmd([str(SEVENZIP_EXE)] + [str(a) for a in args])
     try:
-        proc = subprocess.run(cmd, capture_output=True, text=True,
+        proc = subprocess.run(cmd, stdin=subprocess.DEVNULL, capture_output=True, text=True,
                               errors='replace', timeout=timeout,
                               **POPEN_FLAGS)
     except subprocess.TimeoutExpired as exc:
@@ -160,6 +182,9 @@ def _run_7z(args, timeout=1800):
     # 7-Zip: 0 = ok, 1 = warning (e.g. a file was locked) -- both usable.
     if proc.returncode > 1:
         detail = (proc.stdout or '') + (proc.stderr or '')
+        known = next((text for sign, text in _FAILURES if sign in detail), None)
+        if known:
+            raise ArchiveError(known.format(Path(args[1]).name))
         tail = '\n'.join(
             ln for ln in detail.splitlines() if ln.strip())[-600:]
         raise ArchiveError(
@@ -172,6 +197,8 @@ def _list_zip(path):
         with zipfile.ZipFile(path) as zf:
             out = []
             for info in zf.infolist():
+                if info.flag_bits & 1:
+                    raise ArchiveError(_LOCKED.format(Path(path).name))
                 try:
                     rel = safe_relpath(info.filename)
                 except UnsafeMemberError:
@@ -182,11 +209,11 @@ def _list_zip(path):
                 out.append(Member(rel, info.file_size, info.is_dir()))
             return out
     except zipfile.BadZipFile as exc:
-        raise ArchiveError(f'not a valid zip: {path} ({exc})') from exc
+        raise ArchiveError(_DAMAGED.format(Path(path).name)) from exc
 
 
 def _list_7z(path):
-    out = _run_7z(['l', '-slt', '-ba', str(path)])
+    out = _run_7z(['l', str(path), '-slt', '-ba'])
     members, cur = [], {}
     for line in out.splitlines():
         if not line.strip():
@@ -202,6 +229,8 @@ def _list_7z(path):
 
     result = []
     for entry in members:
+        if entry.get('Encrypted') == '+':
+            raise ArchiveError(_LOCKED.format(Path(path).name))
         attrib = entry.get('Attributes', '')
         is_dir = attrib.startswith('D') or 'D_' in attrib
         try:
@@ -225,13 +254,7 @@ def list_members(path):
     path = Path(path)
     if not path.is_file():
         raise ArchiveError(f'archive not found: {path}')
-    ext = path.suffix.lower()
-    if ext == '.zip':
-        members = _list_zip(path)
-    elif ext in ARCHIVE_EXTS:
-        members = _list_7z(path)
-    else:
-        raise ArchiveError(f'unsupported archive type: {path.suffix}')
+    members = _list_zip(path) if kind(path) == '.zip' else _list_7z(path)
     return sorted(members, key=lambda m: m.path.lower())
 
 
@@ -250,12 +273,13 @@ def extract_all(path, dest_dir, members=None):
     wanted = None if members is None else {
         str(m).replace('\\', '/').lower() for m in members}
 
-    if path.suffix.lower() == '.zip':
+    if zip_members(path) is not None:
         return _extract_zip(path, dest, wanted)
     return _extract_7z(path, dest, wanted)
 
 
 def _extract_zip(path, dest, wanted):
+    """Write the `wanted` members (all when None) of a zip `zip_members` reads, streamed; returns how many."""
     written = 0
     with zipfile.ZipFile(path) as zf:
         for info in sorted(zf.infolist(), key=lambda i: i.filename.lower()):
@@ -269,10 +293,11 @@ def _extract_zip(path, dest, wanted):
                 continue
             target = safe_join(dest, rel)
             target.parent.mkdir(parents=True, exist_ok=True)
-            # Stream rather than read() -- a texture pack member can be
-            # hundreds of MB and this project must never balloon memory.
-            with zf.open(info) as src, open(target, 'wb') as dst:
-                shutil.copyfileobj(src, dst, 1024 * 1024)
+            try:
+                with zf.open(info) as src, open(target, 'wb') as dst:
+                    shutil.copyfileobj(src, dst, 1024 * 1024)
+            except (zipfile.BadZipFile, zlib.error, EOFError) as exc:
+                raise ArchiveError(_DAMAGED.format(path.name)) from exc
             written += 1
     return written
 
@@ -311,7 +336,7 @@ def extract_one(path, member_path, dest_file):
     dest_file.parent.mkdir(parents=True, exist_ok=True)
     rel = safe_relpath(member_path)
 
-    if path.suffix.lower() == '.zip':
+    if zip_members(path) is not None:
         with zipfile.ZipFile(path) as zf:
             name = _zip_real_name(zf, rel)
             if name is None:
@@ -345,9 +370,11 @@ def extract_one(path, member_path, dest_file):
 def zip_members(path):
     """{safe member path: `output_files.Member`} for every file of a zip, read in place.
 
-    None when an entry is encrypted or uses a codec other than store or
-    deflate, which only extraction reads.
+    None for another kind of archive, and when an entry is encrypted or uses a
+    codec other than store or deflate (Explorer's Deflate64), which only 7-Zip reads.
     """
+    if kind(path) != '.zip':
+        return None
     out = {}
     with open(path, 'rb') as fh, zipfile.ZipFile(fh) as zf:
         for info in zf.infolist():

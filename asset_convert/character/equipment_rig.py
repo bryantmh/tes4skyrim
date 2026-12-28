@@ -24,6 +24,7 @@ from asset_convert.character.fist_weapon_falloutnv import fist_seat
 from asset_convert.character.held_light_morrowind import HELD_LIGHT_PRN, held_light_rotation
 from asset_convert.character.head_gear import (fit_prn_head_blocks,
                                                remap_bone_names)
+from asset_convert.character.jewelry import hang_pendant, is_pendant, seat_ring
 from asset_convert.character.prn_skin import (BODY_PART_FALLBACK_PRN_BONE,
                                               add_prn_skin,
                                               bake_node_transforms_into_verts,
@@ -33,14 +34,17 @@ from asset_convert.character.prn_skin import (BODY_PART_FALLBACK_PRN_BONE,
 from asset_convert.character.skin_replacement import (apply_armor_offset,
                                                       collect_skin_info,
                                                       strip_body_skin_geometry)
-from asset_convert.character.wearable_plan import HELD_PRN, mesh_is_ammo, mesh_is_fist_weapon, mesh_weapon_prn
-from asset_convert.character.skin_retarget import (dominant_body_part,
+from asset_convert.character.wearable_plan import (HELD_PRN, mesh_is_ammo, mesh_is_childs, mesh_is_female, mesh_is_fist_weapon,
+                                                   mesh_weapon_prn)
+from asset_convert.character.skin_retarget import (dominant_body_part, local_for_world, m44_to_np,
                                                    regen_skin_partition,
                                                    retarget_skin_to_skyrim)
 from asset_convert.character.skyrim_overrides import (
     ARMOR_PIECE_OFFSETS,
     ARMOR_PIECE_OFFSETS_PRN,
     SBP_32_BODY,
+    SBP_36_RING,
+    SBP_49_LOWER_BODY,
     SHIELD_INV_MARKER_ROT_X,
     SHIELD_INV_MARKER_ROT_Y,
     SHIELD_INV_MARKER_ROT_Z,
@@ -59,10 +63,11 @@ from asset_convert.collision.collision_falloutnv import is_fallout_source
 from asset_convert.collision.collision_constraints import (
     enforce_ragdoll_tree, scale_constraint_pivots,
     strip_marker_collision_bodies)
-from asset_convert.havok.hkx_skeleton import BONE_RENAMES, SHEATH_RENAMES
+from asset_convert.havok.hkx_ragdoll_morrowind import blend_ragdoll_bodies, capsule_mesh_bodies
+from asset_convert.havok.hkx_skeleton import AIM_HEIGHT, BONE_RENAMES, ROOT_BONE_NAME, SHEATH_RENAMES, bound_top
 from asset_convert.nif.inv_marker import compute_inv_rotation
 from asset_convert.nif.nif_converter_morrowind import is_morrowind
-from asset_convert.nif.nif_flags import NIF_FLAG_HIDDEN, NIF_FLAGS
+from asset_convert.nif.nif_flags import NIF_FLAGS
 from asset_convert.nif.nif_passes import add_bsx_flags
 
 from asset_convert.nif.nifcore import NifFormat
@@ -110,6 +115,9 @@ _EQUIPPED_PRN_VALUES = frozenset({
     'Weapon', 'WeaponSword', 'WeaponDagger', 'WeaponMace', 'WeaponAxe',
     'WeaponStaff', 'WeaponBack', 'WeaponBow', 'SHIELD', 'QUIVER', 'Quiver',
 })
+
+#: Slots whose claim hides the wearer's torso or legs.
+_BODY_SLOTS = {SBP_32_BODY, SBP_49_LOWER_BODY}
 
 #: Biped slot -> the offset table entry that fits a piece on that slot.
 _BP_TO_PIECE = {131: 'helmet', 32: 'cuirass', 49: 'greaves',
@@ -369,10 +377,13 @@ _CREATURE_SHEATH_NODES = (
                       'Bip01 Spine'),                           'WeaponBack'),
 )
 
+#: The scale of a sheath node the source rig never had: a weapon on it is too small to see.
+_UNSEEN_SCALE = 0.001
+
 #: Spell-cast attach points: one per hand plus a body-center node, as vanilla rigs carry.
 _CREATURE_MAGIC_NODES = (
-    ('NPC L MagicNode [LMag]', ('Bip01 L Hand',),               'SHIELD'),
-    ('NPC R MagicNode [RMag]', ('Bip01 R Hand',),               'WEAPON'),
+    ('NPC L MagicNode [LMag]', ('Bip01 L Hand', 'magicNode'),   'SHIELD'),
+    ('NPC R MagicNode [RMag]', ('Bip01 R Hand', 'magicNode'),   'WEAPON'),
     ('MagicEffectsNode',       ('Bip01 Spine', 'Bip01 Spine1'), None),
 )
 
@@ -383,9 +394,9 @@ def add_creature_equip_nodes(data):
     Runs AFTER the BONE_RENAMES pass and the node walk, which resets every
     node's flags, and keeps any node the rig already has.
     A sheath beside one the rig authors (Nehrim's SideWeapon/BackWeapon) takes
-    its placement. One with no authored sheath is HIDDEN: Oblivion and
-    Morrowind creatures never show a sheathed weapon, they create it in the
-    hand on draw.
+    its placement. One with no authored sheath is shrunk to nothing: Oblivion
+    and Morrowind creatures never show a sheathed weapon, they create it in
+    the hand on draw.
     See: docs/commentary/asset_convert_creature.md#equip-node-synthesis
     """
     added = 0
@@ -405,14 +416,35 @@ def add_creature_equip_nodes(data):
         authored = dict(by_name)
         for name, anchors, sheath in _CREATURE_SHEATH_NODES:
             own = authored.get(sheath)
-            parent = parent_of.get(id(own)) if own is not None else _first(by_name, anchors)
+            parent = (parent_of.get(id(own)) if own is not None
+                      else _first(by_name, (*anchors, ROOT_BONE_NAME)) or root)
             added += _add_rig_node(by_name, name, parent, own, own is None)
         for name, anchors, source in _CREATURE_MAGIC_NODES:
             parent = _first(by_name, anchors)
             src = by_name.get(source) if source else None
             same = src is not None and parent_of.get(id(src)) is parent
             added += _add_rig_node(by_name, name, parent, src if same else None, False)
+        added += _add_launch_nodes(root, by_name)
     return added
+
+
+def _add_launch_nodes(root, by_name: dict) -> int:
+    """Give a rig with neither hands nor a magicNode its cast nodes, AIM_HEIGHT up its bound; how many were added.
+
+    Without them Skyrim casts from the floor, where the aim check fails beside a target.
+    See: docs/commentary/asset_convert_creature.md#cast-origin
+    """
+    top = bound_top(root)
+    body = next((node for node in by_name.get(ROOT_BONE_NAME, root).tree()
+                 if isinstance(node, NifFormat.NiNode) and node.name.rstrip(b'\x00').endswith(b'NonAccum')), None)
+    if top <= 0 or body is None:
+        return 0
+    aim = np.eye(4)
+    aim[3, 2] = top * AIM_HEIGHT
+    local = local_for_world(aim, m44_to_np(body.get_transform(root)))
+    place = NifFormat.NiNode()
+    place.translation.x, place.translation.y, place.translation.z = local[3, :3].tolist()
+    return sum(_add_rig_node(by_name, name, body, place, False) for name, _, _ in _CREATURE_MAGIC_NODES[:2])
 
 
 def _first(by_name: dict, anchors) -> object:
@@ -420,8 +452,11 @@ def _first(by_name: dict, anchors) -> object:
     return next((by_name[a] for a in anchors if a in by_name), None)
 
 
-def _add_rig_node(by_name: dict, name: str, parent, src, hidden: bool) -> int:
-    """Add node `name` under `parent`, at `src`'s local transform when given; 1 if added."""
+def _add_rig_node(by_name: dict, name: str, parent, src, unseen: bool) -> int:
+    """Add node `name` under `parent`, at `src`'s local transform when given; 1 if added.
+
+    An `unseen` node shrinks what hangs on it; the engine clears a hidden flag when it equips a weapon.
+    """
     if name in by_name or parent is None:
         return 0
     node = NifFormat.NiNode()
@@ -430,8 +465,8 @@ def _add_rig_node(by_name: dict, name: str, parent, src, hidden: bool) -> int:
         node.translation.x, node.translation.y, node.translation.z = (
             src.translation.x, src.translation.y, src.translation.z)
         node.rotation = src.rotation
-    node.scale = 1.0
-    node.flags = parent.flags | (NIF_FLAG_HIDDEN if hidden else 0)
+    node.scale = _UNSEEN_SCALE if unseen else 1.0
+    node.flags = parent.flags
     parent.add_child(node)
     by_name[name] = node
     return 1
@@ -581,6 +616,8 @@ def convert_root_collision(data, root, creature, nif_basename,
     skeleton = creature and 'skeleton' in nif_basename
     if skeleton:
         strip_marker_collision_bodies(data, root)
+        capsule_mesh_bodies(data)
+        blend_ragdoll_bodies(data)
     convert_all_collisions(root, keep_blend=creature)
     if has_constraints:
         scale_constraint_pivots(data)
@@ -662,6 +699,8 @@ def retarget_worn_armor(data, stats, src_path, weight, race, hair, has_skin,
     Morrowind's rig.
     See: docs/commentary/asset_convert_armor.md#head-gear-fit
     """
+    if is_pendant(src_path) and hang_pendant(data, mesh_is_female(src_path)):
+        return authored_bp, None
     slot_for_offset = _offset_slot(data, single_slot, slot_for_offset,
                                    authored_allowed)
     piece_type = _BP_TO_PIECE.get(slot_for_offset, 'default')
@@ -673,8 +712,10 @@ def retarget_worn_armor(data, stats, src_path, weight, race, hair, has_skin,
                             morrowind=morrowind)
     stats['bones_remapped'] += remap_bone_names(data)
 
-    body_nibs = collect_skin_info(data, src_path=src_path)
-    strip_body_skin_geometry(data)
+    claimed, body_nibs = {authored_bp, *(authored_allowed or ())}, {}
+    if not mesh_is_childs() and not hair:
+        body_nibs = collect_skin_info(data, src_path, bool(claimed & _BODY_SLOTS))
+        strip_body_skin_geometry(data)
 
     prn_head_ids = set()
     if prn_block_ids and not hair:
@@ -683,6 +724,8 @@ def retarget_worn_armor(data, stats, src_path, weight, race, hair, has_skin,
     if not hair:
         _apply_head_and_offsets(data, src_path, piece_type, prn_block_ids,
                                 prn_head_ids)
+    if slot_for_offset == SBP_36_RING and prn_block_ids:
+        seat_ring(data)
     if piece_type == 'helmet' and (prn_head_ids or has_skin):
         stats['_head_gear'] = True
     return slot_for_offset, body_nibs

@@ -163,8 +163,8 @@ current. It also cost 27 s on the first start.
 
 ## <a id="what-a-release-owes"></a>What a release owes: `tools/release/release_notes.py`
 
-The tag-on-push workflow writes each release's "Steps to re-run in the GUI"
-checklist, and that checklist is the ONLY input the app's upgrade planner reads.
+The release job writes each release's "Steps to re-run in the GUI" checklist,
+and that checklist is the ONLY input the app's upgrade planner reads.
 An over-wide checklist is not cosmetic noise: it tells every user to redo a
 multi-hour reconversion. Measured over the 30 releases 0.642–0.671 with the
 hunk-header attribution this replaced: 7 asked for all 17 steps, every one
@@ -173,6 +173,50 @@ the module docstring, or run/dispatch helpers (`_run_pipeline`,
 `_phase_runners`, `_run_steps`, `_mod_commands`, …) that no phase calls. 0.672
 changed only `tes_runtime/` and a config helper and still asked for all 17; it
 owed only Package SKSE Mod.
+
+### <a id="hidden-checklist"></a>The checklist is for the app, not for people
+
+The app ticks the owed steps itself, so since 2026-12-26 nobody is asked to read
+them: `build_notes` puts the checklist (and any unmapped paths) in an HTML
+comment, which GitHub does not show and `discord_release_notify.strip_comments`
+removes. It must stay in the release body, where every installed build reads it.
+
+### <a id="update-size"></a>How long updating takes, in one line
+
+In the checklist's place the notes say what an update costs as a percentage of
+a full conversion. `SHARES` holds each step's part, the mean of four full cold
+runs on one PC (29 workers) with Create LOD, 2026-12-26:
+
+| Step | Oblivion (4,200 s) | Nehrim (2,392 s) | New Vegas (3,406 s) | Morrowind_ob (1,546 s) | Share |
+|---|---|---|---|---|---|
+| Export | 0.4% | under 1% | under 1% | under 1% | 1 |
+| Meshes | 16% | 46% | 25% | 31% | 29 |
+| SpeedTrees | 0.3% | under 1% | none | none | 1 |
+| Creatures | 4% | 10% | 9% | 10% | 8 |
+| Import | 27% | 17% | 19% | 38% | 25 |
+| Sounds | 29% | 3% | 35% | none | 17 |
+| Scripts | 1% | 1% | 2% | none | 1 |
+| Create LOD | 22% | 22% | 8% | 19% | 18 |
+
+The one-off packaging actions take seconds and count as nothing.
+
+### <a id="scoped-steps"></a>A step only some plugins owe
+
+A file that reaches one plugin ticks its step for that plugin only:
+`[x] 5. Import (for Nehrim.esm)`. `release_notes.SCOPES` names those files: each
+`navmesh_pins/<plugin>.json` (read only while that plugin's navmesh is built)
+and Redguard's modules, which other games' code enters in 12 places that do
+nothing for them. Before, a single pin moved in Nehrim made everyone import
+every game again, and 37 of the 40 files that forced Export in 0.698 were
+Redguard's. `version.steps_between` counts such an entry only for the plugins it
+names. Redguard's exporter writes its meshes, sounds and scripts itself, so its
+files tick every converting step, for Redguard alone (`REDGUARD_STEPS`).
+
+Morrowind's and Fallout's modules are NOT scoped: shared code uses 177 and 266
+of their functions, so one of them can change an Oblivion conversion.
+
+Tried and rejected (2026-12-26): deciding the steps by a call graph over every
+module. Small shared helpers reach every step, so it asked for more, not less.
 
 Three layers decide a path's cost, cheapest first.
 
@@ -225,6 +269,17 @@ swallow it. The non-obvious entries:
 - `skin_replacement.py` is imported by `nif_converter`, so it is a mesh change
   as well as a Body Slot Patch one. `skyrim_assets.py` feeds meshes, creature
   skeletons (`extract_skeleton_bones`) and the body patch.
+- Audio, video, SpeedTree, havok, LOD, archive and face modules each name the
+  steps that import them. Until 2026-12-26 most fell through to the mesh
+  catch-all, which was wrong twice: everyone rebuilt meshes for a lip-sync or
+  mod-zip fix, and nobody was told to rebuild the sounds, creatures or LOD that
+  had changed.
+- Adding or opening a mod (`mod_ingest`, `archive`, `source_registry`) costs
+  nothing: it decides what a run reads, not what it writes.
+- `asset_convert/ui/`: the menu art, fonts and glyphs are packed by Package SKSE
+  Mod; only `ui_menus`, `ui_cursor` and `swf` make Convert Oblivion UI's files.
+- `native/`: each extension names its own step (navgrow is Import's navmesh, bink
+  is Sounds' movies); nifcore and meshkit feed meshes, creatures and LOD.
 - `asset_convert` patterns allow any folder depth; a one-level pattern dropped
   nested modules through to the mesh catch-all.
 - `native/*.md|txt` sits above `^native/`: 0.57 charged a mesh, creature and
@@ -252,9 +307,8 @@ swallow it. The non-obvious entries:
   "9. Pack BSAs"; an unknown label is ignored. Pack LOD comes only with Create LOD.
 
 `tests/test_release_notes.py` fails when any tracked path matches no rule, so
-a new top-level file is caught at PR time instead of surfacing as "Unmapped
-paths" in a public announcement. When every step fires, the notes name the
-paths that caused it.
+a new top-level file is caught at PR time. When every step fires, the hidden
+checklist names the paths that caused it.
 
 ## <a id="what-selects-convert-ui"></a>What selects "Convert Oblivion UI" in the release notes
 

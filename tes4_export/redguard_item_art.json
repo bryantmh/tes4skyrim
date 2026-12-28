@@ -1,0 +1,17 @@
+{
+  "scene": "INVENTRY",
+  "world": {
+    "3": ["CATACOMB", "XIRONSK"], "4": ["ISLAND", "XHEALTH"], "67": ["ISLAND", "XSTRENTH"],
+    "19": ["ISLAND", "POTNRD02"], "20": ["ISLAND", "POTNRD02"], "21": ["ISLAND", "POTNYL02"], "22": ["ISLAND", "POTNYL02"],
+    "24": ["ISLAND", "POTNBL02"], "25": ["ISLAND", "POTNGR02"], "26": ["ISLAND", "POTNGR02"],
+    "58": ["ISLAND", "XSTARROK"], "59": ["PALACE00", "XKRISKEY"], "79": ["CATACOMB", "XSKEY"]
+  },
+  "own": ["27", "35", "36", "37", "38", "44", "62", "63", "73", "83"],
+  "over": ["IAMULET", "IBOOKE", "IBOOKF", "IJOURN", "ILETTER", "IREFMAP", "ITRIMAP", "ITIRMAP", "ISMAP", "IWANTED", "IPLAN"],
+  "size": {
+    "IIRING": 3, "IGRING": 3, "IAMULET": 12, "ILETTER": 20, "IREFMAP": 24, "ITRIMAP": 16, "ITIRMAP": 16, "IURKMAP": 16, "ISMAP": 24,
+    "IBOOKD": 28, "IBOOKE": 28, "IBOOKR": 28, "IBOOKF": 28,
+    "IJOURNO": 28, "IJOURN": 17, "IBOOKN": 28, "IBOOKA": 28, "IFEATHER": 16, "ISTARROK": 14, "IBAND": 14, "IBANDR": 14, "IALOE": 20,
+    "ISIGNT": 24, "ISIGND": 24, "IWANTED": 26, "IPLAN": 34
+  }
+}

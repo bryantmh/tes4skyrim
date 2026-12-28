@@ -1,0 +1,34 @@
+# The arrest and the sentence, in the lower cell of RGJAILINT (the jail's one door that was shut on an empty cell).
+
+# A blow at Avik (00D6C1E6) in a guard's sight, inland: by the harbor the brawl knocks Cyrus into the water. They fight while Cyrus has his fists up (Skyrim's Whiterun guards do too);
+# once he lowers them a guard challenges him, and "Take me to jail" puts him in the cell, its door locked but pickable.
+case arrest_jail
+console coc RGISLANDX1Y2
+wait 60
+approach 00D6C1E6
+punch 3 00D6C1E6
+until 300 player.GetCrimeGold TES4CrimeFaction_Redguard >= 40
+press 5 Ready Weapon
+hear 1500 any Stop right there
+shot challenge -- the guard's challenge
+ask "I submit. Take me to jail."
+until 900 player.GetInCell RGJAILINT == 1
+wait 60
+expect RGJailCellDoorRef.GetLocked == 1
+expect RGJailCellDoorRef.GetLockLevel < 100
+run
+player.AddItem Lockpick 3
+activate RGJailCellDoorRef
+close Lockpicking Menu
+shot jail_cell -- Cyrus in the cell, its door shut
+shot jail_door look RGJailCellDoorRef -- the cell door from inside
+shot jail_bed look 008F2D34 top -- the bedroll in the cell
+end
+
+# A night on the bedroll serves the sentence: the bounty is gone and Cyrus stands outside the jail.
+case serve_sentence
+rest 2 008F2D34 player.GetInCell RGJAILINT == 0
+until 900 player.GetInWorldspace RGISLAND == 1
+expect player.GetCrimeGold TES4CrimeFaction_Redguard == 0
+shot released -- Cyrus let out before the jail
+end

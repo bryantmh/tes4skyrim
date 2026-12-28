@@ -23,6 +23,7 @@ from asset_convert.sources import source_registry
 from asset_convert.ui.fallout_font import load as load_font
 from asset_convert.ui.game_files import FileChain, GameFiles, install_has
 from asset_convert.ui.morrowind_menu_art import HEAD_HEIGHT, SCROLL_END, SCROLL_W
+from asset_convert.ui.pictures import PICTURE, fit_picture
 from asset_convert.ui.ui_menus import to_image
 
 #: Fallout's archives, BSA version 104.
@@ -55,23 +56,22 @@ ATTRIBUTES = ('pipboyimages/s.p.e.c.i.a.l/special_strength', 'pipboyimages/s.p.e
               'pipboyimages/derived statistics/actions_points', 'pipboyimages/s.p.e.c.i.a.l/special_endurance',
               'pipboyimages/s.p.e.c.i.a.l/special_charisma', 'pipboyimages/s.p.e.c.i.a.l/special_luck')
 
-#: Each Skyrim skill's picture, by actor value.
-SKILLS = {6: 'stats/skills_melee_weapons', 7: 'pipboyimages/weapons/weapons_sledge_hammer',
-          8: 'pipboyimages/weapons/weapons_dart_gun', 9: 'pipboyimages/perks/perk_paralyzing palm',
-          10: 'stats/skills_repair', 11: 'pipboyimages/apparel/power_armor',
-          12: 'pipboyimages/apparel/appearal_leather_armor', 13: 'stats/skills_sneak',
-          14: 'stats/skills_lockpick', 15: 'pipboyimages/perks/perk_thief', 16: 'pipboyimages/perks/perk_chemist',
-          17: 'stats/skills_speech', 18: 'pipboyimages/perks/perk_ms03_mutation',
-          19: 'pipboyimages/perks/perk_animal friend', 20: 'pipboyimages/perks/perk_pyromaniac',
-          21: 'pipboyimages/weapons/weapons_mesmatron', 22: 'stats/skills_medicine',
-          23: 'pipboyimages/weapons/weapons_shishkebab'}
-
-#: Each custom skill's picture.
-CUSTOM = {'guns': 'stats/skills_small_guns', 'explosives': 'stats/skills_explosives',
-          'science': 'stats/skills_science', 'unarmored': 'pipboyimages/apparel/vault_suit'}
-
 #: The level-up coin: the Nuka-Cola cap.
 COIN = 'pipboyimages/items/items_nuka_cola_cap'
+
+#: Fallout has no classes or birthsigns: a perk's Vault Boy stands for each, all of them in both games' archives.
+PERK = 'pipboyimages/perks/perk_'
+CLASS_PERKS = {
+    'acrobat': 'paralyzing palm', 'agent': 'mysterious stranger', 'archer': 'sniper', 'assassin': 'ninja',
+    'barbarian': 'nerd rage!', 'bard': 'child at heart', 'battlemage': 'ms04strength', 'crusader': 'lawbringer',
+    'healer': 'chemist', 'knight': 'action boy', 'mage': 'comprehension', 'monk': 'iron fist',
+    'nightblade': 'night_person', 'pilgrim': 'strong back', 'rogue': 'scoundrel', 'scout': 'explorer',
+    'sorcerer': 'ms04perception', 'spellsword': 'pyromaniac', 'thief': 'thief', 'warrior': 'toughness',
+    'witchhunter': 'contract killer'}
+SIGN_PERKS = {
+    'apprentice': 'educated', 'atronach': 'cyborg', 'lady': 'black_widow', 'lord': 'dream crusher', 'lover': 'lady_killer',
+    'mage': 'solar powered', 'ritual': 'life giver', 'serpent': 'animal friend', 'shadow': 'grim_reaper',
+    'steed': 'silent running', 'thief': 'scrounger', 'tower': 'infiltrator', 'warrior': 'size_matters'}
 
 
 # ---------------------------------------------------------------------------
@@ -79,8 +79,9 @@ COIN = 'pipboyimages/items/items_nuka_cola_cap'
 # ---------------------------------------------------------------------------
 
 def _path(rel: str) -> str:
-    """`rel` (forward slashes, no extension) as its stored path under the icons folder."""
-    return ICONS + chr(92) + rel.replace('/', chr(92)) + '.dds'
+    """`rel` (forward slashes, no extension) as its stored path under the icons folder, or a DLC's own."""
+    folder = 'textures' if '/interface/icons/' in rel else ICONS
+    return folder + chr(92) + rel.replace('/', chr(92)) + '.dds'
 
 
 @functools.lru_cache(maxsize=None)
@@ -108,42 +109,40 @@ def tinted(image: Image.Image, rgb: tuple) -> Image.Image:
 
 
 class FalloutIcons:
-    """Fallout's pictures for every attribute, skill and custom skill, and its coin, in one color."""
+    """Fallout's pictures for every attribute, and its coin, in one color."""
 
     def __init__(self, files, rgb: tuple = TINTS['white']):
         """Read the pictures from `files`; each is drawn in `rgb`."""
         self.files = files
         self.rgb = rgb
 
-    def _load(self, rel: str):
+    def picture(self, rel: str):
         """One picture, tinted, or None."""
         data = self.files.read(_path(rel))
         return tinted(to_image(data), self.rgb) if data else None
 
     def attribute(self, index: int):
         """Attribute `index`'s picture (TES3 order)."""
-        return self._load(ATTRIBUTES[index])
+        return self.picture(ATTRIBUTES[index])
 
-    def skill(self, av: int):
-        """Skyrim skill `av`'s picture."""
-        return self._load(SKILLS[av])
+    def perk(self, name: str):
+        """One perk's Vault Boy fitted into the class picture's shape, or None."""
+        image = self.picture(PERK + name)
+        return fit_picture(image, PICTURE) if image else None
 
-    def custom(self, key: str):
-        """Custom skill `key`'s picture, or None."""
-        return self._load(CUSTOM[key]) if key in CUSTOM else None
-
-    def class_image(self, _name: str):
-        """None: Fallout has no classes."""
-        return None
+    def class_image(self, name: str):
+        """The Vault Boy that stands for class `name`, or None."""
+        return self.perk(CLASS_PERKS[name]) if name in CLASS_PERKS else None
 
     def coin(self):
         """The Nuka-Cola cap, cropped to its painted part so it fills the coin's square."""
-        image = self._load(COIN)
+        image = self.picture(COIN)
         return image.crop(image.getchannel('A').getbbox() or (0, 0, *image.size)) if image else None
 
     def birthsigns(self) -> dict:
-        """None: Fallout has no birthsigns."""
-        return {}
+        """{sign key: the Vault Boy that stands for it}."""
+        found = {key: self.perk(name) for key, name in SIGN_PERKS.items()}
+        return {key: image for key, image in found.items() if image}
 
 
 # ---------------------------------------------------------------------------

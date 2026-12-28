@@ -29,13 +29,16 @@ import struct
 
 from .ambush_near import ambush_template, place_reference
 from .sit_at import sit_at_template
+from .stand_at import stand_at_template, stands_at_its_place
 from .fragments_falloutnv import package_vmad, stash_scene_vmad
 from .conversations_falloutnv import (CONVERSATION_SCENE, HOLD_HERE, conversation_flags, conversation_guard,
                                       conversation_vmad, count_guard)
 from .greet_hold import hold_vmad
-from .types_falloutnv import FNV_DIALOGUE, dialogue_topic, is_player_conversation, says_to_player, travel_goal, trigger_place
+from .types_falloutnv import (FNV_DIALOGUE, FNV_PATROL, LINKED_LOCATION, LINKED_TARGET, dialogue_topic,
+                              is_player_conversation, linked_gate, patrol_inputs, says_to_player, travel_goal, trigger_place)
 from .use_weapon_falloutnv import FNV_USE_WEAPON, OBJECT_ID, target_two, use_weapon_inputs
-from .escort_when_near import NPC_NEAR_RADIUS, NPC_WAIT, escort_template
+from .escort_when_near import NPC_NEAR_RADIUS, NPC_WAIT, escort_template, lead_template
+from .greet_once import greet_then_wait_template, is_force_greet
 from .templates import (
     ACQUIRE,
     EAT,
@@ -59,16 +62,16 @@ from .templates import (
     T_TOPIC,
     T_SINGLEREF,
     T_TARGETSEL,
-    USE_MAGIC,
     Template,
 )
-from ..base.conditions import convert_ctda_list_with_strings
+from ..base.conditions import GET_SCRIPT_VARIABLE, GET_VM_SCRIPT_VARIABLE, convert_ctda_list_with_strings
 from ..base.owned_records import DIALOGUE_OPEN_GLOBAL, WELL_KNOWN_PROPERTIES
 from .interrupt_falloutnv import fallout_interrupt
 from .interrupt_morrowind import morrowind_interrupt
+from .interrupt_oblivion import oblivion_interrupt
 from ..record_types.world_falloutnv import is_fallout_source
 from .object_types import object_type_kind, skyrim_object_type
-from .use_magic import spell_item_inputs
+from .use_magic import cast_inputs, spell_item_inputs
 from .location_morrowind import STAY_PUT, standing_wander_location
 from ..base.text_reader import (get_formid, get_int, get_str, remap_formid,
                           PLAYER_REF_FID, PLAYER_BASE_FID)
@@ -181,54 +184,8 @@ _FLAG_MAP = (
 # PKDT preferred speed
 SPEED_WALK, SPEED_JOG, SPEED_RUN, SPEED_FASTWALK = 0, 1, 2, 3
 
-# PKDT Interrupt Flags (TES5 only).  These authorise an actor to INTERRUPT the
-# running package to speak: 0x01 Hellos to player, 0x02 Random conversations,
-# 0x80 Allow Idle Chatter, plus combat/corpse/aggro observation bits.
-#
-# Oblivion has NO equivalent.  Its complete package flag set (xEdit
-# wbDefinitionsCommon.pas:7635 wbPackageFlags, and UESP "Oblivion Mod:Mod File
-# Format/PACK") is Offers Services / Must Reach Location / Must Complete /
-# Lock+Unlock Doors / Continue If PC Near / Once Per Day / Skip Fallout
-# Behavior / Always Run / Always Sneak / Allow Swimming / Allow Falls / Armor
-# Unequipped / Weapons Unequipped / Defensive Combat / Use Horse / No Idle
-# Anims.  Not one concerns dialogue -- "No Idle Anims" is idle ANIMATIONS
-# ("Turns off Idle animations during package", CS wiki).  Oblivion gates
-# ambient chatter GLOBALLY through GMSTs instead (see AMBIENT_GMST_OVERRIDES
-# in tes5_import/constants.py), never per package.
-#
-# So there is nothing to convert from and no per-package rule to derive.  This
-# value was 0xFFFF, which is not a translation of anything: per UESP, 0xFFFF is
-# precisely what the CK's "Set all interrupt flags" button writes.  Every one of
-# the 7,209 converted packages therefore force-authorised all nine interrupts,
-# so every NPC was permanently allowed to break off whatever they were doing to
-# greet or chatter -- the "NPCs quip every few seconds, anywhere, even mid-
-# scripted-sequence" defect.
-#
-# The over-correction to 0x0000 caused the OPPOSITE defect: actors locked in a
-# package stopped responding to COMBAT.  The CharacterGen ambushes stood in a
-# swords-out staring match until the player threw the first punch, because
-# these flags gate more than chatter -- 0x04 "Observe combat behavior", 0x10
-# "Reaction to player actions" and 0x40 "Aggro Radius Behavior" authorise the
-# actor to break off the package and fight.  A census of Skyrim.esm's 5,961
-# packages shows 0x0000 is NOT a neutral default: the 1,411 vanilla packages
-# carrying it are scene lockdowns by name (dunCGAlduinBaitStayAtLinkedRef-
-# NoCombat, pelagiusHoldPosSleepIgnoreCombat, CWFinaleEnemyLeaderWaitFor-
-# Execution, MQ206PaarthurnaxCombatHoldPosition, DefaultMasterPackageNo-
-# Interrupt, MQ106GuardsFleePatrol...), while ordinary live-your-life packages
-# authorise the behaviour bits (observe-combat is set on 64.2%, aggro-radius
-# on 56.3%, reaction-to-player on 56.4%).
-#
-# TES4 packages never gate combat response at all (its only lever is the
-# Defensive Combat flag, which we deliberately drop — see
-# project_defensive_combat_flag), so the faithful default is: COMBAT bits ON
-# (an actor in a package still fights, exactly as in Oblivion), everything
-# VOCAL OFF.  That includes 0x10 "Reaction to player actions": it authorises
-# spoken reaction comments, and a converted scene actor barking one over a
-# scripted Say line disturbs conversation timing — the same reason the
-# chatter bits (hellos/random conversations/idle chatter/corpse greets) stay
-# governed by Oblivion's global GMST pacing rather than per-package
-# authorisation.
-DEFAULT_INTERRUPT = 0x0044  # observe combat 0x04 | aggro radius 0x40
+#: Random conversations, observe combat, aggro radius. See: docs/commentary/tes5_import_package.md#interrupt-flags
+DEFAULT_INTERRUPT = 0x0046
 
 #: A force greet's interrupt flags, measured from vanilla MS05InductionForcegreet.
 FORCEGREET_INTERRUPT = 0xFEFF
@@ -247,8 +204,8 @@ ANY_TIME_PSDT = struct.pack('<bbBbb3xi', -1, -1, 0, -1, -1, 0)
 # wbObjectTypeEnum names, never TES4 signatures — only FURN can match.)
 FURNITURE_SIGS = frozenset({'FURN'})
 
-#: Search radius round a seat an actor is sent to; 500 in vanilla's Sit instances on one named reference.
-SEAT_SEARCH_RADIUS = 500
+#: Sit Location radius round a seat an actor is sent to: 0, the seat itself (vanilla TG08BMercerWaitsAtStatue).
+SEAT_SEARCH_RADIUS = 0
 # Carriable items: what a TES4 Find(Object ID) picks UP -> TES5 Acquire.
 ITEM_SIGS = frozenset({'WEAP', 'ARMO', 'CLOT', 'BOOK', 'INGR', 'ALCH', 'MISC',
                        'KEYM', 'LIGH', 'SGST', 'SLGM', 'AMMO', 'APPA'})
@@ -279,7 +236,7 @@ def _operate_target(rec: dict, ctx: 'PackContext') -> bool:
     if get_int(rec, 'PTDT.Type', -1) != 0:
         return False
     target = get_formid(rec, 'PTDT.Target')
-    if not target or target == PLAYER_FID:
+    if not target or target == PLAYER_FID or _waits_at_a_lock(rec, ctx):
         return False
     sig = ctx.base_sig_of(target)
     ptype = get_int(rec, 'PKDT.Type', -1)
@@ -424,6 +381,8 @@ def build_location(loc_type: int, value: int, radius: int) -> bytes:
     is an object-TYPE enum, and THAT enum differs between the games (see
     object_types), so it is translated; the caller passes the raw
     TES4 value."""
+    if loc_type == LINKED_LOCATION:
+        return struct.pack('<iIi', LINKED_LOCATION, 0, radius)
     if loc_type < 0 or loc_type > 5:
         return _null_location()
     if loc_type == 5:
@@ -450,6 +409,8 @@ def build_target(t_type: int, target: int) -> bytes:
     Dawnguard + Dragonborn + HearthFires + Update have it at 0, across every
     target type (0/1/2/3/4/6).  There is nothing to translate, so write 0.
     """
+    if t_type == LINKED_TARGET:
+        return _LINKED_REF
     if t_type < 0 or t_type > 2:
         return _null_target()
     if t_type == 2:
@@ -635,7 +596,7 @@ class PackContext:
                  ref_base_sig=None, base_sig=None, base_placements=None,
                  interior_cells=None,
                  ref_cell=None, pack_runner_cells=None,
-                 pack_runner_refs=None, actor_pos=None):
+                 pack_runner_refs=None, actor_pos=None, own_checks=None, goodbye_greets=()):
         self.plan = plan
         # raw24 PACK fid -> the raw24 ACHR/ACRE refs that run it, and raw24
         # ACHR/ACRE -> (x, y, z): a hunt's seek chain is ordered nearest-first
@@ -647,6 +608,10 @@ class PackContext:
         # hunt_chain_targets + writer.derive_formid).
         self.hunt_chains = {}
         self.done_latches = {}
+        #: greet_after_check.greetings_after_a_check.
+        self.own_checks = own_checks or {}
+        #: greet_after_check.goodbye_greetings.
+        self.goodbye_greets = goodbye_greets
         #: Low-24 PACK FormIDs written Must Complete (evp_window.held_picks).
         self.held_picks = set()
         self.gate_props = {}
@@ -783,6 +748,10 @@ class PackContext:
         """Does the placed reference start the game disabled?"""
         return bool(self.plan) and ref_fid & 0x00FFFFFF in self.plan.starts_disabled
 
+    def keyless_lock(self, ref_fid: int) -> bool:
+        """Does the placed reference start locked with no key to open it?"""
+        return bool(self.plan) and ref_fid & 0x00FFFFFF in self.plan.keyless_locks
+
     def alias_for(self, pack_fid: int, ref_fid: int):
         q = self.quest_of(pack_fid)
         if q is None or self.plan is None:
@@ -867,8 +836,22 @@ def resolve_location(rec: dict, ctx: PackContext, pack_fid: int) -> bytes:
     return build_location(loc_type, value, radius)
 
 
+def _waits_at_a_lock(rec: dict, ctx: 'PackContext') -> bool:
+    """Is this a Find, with a location, of a keyless lock?
+
+    See: docs/commentary/tes5_import_package.md#a-find-at-a-keyless-lock-is-a-travel
+    """
+    return (get_int(rec, 'PKDT.Type', -1) == T4_FIND and get_int(rec, 'PTDT.Type', -1) == 0
+            and _has_location(rec) and ctx.keyless_lock(get_formid(rec, 'PTDT.Target')))
+
+
 def _has_location(rec: dict) -> bool:
     return get_int(rec, 'PLDT.Type', -1) >= 0
+
+
+def _around_player(rec: dict) -> bool:
+    """Is the package's location "near reference: the player"?"""
+    return get_int(rec, 'PLDT.Type', -1) == 0 and get_formid(rec, 'PLDT.Location') & 0xFFFFFF == PLAYER_FID
 
 
 def _has_target(rec: dict) -> bool:
@@ -1003,9 +986,9 @@ def _seat_travelled_to(p: _Pick) -> int:
 def _sit_in(p: _Pick, seat: int) -> Inputs:
     """Sit, searching round furniture reference `seat` for that reference alone (its alias in a quest package).
 
-    SitTarget does not walk an actor to a seat across a room; Sit travels first. Radius as vanilla's
-    WindhelmJarlSitInThrone. The converter's TES4SitAt root (vanilla Sit whose Find waits until the seat is
-    near) reaches a seat in another cell; vanilla Sit when it is not installed.
+    SitTarget does not walk an actor to a seat across a room; Sit travels first. The converter's TES4SitAt
+    root (a Travel to the seat, then vanilla Sit) reaches a seat in another cell; vanilla Sit when it is not
+    installed.
     See: docs/commentary/tes5_import_package.md#sit-in-a-seat-in-another-cell
     """
     alias = p.ctx.alias_for(p.pack_fid, seat)
@@ -1040,6 +1023,17 @@ def _pick_travel(p: _Pick) -> Inputs:
     return i
 
 
+def _stand_at(p: _Pick) -> Inputs:
+    """TES4StandAt at the reference the package names; without one the actor holds where it is."""
+    marker = get_formid(p.rec, 'PLDT.Location') if get_int(p.rec, 'PLDT.Type', -1) == 0 else 0
+    i = Inputs(stand_at_template() if marker else HOLD_POSITION)
+    i.set('location', p.loc)
+    if marker:
+        alias = p.ctx.alias_for(p.pack_fid, marker)
+        i.set('marker', build_target(0, marker) if alias is None else build_alias_target(alias))
+    return i
+
+
 def _pick_wander(p: _Pick) -> Inputs:
     """Wander -> Sandbox within a radius, or the actor's own animation file's stand-in.
 
@@ -1047,7 +1041,7 @@ def _pick_wander(p: _Pick) -> Inputs:
     animation files became vanilla furniture (SitTarget on the linked marker)
     or vanilla idles (DoNothing, so the actor stays where MorrowindRuntime
     holds it and plays them). A Morrowind wander of distance 0 never moves its
-    actor in OpenMW, so it is DoNothing too.
+    actor in OpenMW, so it is DoNothing too. A radius under 60 stands (stand_at.py).
     See: docs/commentary/asset_convert_animation.md#vanilla-markers-for-npc-animation-files
     """
     kind = get_str(p.rec, MARKER_KEY)
@@ -1058,6 +1052,8 @@ def _pick_wander(p: _Pick) -> Inputs:
         return i
     if kind == MARKER_IDLE or standing_wander_location(p.rec):
         return Inputs(DO_NOTHING)
+    if stand_at_template() and stands_at_its_place(p.rec):
+        return _stand_at(p)
     return _sandbox(p.loc, allow_wandering=1, allow_sitting=1,
                     allow_idle_markers=1, allow_conversation=1,
                     allow_eating=0, allow_sleeping=0)
@@ -1084,9 +1080,12 @@ def _pick_sleep(p: _Pick) -> Inputs:
 
 
 def _follow_destination_reachable(p: _Pick) -> bool:
-    """Whether this Follow's PLDT destination can be walked to from here."""
+    """Whether this Follow's PLDT destination can be walked to from here; the leader itself is none.
+
+    See: docs/commentary/tes5_import_package.md#a-follower-left-in-another-cell-travels
+    """
     dest = get_formid(p.rec, 'PLDT.Location')
-    return bool(_has_location(p.rec) and dest
+    return bool(_has_location(p.rec) and dest and dest != get_formid(p.rec, 'PTDT.Target')
                 and p.ctx.location_reachable(p.pack_fid, dest))
 
 
@@ -1127,23 +1126,29 @@ _TARGET_PLACES = {0: 0, 4: 8}
 
 
 def _follow_across(target: bytes):
-    """(TES4AmbushNear, location of the leader) for a Follow of one actor; None when not installed or no single ref.
+    """(TES4AmbushNear, the leader's place) for a Follow of one actor; None when not installed or no single ref.
+
+    The place has radius 0: a wider travel ends outside the load door it has to take.
     See: docs/commentary/tes5_import_package.md#a-follower-left-in-another-cell-travels
     """
     root = ambush_template()
     t_type, value, _count = struct.unpack('<iIi', target[:12])
     l_type = _TARGET_PLACES.get(t_type)
-    if root is None or l_type is None or not value:
+    if root is None or l_type is None or (t_type == 0 and not value):
         return None
-    return root, _location(l_type, value, int(FOLLOW_ACROSS_RADIUS))
+    return root, _location(l_type, value, 0)
 
 
 def _pick_escort(p: _Pick) -> Inputs:
-    """Escort: exact, restarting whenever the escorted player returns in range; an NPC is escorted from anywhere."""
-    i = Inputs(escort_template())
+    """Escort: the player is led while in range; an NPC is escorted from anywhere.
+
+    See: docs/commentary/tes5_import_package.md#a-player-escort-travels
+    """
+    leads = _targets_player(p.rec)
+    i = Inputs(lead_template() if leads else escort_template())
     i.set('target', p.tgt)
     i.set('location', p.loc)
-    if 'radius' in i.t.slots and not _targets_player(p.rec):
+    if 'radius' in i.t.slots and not leads:
         i.set('radius', NPC_NEAR_RADIUS)
         i.set('wait', NPC_WAIT)
     if p.use_horse:
@@ -1158,9 +1163,9 @@ def _pick_flee(p: _Pick) -> Inputs:
     return i
 
 
-def force_greet_inputs(topic, radius: float = 0, anywhere: bool = False) -> Inputs:
+def force_greet_inputs(topic, radius: float = 0, anywhere: bool = False, template=FORCE_GREET) -> Inputs:
     """A ForceGreet on the player opening `topic`, anchored on the player at `radius`; `anywhere`: the
-    player is sought wherever they are, not only near the package start.
+    trigger location is centered on the player, so the player is sought in any cell.
 
     `topic` is a DIAL FormID or a (PDTO type, value) pair.  The forcegreet
     distance MUST be a type-0 location on ref 0x14: a type-2/type-3 location
@@ -1168,14 +1173,19 @@ def force_greet_inputs(topic, radius: float = 0, anywhere: bool = False) -> Inpu
     of talking.
     See: docs/commentary/tes5_import_package.md#find-the-player-anywhere
     """
-    i = Inputs(FORCE_GREET)
+    i = Inputs(template)
     i.set('target', _target(0, PLAYER_FID, 0))
     i.set('topic', topic)
     if radius > 0:
         i.set('forcegreet_distance', _location(0, PLAYER_FID, int(radius)))
     if anywhere:
-        i.set('trigger_location', _location(2, 0, int(NPC_NEAR_RADIUS)))
+        i.set('trigger_location', _location(0, PLAYER_FID, int(NPC_NEAR_RADIUS)))
     return i
+
+
+def _greet_template(p: _Pick) -> Template:
+    """ForceGreet, or the root that greets once and waits when every line at the package's stage ends the talk."""
+    return greet_then_wait_template() if p.pack_fid in p.ctx.goodbye_greets else FORCE_GREET
 
 
 def _pldt_radius_f(rec: dict) -> float:
@@ -1198,7 +1208,7 @@ def _pick_ambush(p: _Pick) -> Inputs:
         return i
     radius = _pldt_radius_f(p.rec)
     if _targets_player(p.rec):
-        i = force_greet_inputs(p.greet_topic or 0, radius)
+        i = force_greet_inputs(p.greet_topic or 0, radius, template=_greet_template(p))
         if _has_location(p.rec) and radius:
             i.set('wait_location', p.loc)
             i.set('trigger_location', p.loc)
@@ -1226,11 +1236,7 @@ def keep_within(i: Inputs, reach: float) -> None:
 
 def _pick_cast(p: _Pick) -> Inputs:
     """CastMagic -> UseMagic."""
-    i = Inputs(USE_MAGIC)
-    i.set('location', p.loc)
-    if _has_target(p.rec):
-        i.set('target', p.tgt)
-    return i
+    return cast_inputs(p, Inputs)
 
 
 def _use_item_at_ref(p: _Pick) -> Inputs:
@@ -1317,11 +1323,9 @@ def _find_seek_ref(p: _Pick, target: int, t_type: int) -> Inputs:
 
 
 def _find_by_ref_sig(p: _Pick, target: int, ref_sig: str) -> Inputs:
-    """Route a Find at a specific reference by what that reference IS."""
+    """Route a Find at a specific reference by what that reference IS; a seat is walked to and sat in, as a Travel to one."""
     if ref_sig in FURNITURE_SIGS:
-        i = Inputs(SIT_TARGET)
-        i.set('target', p.tgt)
-        return i
+        return _sit_in(p, target)
     if ref_sig in ITEM_SIGS:
         i = Inputs(ACQUIRE)
         i.set('location', _authored_or_search_ground(
@@ -1338,11 +1342,14 @@ def _pick_find(p: _Pick) -> Inputs:
     """Find: force-greet, operate, sit, acquire, seek, or sandbox.
 
     One TES4 type covering five idioms; the target decides which. With no
-    location the player is sought anywhere.
+    location, or one around the player, the player is sought anywhere.
     See: docs/commentary/tes5_import_package.md#find-the-player-anywhere
     """
     if _targets_player(p.rec):
-        return force_greet_inputs(p.greet_topic or 0, _pldt_radius_f(p.rec), not _has_location(p.rec))
+        return force_greet_inputs(p.greet_topic or 0, _pldt_radius_f(p.rec), not _has_location(p.rec) or _around_player(p.rec),
+                                  _greet_template(p))
+    if _waits_at_a_lock(p.rec, p.ctx):
+        return _pick_travel(p)
     if _operate_target(p.rec, p.ctx):
         i = Inputs(ACTIVATE)
         i.set('target', p.tgt)
@@ -1410,6 +1417,11 @@ def _pick_use_weapon(p: _Pick) -> Inputs:
                              weapon)
 
 
+def _pick_patrol(p: _Pick) -> Inputs:
+    """FO3/FNV Patrol: Skyrim's Patrol, from the location's reference or else the actor's linked one."""
+    return patrol_inputs(p.rec, p.loc, Inputs)
+
+
 #: TES4 PKDT.Type -> the handler that builds that template's inputs.
 _PICK_BY_TYPE = {
     T4_TRAVEL: _pick_travel,
@@ -1424,6 +1436,7 @@ _PICK_BY_TYPE = {
     T4_CASTMAGIC: _pick_cast,
     T4_USEITEMAT: _pick_use_item,
     T4_FIND: _pick_find,
+    FNV_PATROL: _pick_patrol,
     FNV_DIALOGUE: _pick_dialogue,
     FNV_USE_WEAPON: _pick_use_weapon,
 }
@@ -1492,7 +1505,7 @@ def convert_PACK(rec: dict, ctx: PackContext = None) -> bytes:
     hostile = not (is_forcegreet or _approaches_ref(rec, ptype))
     flags, speed = convert_flags(get_int(rec, 'PKDT.Flags'), ptype, hostile,
                                  quest_gated=ctx.quest_of(pack_fid) is not None or bool(done_gate))
-    flags = _held_pick(pack_fid, conversation_flags(pack_fid, flags, T5_MUST_COMPLETE), ctx)
+    flags = _held_pick(pack_fid, conversation_flags(pack_fid, _let_go(rec, flags), T5_MUST_COMPLETE), ctx)
     is_activate = _operate_target(rec, ctx)
     if is_forcegreet:
         flags, speed, interrupt = _forcegreet_flags(rec, flags, bool(done_gate)), SPEED_RUN, FORCEGREET_INTERRUPT
@@ -1500,12 +1513,12 @@ def convert_PACK(rec: dict, ctx: PackContext = None) -> bytes:
         speed, interrupt = SPEED_RUN, 0xFFFF
     else:
         interrupt = morrowind_interrupt(rec, DEFAULT_INTERRUPT)
-    subs += pack_subrecord('PKDT', build_pkdt(flags, speed, fallout_interrupt(rec, interrupt)))
+    subs += pack_subrecord('PKDT', build_pkdt(flags, speed, fallout_interrupt(rec, oblivion_interrupt(rec, interrupt))))
     subs += pack_subrecord('PSDT', build_psdt(rec))
 
     inputs = _choose(rec, ctx, pack_fid)
     t = inputs.t
-    subs += dialogue_gate(t) + done_gate + _source_conditions(rec, ctx) + _conversation_guards(pack_fid, ctx)
+    subs += dialogue_gate(t) + done_gate + linked_gate(rec) + _source_conditions(rec, ctx) + _conversation_guards(pack_fid, ctx)
 
     owner = ctx.quest_of(pack_fid)
     if owner:
@@ -1516,7 +1529,7 @@ def convert_PACK(rec: dict, ctx: PackContext = None) -> bytes:
     subs += inputs.emit()
     subs += package_markers()
 
-    if inputs.t is FORCE_GREET:
+    if is_force_greet(inputs.t):
         _queue_force_greet(pack_fid, rec, ctx)
 
     return pack_record('PACK', pack_fid, get_int(rec, 'RecordFlags'), subs)
@@ -1628,23 +1641,29 @@ CTDA_GET_GLOBAL_VALUE = 74
 
 def dialogue_gate(template) -> bytes:
     """A ForceGreet instance's wait for Skyrim's dialogue menu to close, or b''."""
-    gate = WELL_KNOWN_PROPERTIES.get(DIALOGUE_OPEN_GLOBAL) if template is FORCE_GREET else 0
+    gate = WELL_KNOWN_PROPERTIES.get(DIALOGUE_OPEN_GLOBAL) if is_force_greet(template) else 0
     return pack_subrecord('CTDA', _subject_ctda(CTDA_GET_GLOBAL_VALUE, gate, 0.0)) if gate else b''
 
 
-def _source_conditions(rec: dict, ctx: PackContext) -> bytes:
-    """The package's own gates: each TES4 condition, a script-variable test as GetVMScriptVariable + CIS2.
+def authored_condition_pairs(rec: dict, script_vars) -> list:
+    """Each TES4 condition of the package as (CTDA, trailing subrecords).
 
-    A run-on-target test of a package aimed at one reference runs on that reference.
     See: docs/commentary/tes5_import_package.md#run-on-target-conditions
     """
-    out = b''
     target = get_formid(rec, 'PTDT.Target') if get_int(rec, 'PTDT.Type', -1) == 0 else 0
-    for ctda, cis2 in convert_ctda_list_with_strings(rec, ctx.script_vars, run_on_target_ref=target or None):
-        out += pack_subrecord('CTDA', ctda)
-        if cis2:
-            out += pack_string_subrecord('CIS2', cis2)
-    return out
+    return [(ctda, pack_string_subrecord('CIS2', cis2) if cis2 else b'')
+            for ctda, cis2 in convert_ctda_list_with_strings(rec, script_vars, run_on_target_ref=target or None)]
+
+
+def _source_conditions(rec: dict, ctx: PackContext) -> bytes:
+    """The package's own gates, a greeting's own check first."""
+    out = b''
+    if get_formid(rec, 'FormID') in ctx.own_checks:
+        ref, variable, value = ctx.own_checks[get_formid(rec, 'FormID')]
+        out += pack_subrecord('CTDA', _subject_ctda(GET_VM_SCRIPT_VARIABLE, ref, float(value)))
+        out += pack_string_subrecord('CIS2', variable)
+    return out + b''.join(pack_subrecord('CTDA', ctda) + extra
+                          for ctda, extra in authored_condition_pairs(rec, ctx.script_vars))
 
 
 def _seek_record(rec: dict, ctx: PackContext, src_fid: int, seek_fid: int,
@@ -1705,11 +1724,28 @@ _QUEST_PARAM_FUNCS = frozenset({
 })
 
 
+def _let_go(rec: dict, flags: int) -> int:
+    """`flags`, less Continue If PC Near on a CastMagic package and on one picked by a script variable.
+
+    See: docs/commentary/tes5_import_package.md#a-script-variable-ends-the-package-it-picks
+    See: docs/commentary/tes5_import_package.md#an-evp-leaves-a-cast-alone
+    """
+    if get_int(rec, 'PKDT.Type') == T4_CASTMAGIC:
+        return flags & ~T5_CONTINUE_IF_PC_NEAR
+    tests = (bytes.fromhex(get_str(rec, f'Condition[{i}].Raw')) for i in range(get_int(rec, 'ConditionCount')))
+    if is_fallout_source() or not any(struct.unpack_from('<H', raw, 8)[0] == GET_SCRIPT_VARIABLE for raw in tests):
+        return flags
+    return flags & ~T5_CONTINUE_IF_PC_NEAR
+
+
 def _forcegreet_flags(rec: dict, flags: int, gated: bool) -> int:
-    """TES4's flags, Once Per Day restored unless a completion gate replaces it.
+    """TES4's flags, Once Per Day restored unless a completion gate replaces it, less TES4's Continue If PC Near.
 
     See: docs/commentary/tes5_import_package.md#a-completion-gate-replaces-once-per-day
+    See: docs/commentary/tes5_import_package.md#a-force-greet-never-holds-its-actor
     """
+    if not is_fallout_source():
+        flags &= ~T5_CONTINUE_IF_PC_NEAR
     if get_int(rec, 'PKDT.Flags') & T4_ONCE_PER_DAY and not gated:
         flags |= T5_ONCE_PER_DAY
     return flags

@@ -235,6 +235,26 @@ def test_a_supplier_that_places_nothing_still_supplies_assets(tmp_path):
 
 
 
+def test_the_overhaul_beside_redguard_is_overlaid(tmp_path):
+    """Its mod is no converted plugin, but its placements and models are what the game draws.
+
+    See: docs/commentary/asset_convert_terrain.md#lod-overhaul
+    """
+    from asset_convert.sources.mod_pack import overhaul_of
+    from tools.release.create_lod import _plan_jobs
+
+    mod = tmp_path / 'Redguard Visual Overhaul'
+    for folder, name in ((tmp_path / 'Redguard.esm', 'Redguard.esm'), (mod, f'{mod.name}.esp')):
+        folder.mkdir()
+        (folder / name).write_bytes(b'x')
+    jobs = _plan_jobs(['RGISLAND'], {'RGISLAND': 'Redguard.esm'}, ['Redguard.esm'], {'Redguard.esm': {7}}, tmp_path, tmp_path,
+                      lambda root, name, export_root=None: tmp_path / name, lambda n, root, order: [], lambda esm, edid: 7)
+    assert jobs[0][3] == [mod / f'{mod.name}.esp']
+    assert overhaul_of('Oblivion.esm', tmp_path) is None
+    (mod / f'{mod.name}.esp').unlink()
+    assert overhaul_of('Redguard.esm', tmp_path) is None
+
+
 def test_lodgen_input_drops_only_the_banned_model(tmp_path):
     """The retry strips a faulting model by EditorID and keeps everything else.
 

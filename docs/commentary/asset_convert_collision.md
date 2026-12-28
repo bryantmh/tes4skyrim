@@ -19,6 +19,7 @@
 - [Activation pick region (HUD rollover "too big" on clutter) — SOLVED 2026-07](#activation-pick-region)
 - [NIF bhkMultiSphereShape (dead in Skyrim, fixed 2026-07-05)](#nif-bhkmultisphereshape)
 - [FO3 bhkConvexListShape (no class in Skyrim)](#convex-list-shapes)
+- [FO3/FNV bhkLiquidAction (corrupts memory in Skyrim)](#liquid-action)
 - [Stepped stairs need the stairs material on their treads](#stairs-material)
 - [Held bodies: pieces a script releases to fall](#held-bodies)
 - [A STAT with a simulated body ships as MSTT](#stat-simulated-mstt)
@@ -40,7 +41,8 @@
 - **Mass**: Keep Oblivion mass as-is. Oblivion clutter (0.1–8.0) is already in Skyrim's range (0.5–100). The legacy converter's `mass *= 6` is WRONG — makes items too heavy and causes them to "hang in the air."
 - **Inertia tensor**: Must scale by `HAVOK_SCALE² = 0.01`. Oblivion inertia (2.3–8.8) is ~100× Skyrim (0.02–0.32) because inertia ∝ mass × distance² and collision shapes are scaled 0.1× for Skyrim Havok units.
   - The full ×0.01 is applied EXACTLY ONCE, in `_convert_collision` (dynamic + keyframed branches) and `_convert_blend_collision`. `scale_constraint_pivots` must NOT rescale again — a leftover ×0.1 there had every constrained body's inertia 10× too small (fixed 2026-07-15).
-- **Skyrim clutter standard values**: friction=0.50, restitution=0.40, linear_damping=0.0996, angular_damping=0.0498, max_linear_velocity=104.4, max_angular_velocity=31.57, deactivator_type=1, solver_deactivation=2
+- **Skyrim clutter standard values**: friction=0.50, restitution=0.40, max_linear_velocity=104.4, max_angular_velocity=31.57, deactivator_type=1, solver_deactivation=2
+- <a id="authored-damping"></a>**What the author set on a moving body stays.** Damping is copied. Friction and restitution are copied when they differ from the exporter's default 0.3/0.3; the default becomes the Skyrim standard above. Census of Nehrim (11,419 meshes, about 3,800 moving bodies): some 3,300 carry the damping default 0.1/0.05, which is also Skyrim's; 62 files do not, all on purpose (chains, hanging lamps, flags, falling crates). The case that showed it: Erothin's falling bell (`BellHavok.nif`: angular damping 4.05, friction 1.0). It appears tilted and slightly sunk into the belfry floor, pops up, rolls, and is then blown out of the window. With the standard values it rolled 70 units toward the jamb first and hit it: MQ14 stopped at stage 23, the bell in the next courtyard. Repeated drops: with damping alone 15 of 20 stayed in the belfry; with friction and restitution as well 0 of 30 did, and most came down by the author's three impact markers. Open: about 1 drop in 8 still comes to rest outside their 900 units.
 
 ## Morrowind dynamic clutter: synthesizing Havok from nothing
 <a id="morrowind-dynamic-clutter"></a>
@@ -96,6 +98,10 @@ weight 1000, which is a real authored value but ten times heavier than anything
 Havok simulates in vanilla. Convex shapes (ConvexVertices + List = 128 of 248)
 dominate; the 15 Mopp entries are the reason a synthesized dynamic body is built
 from `build_clutter_hull` rather than the static MOPP path.
+
+A thing with no thickness at all (a poster, a feather) has no hull: until 2026-12-23 it got no body and could not be
+dropped or moved. Its points are now set on both faces of a slab as thick as its inertia already assumes
+(`_MIN_INERTIA_EXTENT`); anything that had a hull keeps it.
 
 ## Morrowind stand-in boxes: a shelf's collision that ejects its own books
 <a id="morrowind-stand-in-boxes"></a>
@@ -211,6 +217,7 @@ Third-party plugin statics (streetlights, beds, tables, shrines, chests, torches
 - **Why Morroblivion did**: the same census over `Morrowind_ob.esm` found **186 ms=7 bodies, 157 with mass>0** (its idiom is `mass=1000` + `layer=1 OL_STATIC` for "static"). The majority of its statics were being converted into 1000 kg dynamic clutter.
 - **Fix**: before the mass dispatch, `rb.motion_system == 7 and rb.num_constraints == 0` → `rb.mass = 0.0`, falling into the existing static branch (ms=5 BOX_STABILIZED, quality 0, mass 0). Constraint-owning fixed bodies are left alone — they are real trap/chain parts handled by the constraint branches.
 - Measured: 125/227 sampled Morroblivion meshes corrected, 0 left dynamic; base-Oblivion clutter (ms=1/2/4, real masses) verified unchanged and still dynamic.
+- **Motion 0 (MO_SYS_INVALID) is fixed too (2026-12-27).** Havok's `createDynamicRigidMotion` (fnv_decomp, `0x00ca8240`) has no case for it and its default builds an `hkpFixedRigidMotion`. Better Cities' `woodwalltop.nif`, 80 wall roofs of Cheydinhal, is motion 0 with a leftover mass of 0.05, so it shipped as a loose body: the roofs flew up to 690 units off the walls and cost the frame rate. Census: 12 bodies in Better Cities and 22 in a third of Nehrim's meshes are motion 0, all others with mass 0 and so already static; Unique Landscapes has 57 (mass 0); none in Oblivion, Morroblivion, ElsweyrAnequina, TamRes, Knights or 737 New Vegas meshes. The rule is `collision._is_scene_static`.
 - **General lesson**: the source's declared motion type is the authoritative statement of static intent — never re-derive it from mass. A heuristic that is *accidentally* total on vanilla data will silently misclassify third-party content.
 
 ## Skyrim APPLIES rotation/translation on non-T bhkRigidBody (THE fundamental havok bug, found 2026-07-15)
@@ -269,7 +276,64 @@ The `wrapped` gate in `nif_converter.py` still skips hoisting — not because
 rotation is unsupported any more, but because that case would have to compose the
 WRAPPER's transform too.
 
-## <a id="two-sided-collision"></a>Two-sided collision (FO3/FNV, Morroblivion, or the toggle)
+## <a id="actor-trigger-twin"></a>Trigger boxes only actors touch (2026-12-22)
+
+**Code:** `asset_convert/nif/trigger_volume.py`, `tes5_import/base/actor_triggers.py`
+
+**The crash.** Nehrim's MQ08 battle ended the game in 7 of 9 runs. Skyrim updates each projectile as its own job on
+a worker thread. A spell that hits a reference that is not an actor adds its effects to that reference's
+`NonActorMagicTarget`, a list with no lock. Two spells hitting the same trigger box in one frame corrupt it. The
+boxes were `MQ08Performance01TrigBox` (0021FEA7) and `SanktumRemovePlayerTrigBox` (00232828).
+
+**Why ours were hit.** Oblivion authors a trigger box as a mesh whose phantom is on TRIGGER (12), and 12 touches
+spells and arrows in Skyrim. Skyrim's own trigger boxes are primitives: `ExtraCollisionData` (`XTRI`) picks the layer
+and, when there is none, the engine uses ACTORZONE (22; 1.6.1170, 0x2e639d). Layer 22 touches character controllers
+only. Vanilla keeps 12 for trap parts. `XTRI` is read for primitives only, so it cannot move a mesh's phantom.
+
+**The rule.** A trigger volume is a mesh that draws nothing in game (an `EditorMarker` does not count), has no rigid
+body and has every phantom on 12: `trigzone01`, `trigzone02`, `triggerareacylinder01`, `triggermobile`, `killbox01`,
+`spelltarget` and the Fallout trigger boxes. The mesh itself is unchanged; the converter also writes
+`<name>_actorzone.nif` with the phantom on 22. An ACTI takes the twin only when its script has trigger blocks and
+an actor raises every one of them: `OnTriggerActor`, `OnTriggerMob`, or `OnTrigger*` filtered to the player or a
+placed actor. An unfiltered `OnTrigger`, an object filter, `OnHit*`, `OnMagicEffectHit` or no trigger block at all
+keeps the original (`spelltarget` boxes exist to be hit by spells). Fires, gas clouds and tripwires draw something
+or have a body, so they never match.
+
+### <a id="twins-ship-with-the-import"></a>An import builds the twins it names
+
+**Code:** `asset_convert/nif/twin_meshes.py`
+
+**What broke (12-25).** The importer names a twin, only the meshes stage writes it. Oblivion was imported with
+`--import-only` after the twins came in, so its plugin named 12 meshes no archive held (10 trigger and trap twins, 2
+`_moved`), Fallout 3's 5 and Nehrim's 1. A trigger box without its mesh has no phantom and never fires:
+`mq16_to_temple_district` stopped before stage 29, `se06_battle` at 30, `se08_passwall` at 10.
+
+**Now.** After every import `build_new_twins` converts the twins the plugin names whose original mesh is already
+shipped; a first build has no meshes yet and leaves them to the meshes stage. `python -m
+asset_convert.nif.twin_meshes <plugin>` lists what is missing.
+
+## <a id="idle-trap-twin"></a>A trap volume without a trap script touches nothing (2026-12-23)
+
+**Code:** `asset_convert/nif/trigger_volume.py` (`write_idle_trap_twin`), `tes5_import/base/actor_triggers.py`
+
+**The crash.** `SkyrimSE+0x3FF101` (1.6.1170), a read through a freed collidable in `TESTrapListener`. The listener keeps
+one entry per trap volume an actor touches and drops it when the actor's contact ends or the volume's body is removed.
+An actor who leaves through a load door while inside the volume ends no contact, and a phantom's removal is not
+reported (the listener hears entities only), so the entry outlives the volume and the next pass over it faults.
+Nehrim's MQ13: `MQ13MagiegeschossWolke` (`obcloud01.nif`, scale 3.03) covers the sewer grate `MQ13CahbaetKanaltuer`, so
+every player leaves the town inside it. The entry read from memory was still there 9 s after the door; two rounds of
+grate, sewer and far away ended the game 3 times out of 3.
+
+**What the source does.** A volume on TRAP (14) or CLOUD TRAP (16) hurts through its script's `fTrapDamage`
+([physical-trap damage](script_convert.md#trap-damage)). Without that script it does nothing in TES4, and in Skyrim too,
+but Skyrim still makes the entry. Such volumes are common decoration: magic clouds (`OBCloud01B`, 372 placed in
+Nehrim), teleport effects, the MQ09 barriers.
+
+**The rule.** The converter writes `<name>_idletrap.nif` beside every mesh with a phantom on 14 or 16, those phantoms on
+15 (NONCOLLIDABLE). An ACTI whose script does not declare `fTrapDamage` takes it. The mesh itself is unchanged, and so
+is a real trap: a player who leaves one through a load door while inside it still meets the engine's fault.
+
+## <a id="two-sided-collision"></a>Two-sided collision (every plugin but Oblivion's own, or the toggle)
 
 **Code:** `cms_builder.two_sided_mesh`, `cms_builder._add_reverse_faces`, `cms.decode_cms_authored`,
 `collision_winding.authored_facing`, `core/collision_options.py`
@@ -314,9 +378,46 @@ end) land identically on a fresh drop: `setpos` keeps the player's fall speed, s
 a long fall can tunnel; recheck any single-point difference from rest before calling it a regression.
 
 **Which meshes.** FO3/FNV sources (`is_fallout_source`) and Morroblivion's own meshes
-(`is_morroblivion_mesh`, wherever a hybrid build copied them) always; any other plugin only when the
-toggle is on (`--two-sided-collision`, the GUI's "Two-sided collision", default on for Morrowind_ob).
-Oblivion and Morrowind-format output is unchanged by default: no fall-through has been reported there.
+(`is_morroblivion_mesh`, wherever a hybrid build copied them) always; any other plugin by default, unless
+`OBLIVION_PLUGINS` names it: Oblivion's official plugins. `--two-sided-collision`,
+`--no-two-sided-collision` and the GUI's "Two-sided collision" override it. A mod's winding cannot be trusted
+(Better Cities, below), and the source engines collide both sides anyway, so the default costs only data.
+
+<a id="better-cities-floors"></a>**Better Cities 6.6.0, the reported case (2026-12-22).** Built one-sided, 40 of the 732
+architecture meshes with a walkable drawn surface had over 20% of it with collision facing only down; half of
+`icprisonplaza01`'s floor was. Set down from rest on 16 such points of it, the player had sunk over 40 units after
+one second at 2, and watched for longer fell 610 to 3,247 units at 3; none of 16 up-facing points dropped him.
+Two-sided: 0 of 32 fall, and no mesh has any down-only floor. Drop from REST: `setpos` keeps the fall speed, and a
+first test without it gave one false fall.
+
+<a id="nehrim-floors"></a>**Nehrim (two-sided since 2026-12-22).** Its own dungeon pieces have floors whose collision faces only
+down. In 622 of its interiors, 4,622 of 706,908 walkable samples did (worst `tunnel01stair01`, `tunnel01junction02`,
+`rfpitbaseexithalllong`, `cathedral01intapsis`). In game: 9 of 12 drops fell through ErothinKathedrale's floor and 6
+of 24 through the AlteZwergenwachtPart01 stairs; two-sided, 0 and 0. The navmesh input reads the authored half, so
+2,465 of 2,501 sampled meshes give it the same triangles and the other 36 differ by at most 0.0002 units.
+
+**A master's mesh is not Morroblivion's (fixed 2026-12-22).** `is_morroblivion_mesh` asks whether
+Morrowind_ob's tree holds the mesh. Since source views (8436f32b, 2026-12-13) that tree also answers with
+its masters' files, so every Oblivion mesh passed and Oblivion.esm shipped two-sided from 2026-12-14
+(210 of 216 sampled meshes with collision). The check now reads only files the plugin owns
+(`source_files.owned_source`): Morrowind_ob owns 6,787 meshes, none of them among Oblivion's 9,472.
+
+<a id="wrong-sided-mod-meshes"></a>**Wrong-sided faces in mod meshes (2026-12-22).** Share of judged
+collision area whose only drawn surface within 6 units faces the other way (clothes, armor, creatures and
+`_far` left out; not checked in game):
+
+| Meshes | Judged | Area facing wrong | Meshes over 20% |
+|---|---:|---:|---:|
+| Oblivion archives (sample) | 359 | 0.60% | 15 |
+| Loose replacers of Oblivion meshes (all) | 2,050 | 1.06% | 69 |
+| Nehrim (sample) | 155 | 2.15% | 7 |
+| ElsweyrPelletine (sample) | 165 | 2.30% | 9 |
+| ElsweyrAnequina (sample) | 171 | 2.78% | 11 |
+| Morrowind_ob (sample) | 177 | 27.87% | 86 |
+
+Of 1,990 replacers judged beside their originals, 11 are worse by over 10% of area and 12 are better.
+Single pieces are plainly inverted: Elsweyr's `palacearcadetop01interior`, `alwalltownarazz2`,
+`buildingloweroriel04`. Those plugins are built two-sided by default.
 
 **The navmesh still reads one facing.** Its inside-an-object test (`native/src/navgrow/world.cpp`,
 a generalized winding number) is zero everywhere on a shell stored both ways, so
@@ -920,6 +1021,30 @@ process; the next job starts a new one, and all 75 real jobs still matched when 
 crashing jobs were mixed in. Another thread, a path outside the ANSI code page, or
 an unknown build runs one process per job as before.
 
+<a id="mopp-bridge-unavailable"></a>
+
+## A bridge that cannot run stops the conversion (2026-12-26)
+
+**Code:** `asset_convert/collision/mopp_bridge.py` (`BridgeUnavailable`), `core/job_loop.py`
+(`JobLoop.run`), `asset_convert/nif/nif_batch.py` (`batch_results`), `convert_pipeline.py` (`main`).
+
+Windows Defender quarantined the patched copy in `<data>/temp` during an Oblivion.esm
+build. Every launch failure read as "this hull has no MOPP", so 216 of 5,393 meshes
+with mesh collision were written without it and the run still reported 0 errors.
+
+- **A job that fails** (degenerate hull, bridge crash) still returns None: the scaled
+  retry and the drop above are unchanged.
+- **A patched copy that cannot be written or started** (blocked, quarantined) raises
+  `OSError`, and that converter process runs the bundled exe once per job from then on:
+  the same MOPP code, only slower. In the build above only the patched copy was
+  quarantined.
+- **A bundled exe that cannot be started** is tried again after 0.5 s and 2 s, because a
+  machine short of handles recovers, then `BridgeUnavailable` ends the run with exit code 1.
+- `BridgeUnavailable` is a `BaseException`, as the per-mesh `except Exception` handlers
+  (mesh worker, beast variants, SpeedTree trunks, creature parts, hair) exist to carry
+  on past one bad mesh, and this is not one.
+- The mesh pool cancels its queued meshes, or each would first wait out its own retries.
+
 ## Constrained objects: chains, swinging traps, gates, trigger phantoms (2026-07-15)
 <a id="constrained-objects-chains-swinging-traps"></a>
 Besides the non-T rotation root cause above, the "chains/traps look right but never move when touched/grabbed" cluster had four more independent causes, all in `asset_convert/collision/collision.py`:
@@ -968,6 +1093,23 @@ keeping its material. The list converter then converts each piece.
 `_convert_shape` looks the converter up by class name along the shape's MRO
 (`_SHAPE_CONVERTERS`), so a subclass takes its parent's converter as the old
 `isinstance` chain did.
+
+## FO3/FNV bhkLiquidAction (corrupts memory in Skyrim)
+<a id="liquid-action"></a>
+
+**Code:** `collision_constraints.drop_liquid_action`, called by `collision._convert_rigid_body`
+
+The action makes a small body stick to what it touches and pulls its neighbors in (burning droplets). It sits in the
+rigid body's constraint list. Skyrim still has the class, but its `hkLiquidAction` step (0xf28130 on 1.6.1170) only
+pushes the body with a stored force: no stick, no neighbors. None of 15,838 vanilla meshes scanned carries one.
+
+A blast with the action crashed the game 2 to 10 seconds later, in unrelated pathing code whose objects had been
+zeroed (two dumps: `0x11aba52` and `0xd384d4`). One to three `placeatme` of the Incinerator's explosion were enough;
+the same mesh without the action survived 100. So the action is unlinked and the body falls as an ordinary one.
+Which engine write does the damage was not traced.
+
+Three converted meshes had one: `effects/nukagrenadeexplosion01.nif` (Fallout 3 and New Vegas) and
+`dlc03/effects/dlc03flamerexplosion.nif` (New Vegas), out of 13,544 and 9,037 scanned.
 
 ## Constraint descriptor conversion
 <a id="constraint-descriptors"></a>
@@ -1307,7 +1449,7 @@ drawbridges, torture cages, traps, Rivet City's bridge, the Liberty Prime elevat
 
 ## <a id="float32-collinear-triangles"></a>A triangle collinear at float32 precision crashes the crosshair pick
 
-**Code:** `asset_convert/collision/cms_builder.py` (`_float32_collinear`, called from `_quantize_bucket` and `_add_big_tris`)
+**Code:** `asset_convert/collision/cms_builder.py` (`float32_collinear`, called from `_quantize_bucket` and `_add_big_tris`)
 
 Havok's closest-point-on-triangle (`hkpCollideTriangleUtil`, cache setup at
 1.6.1170 RVA `0xc79720`) computes `det = |Q|^2 |R|^2 - (Q.R)^2` in float32 and
@@ -1352,6 +1494,16 @@ key `0x40282` (triangle 642/3 = 214, one of the 8) on a compressed mesh whose
 bounds are the rack's plus the 0.005 shell. The rack rebuilt with this test
 (412 triangles, the shipped 420 less exactly those 8), loaded loose, survived
 the same view and a sweep of the pitch over 40 to 70 degrees.
+
+**A margin, not a replay (2026-12-23).** Replaying the engine's float32 steps for one rounding order let slivers
+through. Nehrim's `treewhitepinefree.nif` key `0x8064b` is 1.66 hu long and one 0.001 quantum wide (sin^2 1.2e-7);
+its replayed determinant is positive at all three corners, two rounding steps above 0, yet the dump of a silent game
+exit (`+0x7D4C4B`, test run mc151) holds a NaN hit with that key. `float32_collinear` now drops every triangle with a
+corner whose exact sin^2 is at most 1e-6, the relative rounding noise of the determinant. The solid trees
+([which trees are solid](asset_convert_speedtree.md#which-trees-are-solid)) are where these are common: 137 of
+Nehrim's 152 solid trees and 90 of Oblivion's 142 had some, against 127 of Nehrim's 5,791 other collision meshes.
+In game (MQ13's way to the camp, tree `001EC6E6`) the old tree closed the game in 4 of 4 sweeps of the view, before
+the 357th look; the rebuilt one ran all 6,273.
 
 ### How the bad triangle becomes a crash
 
@@ -1564,7 +1716,34 @@ would have carried the reference's root node with it.
 Constrained trap islands (ctrapswingmacelong01, ctrapswingloglong01) are
 the other held case, keyed on the constraints (`_node_is_held_trap`).
 
-### <a id="motion-system-cases"></a>How an Oblivion MO_SYS_KEYFRAMED (6) body converts
+### <a id="a-loose-body-enabled-in-the-air"></a>A loose body enabled in the air falls
+
+**Code:** `tes5_import/record_types/loose_bodies.py`, `script_convert/static_scripts/TES4_LooseBody.psc`.
+
+Nehrim's MQ14 swaps the great bell of Erothin's belfry for a loose one (`0000DC58`, `BellHavok.nif`: a dynamic body, mass
+95) and waits until it is near the courtyard. Oblivion starts such a body awake. Skyrim loads a dynamic body asleep, so the
+bell stood in its window and stage 24 never came. The CK wiki (`SetMotionType`, `ApplyHavokImpulse`): a dynamic object may
+hang in the air until bumped, and an impulse of magnitude zero wakes it. A placement that starts disabled, on an activator
+or static whose mesh has a free simulated body (`physics_flags_from_data` bit 0), carries `TES4_LooseBody`, which gives it
+that impulse when it loads.
+
+**And a blast throws it.** The bell falls onto the belfry's floor; the scene then casts a 90-foot area spell behind it,
+and that throws it out of the window. Oblivion.exe (`0x6997a0`, power `0x548cd0`) gives every loose object in the area
+min(`fMagicExplosionPowerMax` 100, `PowerBase` 100 + `PowerMult` 0.4 x magnitude x falloff) x `ClutterMult` 6.5 = 650
+units a second away from the center, plus half that upward, times its mass: the speed does not depend on mass. Skyrim's
+explosion (1.6.1170 `0x7d3430`, scale `0x3fd450`) gives speed = force x 150 x min(1, mass / 5) / mass, and
+`fExplosionMaxImpulse` 8000 caps the impulse, so the bell (GetMass 58.9 at its 0.62 scale) could get 136 at most. Papyrus
+`ApplyHavokImpulse` (`0xa2c3d0`) uses the same scale without the cap, so `TES4_LooseBody` answers `OnHit` by an Explosion
+with 650 / 150 x max(mass, 5) from the explosion reference. Measured in game: the bell flies out and lands in the
+courtyard (-38053 100552 3692), stage 24 comes. Our `EXPL` records still have force 0 (`magic_art.explosion`), so area
+spells do not move other clutter: open, force 21.7 would give light clutter the same 650.
+
+Locals named `x`, `y`, `z` abort a script on a reference: SKSE's `ObjectReference` has read-only `X`, `Y`, `Z` properties.
+
+Placements with the script: Nehrim 201 of 1,785 disabled ones (181 burning shingles and boards, 7 crates, the bell, signs),
+Oblivion 5 of 1,778, Knights 0. Fallout 3 (3) and New Vegas (22, among them planted C4) are left out: not checked there.
+
+<a id="motion-system-cases"></a>How an Oblivion MO_SYS_KEYFRAMED (6) body converts
 
 Oblivion's ms=6 means different things depending on context; `_convert_collision`
 decides per body:
@@ -1656,7 +1835,8 @@ moved by name: `id->Rotate`/`RotateWorld`/`Move`/`MoveWorld`/`SetPos`/
 
 Redguard's scripts are translated Papyrus, not TES3/TES4 text, so its export
 marks the placement itself: a prop some script moves or turns (its own
-program, or another's by name, `redguard_attach.moved_objects`) with no
+program, or another's by script name or RANM label,
+`redguard_attach.moved_objects`) with no
 activation label keeps its STAT and carries `ScriptMoved=1`, which counts as
 moved here. START's `SBOAT` and ISLAND's `BOATSTAR` ship are such props: as
 activators their decks stayed where they were placed while the ships sailed
@@ -1666,6 +1846,28 @@ z 214 over open water where its deck had been).
 The every-placement rule is what keeps it narrow: counting any moved
 placement would retype Nehrim's `XMarkerHeading` (13,418 placements) and
 Oblivion's `GrommiteStatue` (64) because one named reference of each is moved.
+
+### <a id="moved-twin"></a>A base moved only in places gets a movable twin (2026-12-24)
+
+**Code:** `script_moved.moved_among_others`, `tes5_import/record_types/moved_twins.py`,
+`nif_converter_morrowind.write_moved_twin`.
+
+Nehrim's great cavern (MQ16) raises four bridges out of the lava, three pieces each, with `SetPos`. The pieces stand on
+`MQ16BridgeEnd` (106 placements, 8 moved) and `MQ16BridgeMedium` (92, 4 moved), so the every-placement rule left them
+STATs. Seen in game: the bridge rose 509 units, a player dropped onto any part of it landed at its old height (4821 to
+4841) and the walk across ended in the lava. The way on needs all four.
+
+Each placement a script names, of a base others of which stand still, now stands on an MSTT of its own
+(`derive_formid('MSTT_MOVED', <base FormID>)`, EditorID `<base>Moved`), with the mesh `<name>_moved.nif` that the mesh
+stage writes beside the original with a keyframed root body. The base, its mesh and its other placements are unchanged,
+and the navmesh still reads the export's own base. A base whose source mesh has no rigid body (`XMarkerHeading`, a light
+beam) takes no twin. Census: Nehrim 28 placements, Oblivion 4 (`GrommiteStatue`).
+
+**A moved activator names the twin mesh itself.** The cavern's second lift (`MQ16Lift03`, `elevator01.nif`) is an ACTI
+moved with `MQ16Lift02Ref.SetPos`. It rose from 5,195 to 10,131, and after it had settled there a player dropped onto it
+fell through to 5,195, where its collision still was; the first lift's mesh, already keyframed, carries its rider. An
+activator whose own script moves it, or one placement of which a script names, so takes `<name>_moved.nif` as its model.
+No record is added. In Nehrim 94 such activators had a static body: water wheels, lifts, boats, sliding stones.
 
 ### <a id="moved-body-keyframed"></a>Its mesh gets a keyframed body
 

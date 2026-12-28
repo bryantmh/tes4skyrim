@@ -6,6 +6,7 @@
 #include <cmath>
 #include <cstdio>
 #include <map>
+#include <mutex>
 #include <string>
 #include <vector>
 
@@ -14,6 +15,7 @@
 #include "engine.h"
 #include "json.h"
 #include "log.h"
+#include "perk_calls.h"
 #include "radiation_burst.h"
 #include "radiation_meter.h"
 #include "radiation_water.h"
@@ -78,6 +80,9 @@ float g_maxHealth = 0.0f, g_radPenalty = 0.0f;
 // Survival's own penalty percent, as its last call to the HUD's setter gave it, and the percent
 // this last put on the meter. UI thread.
 double g_survival = 0.0, g_shown = -1.0;
+// What the last tick found, for the character sheet.
+std::mutex g_viewLock;
+RadiationView g_view;
 
 FormRef Form(const Json& entry) {
     FormRef ref;
@@ -136,6 +141,15 @@ float SumOf(const std::vector<FormRef>& globals) {
     return sum;
 }
 
+// The perks against radiation (perk_stars.py's texts give the same numbers): points of resistance, the
+// share of water's radiation that is left, and rads lost a second.
+constexpr float kRadResistance = 25.0f, kCyborg = 10.0f, kRadAbsorption = 1.0f / 20.0f;
+
+float Resistance() {
+    return SumOf(g_config.resist) + (PerkRanksHeld("radresistance") ? kRadResistance : 0.0f) +
+           (PerkRanksHeld("cyborg") ? kCyborg : 0.0f);
+}
+
 // The strongest placed source or explosion's burst reaching the player over `step` seconds,
 // resistance applied.
 float Exposure(float step) {
@@ -151,7 +165,7 @@ float Exposure(float step) {
         best = std::max(best, SourceExposure(m.level, m.radius, d));
     }
     best = std::max(best, BurstExposure(player, step));
-    return best * ResistanceMultiplier(SumOf(g_config.resist), g_config.maxResist);
+    return best * ResistanceMultiplier(Resistance(), g_config.maxResist);
 }
 
 // The rads after the scripts' changes since the last tick and `gained`, held at 0 or more and
@@ -286,18 +300,26 @@ void Tick() {
     }
     if (g_config.rads.empty() || (Hooks().gamePaused && Hooks().gamePaused())) return;
     const float sources = Exposure(step);
-    const float water = WaterRadiation() * ResistanceMultiplier(SumOf(g_config.resist), g_config.maxResist);
+    const float water = WaterRadiation() * ResistanceMultiplier(Resistance(), g_config.maxResist);
     const float exposure = sources + water;
     for (const FormRef& g : g_config.exposure) {
         if (float* slot = Hooks().globalSlot(g.plugin, g.formId)) *slot = exposure;
     }
     float rads = 0.0f;
-    const float gained = RadsGained(sources, g_config.accumulation, g_config.decay, step) + water * step;
+    const float absorbed = PerkRanksHeld("dlc03radabsorption") ? kRadAbsorption * step : 0.0f;
+    const float gained = RadsGained(sources, g_config.accumulation, g_config.decay, step) + water * step - absorbed;
     const float change = Settle(gained, &rads) + gained;
     UpdateStage(rads);
     Geiger(exposure > 0.0f);
     const float pct = Hooks().statPercent ? Hooks().statPercent("player", "Health") : 0.0f;
     g_maxHealth = pct > 0.0f && Hooks().actorValue ? Hooks().actorValue("player", "Health") / pct : 0.0f;
+    {
+        std::lock_guard<std::mutex> held(g_viewLock);
+        const int stage = static_cast<int>(State().Var(kOwner, kStage));
+        const bool sick = stage >= 0 && stage < static_cast<int>(g_config.stages.size());
+        g_view = {true, rads, std::min(Resistance(), g_config.maxResist), exposure, g_radPenalty,
+                  sick ? g_config.stages[stage].name : std::string()};
+    }
     const std::string label = Text("sHUDRads");
     PostToUiTask([rads, change, exposure, label]() {
         TickRadiationMeter(rads, change, exposure > 0.0f, label.c_str());
@@ -306,6 +328,21 @@ void Tick() {
 }
 
 }  // namespace
+
+// Medicine used in a menu moves the globals at once, and the tick that settles them waits for the menu to close.
+RadiationView CurrentRadiation() {
+    std::lock_guard<std::mutex> held(g_viewLock);
+    RadiationView now = g_view;
+    for (const FormRef& global : g_config.rads) {
+        const float* slot = now.on && Hooks().globalSlot ? Hooks().globalSlot(global.plugin, global.formId) : nullptr;
+        if (slot) now.rads = std::max(0.0f, now.rads + *slot - g_view.rads);
+    }
+    return now;
+}
+
+void ClearRads() {
+    if (!g_config.rads.empty()) State().SetVar(kOwner, kValue, 0.0f);
+}
 
 void StartRadiation(SKSEMessagingInterface* messaging) {
     if (!StartMainThreadTick(kTickMs, Tick)) Log("radiation: no task interface, radiation is off");

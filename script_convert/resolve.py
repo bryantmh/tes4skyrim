@@ -69,3 +69,12 @@ def digit_stripped_formid(xref, low: str) -> str:
         except AttributeError:
             pass
     return rev.get(low, '')
+
+
+def is_placed_object(xref, name: str) -> bool:
+    """Is `name` a placed non-actor reference (a REFR, not an ACHR / ACRE)?
+
+    See: docs/commentary/script_convert.md#ref-tested-against-a-marker
+    """
+    fid = resolve_property_formid(xref, name) if xref else ''
+    return bool(fid) and xref.record_type.get(fid) == 'REFR'

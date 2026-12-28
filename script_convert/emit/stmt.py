@@ -28,6 +28,8 @@ def emit(conv, stmt: N.Stmt, extends: str) -> str:
     Returns the converted line WITHOUT indentation -- the caller owns layout,
     exactly as `_convert_line` did.  A trailing source comment is re-attached
     by the caller too, since it must survive whatever the statement became.
+    A command in statement position folds a `0` result into its `;NE:` notes, and a
+    line without a word (`: - - -`) is decoration, kept as a comment.
     """
     if isinstance(stmt, N.Comment):
         return stmt.text
@@ -44,12 +46,8 @@ def emit(conv, stmt: N.Stmt, extends: str) -> str:
     if isinstance(stmt, N.Assign):
         return conv.emit_assignment(stmt, extends)
     if isinstance(stmt, N.ExprStmt):
-        # A bare command in STATEMENT position is not the same as in value
-        # position: `disableLinkedPathPoints` as a value is `0`, but as a
-        # statement it is `;NE: disableLinkedPathPoints`.  The difference is
-        # made by the line wrapper, which folds a `0` result plus the
-        # accumulated `;NE:` notes into a comment -- so route through it.
-        return conv.emit_command_statement(stmt.expr, extends)
+        text = conv.emit_command_statement(stmt.expr, extends)
+        return f';{text}' if text and not any(ch.isalnum() for ch in text) else text
     if isinstance(stmt, N.Return):
         return conv.emit_return(stmt, extends)
     if isinstance(stmt, N.SetFunctionValue):

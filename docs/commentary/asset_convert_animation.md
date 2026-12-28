@@ -593,6 +593,24 @@ found by name), so the converted call reads that bool with `GetAnimationVariable
 from the graph. A state stays active after a clamped sequence ends until another event moves the machine, as a
 clamped Gamebryo sequence stays active in Fallout. The `Rest` state has no variable.
 
+### <a id="held-end-poses"></a>A play-once group ends in a held pose, so a save keeps it
+
+**Code:** `nif_passes.add_end_poses`, `hkx_animobject._states`
+
+A play-once group used to leave for `Rest` at its `end` key. `Rest` plays nothing, so an opened gate stayed
+open only because its nodes were left where the clip dropped them. A save keeps a reference's graph state,
+not its nodes: loaded in a new process, the gate stood shut while its script said open (`OPEN = 1`).
+
+Vanilla's animated activators end in an idle that holds the pose. Each script-driven play-once sequence now
+gets a sibling `<group>EndPose`: the same controlled blocks over the clip's last 1/30 s, with only `start`
+and `end` keys, so no sound or one-shot replays. The group's state leaves for it at `End`. Measured on
+`ruinsgatefancyshort01` (SE06NewLockedGate01REF): opened, saved, new process, loaded: the engine restores the
+state itself and the gate is drawn open. No script re-applies anything. A save made before the rebuild still
+holds the old graph's state, so its gate shows shut until it is next moved.
+
+A mesh of held pieces (breakaway planks, cave-ins) gets no end pose: the script hands those bodies to
+physics, and a held pose would pin them.
+
 ### 🛑 A NIF CANNOT BE HOT-RELOADED — the engine caches it for the whole process
 
 Skyrim parses each NIF once and keeps it in its model cache for the lifetime of

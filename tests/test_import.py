@@ -44,7 +44,8 @@ from tes5_import.base.text_reader import (
     parse_record_block,
     unescape_value,
 )
-from tes5_import.base.tes5_reader import records as reader_records
+from tes5_import.base.tes5_reader import FLAG_COMPRESSED, records as reader_records
+from tes5_import.overrides.builder import split_subrecords
 from tes5_import.base.writer import (
     FORM_VERSION_SSE,
     GROUP_HEADER_SIZE,
@@ -392,6 +393,14 @@ class TestConverters:
         assert not head_slots(0x2)
         assert SkinFill(hidden_skin(head_slots(0x3)), frozenset({0, NECK_PART})).shown() == []
 
+    def test_morrowind_greaves_leave_the_calf_to_the_body(self):
+        """Knee pieces neither claim nor fill the calves, which boots hide; boots fill the bare knee."""
+        greaves, boots = (4, 19, 20, 21, 22), (15, 16, 17, 18)
+        calves = 1 << 8
+        assert not coverage_bits(greaves) & calves and coverage_bits(boots) & calves
+        assert not {17, 18} & set(SkinFill(hidden_skin(covered_partitions(greaves)), frozenset(greaves)).shown())
+        assert {19, 20} <= set(SkinFill(hidden_skin(covered_partitions(boots)), frozenset(boots)).shown())
+
     def test_armo_armor_type_enum(self):
         """ArmorType: 0=Light, 1=Heavy, 2=Clothing per wbArmorTypeEnum."""
         rec = {'Signature': 'ARMO', 'FormID': '00000300', 'RecordFlags': '0',
@@ -602,7 +611,7 @@ class TestConverters:
         from tes5_import.actors.npc_face_mapper import _pick_skin_tone
 
         def tone(race, gender='Male'):
-            _, rgb, _ = _pick_skin_tone(race, gender, 0x00000500)
+            rgb = _pick_skin_tone(race, gender)
             h, s, _v = colorsys.rgb_to_hsv(*[c / 255.0 for c in rgb])
             luma = 0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2]
             return rgb, h * 360.0, s, luma
@@ -748,6 +757,7 @@ class TestConverters:
                       'Spell[0]': '0005D4A2'}
             assert not cr._creature_equip_flags([troll]) & cr._VNAM_SPELL
             assert cr._creature_equip_flags([troll, caster]) & cr._VNAM_SPELL
+            assert cr._knows_castable_spell(caster) and not cr._knows_castable_spell(troll)
         finally:
             cr.load_creature_item_index({})
 
@@ -761,11 +771,49 @@ class TestConverters:
         bow = {'Signature': 'WEAP', 'FormID': '00012345', 'DATA.Type': '5', 'Model.MODL': 'Weapons\\Bow.nif'}
         cr.load_creature_item_index({'WEAP': [bow]})
         try:
-            archer = {'Signature': 'CREA', 'ItemCount': '1', 'Item[0].FormID': '00012345'}
+            archer = {'Signature': 'CREA', 'ACBS.Flags': '4', 'ItemCount': '1', 'Item[0].FormID': '00012345'}
             bits = cr._creature_equip_flags([archer]) & ~cr._VNAM_BASE
             assert bits == 1 | (1 << weapon_anim_type(bow)) == 1 | (1 << 7)
+            looter = {**archer, 'ACBS.Flags': '0'}
+            assert cr._creature_equip_flags([looter]) & ~cr._VNAM_BASE == 1
+            assert cr._race_shape(looter)[2] and not cr._race_shape(archer)[2]
+            flags = cr._rig_equip_flags({('g', ('a',)): [looter], ('g', ('b',)): [archer], ('h', ('a',)): [looter]})
+            assert flags['g'] & 1 << 7 and not flags['h'] & 1 << 7
+            shield = {'Signature': 'ARMO', 'FormID': '00012346', 'BMDT.BipedFlags': str(cr._TES4_BIPED_SHIELD)}
+            cr.load_creature_item_index({'ARMO': [shield]})
+            assert cr._creature_equip_flags([{**looter, 'Item[0].FormID': '00012346'}]) & cr._VNAM_SHIELD
         finally:
             cr.load_creature_item_index({})
+
+    def test_a_fallout_creature_wields_only_with_a_gun_or_bow_clip(self, monkeypatch):
+        """Fallout has no Weapon & Shield flag: a pack brahmin's cargo stays packed, a protectron's gun does not.
+
+        See: docs/commentary/tes5_import_actors.md#pack-animal-arms
+        """
+        from tes5_import.actors import creature_races as cr
+        projects = {'brahmin': {'has_gun': False, 'has_bow': False}, 'protectron': {'has_gun': True}}
+        monkeypatch.setattr(cr, 'is_fallout_source', lambda: True)
+        monkeypatch.setattr(cr, '_project_of', lambda rec: ('', projects.get(rec['EditorID'])))
+        assert [cr._wields_arms({'EditorID': n}) for n in ('brahmin', 'protectron', 'other')] == [False, True, True]
+        monkeypatch.setattr(cr, 'is_fallout_source', lambda: False)
+        assert not cr._wields_arms({'EditorID': 'protectron', 'ACBS.Flags': '0'})
+
+    def test_a_small_creature_without_a_credited_lunge_gets_a_reach_it_can_settle_in(self, monkeypatch):
+        """The giant bat's 20 at scale 0.6 becomes 80; a boar whose lunge scales past 5 units keeps its 32."""
+        from tes5_import.actors import creature_races as cr
+        travel = {'bat': 0.0, 'boar': 7.3, 'old': None}
+        monkeypatch.setattr(cr, '_project_of', lambda rec: ('', {'bite_travel': travel[rec['EditorID']]}))
+
+        monkeypatch.setattr(cr, '_carried_arms', lambda rec: cr._VNAM_SHIELD if rec['EditorID'] == 'boar' else 2)
+
+        def reach(edid, authored, scale, flags='0'):
+            """The race reach of one CREA."""
+            return cr._attack_reach({'EditorID': edid, 'RNAM.AttackReach': authored, 'BNAM.BaseScale': scale,
+                                     'ACBS.Flags': flags})
+        assert [reach('bat', '20', '0.6'), reach('bat', '64', '0.8'), reach('bat', '32', '1.0')] == [80, 64, 32]
+        assert [reach('boar', '32', '0.65'), reach('boar', '32', '0.8')] == [74, 32]
+        assert reach('boar', '32', '0.65', str(cr.WEAPON_AND_SHIELD)) == 74
+        assert reach('old', '20', '0.6') == 20 and reach('bat', '20', '0.6', str(cr.WEAPON_AND_SHIELD)) == 20
 
     def test_shared_race_keeps_each_creatures_attack_reach(self):
         """A race shared by creatures of different authored reach keeps the
@@ -782,15 +830,37 @@ class TestConverters:
         cr.load_creature_item_index({})
         race, variants, _vnam = cr._build_race_chain(
             writer, founder, key[0], list(key[1]), proj, key, {key: [founder, black, twin]},
-            set())
-        assert list(variants) == [(42, 0)] and variants[(42, 0)] != race
+            set(), cr._VNAM_BASE)
+        black_shape = (42, 0, False, 0)
+        assert list(variants) == [black_shape] and variants[black_shape] != race
         reach = {struct.unpack('<I', d[12:16])[0]:
                  struct.unpack_from('<f', self._get_subrecord_data(d, 'DATA'), 100)[0]
                  for t, d in writer.records if t == 'RACE'}
-        assert reach == {race: 32.0, variants[(42, 0)]: 42.0}
+        assert reach == {race: 32.0, variants[black_shape]: 42.0}
         arma = next(d for t, d in writer.records if t == 'ARMA')
         extra = [struct.unpack('<I', v)[0] for s, v in self._iter_subrecords(arma) if s == 'MODL']
-        assert extra == [variants[(42, 0)]]
+        assert extra == [variants[black_shape]]
+
+    def test_a_master_chain_that_does_not_serve_is_not_adopted(self):
+        """A missing variant race or a missing equip slot names an `Own` chain; a master chain with both is reused.
+
+        See: docs/commentary/tes5_import_actors.md#own-race-chain
+        """
+        from types import SimpleNamespace
+        from tes5_import.actors import creature_races as cr
+        from tes5_import.base.writer import pack_formid_subrecord, pack_record
+        right, left = cr._QNAM_UNARMED, cr._QNAM_LEFT_HAND
+        races = {'TES4XRace': (1, [right]), 'TES4XRaceReach64': (2, [right])}
+        index = SimpleNamespace(
+            find_by_edid=lambda sig, edid: races.get(edid, (0,))[0],
+            record=lambda fid: next(pack_record('RACE', f, 0, b''.join(pack_formid_subrecord('QNAM', q) for q in slots))
+                                    for f, slots in races.values() if f == fid))
+        writer = SimpleNamespace(adoption=SimpleNamespace(master_index=index))
+        assert cr._chain_name(writer, 'X', {'': [right], 'Reach64': [right]}) == 'X'
+        assert cr._chain_name(writer, 'X', {'': [right], 'Reach96': [right]}) == 'XOwn'
+        assert cr._chain_name(writer, 'X', {'': [right, left]}) == 'XOwn'
+        assert cr._chain_name(writer, 'Y', {'': [right, left]}) == 'Y'
+        assert cr._chain_name(SimpleNamespace(), 'X', {'': [left]}) == 'X'
 
     def test_only_a_talking_creature_race_allows_pc_dialogue(self, tmp_path):
         """A creature named by a GREETING GetIsID or a TES3 MWIN Topic Actor talks; one named
@@ -816,6 +886,23 @@ class TestConverters:
         assert talkers == {get_formid(crabs[0], 'FormID'), get_formid(crabs[2], 'FormID')}
         flags = {t: struct.unpack_from('<I', cr._race_data({}, talks=t), 32)[0] for t in (False, True)}
         assert not flags[False] & 0x200000 and flags[True] & 0x200000
+
+    @pytest.mark.parametrize('tes4, race', [
+        (0x20, 0x900), (0x60, 0x900), (0x30, 0x140), (0x40, 0x900), (0x10, 0x40), (0x01, 0x900), (0, 0x900)])
+    def test_only_dragons_fly(self, tes4, race):
+        """A TES4 flier walks: the engine's Flies flag (0x80) roots anything that is no dragon to the spot."""
+        import tes5_import.actors.creature_races as cr
+        flags = struct.unpack_from('<I', cr._race_data({'ACBS.Flags': str(tes4)}), 32)[0]
+        assert flags & (0x40 | 0x80 | 0x100 | 0x200 | 0x800) == race
+
+    @pytest.mark.parametrize('source, tes4, race', [
+        ('is_tes3_source', 0, 0xA00), ('is_fallout_source', 0, 0x900), ('is_fallout_source', 0x00800000, 0xA00)])
+    def test_immobile_is_no_bit_in_morrowind_and_its_own_bit_in_fallout(self, monkeypatch, source, tes4, race):
+        """A TES3 creature without a movement bit cannot move; a Fallout one only by its Immobile bit."""
+        import tes5_import.actors.creature_races as cr
+        monkeypatch.setattr(cr, source, lambda: True)
+        flags = struct.unpack_from('<I', cr._race_data({'ACBS.Flags': str(tes4)}), 32)[0]
+        assert flags & (0x40 | 0x80 | 0x100 | 0x200 | 0x800) == race
 
     def test_atkd_carries_the_attack_spell(self):
         """ATKD field 3 is 'Attack Spell' (xEdit: [SPEL, SHOU, NULL]) — the
@@ -1117,7 +1204,9 @@ class TestConverters:
                'LayerCount': '0', 'VTEXCount': '0'}
         result = convert_LAND(rec)
         self._check_record(result, 'LAND')
-        assert self._has_subrecord(result, 'VHGT')
+        flags = struct.unpack_from('<I', result, 8)[0]
+        assert flags & FLAG_COMPRESSED, 'vanilla ships LAND compressed'
+        assert (b'VHGT', vhgt) in split_subrecords(result)
 
     def test_glob(self):
         rec = {'Signature': 'GLOB', 'FormID': '00003000', 'RecordFlags': '0',
@@ -1126,6 +1215,12 @@ class TestConverters:
         self._check_record(result, 'GLOB')
         fnam = self._get_subrecord_data(result, 'FNAM')
         assert fnam == bytes([ord('f')])
+
+    def test_glob_loses_the_constant_flag(self):
+        """Skyrim refuses a script's write to a Constant global; Fallout only leaves it out of the save."""
+        rec = {'Signature': 'GLOB', 'FormID': '00003000', 'RecordFlags': '64',
+               'EditorID': 'NVDLC01DeathTimer', 'FNAM.Type': 'f', 'FLTV.Value': '10.0'}
+        assert struct.unpack_from('<I', convert_GLOB(rec), 8)[0] & 0x40 == 0
 
     def test_glob_engine_time_global_dropped(self):
         """GameHour etc. collide with Skyrim engine globals; script references
@@ -1251,6 +1346,19 @@ class TestConverters:
         assert "src='img://textures/tes4/menus/Book/fancy_font/h_62x62.dds'" in result
         result2 = fix_book_html("<IMG src='img://textures/tes4/menus/book/h.dds'>")
         assert result2.count('img://') == 1
+        assert "width='62' height='62'>" in result
+
+    def test_book_picture_fits_the_page(self):
+        """A picture wider or higher than Skyrim's page is scaled down to it, its shape kept."""
+        from tes5_import.record_types.book_text import fix_book_html
+        assert "width='300' height='225'>" in fix_book_html('<IMG src="a.dds" width=440 height=330>')
+        assert "width='235' height='470'>" in fix_book_html('<IMG src="a.dds" width=512 height=1024>')
+
+    def test_book_picture_opening_a_book_follows_a_break(self):
+        """The first thing in a book, a picture gets a line break before it; one after text gets none."""
+        from tes5_import.record_types.book_text import fix_book_html
+        assert '>\r\n<img' in fix_book_html('<DIV align="center"><IMG src="a.dds" width=440 height=330>')
+        assert 'tale<img' in fix_book_html('tale<IMG src="a.dds" width=62 height=62>')
 
     def test_book_html_no_double_br(self):
         """\\r\\n after <br> must not be converted to <br><br>."""
@@ -1585,7 +1693,7 @@ class TestSoundDescriptorSlotCoverage:
         """A real synthesized TACT must come through byte-identical."""
         from tes5_import.record_types import sound
         from tes5_import.record_types.items import patch_sound_descriptor_slots
-        from tes5_import.dialogue.speak_as import _pack_tact
+        from tes5_import.dialogue.speak_as import pack_tact
 
         class W:
             def __init__(self, groups):
@@ -1593,7 +1701,7 @@ class TestSoundDescriptorSlotCoverage:
 
         sound.reset_sound_descriptors()
         sound.record_sndr_for_soun(0x0105C423, 0x01190F00)
-        tact = _pack_tact(0x01000001, 'TES4Voice_x', 0x0105C423, 'Speaker')
+        tact = pack_tact(0x01000001, 'TES4Voice_x', 0x0105C423, 'Speaker')
         w = W({'TACT': [tact]})
         # TACT is not a patched type at all, so the loop never reaches it.
         for sig in ('ACTI', 'CONT', 'DOOR', 'LIGH'):
@@ -2087,6 +2195,17 @@ class TestServiceConversion:
         assert marker != 0
         for fid in (0x00000501, 0x00000502):
             assert marker in get_vendor_faction_fids_for_actor(fid)
+
+    def test_a_fence_buys_stolen_goods_and_refuses_skyrims_list(self):
+        """Its vendor faction has the VENV and VEND of Skyrim.esm's own fences; any other merchant's buys no stolen goods."""
+        from tes5_import.record_types.actor_common import create_vendor_factions
+        writer = PluginWriter(masters=['Skyrim.esm'])
+        fence = {**self._merchant_npc(fid='00000501', services='0'), 'Vendor.Fence': '1'}
+        create_vendor_factions({'NPC_': [fence, self._merchant_npc(fid='00000502')]}, writer)
+        made = {s['EDID'][0]: s for s in map(self._subrecords, writer._top_groups['FACT'])}
+        ours, other = (made[f'TES4Merchant_{fid:06X}'.encode() + bytes(1)] for fid in (0x501, 0x502))
+        assert ours['VENV'][0].hex() == '000018000000000001010000' and other['VENV'][0][8:10] == bytes(2)
+        assert struct.unpack('<I', ours['VEND'][0])[0] == 0x0006CB48
 
     def test_marker_faction_is_not_a_vendor_faction(self):
         """The marker is a membership tag only. Giving it the Vendor flag would
@@ -3203,6 +3322,21 @@ class TestCKWarningFixes:
         loc = loc if isinstance(loc, tuple) else struct.unpack('<iIi', loc)
         assert loc[1] & 0xFFFFFF == 0x014782 and loc[2] == 400
 
+    def test_find_player_anywhere_triggers_around_the_player(self):
+        """Nehrim FindPlayer (no PLDT): trigger location = near the player r 1,000,000, so another cell still triggers.
+
+        See: docs/commentary/tes5_import_package.md#find-the-player-anywhere
+        """
+        from tes5_import.packages.converter import _choose, PackContext, T4_FIND
+        from tes5_import.packages.templates import FORCE_GREET
+        rec = {'Signature': 'PACK', 'FormID': '001AB998', 'EditorID': 'FindPlayer',
+               'PKDT.Type': str(T4_FIND), 'PKDT.Flags': '8192',
+               'PTDT.Type': '0', 'PTDT.Target': '00000014', 'PTDT.Count': '0'}
+        inp = _choose(rec, PackContext(), 0x011AB998)
+        loc = inp.values[FORCE_GREET.slots['trigger_location']]
+        loc = loc if isinstance(loc, tuple) else struct.unpack('<iIi', loc)
+        assert inp.t is FORCE_GREET and loc == (0, 0x14, 1000000)
+
     def test_actor_ambush_at_a_place_waits_there(self):
         """MQ13NarinaCarvainToMartin: an Ambush on Martin at the Chapel marker (r 500) uses TES4AmbushNear."""
         from tes5_import.packages import ambush_near
@@ -3249,7 +3383,7 @@ class TestCKWarningFixes:
             inp = _choose(rec, PackContext(), 0x0102A1B2)
             assert inp.t.edid == ambush_near.AMBUSH_NEAR_EDID
             loc = inp.values[inp.t.slots['location']]
-            assert struct.unpack('<iIi', loc[:12])[0] == 0 and struct.unpack('<iIi', loc[:12])[2] == FOLLOW_ACROSS_RADIUS
+            assert struct.unpack('<iIi', loc[:12])[::2] == (0, 0)
             assert inp.values[inp.t.slots['radius']] == FOLLOW_ACROSS_RADIUS
             rec['PTDT.Target'] = '00000014'
             assert _choose(rec, PackContext(), 0x0102A1B2).t.edid == ambush_near.AMBUSH_NEAR_EDID
@@ -3448,6 +3582,26 @@ class TestCKWarningFixes:
                 == (1, 0x01005555, 0)
             assert struct.unpack('<iIi', finp.values[SIT.slot('location')]) \
                 == (0, 0x01006666, 512), 'the authored search area wins'
+        finally:
+            set_formid_index_offset(0)
+
+    def test_find_at_a_placed_seat_walks_there_and_sits(self):
+        """A Find naming one placed chair is Sit round that chair (it walks there first), as a Travel to one.
+
+        SitTarget never walks: Nehrim's Porim stood 476 units from his boat seat (MQ01PorimAIPackageBootFahrt).
+        """
+        from tes5_import.packages.converter import _choose, PackContext, T4_FIND, SEAT_SEARCH_RADIUS
+        from tes5_import.packages.templates import SIT
+        from tes5_import.base.text_reader import set_formid_index_offset
+        set_formid_index_offset(1)
+        try:
+            boat = {'Signature': 'PACK', 'FormID': '00194B54', 'EditorID': 'MQ01PorimAIPackageBootFahrt',
+                    'PKDT.Type': str(T4_FIND), 'PKDT.Flags': '6',
+                    'PTDT.Type': '0', 'PTDT.Target': '001943CC', 'PTDT.Count': '0'}
+            inp = _choose(boat, PackContext(ref_base_sig={0x1943CC: 'FURN'}), 0x01194B54)
+            assert inp.t is SIT
+            assert struct.unpack('<iIi', inp.values[SIT.slot('chair_target')]) == (0, 0x011943CC, 0)
+            assert struct.unpack('<iIi', inp.values[SIT.slot('location')]) == (0, 0x011943CC, SEAT_SEARCH_RADIUS)
         finally:
             set_formid_index_offset(0)
 
@@ -4016,14 +4170,20 @@ class TestAmbientChatterPacing:
     """
 
     def test_interrupt_flags_not_force_enabled(self):
+        """Hellos, corpse greets and idle chatter stay off: TES4 paces them by GMST."""
         from tes5_import.packages.converter import DEFAULT_INTERRUPT
         assert DEFAULT_INTERRUPT != 0xFFFF, \
             "0xFFFF is the CK's 'set all interrupt flags'; it forces every " \
             "NPC to be allowed to break off any activity to chatter"
-        # CHATTER bits stay off — hellos (0x01), random conversations (0x02),
-        # corpse greets (0x08), idle chatter (0x80): TES4 paces these through
-        # global GMSTs, never per package.
-        assert not (DEFAULT_INTERRUPT & (0x01 | 0x02 | 0x08 | 0x80))
+        assert not (DEFAULT_INTERRUPT & (0x01 | 0x08 | 0x80))
+
+    def test_interrupt_flags_allow_random_conversations(self):
+        """An actor on any package can join an ambient NPC-to-NPC conversation.
+
+        See: docs/commentary/tes5_import_package.md#interrupt-flags
+        """
+        from tes5_import.packages.converter import DEFAULT_INTERRUPT
+        assert DEFAULT_INTERRUPT & 0x02
 
     def test_interrupt_flags_keep_aggro_but_never_spectate(self):
         """A TES4 package keeps aggro-radius combat but never observe-combat or greet-corpse.
@@ -6034,6 +6194,16 @@ class TestMgefConversion:
         assert 'MGEF' not in SKIP_TYPES
         assert 'MGEF' in IMPORT_DISPATCH
 
+    @pytest.mark.parametrize('code, spares', [('DIAR', True), ('DIWE', True), ('DGHE', False)])
+    def test_wear_spares_the_player(self, code, spares):
+        """Skyrim cannot repair what a Disintegrate wears down, so it skips the player and followers."""
+        from tes5_import.record_types.magic import convert_MGEF
+        rec = {'FormID': '00000900', 'EditorID': code, 'DATA.Flags': '15477'}
+        record = convert_MGEF(rec)
+        tests = [struct.unpack_from('<BxxxfHxxI', record, at + 6)
+                 for at in range(len(record)) if record[at:at + 6] == b'CTDA' + struct.pack('<H', 32)]
+        assert tests == ([(0, 0.0, 72, 7), (0, 0.0, 453, 0)] if spares else [])
+
     def test_every_source_effect_code_has_an_archetype(self):
         """A code with no table entry silently becomes a Value Modifier.
 
@@ -6469,18 +6639,30 @@ class TestMgefConversion:
             assert (mdob and struct.unpack('<I', mdob)[0]) == wanted, code
 
     def test_efsh_particle_ratios_become_counts(self):
-        """TES4 stores a 0-1 birth ratio where TES5 wants a particle count.
+        """A 0-1 birth ratio is a share of 78 particles, New Vegas's own factor; a larger value is a count already.
 
-        A ratio of 1.0 written as-is spawned about one particle, so shaders
-        barely showed; Bethesda's own port of LifeDetected maps 1.0 to 300.
         See: docs/commentary/tes5_import_magic.md#effect-shader-particles
         """
         from tes5_import.record_types.world import convert_EFSH
 
-        rec = {'EditorID': 'Glow', 'FormID': '00001234',
-               'DATA.PartFullBirthRatio': '0.5', 'DATA.PartPersistBirthRatio': '1.0'}
-        data = _find_subrecord(convert_EFSH(rec), b'DATA')
-        assert struct.unpack_from('<ff', data, 124) == (150.0, 300.0)
+        for full, persist, counts in (('0.5', '1.0', (39.0, 78.0)), ('1200.0', '0.0', (1200.0, 0.0))):
+            rec = {'EditorID': 'Glow', 'FormID': '00001234',
+                   'DATA.PartFullBirthRatio': full, 'DATA.PartPersistBirthRatio': persist}
+            data = _find_subrecord(convert_EFSH(rec), b'DATA')
+            assert struct.unpack_from('<ff', data, 124) == counts
+
+    def test_fallout_shader_keeps_its_sprite_sheet(self):
+        """A FO3/FNV shader's tail replaces the defaults, less the debris it names.
+        See: docs/commentary/tes5_import_magic.md#effect-shader-tail
+        """
+        from tes5_import.record_types.world import convert_EFSH
+
+        tail = bytearray(84)
+        struct.pack_into('<I', tail, 20, 0x1234)
+        struct.pack_into('<II', tail, 52, 4, 2)
+        data = _find_subrecord(convert_EFSH({'EditorID': 'F', 'FormID': '00001234', 'DATA.Tail': tail.hex()}), b'DATA')
+        assert struct.unpack_from('<II', data, 276) == (4, 2) and struct.unpack_from('<I', data, 244) == (0,)
+        assert len(data) == 400
 
     def test_efsh_without_a_particle_texture_draws_no_particles(self):
         """The borrowed textures bring no particles to a shader that names no particle texture.
@@ -6580,7 +6762,7 @@ class TestEfitFieldOrder:
             'SPIT.Cost': '10', 'SPIT.Type': '0',
             'EffectCount': '1', 'Effect[0].EFID': 'REHE',
             'Effect[0].Magnitude': '25', 'Effect[0].Area': '3',
-            'Effect[0].Duration': '120', 'Effect[0].ActorValue': '-1',
+            'Effect[0].Duration': '120', 'Effect[0].ActorValue': '-1', 'Effect[0].Type': 'Target',
         })
         efit = _find_subrecord(blob, b'EFIT')
         assert struct.unpack_from('<f', efit, 0)[0] == pytest.approx(25.0)
@@ -6845,14 +7027,10 @@ class TestLandOverrides:
         return body + pad
 
     def _subs(self, record):
-        out = []
-        off = 24
-        while off + 6 <= len(record):
-            sig = record[off:off + 4]
-            size = struct.unpack_from('<H', record, off + 4)[0]
-            out.append((sig, record[off + 6:off + 6 + size]))
-            off += 6 + size
-        return out
+        """The record's subrecords; a LAND override is compressed like its master."""
+        assert struct.unpack_from('<I', record, 8)[0] & FLAG_COMPRESSED
+        assert len(record) == 24 + struct.unpack_from('<I', record, 4)[0]
+        return split_subrecords(record)
 
     def _apply(self, master_rec, plugin_rec):
         from tes5_import.overrides.diff import diff_records
@@ -7274,6 +7452,62 @@ class TestCombatStyleConversion:
         csgd = _find_subrecord(convert_CSTY(self._style()), b'CSGD')
         assert abs(struct.unpack_from('<f', csgd)[0] - 0.45 / 0.95) < 1e-5
 
+    def test_no_magic_copy_zeroes_only_the_spell_weight(self):
+        """One copy per style, its CSGD equal to the original's but for the magic multiplier (+16).
+
+        See: docs/commentary/tes5_import_actors.md#castless-rig
+        """
+        from tes5_import.actors.combat_style import convert_CSTY, no_magic_style
+        self._styles()
+        writer = self._Writer()
+        copy = no_magic_style(writer, 0xABC)
+        assert copy != 0xABC and copy == no_magic_style(writer, 0xABC) and len(writer.records) == 1
+        made, source = (list(struct.unpack('<10f', _find_subrecord(r, b'CSGD')))
+                        for r in (writer.records[0][1], convert_CSTY(self._style())))
+        assert made[4] == 0.0 and source[4] == 1.0 and made[:4] + made[5:] == source[:4] + source[5:]
+        assert no_magic_style(writer, 0xDEF) == 0xDEF
+
+    def test_a_vanilla_style_gets_a_no_magic_copy_too(self):
+        """A Morrowind creature has no converted style; its csWolf copy differs only in the magic multiplier.
+
+        See: docs/commentary/tes5_import_actors.md#unaffordable-spells
+        """
+        from tes5_import.actors.combat_style import no_magic_style
+        writer = self._Writer()
+        assert no_magic_style(writer, 0x57BE8) != 0x57BE8
+        csgd = struct.unpack('<10f', _find_subrecord(writer.records[0][1], b'CSGD'))
+        assert csgd[4] == 0.0 and csgd[3] == csgd[5] == 1.0 and abs(csgd[0] - 0.75) < 1e-6
+
+    def test_a_creature_without_movement_bits_is_immobile_only_where_the_game_says_so(self, monkeypatch):
+        """TES3 none = Immobile; TES4 none = Walks; FO3/FNV by its own Immobile bit.
+
+        See: docs/commentary/tes5_import_actors.md#race-locomotion-flags
+        """
+        from tes5_import.actors import creature_races
+        walks, immobile = 0x100, 0x200
+        for tes3, fallout, flags, bit in ((False, False, 0x308, walks), (True, False, 0x8, immobile),
+                                          (False, True, 0x838200, immobile), (False, True, 0x200, walks)):
+            monkeypatch.setattr(creature_races, 'is_tes3_source', lambda t=tes3: t)
+            monkeypatch.setattr(creature_races, 'is_fallout_source', lambda f=fallout: f)
+            made = creature_races._race_locomotion_flags([{'ACBS.Flags': str(flags)}])
+            assert made & (walks | immobile) == bit
+
+    def test_a_creature_affords_only_what_its_magicka_pays_for(self, monkeypatch):
+        """TES3's spider (20 magicka, a 39-cost Spell) affords none; more magicka or a free Power does.
+
+        See: docs/commentary/tes5_import_actors.md#unaffordable-spells
+        """
+        from tes5_import.actors import attack_score, spell_budget
+        spell = {'Signature': 'SPEL', 'FormID': '00000AAA', 'SPIT.Type': '0', 'SPIT.Cost': '39', 'SPIT.Flags': '1'}
+        spider = {'Signature': 'CREA', 'SpellCount': '1', 'Spell[0]': '00000AAA', 'ACBS.SpellPoints': '20'}
+        monkeypatch.setattr(spell_budget, 'is_tes3_source', lambda: True)
+        attack_score.index_attack_sources({'SPEL': [spell]}, None)
+        assert not spell_budget.affords_a_spell(spider)
+        assert spell_budget.affords_a_spell(dict(spider, **{'ACBS.SpellPoints': '39'}))
+        assert spell_budget.affords_a_spell(dict(spider, **{'ACBS.Flags': '128'}))
+        attack_score.index_attack_sources({'SPEL': [dict(spell, **{'SPIT.Type': '2'})]}, None)
+        assert spell_budget.affords_a_spell(spider)
+
     def test_defensive_never_exceeds_offensive(self):
         """TrollStyle blocks 30% x 2.0 = 0.6 but attacks 0.474: Defensive capped, so no keep-away stance.
 
@@ -7353,8 +7587,29 @@ class TestCombatApproachPool:
         assert [t for t, _d in subs[:3]] == [b'EDID', b'VMAD', b'FULL']
         assert b'TES4_CombatQueue' in subs[1][1]
 
+    def test_each_slot_owns_an_enemy_pair(self):
+        """Slot n's attackers/victims factions are Enemy only of each other, listed A0, V0, A1 ... in SlotFactions.
+
+        See: docs/commentary/script_convert.md#a-forced-attacker-fights-only-its-own-targets
+        """
+        from tes5_import.actors.combat_approach import PAIRS
+        recs = self._records()
+        edid = {fid: next(d for t, d in subs if t == b'EDID').rstrip(b'\0').decode()
+                for fid, subs in recs['FACT']}
+        enemy = {fid: struct.unpack('<IiI', next(d for t, d in subs if t == b'XNAM'))
+                 for fid, subs in recs['FACT']}
+        slot_list, = [subs for _f, subs in recs['FLST']
+                      if (b'EDID', b'TES4CombatSlotFactions\0') in subs]
+        order = [struct.unpack('<I', d)[0] for t, d in slot_list if t == b'LNAM']
+        assert [edid[f] for f in order] == [f'TES4ForceCombat{side}{n}' for n in range(PAIRS)
+                                           for side in ('Attackers', 'Victims')]
+        for atk, vic in zip(order[::2], order[1::2]):
+            assert enemy[atk] == (vic, 0, 1) and enemy[vic] == (atk, 0, 1)
+        (_fid, quest), = recs['QUST']
+        assert b'SlotFactions' in quest[1][1]
+
     def test_override_applies_only_out_of_reach(self):
-        """Melee: travel-512 template, GetDistance(alias 1) > 512; ranged: 1024. Weapon drawn."""
+        """Melee: travel-512 template, GetDistance(alias 1) > 512, hold 512; ranged: 1024. Weapon drawn."""
         packs = {}
         for _fid, subs in self._records()['PACK']:
             edid = next(d for t, d in subs if t == b'EDID').rstrip(b'\0').decode()
@@ -7367,6 +7622,7 @@ class TestCombatApproachPool:
             gate = [c for c in ctdas if struct.unpack_from('<HxxIII', c, 8)[::3] == (1, 0)]
             assert len(gate) == 1 and gate[0][0] == 0x42, 'GetDistance > , alias parameter'
             assert struct.unpack_from('<fHHI', gate[0], 4) == (reach, 1, 0, 1)
+            assert struct.unpack('<III', single[b'PLDT']) == (8, 1, int(reach)), 'holds within its travel stop'
 
     def test_override_pulls_only_toward_the_current_combat_target(self):
         """GetDistance(target alias) < 1 run on the Combat Target (3): an attacker fighting someone else is not pulled.
@@ -7399,7 +7655,7 @@ class TestAggressionTierTargeting:
         from tes5_import.record_types.actor_common import load_faction_player_reactions
         load_faction_player_reactions({'FACT': [
             {'FormID': self.PREY_FID, 'EditorID': 'Prey', 'RelationCount': '0'},
-        ]})
+        ], 'GMST': [{'EditorID': 'fFightAggrBase', 'DATA.Value': '-55.0'}]})
 
     @staticmethod
     def _aggr(aggression, personality, factions=()):
@@ -7412,10 +7668,9 @@ class TestAggressionTierTargeting:
         return build_aidt(rec)[0]
 
     def test_marauder_pet_dog_not_hostile_on_sight(self):
-        """Nehrim's Benno: aggr=30, Personality=10, Marauder+Bandit factions.
+        """Oblivion's CreatureDog: aggr=30, Personality=10, Marauder+Bandit factions.
 
-        Oblivion's own CreatureDog is byte-identical, so this is the general
-        case, not a Nehrim quirk. Must be tier 1, never tier 2.
+        Must be tier 1, never tier 2.
         """
         assert self._aggr(30, 10) == 1
 
@@ -8312,6 +8567,86 @@ class TestContinueInCombat:
             assert [struct.unpack('<I', v)[0] for s, v in self._iter_subrecords(flst[24:]) if s == b'LNAM'] == [copy_fid]
         finally:
             cic.load_continue_in_combat(None, [])
+
+    def test_a_sandbox_is_held_not_sandboxed_in_a_fight(self):
+        """The combat copy of a Sandbox is a HoldPosition at its location; any other package keeps its template.
+
+        See: docs/commentary/tes5_import_package.md#combat-hold
+        """
+        from tes5_import.packages import continue_in_combat_falloutnv as cic
+        from tes5_import.packages.converter import convert_PACK
+        from tes5_import.packages.templates import HOLD_POSITION, SANDBOX
+        guard = {'Signature': 'PACK', 'FormID': '00047E88', 'EditorID': 'Guard', 'PKDT.Type': '14',
+                 'PKDT.Flags': '67895296', 'PLDT.Type': '3', 'PLDT.Location': '0', 'PLDT.Radius': '128'}
+        body = convert_PACK(guard)[24:]
+        subs, held = dict(self._iter_subrecords(body)), list(self._iter_subrecords(cic.hold_in_combat(body)))
+        assert struct.unpack('<III', subs[b'PKCU'])[1] == SANDBOX.formid
+        assert struct.unpack('<III', dict(held)[b'PKCU']) == (1, HOLD_POSITION.formid, HOLD_POSITION.version)
+        assert dict(held)[b'PLDT'] == subs[b'PLDT'] and [s for s, _v in held].count(b'ANAM') == 1
+        assert [s for s, _v in held].count(b'POBA') == 1
+        travel = convert_PACK({**guard, 'PKDT.Type': '6'})[24:]
+        assert cic.hold_in_combat(travel) == travel
+
+    def test_a_follower_holds_near_its_leader_in_a_fight(self):
+        """The combat copy of a follow is a HoldPosition within Count * 3 + 512 of whoever it follows.
+
+        See: docs/commentary/tes5_import_package.md#combat-hold
+        """
+        from tes5_import.packages import continue_in_combat_falloutnv as cic
+        from tes5_import.packages.converter import convert_PACK
+        from tes5_import.packages.templates import HOLD_POSITION
+        follow = {'Signature': 'PACK', 'FormID': '000D3F1B', 'EditorID': 'Follow', 'PKDT.Type': '1',
+                  'PKDT.Flags': '67895296', 'PTDT.Type': '0', 'PTDT.Target': '00000014', 'PTDT.Count': '330'}
+        linked = {**follow, 'FormID': '000D3F1C', 'PTDT.Type': '3', 'PTDT.Target': '0', 'PTDT.Count': '128'}
+        try:
+            cic.load_continue_in_combat(_DerivingWriter(), [follow, linked], own_fids={0x000D3F1B, 0x000D3F1C})
+            near = [dict(self._iter_subrecords(c[24:])) for c in
+                    cic.combat_copy_records([convert_PACK(follow), convert_PACK(linked)])]
+        finally:
+            cic.load_continue_in_combat(None, [])
+        assert [struct.unpack('<III', n[b'PKCU'])[1] for n in near] == [HOLD_POSITION.formid] * 2
+        assert [struct.unpack('<iIi', n[b'PLDT']) for n in near] == [(0, 0x14, 1502), (6, 0, 896)]
+
+    def test_a_guard_and_a_looping_patrol_hold_where_the_source_fights(self):
+        """A guard's area is its linked charge's; a looping patrol holds its start, a one-way one keeps going.
+
+        See: docs/commentary/tes5_import_package.md#combat-hold
+        """
+        from tes5_import.packages.continue_in_combat_falloutnv import fight_zone, hold_in_combat
+        from tes5_import.packages.converter import convert_PACK
+        guard = {'PKDT.Type': '14', 'PTDT.Type': '3', 'PTDT.Count': '1024', 'PLDT.Radius': '256'}
+        assert fight_zone(guard) == (True, 1536)
+        assert fight_zone({'PKDT.Type': '14', 'PLDT.Radius': '128'}) == (False, 384)
+        walk = {'Signature': 'PACK', 'FormID': '000A1B7A', 'EditorID': 'Walk', 'PKDT.Type': '13',
+                'PLDT.Type': '6', 'PLDT.Location': '0', 'PLDT.Radius': '64'}
+        loop = {**walk, 'PKPT.Repeatable': '1'}
+        one_way, held = (hold_in_combat(convert_PACK(r)[24:], fight_zone(r)) for r in (walk, loop))
+        assert one_way == convert_PACK(walk)[24:]
+        stand = convert_PACK({**walk, 'PKDT.Type': '6', 'PLDT.Type': '3'})[24:]
+        assert hold_in_combat(stand, fight_zone(guard)) == stand
+        assert struct.unpack('<iIi', dict(self._iter_subrecords(held))[b'PLDT']) == (6, 0, 64)
+
+    def test_a_patrol_walks_its_linked_chain(self):
+        """A Patrol starts at its location's reference, else the actor's linked one; Repeatable loops from the nearest.
+
+        See: docs/commentary/tes5_import_package.md#fallout-linked-references
+        """
+        from tes5_import.packages.converter import convert_PACK
+        from tes5_import.packages.templates import PATROL
+        from tes5_import.record_types.world_falloutnv import patrol_data_subrecords
+        rec = {'Signature': 'PACK', 'FormID': '000A1B7A', 'EditorID': 'Walk', 'PKDT.Type': '13', 'PKPT.Repeatable': '1',
+               'PLDT.Type': '3', 'PLDT.Location': '0', 'PLDT.Radius': '0'}
+        for place, start in (({}, (3, 0, 0)), ({'PLDT.Type': '0', 'PLDT.Location': '000E880C'}, (0, 0xE880C, 0))):
+            subs = list(self._iter_subrecords(convert_PACK({**rec, **place})[24:]))
+            assert struct.unpack('<III', dict(subs)[b'PKCU'])[1] == PATROL.formid
+            assert struct.unpack('<iIi', dict(subs)[b'PTDA']) == start
+            assert [v for s, v in subs if s == b'CNAM'][1:3] == [bytes([1])] * 2
+            assert b'CTDA' not in dict(subs)
+        gated = dict(self._iter_subrecords(convert_PACK({**rec, 'PLDT.Type': '6'})[24:]))[b'CTDA']
+        assert len(gated) == 32 and struct.unpack_from('<B3xfH', gated) == (0, 1.0, 362)
+        data = list(self._iter_subrecords(patrol_data_subrecords({'XPRD.IdleTime': '5.0'})))
+        assert [s for s, _v in data] == [b'XPRD', b'XPPA', b'INAM', b'PDTO'] and data[0][1] == struct.pack('<f', 5.0)
+        assert patrol_data_subrecords({}) == b''
 
     def test_a_fallout_travel_goes_to_the_point(self):
         """A Fallout source drops the Travel place's radius; any other source keeps it.

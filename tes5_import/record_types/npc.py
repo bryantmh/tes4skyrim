@@ -17,26 +17,30 @@ from ..actors.combat_style import actor_combat_style
 from ..actors.confidence import flee_memberships, flee_spells
 from ..actors.stat_factions import stat_memberships
 from ..base.constants import TES5_SKILL_ORDER
-from ..actors.creature_races import TES5_HEALTH_LEVEL_BONUS, spell_record
+from ..actors.creature_levels import TES5_HEALTH_LEVEL_BONUS
+from ..actors.creature_races import get_creature_race, spell_record
+from ..actors.creature_speakers import RIG
 from ..actors.disease_contact import HUMANOID_ATTACKS, actor_diseases, attack_subs
 from ..packages.continue_in_combat_falloutnv import ecor_subrecord
 from ..actors import npc_face_morrowind as morrowind_faces
 from ..actors.npc_face_mapper import build_face_tail_subs, build_pnam_subs
 from ..actors.leveled_actors import template_npc
+from ..actors.stand_in_wear import outfit_of
 from ..actors.outfits import split_inventory
 from ..actors.vampirism_morrowind import carrier_bloods
 from ..packages.actor_wiring import (CSTY_DEFAULT, DPLT_NPC_LIST, authored_packages,
                                      default_package_list, npc_packages, stand_still_list)
 from ..base.equivalents import map_hair_color
 from ..base.race_factions import race_faction
-from .actor_common import (GOLD001_FID, NAM5_UNKNOWN, SOUND_LEVEL_NORMAL,
+from .actor_common import (NAM5_UNKNOWN, SOUND_LEVEL_NORMAL,
                            attacks_player_on_sight, disposition_ranks, no_crime_victim,
                            build_aidt, build_outfit, origin_memberships,
                            get_trainer_class_fid, get_trainer_faction_fid,
-                           get_vendor_faction_fids_for_actor, read_items,
+                           get_vendor_faction_fids_for_actor, inventory_subs, read_items,
                            resolve_actor_voice, resolve_npc_race)
 from ..base.writer import pack_snam
 from .common import (
+    get_float,
     get_formid,
     get_int,
     get_str,
@@ -51,6 +55,7 @@ from .common import (
 )
 from .crime import IS_GUARD_FACTION, crime_faction, is_guard_class
 from .actors_falloutnv import npc_health
+from .repair_service import repair_faction_of
 from .spell_tomes import tome_items
 from .npc_morrowind import TES5_RACE_BASE_HEALTH, is_morrowind_npc, tes3_pools
 
@@ -62,9 +67,6 @@ _T4N_PC_LEVEL_OFFSET = 0x80
 
 #: ACBS bit 4, Auto calc stats: the only NPCs the engine gives a per-level health bonus.
 _AUTO_CALC_STATS = 0x10
-
-#: Export key naming a Skyrim.esm OTFT the NPC wears outright (Redguard's stand-in clothes).
-SKYRIM_OUTFIT = 'SkyrimOutfit'
 
 #: Export key: the source game leaves this actor standing until a script moves it (Redguard has no AI packages).
 STANDS_STILL = 'StandsStill'
@@ -189,6 +191,8 @@ def _npc_snams(rec: dict, vendor_fids: list, trainer_clas_fid: int) -> bytes:
         subs += pack_snam(vfid)
     if trainer_clas_fid and get_trainer_faction_fid():
         subs += pack_snam(get_trainer_faction_fid())
+    if repair_faction_of(rec):
+        subs += pack_snam(repair_faction_of(rec))
     for origin_fid in origin_memberships():
         subs += pack_snam(origin_fid)
     for flee_fid, rank in flee_memberships(rec):
@@ -223,27 +227,11 @@ def _crime_snams(rec: dict) -> bytes:
     return subs
 
 
-def _inventory_subs(carried: list, barter_gold: int) -> bytes:
-    """COCT + CNTO for what the actor carries.
-
-    TES5 has no barter-gold field, so a chest-less vendor's ACBS.BarterGold
-    becomes carried gold.
-
-    See: docs/commentary/tes5_import_actors.md#vendor-factions
-    """
-    items = list(carried)
-    if barter_gold > 0:
-        items.append((GOLD001_FID, barter_gold))
-    if not items:
-        return b''
-    subs = pack_uint32_subrecord('COCT', len(items))
-    for fid, count in items:
-        subs += pack_subrecord('CNTO', struct.pack('<Ii', fid, count))
-    return subs
-
-
 def _hair_color_fid(rec: dict, writer) -> int:
-    """HCLF: a Morrowind hair texture's nearest vanilla color, else the authored HCLR's CLFM."""
+    """HCLF: a named color's own CLFM, a Morrowind hair texture's nearest vanilla color, else the authored HCLR's CLFM."""
+    named = morrowind_faces.named_hair_color(rec)
+    if named and writer is not None:
+        return hair_color_formid(writer, *named)
     mw_rgb = morrowind_faces.hair_color(rec)
     if mw_rgb:
         return map_hair_color(*mw_rgb)
@@ -264,17 +252,18 @@ def _appearance_subs(rec: dict, race_edid: str, gender: str, writer,
     See: docs/commentary/tes5_import_actors.md#required-nam-subrecords
     """
     female = gender == 'Female'
-    subs = build_pnam_subs(rec, race_edid, gender, writer)
+    subs = b'' if rec.get(RIG) else build_pnam_subs(rec, race_edid, gender, writer)
     if morrowind_faces.is_morrowind_face(rec):
         subs += morrowind_faces.head_part_subs(rec, skyrim_race, female)
-    subs += pack_formid_subrecord('HCLF', _hair_color_fid(rec, writer))
+    if not rec.get(RIG):
+        subs += pack_formid_subrecord('HCLF', _hair_color_fid(rec, writer))
 
     style = actor_combat_style(rec) or (CSTY_DEFAULT if get_formid(rec, 'ZNAM.CombatStyle') else 0)
     if style:
         subs += pack_formid_subrecord('ZNAM', style)
 
     subs += pack_subrecord('NAM5', NAM5_UNKNOWN)
-    subs += pack_subrecord('NAM6', struct.pack('<f', 1.0))
+    subs += pack_subrecord('NAM6', struct.pack('<f', get_float(rec, 'Height', 1.0)))
     weight = (morrowind_faces.weight(rec, skyrim_race, female)
               if morrowind_faces.is_morrowind_face(rec) else None)
     subs += pack_subrecord('NAM7', struct.pack('<f', 1.0 if weight is None else weight))
@@ -305,8 +294,7 @@ def _identity_subs(rec: dict, skyrim_race: int, gender: str, carried: list,
     subs += attack_subs(skyrim_race, HUMANOID_ATTACKS,
                         carrier_bloods(rec) + actor_diseases(rec, spell_record))
     subs += ecor_subrecord(get_formid(rec, 'FormID'), npc_packages(authored_packages(rec)))
-    subs += _inventory_subs(carried,
-                            get_int(rec, 'ACBS.BarterGold') if vendor_fid else 0)
+    subs += inventory_subs(carried, get_int(rec, 'ACBS.BarterGold') if vendor_fid else 0)
     subs += pack_subrecord('AIDT', build_aidt(rec))
 
     for pfid in npc_packages(authored_packages(rec)):
@@ -328,9 +316,9 @@ def _identity_subs(rec: dict, skyrim_race: int, gender: str, carried: list,
 def _face_tail(rec: dict, race_edid: str, gender: str, skyrim_race: int) -> bytes:
     """FTST..TIAS, with a Morrowind NPC's measured sliders and head-texture skin."""
     if not morrowind_faces.is_morrowind_face(rec):
-        return build_face_tail_subs(rec, race_edid, gender)
+        return build_face_tail_subs(rec, race_edid, gender, skyrim_race)
     return build_face_tail_subs(
-        rec, race_edid, gender,
+        rec, race_edid, gender, skyrim_race,
         morrowind_faces.face_morphs(rec, skyrim_race, gender == 'Female'),
         morrowind_faces.skin_color(rec))
 
@@ -350,8 +338,10 @@ def convert_NPC_(rec: dict, writer=None) -> bytes:
     PNAM[] HCLF ZNAM GNAM NAM5 NAM6 NAM7 NAM8 DOFT SOFT ...
     """
     if rec.get('Template'):
-        return template_npc(rec)
+        return template_npc(rec, writer)
     race_edid, skyrim_race, gender = resolve_npc_race(rec)
+    if rec.get(RIG):
+        skyrim_race = get_creature_race(get_formid(rec, RIG) & 0x00FFFFFF) or skyrim_race
 
     subs = b''
     edid = get_str(rec, 'EditorID')
@@ -375,8 +365,9 @@ def convert_NPC_(rec: dict, writer=None) -> bytes:
 
     subs += _appearance_subs(rec, race_edid, gender, writer, skyrim_race)
 
-    if get_str(rec, SKYRIM_OUTFIT):
-        subs += pack_formid_subrecord('DOFT', int(get_str(rec, SKYRIM_OUTFIT), 16))
+    own_outfit = outfit_of(rec, writer)
+    if own_outfit:
+        subs += pack_formid_subrecord('DOFT', own_outfit)
     elif writer is not None and outfit_fids:
         subs += pack_formid_subrecord(
             'DOFT', build_outfit(writer, (edid or 'NPC') + '_Outfit',
@@ -387,7 +378,8 @@ def convert_NPC_(rec: dict, writer=None) -> bytes:
     crime = _crime_faction_of(rec)
     if crime:
         subs += pack_formid_subrecord('CRIF', crime)
-    subs += _face_tail(rec, race_edid, gender, skyrim_race)
+    if not rec.get(RIG):
+        subs += _face_tail(rec, race_edid, gender, skyrim_race)
 
     return pack_record('NPC_', get_formid(rec, 'FormID'), get_int(rec, 'RecordFlags'), subs)
 
@@ -422,6 +414,7 @@ HDPT_RNAM_KHAJIIT = 0x000A8036
 HDPT_RNAM_REDGUARD = 0x000A803B
 HDPT_RNAM_DREMORA = 0x000A8027
 HDPT_RNAM_ALL_MINUS_BEAST = 0x000A803F
+HDPT_RNAM_CHILDREN = 0x000A803C
 
 #: EditorID token -> its RNAM list; specific elf races precede bare 'elf'.
 _HDPT_RNAM_BY_EDID = (
@@ -463,7 +456,8 @@ _HUMAN_HAIR_TOKENS = ('nord', 'imperial', 'breton')
 #: Hair head family -> the Valid Races FLST its variants carry (see hair_plan).
 FAMILY_RNAM = {'human': HDPT_RNAM_HUMANS, 'dremora': HDPT_RNAM_DREMORA,
                'elves': HDPT_RNAM_ELVES, 'orc': HDPT_RNAM_ORC,
-               'khajiit': HDPT_RNAM_KHAJIIT, 'argonian': HDPT_RNAM_ARGONIAN}
+               'khajiit': HDPT_RNAM_KHAJIIT, 'argonian': HDPT_RNAM_ARGONIAN,
+               'child': HDPT_RNAM_CHILDREN}
 
 #: CLFM.FNAM 'Playable' -- vanilla hair colors are all playable.
 _CLFM_PLAYABLE = 1

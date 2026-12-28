@@ -23,6 +23,8 @@ from collections import Counter, namedtuple
 
 from output_layout import paths
 
+from script_convert.edited_lines_falloutnv import line_scripts
+
 from core.plugin_masters import (export_root, master_chain, master_dir,
                                  master_index_map, masters_from_export_header)
 from ..base.vanilla_quests import VANILLA_MASTERS
@@ -31,10 +33,12 @@ from .manifest import load_master_manifests
 from .builder import (RECONVERT_KEYS, apply_changes, join_subrecords,
                       rebuild_sndr_override, soun_companion_changes,
                       split_subrecords)
+from .fragment_edits import stage_shape, with_line_script
+from .line_edits import EDIT_KEYS, with_edits
 from .master_index import load_master_index
-from .ref_state import with_authored_flags
+from .ref_state import REF_SIGS, with_authored_flags
 from ..actors.outfits import split_inventory
-from ..dialogue.converter import convert_INFO, service_menu_kind
+from ..dialogue.converter import convert_INFO, line_vmad, service_menu_kind
 from ..dialogue.groups import service_gate
 from ..record_types.actor_common import origin_gate, read_items
 from ..record_types.magic_variants import copy_editor_ids
@@ -74,8 +78,8 @@ OVERRIDE_UNMAPPABLE_TYPES = frozenset({'ROAD'})
 # shipped ALIVE at the master's position.
 DELETED_FLAG = 0x20
 
-#: status is 'emitted'|'deleted'|'unchanged'|'no-base'|'no-path'|'reconvert'.
-Override = namedtuple('Override', ['status', 'out_fid', 'record_bytes'])
+#: status: 'emitted'|'deleted'|'unchanged'|'no-base'|'no-path'|'reconvert'; `path`: its GRUP nesting when it moves.
+Override = namedtuple('Override', ['status', 'out_fid', 'record_bytes', 'path'], defaults=[()])
 
 
 def inherited_masters(export_dir: str, output_root: str) -> list:
@@ -330,6 +334,23 @@ class OverrideContext:
         # than re-running convert_LAND, which is the heaviest per-record
         # converter in the pipeline (~1 ms each).
         self.land_cache = None
+        self.bind_replies(None, {}, None)
+        #: {script FormID: its variables by index}, for the conditions of edited lines and packages.
+        self.script_vars = {}
+        #: The quests' conditions before and after this plugin (quest_gates.QuestGates), or None.
+        self.gates = None
+        #: The master records a script edit of this plugin binds anew (script_rebind.ScriptRebind).
+        self.rebind = None
+
+    def bind_replies(self, xref, well_known: dict, reveals) -> None:
+        """What new and edited replies bind their scripts with; `reveals(line)`: unlock globals, None outside Fallout."""
+        self.xref, self.well_known, self.reveals = xref, well_known, reveals
+        self.replies = []
+
+    def _edits_script(self, rec: dict, master_rec: dict) -> bool:
+        """Whether `rec` is a line of Fallout's whose scripts are not its master's."""
+        return (rec.get('Signature') == 'INFO' and self.reveals is not None
+                and line_scripts(rec) != line_scripts(master_rec))
 
     def __len__(self):
         return len(self.master_export)
@@ -405,8 +426,20 @@ class OverrideContext:
             return Override('deleted', out_fid,
                             make_deleted_record(base))
 
+        return self._edited(rec, sig, master_rec, base, out_fid)
+
+    def _edited(self, rec: dict, sig: str, master_rec: dict, base: bytes, out_fid: int) -> 'Override':
+        """The override that applies what `rec` changes of `master_rec` to `base`, the master's converted record.
+
+        See: docs/commentary/tes5_import_override.md#edited-stages-and-lines
+        """
+        if sig == 'QUST' and stage_shape(rec) != stage_shape(master_rec):
+            self.stats['reconverted'] += 1
+            return Override('reconvert', out_fid, base)
+
         changes = diff_records(master_rec, rec)
-        if not changes:
+        scripted = self._edits_script(rec, master_rec)
+        if not changes and not scripted:
             # An override that changes nothing is pure bloat.
             self.stats['unchanged'] += 1
             return Override('unchanged', out_fid, b'')
@@ -421,7 +454,17 @@ class OverrideContext:
             self.stats['reconverted'] += 1
             return Override('reconvert', out_fid, b'')
 
-        record_bytes = self._spliced(base, changes, rec, master_rec)
+        edits = EDIT_KEYS.get(sig, frozenset()).intersection(changes)
+        gates = self.gates.of(master_rec, rec) if sig == 'INFO' and self.gates else ((), ())
+        if gates[0] != gates[1]:
+            edits |= {'Condition[]'}
+        rest = {key: change for key, change in changes.items() if key not in edits}
+        record_bytes, path = self._spliced(base, rest, rec, master_rec) if rest else (base, ())
+        if edits:
+            record_bytes = with_edits(record_bytes, rec, master_rec, edits, self.script_vars, gates)
+        if scripted:
+            self.stats['line scripts'] += 1
+            record_bytes = with_line_script(record_bytes, line_vmad(rec, self.reveals(rec), self.xref, self.well_known))
 
         # An override whose every authored change was UNMAPPABLE comes back
         # byte-identical to the master.  diff_records saw a difference, so the
@@ -438,11 +481,11 @@ class OverrideContext:
             return Override('unchanged', out_fid, b'')
 
         self.stats['emitted'] += 1
-        return Override('emitted', out_fid, record_bytes)
+        return Override('emitted', out_fid, record_bytes, path)
 
     def _spliced(self, base: bytes, changes: dict, rec: dict,
-                 master_rec: dict) -> bytes:
-        """`base` with the author's changes and, on a reference, header flags.
+                 master_rec: dict) -> tuple:
+        """(`base` with the author's changes and header flags, the nesting it moves to or ()).
 
         See: docs/commentary/tes5_import_override.md#override-reference-flags
         """
@@ -450,7 +493,12 @@ class OverrideContext:
             base, changes, rec, master_rec)
         for key in unmapped:
             self.unmapped_keys[key] += 1
-        return with_authored_flags(record_bytes, master_rec, rec)
+        if rec.get('Signature') not in REF_SIGS:
+            return record_bytes, ()
+        cell = master_output_formid((rec.get('ParentCELL') or '').upper(),
+                                    self.master_manifest)
+        return with_authored_flags(record_bytes, master_rec, rec, cell,
+                                   self.master_index.group_path(cell))
 
     def build_soun_companion(self, rec: dict, writer) -> bytes:
         """Override of the master's SNDR when a SOUN's volume/falloff changed.
@@ -537,7 +585,8 @@ class OverrideContext:
     def report(self):
         print(f"  Overrides: {self.stats['emitted']} emitted, "
               f"{self.stats['deleted']} deleted by the author, "
-              f"{self.stats['reconverted']} reconverted (effect-list change), "
+              f"{self.stats['reconverted']} reconverted (effect or stage lists), "
+              f"{self.stats['line scripts']} lines with scripts of their own, "
               f"{self.stats['unchanged']} unchanged (dropped), "
               f"{self.stats['no-base']} without a converted master record, "
               f"{self.stats['no-path']} inexpressible (PGRD/ROAD)")
@@ -781,6 +830,16 @@ def _readd_bark_parents(by_type: dict, unattached: list) -> int:
     return added
 
 
+def _append_edited_from_afar(pending: list, ctx, sigs: tuple) -> None:
+    """Add the masters' records that this plugin's quest conditions and scripts change without touching them."""
+    if ctx.gates and 'INFO' in sigs:
+        gated = ctx.gates.lines(ctx, {fid for fid, _rec, _path in pending})
+        print(f"  Lines under quests whose conditions this plugin edits: {len(gated)}")
+        pending += gated
+    if ctx.rebind:
+        pending += ctx.rebind.nested(sigs, {fid for fid, _rec, _path in pending})
+
+
 def build_nested_overrides(by_type: dict, sigs: tuple, ctx: OverrideContext,
                            writer: PluginWriter, label: str) -> list:
     """Emit overrides for record types that live inside GRUP hierarchies.
@@ -824,9 +883,10 @@ def build_nested_overrides(by_type: dict, sigs: tuple, ctx: OverrideContext,
             if sig == 'WRLD':
                 ctx.emitted_wrld[ov.out_fid] = ov.record_bytes
             pending.append((ov.out_fid, ov.record_bytes,
-                            ctx.master_index.group_path(ov.out_fid)))
+                            ov.path or ctx.master_index.group_path(ov.out_fid)))
 
     _append_relinked_navms(pending, ctx)
+    _append_edited_from_afar(pending, ctx, sigs)
 
     new_done, unattached = _attach_new_records(new_records, ctx, pending)
 
@@ -993,7 +1053,7 @@ def _nested_land(rec: dict, ctx: OverrideContext, parent_out: int) -> tuple:
     return record_bytes, ((6, label), (9, label))
 
 
-def _nested_info(rec: dict, ctx: OverrideContext) -> bytes:
+def _nested_info(rec: dict, ctx: OverrideContext, topic: int) -> bytes:
     """A new reply under a master's topic, gated as that topic's own replies are.
 
     Under the Barter or Training topic it carries the service gate and opens
@@ -1005,8 +1065,9 @@ def _nested_info(rec: dict, ctx: OverrideContext) -> bytes:
     gate = service_gate(service) if service else b''
     if service and not gate:
         return b''
-    return convert_INFO(rec, injected_ctdas=gate + origin_gate(rec),
-                        service_menu=service)
+    ctx.replies.append((rec, topic))
+    return convert_INFO(rec, injected_ctdas=gate + origin_gate(rec), service_menu=service,
+                        xref=ctx.xref, well_known_props=ctx.well_known)
 
 
 def _convert_nested(sig: str, rec: dict, ctx: OverrideContext, parent_out: int,
@@ -1017,7 +1078,7 @@ def _convert_nested(sig: str, rec: dict, ctx: OverrideContext, parent_out: int,
     """
     label = struct.pack('<I', parent_out)
     if sig == 'INFO':
-        return _nested_info(rec, ctx), ((7, label),)
+        return _nested_info(rec, ctx, parent_out), ((7, label),)
     if sig == 'LAND':
         return _nested_land(rec, ctx, parent_out)
     if sig == 'PGRD':

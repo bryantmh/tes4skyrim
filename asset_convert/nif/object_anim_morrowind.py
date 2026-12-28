@@ -20,6 +20,7 @@ import numpy as np
 from asset_convert.nif.nifcore import NifFormat
 
 from asset_convert.havok.kf_decode import DEFAULT_FPS
+from asset_convert.nif.flipbook_morrowind import flipbooks, period, play_flipbooks
 from asset_convert.nif.morphs import object_palette
 from asset_convert.nif.sequences import (CYCLE_CLAMP, CYCLE_LOOP, INTRO_SUFFIX,
                                          OUTRO_SUFFIX, transform_manager)
@@ -285,10 +286,10 @@ def _group_spans(data) -> list:
     return spans
 
 
-def _autoplay_span(animated) -> list:
-    """The one looping Idle an AutoPlay node plays: its longest controller period."""
+def _autoplay_span(animated, books) -> list:
+    """The one looping Idle an AutoPlay node or a flipbook plays: the longest period among them."""
     periods = [(float(c.stop_time) - float(c.start_time)) / float(c.frequency or 1.0)
-               for _, c in animated]
+               for _, c in animated] + [period(book) for book in books]
     longest = max(periods, default=0.0)
     return [(IDLE_GROUP.capitalize(), 0.0, longest, CYCLE_LOOP)] if longest > 0 else []
 
@@ -363,23 +364,25 @@ def animate_timeline(data, root, keyed: bool) -> int:
     """Cut `root`'s Morrowind timeline into a NiControllerManager's sequences; how many.
 
     `keyed`: Morrowind plays this mesh's text-key groups, which then win.
-    Otherwise only an AutoPlay node's controllers move, looping as one Idle;
-    everything else stays still, as it does in Morrowind.
+    Otherwise only an AutoPlay node's controllers and flipbooks move, looping
+    as one Idle; everything else stays still, as it does in Morrowind.
     """
     if isinstance(getattr(root, 'controller', None), NifFormat.NiControllerManager):
         return 0
     spans = _group_spans(data) if keyed else []
-    animated = _animated(root, autoplay=not spans)
+    animated, books = _animated(root, autoplay=not spans), flipbooks(root)
     if not spans:
-        spans = _autoplay_span(animated)
-    if not animated or not spans:
+        spans = _autoplay_span(animated, books)
+    if not (animated or books) or not spans:
         return 0
     animated = _lift_root(root, animated)
-    _unique_names(root, animated)
+    _unique_names(root, animated + [(frame, None) for frames, *_turns in books for frame in frames])
     moved = {id(n): n for n, c in animated
              if isinstance(c, NifFormat.NiKeyframeController)}
     manager, mttc = transform_manager(root, _palette(root), list(moved.values()))
     sequences = [_sequence(manager, mttc, animated, span) for span in spans]
+    for seq in sequences:
+        play_flipbooks(seq, books)
     manager.num_controller_sequences = len(sequences)
     manager.controller_sequences.update_size()
     for i, seq in enumerate(sequences):

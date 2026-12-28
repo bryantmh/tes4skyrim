@@ -173,15 +173,25 @@ def pack_bsas(source_file: str, output_dir: str = 'output', size_limit: int = BS
     {'packed', 'kept', 'skipped', 'errors'} (kept: unchanged, not rewritten).
     See: docs/commentary/asset_convert_bsa.md#pack-layout
     """
-    results: dict = {'packed': [], 'kept': [], 'skipped': [], 'errors': []}
     root = export_root or _DEFAULT_EXPORT
     source_name = Path(source_file).name
     plugin_dir = _out_root(Path(output_dir).resolve(), source_name, root)
     if not plugin_dir.is_dir():
-        results['errors'].append(f"Plugin output directory not found: {plugin_dir}")
-        print(f"  ERROR: {results['errors'][-1]}")
-        return results
+        error = f"Plugin output directory not found: {plugin_dir}"
+        print(f"  ERROR: {error}")
+        return {'packed': [], 'kept': [], 'skipped': [], 'errors': [error]}
+    drop_deleted_plugins(plugin_dir, root)
     stem = archive_stem(source_name, root)
+    return pack_folder(plugin_dir, stem, size_limit, _stale_stems(source_name, root, stem),
+                       _foreign_namespaces(root, source_name))
+
+
+def pack_folder(plugin_dir: Path, stem: str, size_limit: int = BSA_SIZE_LIMIT, others=(), foreign=frozenset()) -> dict:
+    """Pack one output folder into archives named for its plugin `stem`; the results as `pack_bsas` gives them.
+
+    The set replaces the archives of the stems `others`, and drops archived files under the `foreign` namespaces.
+    """
+    results: dict = {'packed': [], 'kept': [], 'skipped': [], 'errors': []}
     if not ships_plugin(plugin_dir, stem):
         print(f"  SKIP  {plugin_dir.name}: no {stem}.esm/.esp/.esl in the folder, so its assets stay loose")
         output_files.unpack_pending(plugin_dir)
@@ -189,16 +199,15 @@ def pack_bsas(source_file: str, output_dir: str = 'output', size_limit: int = BS
         _sweep_stale(plugin_dir, stem, [], results)
         return results
     started = time.perf_counter()
-    others = _stale_stems(source_name, root, stem)
     try:
-        _pack(plugin_dir, stem, size_limit, results, others, _foreign_namespaces(root, source_name))
+        _pack(plugin_dir, stem, size_limit, results, others, foreign)
     except (OSError, ValueError) as exc:
         results['errors'].append(f"{stem}: {exc}")
         print(f"  ERROR {stem}: {exc}")
     if results['errors']:
         _drop_temps(plugin_dir)
     else:
-        _sweep_stale(plugin_dir, stem, others, results)
+        _sweep_stale(plugin_dir, stem, list(others), results)
     print(f"  Packed in {time.perf_counter() - started:.1f} s")
     return results
 
@@ -400,6 +409,19 @@ def archive_stem(plugin: str, export_root) -> str:
             break
         cur = up[0]
     return Path(cur).stem
+
+
+def drop_deleted_plugins(plugin_dir: Path, export_root) -> list:
+    """Delete the converted copies in `plugin_dir` of plugins deleted from their mod's folder; their names.
+
+    See: docs/commentary/asset_convert_mod_ingest.md#deleted-plugins
+    """
+    gone = [p for ext in ('*.esm', '*.esl', '*.esp') for p in sorted(plugin_dir.glob(ext))
+            if source_registry.removed_from_folder(export_root, p.name)]
+    for path in gone:
+        path.unlink()
+        print(f"  {path.name} was deleted from its mod's folder: its converted copy is removed")
+    return [p.name for p in gone]
 
 
 def _stale_stems(plugin: str, export_root, stem: str) -> list:

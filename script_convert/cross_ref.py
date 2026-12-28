@@ -1,18 +1,21 @@
 """Cross-reference graph for TES4 FormID/EditorID/Script lookups."""
 
 import mmap
+from bisect import bisect_left
 import os
 import re
 import sys
 
 from script_convert.constants import (
-    PLACED_REF_SIGS, PLAYER_ALIAS_EXTENDS, SCHOOL_ENCHANT_SHADER, TYPE_MAP,
+    PLACED_REF_SIGS, PLAYER_ALIAS_EXTENDS, TYPE_MAP,
     papyrus_script_name
 )
 from script_convert.command_rows import (
     ACTOR_ONLY_FUNCTIONS, OBJREF_SHARED_FUNCTIONS
 )
+from script_convert.held_package import HOLDS
 from script_convert.remote_adds import index_adds
+from script_convert.script_owners import adopt_ref_scripts, listed_function
 from tes5_import.base.mesh_bounds import get_mesh_physics_flags
 from tes5_import.base.text_reader import parse_export_file
 from asset_convert.game_paths import current_namespace
@@ -67,10 +70,10 @@ def _new_scan_out() -> dict:
         'record_scri': {}, 'record_base': {}, 'record_type': {},
         'record_parent': {},
         'quest_edids': set(), 'repeat_stage_quests': set(), 'npc_formids': set(), 'fragment_stages': {},
-        'gate_scripts': set(),
-        'mgef_shaders': {}, 'spell_effects': {},
+        'gate_scripts': set(), 'radio_scripts': set(),
+        'mgef_models': set(), 'spell_effects': {},
         'global_types': {}, 'global_values': {},
-        'pack_type': {}, 'once_per_day_packs': set(), 'actor_packages': {},
+        'pack_type': {}, 'once_per_day_packs': set(), 'holding_packs': {}, 'actor_packages': {},
         'actor_speed': {}, 'move_gmsts': {},
         'record_model': {},
         # CELL geometry, for GetInCell: {formid: (is_interior, wrld_fid, x, y)}.
@@ -126,10 +129,8 @@ def index_record_details(tables: dict, sig: str, formid: str, edid: str,
         tables['record_parent'][formid] = rekey(rec['XESP.Reference'])
     low = edid.lower() if edid else ''
     if sig == 'MGEF' and low:
-        tables['mgef_shaders'][low] = (
-            rekey(rec.get('DATA.EffectShader') or ''),
-            rekey(rec.get('DATA.EnchantEffect') or ''),
-            _int_or(rec.get('DATA.School'), -1))
+        if rec.get('Model.MODL'):
+            tables['mgef_models'].add(low)
     elif sig == 'SPEL' and low:
         effects = _spell_effect_list(rec)
         if effects:
@@ -226,13 +227,16 @@ def _scan_actor(rec: dict, formid: str, _edid: str, out: dict) -> None:
         out['actor_packages'][formid] = packs
 
 
-def _scan_pack(rec: dict, formid: str, _edid: str, out: dict) -> None:
-    """A package's procedure type, and whether it is Once Per Day (PKDT flag 0x400)."""
+def scan_pack(rec: dict, formid: str, _edid: str, out: dict) -> None:
+    """A package's procedure type, and whether it is Once Per Day (PKDT flag 0x400) or holds its actor."""
     pkdt_type = _int_field(rec, 'PKDT.Type')
     if pkdt_type is not None:
         out['pack_type'][formid] = pkdt_type
-    if (_int_field(rec, 'PKDT.Flags', 0) or 0) & 0x400:
+    flags = _int_field(rec, 'PKDT.Flags', 0) or 0
+    if flags & 0x400:
         out['once_per_day_packs'].add(formid)
+    if flags & HOLDS:
+        out['holding_packs'][formid] = flags & HOLDS
 
 
 def _scan_qust(rec: dict, _formid: str, edid: str, out: dict) -> None:
@@ -260,9 +264,16 @@ def _scan_door(rec: dict, _formid: str, _edid: str, out: dict) -> None:
         out['gate_scripts'].add(rec['SCRI'].upper())
 
 
+def _scan_activator(rec: dict, _formid: str, _edid: str, out: dict) -> None:
+    """The script of an activator that is a Fallout radio (RNAM)."""
+    if rec.get('RNAM.RadioStation') and rec.get('SCRI'):
+        out['radio_scripts'].add(rec['SCRI'].upper())
+
+
 #: Signature -> the indexer for the fields only that record type carries.
 _SIG_SCANNERS = {'SCPT': _scan_scpt, 'CELL': _scan_cell, 'NPC_': _scan_actor,
-                 'CREA': _scan_actor, 'PACK': _scan_pack, 'QUST': _scan_qust, 'DOOR': _scan_door}
+                 'CREA': _scan_actor, 'PACK': scan_pack, 'QUST': _scan_qust, 'DOOR': _scan_door,
+                 'ACTI': _scan_activator}
 
 
 #: The fields of a record that hold a FormID, beside its own and every `AIPackage[n]`.
@@ -407,16 +418,21 @@ class CrossRefGraph:
         self.worldspace_renames: dict[str, str] = renames_for()
         #: Record FormID -> SCRI FormID.
         self.record_scri: dict[str, str] = {}
+        self.listed_function = ''
         #: Record FormID -> record signature.
         self.record_type: dict[str, str] = {}
         #: Record FormID -> Model.MODL as authored, so the converter can ask the converted mesh about its physics.
         self.record_model: dict[str, str] = {}
+        #: (sizes of the tables it was made from, sorted CELL EditorIDs) of `_cell_names`.
+        self.cell_names: tuple = (None, [])
         #: CELL FormID -> (is_interior, parent WRLD FormID, grid X, grid Y), for get_cell_family's exteriors.
         self.cell_geom: dict[str, tuple] = {}
         #: BOOK records with an ENAM: written as SCRL, so `Book` would not bind.
         self.enchanted_books: set[str] = set()
         #: Placed ref FormID -> base record FormID (NAME).
         self.record_base: dict[str, str] = {}
+        #: How many masters the plugin has: a FormID whose index is below it is a master's.
+        self.master_count: int = 0
         #: Base FormID (upper) -> its ONE placed ref FormID; inverted lazily by unique_placed_ref().
         self._base_to_unique_ref: 'dict[str, str] | None' = None
         #: Placed ref FormID -> its ENABLE PARENT's FormID (XESP), what `getParentRef` returns.
@@ -428,6 +444,8 @@ class CrossRefGraph:
         self.fragment_stages: dict[str, set] = {}
         #: FormIDs of scripts attached to a DOOR flagged Oblivion Gate.
         self.gate_scripts: set[str] = set()
+        #: The scripts of activators that are Fallout radios.
+        self.radio_scripts: set[str] = set()
         self.npc_formids: set[str] = set()
 
     def _init_scripts(self):
@@ -457,8 +475,8 @@ class CrossRefGraph:
 
     def _init_tables(self):
         """Tables about magic, globals, packages and movement."""
-        #: MGEF EditorID (lower) -> (EffectShader fid, EnchantEffect fid, school int), for PlayMagicEffectVisuals.
-        self.mgef_shaders: dict[str, tuple[str, str, int]] = {}
+        #: MGEF EditorIDs (lower) with a model, which is what PlayMagicEffectVisuals plays.
+        self.mgef_models: set[str] = set()
         #: SPEL EditorID (lower) -> [(effect code, actor value int), ...], for IsSpellTarget.
         self.spell_effects: dict[str, list[tuple[str, int]]] = {}
         #: GLOB EditorID (lower) -> TES4 FNAM type char; a float global read needs no `as Int`.
@@ -469,6 +487,8 @@ class CrossRefGraph:
         self.pack_type: dict[str, int] = {}
         #: PACK FormIDs flagged Once Per Day.
         self.once_per_day_packs: set[str] = set()
+        #: PACK FormID -> the PKDT flags that hold its actor (held_package.HOLDS).
+        self.holding_packs: dict[str, int] = {}
         #: NPC_/CREA FormID -> [PACK FormID, ...] in AIPackage[n] order.
         self.actor_packages: dict[str, list] = {}
         #: NPC_/CREA FormID -> authored DATA.Speed attribute.
@@ -477,6 +497,10 @@ class CrossRefGraph:
         self.move_gmsts: dict[str, float] = {}
         #: The GREETING lines' speakers by quest (dialogue.scripted_greetings.GreetingIndex), set by each graph builder.
         self.greetings = None
+        #: Script EditorID (lower) -> topics it says and waits on (awaited_lines.awaited_lines), set by the pipeline.
+        self.awaited_lines: dict[str, set] = {}
+        #: The highest Aggression that never starts a fight in the source game, set by the pipeline.
+        self.calm_aggression = 5
         #: PACK FormID -> {(script EditorID, variable)} its conditions read (evp_window.package_tests).
         self.package_tests: dict[str, set] = {}
         #: (script, variable) -> {(carrier ref EditorID, reader script)} whose GameMode reads it (poll_wake.watched_reads).
@@ -503,6 +527,7 @@ class CrossRefGraph:
 
         jobs = []
         dirs, self.worldspace_renames = _scan_chain(export_dir)
+        self.master_count = len(masters_from_export_header(export_dir))
         for d, remap in zip(dirs, _index_remaps(export_dir, dirs)):
             if remap == {}:
                 continue
@@ -556,13 +581,15 @@ class CrossRefGraph:
         self.repeat_stage_quests.update(out['repeat_stage_quests'])
         self.fragment_stages.update(out['fragment_stages'])
         self.gate_scripts.update(out['gate_scripts'])
+        self.radio_scripts.update(out['radio_scripts'])
         self.npc_formids.update(out['npc_formids'])
-        self.mgef_shaders.update(out['mgef_shaders'])
+        self.mgef_models.update(out['mgef_models'])
         self.spell_effects.update(out['spell_effects'])
         self.global_types.update(out['global_types'])
         self.global_values.update(out['global_values'])
         self.pack_type.update(out['pack_type'])
         self.once_per_day_packs.update(out['once_per_day_packs'])
+        self.holding_packs.update(out['holding_packs'])
         self.actor_packages.update(out['actor_packages'])
         self.actor_speed.update(out['actor_speed'])
         self.move_gmsts.update(out['move_gmsts'])
@@ -625,27 +652,6 @@ class CrossRefGraph:
     # Fallback for MGEFs with neither an EffectShader nor an EnchantEffect
     # (bound armor, summons): the school glow is what Oblivion shows on the
     # enchant anyway, and every one of these EditorIDs exists in Oblivion.esm.
-    def get_mgef_shader_edid(self, code: str) -> str:
-        """EFSH EditorID for a TES4 magic-effect code (pme/sme argument).
-
-        Preference order mirrors what Oblivion's PlayMagicEffectVisuals shows:
-        the effect's own EffectShader, else its EnchantEffect shader, else the
-        school's enchantment glow.  Returns '' if the code is unknown.
-        """
-        entry = self.mgef_shaders.get(code.lower())
-        if not entry:
-            return ''
-        shader_fid, ench_fid, school = entry
-        for fid in (shader_fid, ench_fid):
-            if fid and int(fid, 16) != 0:
-                edid = self.formid_to_edid.get(fid, '')
-                if edid:
-                    return edid
-        fallback = SCHOOL_ENCHANT_SHADER.get(school, '')
-        if fallback and fallback in self.edid_to_formid:
-            return self.formid_to_edid.get(self.edid_to_formid[fallback], '')
-        return ''
-
     def is_quest_ref(self, name: str) -> bool:
         """Check if a name refers to a known quest."""
         return name.lower() in self.quest_edids
@@ -724,18 +730,22 @@ class CrossRefGraph:
         Returns the matching EditorIDs (original case), the exact-name match
         first so a single-cell result keeps its identity.  Empty if unknown.
         """
-        low = cell_name.lower()
-        fids = self.record_type
-        out = []
-        for edid_low, fid in self.edid_to_formid.items():
-            if not edid_low.startswith(low):
-                continue
-            if fids.get(fid, '') != 'CELL':
-                continue
-            out.append(self.formid_to_edid.get(fid, ''))
+        low, names, out = cell_name.lower(), self._cell_names(), []
+        for at in range(bisect_left(names, low), len(names)):
+            if not names[at].startswith(low):
+                break
+            out.append(self.formid_to_edid.get(self.edid_to_formid[names[at]], ''))
         out = [e for e in out if e]
         out.sort(key=lambda e: (e.lower() != low, e.lower()))
         return out
+
+    def _cell_names(self) -> list:
+        """Every CELL's lowercased EditorID, sorted; made again when the graph has taken in more records."""
+        size = len(self.edid_to_formid), len(self.record_type)
+        if self.cell_names[0] != size:
+            self.cell_names = size, sorted(low for low, fid in self.edid_to_formid.items()
+                                           if self.record_type.get(fid) == 'CELL')
+        return self.cell_names[1]
 
     def split_cell_family(self, cell_name: str) -> tuple:
         """get_cell_family split into (interior EditorIDs, exterior grid keys).
@@ -1208,10 +1218,17 @@ class CrossRefGraph:
                     self.ref_as_base_form.add(dest)
                     changed = True
 
-    def build_script_indexes(self, scpt_path: str) -> None:
-        """Every index read off script SOURCE; the one entry both graph builders call."""
+    def build_script_indexes(self, export_dir: str) -> None:
+        """Every index read off script SOURCE, the masters' too; the one entry both graph builders call.
+
+        A plugin with no scripts of its own needs them as much: its quests write its masters' variables.
+        See: docs/commentary/script_convert.md#plugin-without-scripts
+        """
+        scpt_path = os.path.join(export_dir, 'SCPT.txt')
         self.build_ref_as_int_map(scpt_path)
-        texts = _script_texts(os.path.dirname(scpt_path))
+        texts = _script_texts(export_dir)
+        adopt_ref_scripts(self, texts, [pair for text in texts for pair in _REMOTE_WRITE_RE.findall(text)])
+        self.listed_function = listed_function(export_dir, self.script_formid_to_edid)
         self.index_remote_writes(texts)
         own = _own_script_edids(scpt_path)
         self.own_scripts = {papyrus_script_name(edid).lower() for edid in own}

@@ -1,9 +1,12 @@
 """Morrowind and TES4 magic: bound items, sounds, borrowed art, flags, delivery and master effects."""
 
+import io
+import json
 import struct
 from types import SimpleNamespace
 
-from tes4_export.record_types.morrowind_magic import (_emit_bound_item, _emit_sounds,
+from asset_convert.nif.nifcore import NifFormat
+from tes4_export.record_types.morrowind_magic import (_emit_conjured, _emit_sounds,
                                                       _engine_flags, _spell_flags,
                                                       game_settings)
 from tes4_export.tes3_reader import Tes3Record
@@ -11,14 +14,16 @@ from tes4_export.tes4_reader import Subrecord
 from tes5_import.base.text_reader import get_formid
 from tes5_import.generated.vanilla_mgef_data import VANILLA_MGEF_DATA
 from tes5_import.record_types import magic_art
-from tes5_import.record_types.equipment import attack_spell, convert_ENCH, hand_spell
-from tes5_import.record_types.magic import (MGEF_DATA_SIZE, O_CASTING_ART,
-                                            O_CASTING_LIGHT, O_HIT_SHADER, SUN_CONDITIONS,
-                                            _fill_art, code_to_fid, mgef_tail,
+from tes5_import.record_types.enchanted_items import write_enchanted_sidecar
+from tes5_import.record_types.equipment import actor_spells, attack_spell, convert_ENCH, hand_spell
+from tes5_import.record_types.magic import (A_SUMMON_CREATURE, AV_NONE, F_NO_HIT_EFFECT, MGEF_DATA_SIZE, O_CASTING_ART,
+                                            O_CASTING_LIGHT, O_FLAGS, O_HIT_EFFECT_ART, O_HIT_SHADER, SUN_CONDITIONS,
+                                            _fill_art, build_data, code_to_fid, mgef_tail,
                                             register_mgef_formids)
 from tes5_import.record_types.magic_art_morrowind import FIRE
-from tes5_import.record_types.magic_morrowind import mw_tes4_flags
+from tes5_import.record_types.magic_morrowind import mw_duration, mw_tes4_flags
 from tes5_import.record_types.magic_variants import owner_delivery
+from tools.release.detect_glows import glow_files, glow_records
 
 #: TES5 SPIT and ENIT byte offsets of the delivery (xEdit wbSPIT / wbENIT).
 _SPIT_DELIVERY = 20
@@ -68,8 +73,18 @@ def test_bound_effect_names_the_item_its_gmst_names():
                       subrecords=[Subrecord(type='STRV', data=b'bound_battle_axe')])
     ctx = _ctx({('bound_battle_axe', 'WEAP'): '01100167'}, game_settings([gmst]))
     lines = []
-    _emit_bound_item(lines, 123, ctx)
+    _emit_conjured(lines, 123, ctx)
     assert lines == ['DATA.AssocItem=01100167']
+
+
+def test_summon_effect_names_the_creature_its_gmst_names():
+    """A summon with no creature conjures nothing."""
+    gmst = Tes3Record(type='GMST', flags=0, record_id='sMagicSkeletalMinionID',
+                      subrecords=[Subrecord(type='STRV', data=b'Skeleton_summon')])
+    ctx = _ctx({('skeleton_summon', 'CREA'): '01000107'}, game_settings([gmst]))
+    lines = []
+    _emit_conjured(lines, 107, ctx)
+    assert lines == ['DATA.AssocItem=01000107']
 
 
 def test_unset_sound_is_the_school_default():
@@ -96,6 +111,13 @@ def test_morrowind_effect_borrows_vanilla_art(tmp_path):
     src = bytes.fromhex(VANILLA_MGEF_DATA[FIRE][1])
     for offset in (O_CASTING_ART, O_CASTING_LIGHT, O_HIT_SHADER):
         assert _field(data, offset) == _field(src, offset) != 0
+
+
+def test_a_summon_always_has_hit_art():
+    """Skyrim conjures through the hit art, once: a summon has one, and its caster does not play it too."""
+    data = build_data({'MorrowindEffectIndex': '102'}, 'MW102SummonScamp', A_SUMMON_CREATURE, AV_NONE, 0)
+    assert _field(data, O_HIT_EFFECT_ART) == 0x0003F811
+    assert _field(data, O_FLAGS) & F_NO_HIT_EFFECT
 
 
 def test_engine_flags_make_damage_hostile():
@@ -202,3 +224,80 @@ def test_actor_power_is_an_either_hand_copy():
     assert struct.unpack_from('<I', _sub(writer.records[-1][1], b'SPIT'), 8)[0] == 2
     spell = dict(power, **{'SPIT.Type': '0'})
     assert hand_spell(0x1000, spell, writer) == 0x1000
+
+
+def test_actor_touch_spell_flies_only_its_touch_distance(monkeypatch):
+    """An actor's hostile touch spell is an Aimed copy whose projectile ends at the source's touch; a ranged one is not copied.
+
+    See: docs/commentary/tes5_import_magic.md#actor-touch-reach
+    """
+    register_mgef_formids([{'Signature': 'MGEF', 'FormID': '00000500', 'EditorID': 'FRDG', 'DATA.Flags': '1'}])
+    writer = _Writer()
+    monkeypatch.setitem(magic_art._state, 'writer', writer)
+    monkeypatch.setattr(magic_art, '_companions', {})
+    bite = {'Signature': 'SPEL', 'FormID': '00001000', 'EditorID': 'alit bite', 'SPIT.Type': '0', 'EffectCount': '1',
+            'Effect[0].EFID': 'FRDG', 'Effect[0].Type': 'Touch'}
+    reaches = []
+    for rec in (bite, dict(bite, EditorID='tes3 bite', **{'Effect[0].MorrowindIndex': '27'})):
+        assert hand_spell(0x1000, rec, writer) != 0x1000
+        spell = [data for sig, data in writer.records if sig == 'SPEL'][-1]
+        assert struct.unpack_from('<I', _sub(spell, b'SPIT'), _SPIT_DELIVERY)[0] == 2
+        shot = [data for sig, data in writer.records if sig == 'PROJ'][-1]
+        reaches.append(struct.unpack_from('<f', _sub(shot, b'DATA'), 12)[0])
+    assert [round(r, 2) for r in reaches] == [256.0, 184.96]
+    assert hand_spell(0x1000, dict(bite, **{'Effect[0].Type': 'Target'}), writer) == 0x1000
+
+
+def test_a_spell_that_summons_and_strikes_is_two_for_an_actor():
+    """Its list names a Self summon and a separate attack; a spell that only strikes is named as is.
+
+    See: docs/commentary/tes5_import_magic.md#summon-and-strike
+    """
+    register_mgef_formids([{'Signature': 'MGEF', 'FormID': '00000500', 'EditorID': 'FRDG', 'DATA.Flags': '1'},
+                           {'Signature': 'MGEF', 'FormID': '00000501', 'EditorID': 'ZSTA', 'DATA.Flags': '262144'}])
+    writer = _Writer()
+    wrath = {'Signature': 'SPEL', 'FormID': '00001000', 'EditorID': 'wrath', 'SPIT.Type': '0', 'EffectCount': '2',
+             'Effect[0].EFID': 'ZSTA', 'Effect[0].Type': 'Self',
+             'Effect[1].EFID': 'FRDG', 'Effect[1].Type': 'Target', 'Effect[1].Magnitude': '15'}
+    assert len(set(actor_spells(0x1000, wrath, writer)) - {0x1000}) == 2
+    made = [data for sig, data in writer.records if sig == 'SPEL']
+    assert [struct.unpack_from('<I', _sub(d, b'SPIT'), _SPIT_DELIVERY)[0] for d in made] == [0, 2]
+    assert [struct.unpack_from('<f', _sub(d, b'EFIT'))[0] for d in made] == [0.0, 15.0]
+    bolt = dict(wrath, EffectCount='1', **{'Effect[0].EFID': 'FRDG', 'Effect[0].Type': 'Target'})
+    assert actor_spells(0x1000, bolt, writer) == [0x1000]
+
+
+def test_lasting_runtime_effects_run_at_least_a_second():
+    """Skyrim never lists an effect of 0 seconds, so a cast one the runtime watches gets Morrowind's 1."""
+    rec = {'Effect[0].Duration': '0', 'Effect[0].MorrowindIndex': '37', 'Effect[1].Duration': '5',
+           'Effect[1].MorrowindIndex': '66', 'Effect[2].Duration': '0', 'Effect[2].MorrowindIndex': '14'}
+    assert [mw_duration(rec, i, 1) for i in range(3)] == [1, 5, 0]
+    assert mw_duration(rec, 0, 0) == 0
+
+
+def test_used_items_are_listed_with_a_free_spell_and_their_charge(tmp_path):
+    """An item cast when used casts a free hand spell for its own charge; a staff and a worn one keep theirs."""
+    used = {'FormID': '01000001', 'ENIT.Type': '1', 'ENIT.Cost': '18', 'ENIT.Charge': '95', 'EffectCount': '0'}
+    by_type = {'ENCH': [used, {'FormID': '01000002', 'ENIT.Type': '3'}],
+               'WEAP': [{'Signature': 'WEAP', 'FormID': '01000010', 'EditorID': 'blade', 'ENAM': '01000001',
+                         'DATA.Type': '0'},
+                        {'Signature': 'WEAP', 'FormID': '01000011', 'ENAM': '01000001', 'DATA.Type': '4'}],
+               'CLOT': [{'Signature': 'CLOT', 'FormID': '01000012', 'ENAM': '01000002'}]}
+    writer = _Writer()
+    writer.masters = ['Skyrim.esm']
+    assert write_enchanted_sidecar(by_type, writer, str(tmp_path / 'M.esm' / 'M.esm')) == 1
+    items = json.loads(next(tmp_path.rglob('*.enchanted.json')).read_text())['items']
+    assert [(item[-6:], row['cost'], row['charge']) for item, row in items.items()] == [('000010', 18, 95)]
+    (sig, spell), = writer.records
+    assert sig == 'SPEL' and b'bladeUsed' in spell and struct.unpack_from('<I', _sub(spell, b'SPIT'))[0] == 0
+
+
+def test_detect_lights_show_through_walls():
+    """The spot of light has no depth test and faces the camera, and each glow's shader has the fill it needs."""
+    for _path, nif in glow_files():
+        data = NifFormat.Data()
+        data.read(io.BytesIO(nif))
+        shaders = [b for b in data.blocks if isinstance(b, NifFormat.BSEffectShaderProperty)]
+        assert len(shaders) == 1 and not shaders[0].shader_flags_1.slsf_1_z_buffer_test
+        assert any(isinstance(b, NifFormat.NiBillboardNode) for b in data.blocks)
+    assert glow_records().count(b'ICON') == 2 and glow_records().count(b'EFSH') == 2

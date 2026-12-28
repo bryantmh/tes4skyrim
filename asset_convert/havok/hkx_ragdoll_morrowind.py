@@ -248,6 +248,50 @@ def _segment_distance(p1, q1, p2, q2) -> float:
     return float(np.linalg.norm(p1 + d1 * s - p2 - d2 * t))
 
 
+def capsule_mesh_bodies(data) -> None:
+    """Give every body shaped as a triangle mesh the capsule along its longest side: Havok simulates no moving mesh.
+
+    See: docs/commentary/asset_convert_creature.md#mesh-shaped-bodies
+    """
+    for body in data.blocks:
+        mesh = getattr(body, 'shape', None) if isinstance(body, NifFormat.bhkRigidBody) else None
+        if not isinstance(mesh, NifFormat.bhkNiTriStripsShape):
+            continue
+        points = np.array([(v.x, v.y, v.z) for strips in mesh.strips_data if strips is not None
+                           for v in strips.vertices]).reshape(-1, 3) / OB_TO_GAME
+        if not len(points):
+            continue
+        low, high = points.min(axis=0), points.max(axis=0)
+        half, axis = (high - low) / 2.0, int(np.argmax(high - low))
+        shape, span = NifFormat.bhkCapsuleShape(), np.zeros(3)
+        shape.material = mesh.material
+        shape.radius = shape.radius_1 = shape.radius_2 = float(np.median(np.delete(half, axis)))
+        span[axis] = max(half[axis] - shape.radius, 0.05 * shape.radius)
+        for point, spot in ((shape.first_point, (low + high) / 2.0 - span),
+                            (shape.second_point, (low + high) / 2.0 + span)):
+            point.x, point.y, point.z = spot.tolist()
+        body.shape = shape
+
+
+def blend_ragdoll_bodies(data) -> None:
+    """Make every collision object of a ragdoll rig a blend one: the engine counts no other as a ragdoll body.
+
+    A rig with no blend object (a ghost and its one body) has no ragdoll and is left alone.
+    See: docs/commentary/asset_convert_creature.md#mesh-shaped-bodies
+    """
+    if not any(isinstance(block, NifFormat.bhkBlendCollisionObject) for block in data.blocks):
+        return
+    for node in list(data.blocks):
+        plain = getattr(node, 'collision_object', None) if isinstance(node, NifFormat.NiNode) else None
+        if type(plain) is not NifFormat.bhkCollisionObject or not isinstance(plain.body, NifFormat.bhkRigidBody):
+            continue
+        blend = NifFormat.bhkBlendCollisionObject()
+        blend.target, blend.body, blend.flags = plain.target, plain.body, plain.flags
+        blend.unknown_float_1 = blend.unknown_float_2 = 1.0
+        node.collision_object = blend
+        data.blocks[data.blocks.index(plain)] = blend
+
+
 def _make_body(node, R, t, end, radius: float):
     """A bhkBlendCollisionObject on `node`, in Oblivion's authored conventions."""
     length = float(np.linalg.norm(end))

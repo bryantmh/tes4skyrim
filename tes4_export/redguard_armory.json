@@ -1,0 +1,9 @@
+{
+ "weapons": {
+  "ar-hlbrd": {"edid": "RGHalberd", "name": "Halberd", "kind": "battleaxe", "turn": 30.96, "grip": 48, "value": 100, "weight": 21.0, "damage": 18},
+  "ar_spear": {"edid": "RGSpear", "name": "Spear", "kind": "greatsword", "turn": 0, "grip": -20, "value": 90, "weight": 17.0, "damage": 17}
+ },
+ "shields": {
+  "ar_sheld": {"edid": "RGCheckeredShield", "name": "Checkered Shield", "seat": [17, -3.8, 9], "tilt": 7.4, "armor": 20, "value": 60, "weight": 12.0}
+ }
+}

@@ -310,3 +310,13 @@ def fix_placements(out: dict, models: dict, editor_ids: dict) -> int:
             fixed += bool(add) and _bump(lines, 'RotX=', add)
             fixed += bool(dz) and _bump(lines, 'PosZ=', dz)
     return fixed
+
+
+def morroblivion_exports(export_dir: str) -> list:
+    """Every converted Morroblivion plugin, the ESM ahead of its patches."""
+    if not os.path.isdir(export_dir):
+        return []
+    names = [n for n in os.listdir(export_dir)
+             if n.lower().startswith(MORROBLIVION_PREFIX)]
+    return sorted(names, key=lambda n: (not n.lower().endswith('.esm'),
+                                        n.lower()))

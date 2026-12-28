@@ -11,10 +11,12 @@ Oblivion skeleton space), part (0 body, 1 hands/feet, 2 head) and each
 vertex's body-part label (ob_slot: its body file's Skyrim slot; mw_slot: its
 INDX slot). Oblivion's
 reference body is its body part meshes plus the imperial head; Morrowind's is
-the reference race's skin parts (morrowind_body).
+the reference race's skin parts (morrowind_body); FO3/FNV's is its female body and
+hands (body_wrap_build_falloutnv), unlabeled, its head gear on Oblivion's head fit.
 
 See: docs/commentary/asset_convert_armor.md#body-wrap-armor-fitting
 See: docs/commentary/asset_convert_armor.md#morrowind-wrap-field
+See: docs/commentary/asset_convert_falloutnv.md#fnv-body-fitting
 """
 
 import argparse
@@ -26,11 +28,11 @@ import numpy as np
 from scipy.spatial import cKDTree
 
 from asset_convert import paths
-from asset_convert.character import head_fit
+from asset_convert.character import body_wrap_build_falloutnv, head_fit
 from asset_convert.character.race_packs import OB_HEAD_MESH
 from asset_convert.character.morrowind_body import body_groups
-from asset_convert.character.skin_retarget import (SKEL_MORROWIND, SKEL_OBLIVION, SKYRIM,
-                                                   load_skeleton)
+from asset_convert.character.skin_retarget import (SKEL_FALLOUT, SKEL_MORROWIND, SKEL_OBLIVION,
+                                                   SKYRIM, load_skeleton)
 from asset_convert.character.wrap_mesh import (build_adjacency, closest_point_on_triangles,
                                                geom_bone_weights, geom_triangles, geom_world,
                                                group_mean, iter_skinned_geoms, read_nif,
@@ -40,6 +42,7 @@ from asset_convert.sources.skyrim_assets import get_body_nif_bytes
 from asset_convert.character.morrowind_body import part_slot_labels
 from asset_convert.character.skyrim_overrides import (SBP_130_HEAD, SBP_32_BODY, SBP_33_HANDS,
                                                       SBP_37_FEET, SBP_49_LOWER_BODY)
+from asset_convert.character.skyrim_overrides_falloutnv import oblivion_alias_map
 
 
 # ---------------------------------------------------------------------------
@@ -64,8 +67,9 @@ def _morrowind_slot_labels(_name, block, verts):
     return part_slot_labels(block, verts)
 
 
-#: morrowind -> (the reference body's per-vertex labeler, the npz key its labels are saved under).
-_LABELERS = {True: (_morrowind_slot_labels, 'mw_slot'), False: (_oblivion_slot_labels, 'ob_slot')}
+#: source -> (the reference body's per-vertex labeler, the npz key its labels are saved under).
+_LABELERS = {'oblivion': (_oblivion_slot_labels, 'ob_slot'), 'morrowind': (_morrowind_slot_labels, 'mw_slot'),
+             'falloutnv': (None, None)}
 
 #: Oblivion's exported male body part folder.
 _OB_BODY_DIR = paths.EXPORT / 'Oblivion.esm' / 'meshes' / 'characters' / '_male'
@@ -238,10 +242,11 @@ def _oblivion_groups(gender: str) -> dict:
     return out
 
 
-def _group_arrays(items, labeler=None):
+def _group_arrays(items, labeler=None, alias=None):
     """{'v0', 'tris', 'bones'[, 'labels']} over every skinned shape of a group, or None.
 
-    `labeler(name, block, verts)` gives each vertex its source body-part label.
+    `labeler(name, block, verts)` gives each vertex its source body-part label;
+    `alias` renames the source's bones.
     """
     v_parts, t_parts, l_parts, bone_acc, offset = [], [], [], {}, 0
     for name, factory in items:
@@ -251,7 +256,7 @@ def _group_arrays(items, labeler=None):
             t_parts.append(geom_triangles(block) + offset)
             if labeler is not None:
                 l_parts.append(labeler(name, block, verts))
-            for bone, (idx, w) in geom_bone_weights(block).items():
+            for bone, (idx, w) in geom_bone_weights(block, alias).items():
                 bone_acc.setdefault(bone, []).append((idx + offset, w))
             offset += len(verts)
     if not v_parts:
@@ -399,7 +404,8 @@ def _fit_group(gender, group, gd, fk_raw, skels, verbose, surfaces, uv_seed=True
         if target is None:
             print(f'  [{gender}/{group}] missing SK target surface _{wt}')
             return None
-        cur = _icp(seed.copy(), gd['tris'], graph, target)
+        start = body_wrap_build_falloutnv.match_bust(seed, target[0]) if gd.get('fallout') else seed.copy()
+        cur = _icp(start, gd['tris'], graph, target)
         if verbose:
             _report(f'{gender}/{group}/_{wt}', cur, fk_raw, gd['tris'], graph, target)
         fitted.append(cur)
@@ -453,6 +459,8 @@ def _fit_all(gender, groups, posed, skels, verbose, destination):
         if fit is None:
             return None
         (dst0, dst1), surface = fit
+        if gd.get('fallout'):
+            dst0, dst1 = body_wrap_build_falloutnv.lift_neckline(posed[group], _bone_centroids(gd, ob_skel), fit[0])
         if group == 'head':
             head = (gd['v0'], gd['tris'], surface, len(acc['dst0']))
         for key, value in zip(_STACKED + ('part',),
@@ -511,6 +519,27 @@ def _save(out, acc, hf, has_head, verbose, label_key) -> None:
         print(f'  saved {out.name}: {len(stacked["src"])} verts, {len(stacked["tris"])} tris')
 
 
+def _source_skeleton(source: str, female: bool) -> dict:
+    """A source game's rest skeleton."""
+    return load_skeleton({'morrowind': SKEL_MORROWIND[female], 'falloutnv': SKEL_FALLOUT,
+                          'oblivion': SKEL_OBLIVION}[source])
+
+
+def _reference_body(gender, source, src_skel, destination):
+    """({group: arrays}, {group: posed verts}) of a source's reference body, or None when parts are missing."""
+    items_of = {'morrowind': body_groups, 'falloutnv': body_wrap_build_falloutnv.body_groups,
+                'oblivion': _oblivion_groups}[source]
+    sources = {g: items for g, items in items_of(gender).items() if g in destination.groups}
+    alias = oblivion_alias_map(src_skel)
+    groups = {g: a for g, items in sources.items()
+              if (a := _group_arrays(items, _LABELERS[source][0], alias)) is not None}
+    posed = {g: p for g, items in sources.items()
+             if (p := _posed_verts(items, gender, source == 'morrowind', destination)) is not None}
+    if not groups or set(groups) != set(posed):
+        return None
+    return body_wrap_build_falloutnv.split_feet(groups, posed) if source == 'falloutnv' else (groups, posed)
+
+
 def build_field(gender: str, source: str = 'oblivion', verbose: bool = True, destination=None) -> bool:
     """Build and save the wrap field for one gender of one source game onto `destination`'s body
     (Skyrim's by default), over the wrap groups it has; success."""
@@ -518,28 +547,23 @@ def build_field(gender: str, source: str = 'oblivion', verbose: bool = True, des
     female = gender == 'female'
     ob_skel = load_skeleton(SKEL_OBLIVION)
     sk_skel = load_skeleton(destination.skeletons[female])
-    morrowind = source == 'morrowind'
-    src_skel = load_skeleton(SKEL_MORROWIND[female]) if morrowind else ob_skel
+    src_skel = _source_skeleton(source, female)
     if not ob_skel or not sk_skel or not src_skel:
         print(f'  [{gender}] skeleton JSONs missing — cannot build')
         return False
-    sources = {g: items for g, items in (body_groups(gender) if morrowind else _oblivion_groups(gender)).items()
-               if g in destination.groups}
-    labeler, label_key = _LABELERS[morrowind]
-    groups = {g: a for g, items in sources.items()
-              if (a := _group_arrays(items, labeler)) is not None}
-    posed = {g: p for g, items in sources.items()
-             if (p := _posed_verts(items, gender, morrowind, destination)) is not None}
-    if not groups or set(groups) != set(posed):
+    reference = _reference_body(gender, source, src_skel, destination)
+    if reference is None:
         print(f'  [{gender}] {source} body meshes missing — cannot build')
         return False
+    groups, posed = reference
     skels = (src_skel, sk_skel, ob_skel)
     fit = _fit_all(gender, groups, posed, skels, verbose, destination)
     if fit is None:
         return False
     acc, head = fit
     hf = _apply_head_fit(acc, head, gender, skels, verbose, destination)
-    _save(destination.fields(female, morrowind), acc, hf, 'head' in groups, verbose, label_key)
+    _save(destination.fields(female, source), acc, hf, 'head' in groups or source == 'falloutnv', verbose,
+          _LABELERS[source][1])
     return True
 
 
@@ -561,7 +585,7 @@ def main():
         description='Build the body-wrap fields (a source body fitted onto the Skyrim body)')
     parser.add_argument('--gender', choices=['male', 'female'],
                         help='build a single gender (default: both)')
-    parser.add_argument('--source', choices=['oblivion', 'morrowind'], default='oblivion',
+    parser.add_argument('--source', choices=list(_LABELERS), default='oblivion',
                         help='the reference body to fit')
     args = parser.parse_args()
     if args.gender:

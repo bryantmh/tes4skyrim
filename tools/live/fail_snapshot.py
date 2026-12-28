@@ -103,7 +103,7 @@ def snapshot(bridge, line: dict, names, menus, out_dir: str) -> list:
     out.append('player: ' + ' '.join(short(tes4_cases.console(bridge, read, names)[1]) for read in PLAYER_READS))
     out.append('game hour: ' + short(bridge.console('GetCurrentTime')))
     for quest in quests:
-        variables = VARIABLE.findall(bridge.console('sqv %s' % quest))
+        variables = VARIABLE.findall(bridge.console('sqv %s' % (names.quest(quest) or quest)))
         stage = short(tes4_cases.console(bridge, 'GetStage %s' % quest, names)[1])
         out.append('%s: stage %s; %s' % (quest, stage, ' '.join('%s=%s' % pair for pair in variables)))
     out += [read_ref(bridge, ref, names) for ref in refs[:8]]

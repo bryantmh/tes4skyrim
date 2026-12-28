@@ -14,11 +14,11 @@ Resolution order:
      explicit choice and wins outright. The GUI sets it from its worker selector;
      it propagates to every child process and every ``multiprocessing`` worker
      because it lives in the environment.
-  2. Otherwise the default: the physical CPU count minus 3 (leave headroom for
-     the UI / OS), floored at 1.
+  2. Otherwise the default: the logical CPUs less a quarter of them, 1 to 3
+     (headroom for the UI / OS), floored at 1.
 
 The result is always clamped to ``[1, cpu_total()]`` — a stage never runs more
-workers than the machine has logical cores, no matter what the env var says.
+workers than the machine has logical cores (or Windows allows), no matter what the env var says.
 """
 import ctypes
 import os
@@ -27,22 +27,33 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from ctypes import wintypes
 
-__all__ = ["worker_count", "cpu_total", "WORKERS_ENV_VAR", "MemoryGate", "free_commit_mb", "free_memory_mb",
+from core import spawn_guard
+
+__all__ = ["worker_count", "cpu_total", "WORKERS_ENV_VAR", "MemoryGate", "free_commit_mb", "wait_for_commit", "free_memory_mb",
            "memory_workers", "memory_batches", "io_map"]
 
 WORKERS_ENV_VAR = "TESCONV_WORKERS"
 
+spawn_guard.install()
+
+
+#: The most processes one pool may have: Windows waits on 63 handles at a time, and Python refuses a larger pool.
+MAX_WORKERS = 61
+
 
 def cpu_total() -> int:
-    """Total logical CPUs on this machine (never below 1)."""
-    return max(1, os.cpu_count() or 4)
+    """The most workers this machine takes: its logical CPUs, up to MAX_WORKERS.
+
+    See: docs/commentary/performance.md#many-core-pcs
+    """
+    return max(1, min(os.cpu_count() or 4, MAX_WORKERS))
 
 
 def worker_count() -> int:
     """Number of parallel workers a pipeline stage should use.
 
     The user's ``TESCONV_WORKERS`` choice wins if set; otherwise the default is
-    ``cpu_total() - 3`` floored at 1. Always clamped to ``[1, cpu_total()]``.
+    the logical CPUs less a quarter of them, 1 to 3. Always clamped to ``[1, cpu_total()]``.
     """
     total = cpu_total()
 
@@ -55,7 +66,8 @@ def worker_count() -> int:
         if chosen > 0:
             return max(1, min(chosen, total))
 
-    return max(1, total - 3)
+    cpus = os.cpu_count() or 4
+    return max(1, min(cpus - min(3, max(1, cpus // 4)), total))
 
 
 def io_map(fn, items) -> list:
@@ -98,6 +110,17 @@ def free_memory_mb() -> float:
 def free_commit_mb() -> float:
     """Commit (RAM plus page file, less what is already committed) free now, in MB."""
     return _free_mb("avail_page")
+
+
+def wait_for_commit(need_mb: float) -> None:
+    """Wait until `need_mb` of commit is free, saying so once.
+
+    See: docs/commentary/headless_testing.md#a-game-needs-free-commit
+    """
+    if (free := free_commit_mb()) < need_mb:
+        print(f"Memory: waiting for {need_mb / 1024:.1f} GB of free commit (now {free / 1024:.1f} GB)", flush=True)
+    while free_commit_mb() < need_mb:
+        time.sleep(GATE_WAIT)
 
 
 def memory_workers(workers: int, per_worker_mb: float) -> int:

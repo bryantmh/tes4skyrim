@@ -1,7 +1,9 @@
 """A pool worker that dies before reading its start-up data fails the pool; the build never hangs on it."""
 
+import os
 import subprocess
 import sys
+import time
 
 import pytest
 
@@ -36,11 +38,48 @@ if __name__ == '__main__':
 '''
 
 
+#: A pool in a script that only asks how many workers to use; it prints their pids, then dies without cleanup.
+_ABANDONED = r'''
+import os, time
+from concurrent.futures import ProcessPoolExecutor
+{setup}
+def pid(_n):
+    time.sleep(0.5)
+    return os.getpid()
+if __name__ == '__main__':
+    pool = ProcessPoolExecutor(3)
+    print(*set(pool.map(pid, range(6))), flush=True)
+    os._exit(1)
+'''
+
+
+def _alive(pids) -> list:
+    """The `pids` still running."""
+    listed = subprocess.run(['tasklist', '/FO', 'CSV', '/NH'], capture_output=True, text=True).stdout
+    running = {int(line.split('","')[1]) for line in listed.splitlines() if line.count('","') > 1}
+    return sorted(running & set(pids))
+
+
+@pytest.mark.skipif(sys.platform != 'win32', reason='Windows jobs only')
+@pytest.mark.parametrize('setup, site', [('from core.worker_budget import worker_count', ''), ('', 'pool_site')])
+def test_workers_die_with_a_parent_that_never_cleans_up(tmp_path, setup, site):
+    """Sizing a pool is enough to contain it; under `safe_run`, so is nothing at all."""
+    script = tmp_path / 'abandon.py'
+    script.write_text(_ABANDONED.replace('{setup}', setup), encoding='utf-8')
+    paths = [os.getcwd()] + ([os.path.join(os.getcwd(), 'tools', 'validate', site)] if site else [])
+    done = subprocess.run([sys.executable, str(script)], stdout=subprocess.PIPE, text=True, timeout=30,
+                          env={**os.environ, 'PYTHONPATH': os.pathsep.join(paths)})
+    pids = [int(p) for p in done.stdout.split()]
+    time.sleep(1)
+    assert pids and not _alive(pids)
+
+
 def _run(guard: bool, size: int = 4_000_000, script: str = _SCRIPT) -> str:
     """Run a pool in a fresh interpreter, guarded or not; its output, or 'HUNG'."""
+    env = {k: v for k, v in os.environ.items() if k != 'PYTHONPATH'}
     try:
         done = subprocess.run([sys.executable, '-c', script.format(guard=guard, size=size)], capture_output=True,
-                              text=True, timeout=30, cwd='.')
+                              text=True, timeout=30, cwd='.', env=env)
     except subprocess.TimeoutExpired:
         return 'HUNG'
     return done.stdout + done.stderr

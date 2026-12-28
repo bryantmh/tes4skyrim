@@ -117,27 +117,20 @@ component PickDialog inherits Sheet {
         Btn { text: "None"; small: true; clicked => { Ui.pick-all(false); } }
     }
     PickList { rows: Ui.pick-rows; toggled(i, on) => { Ui.pick-toggle(i, on); } }
+    if Ui.pick-option != "": HorizontalLayout {
+        spacing: 10px;
+        VerticalLayout { alignment: start; Tick { checked: Ui.pick-option-on; label: Ui.pick-option; toggled(on) => { Ui.pick-option-toggled(on); } } }
+        VerticalLayout {
+            spacing: 2px;
+            Text { text: Ui.pick-option; color: Theme.fg; font-size: 13px; }
+            Text { text: Ui.pick-option-detail; color: Theme.muted; font-size: 12px; wrap: word-wrap; }
+        }
+    }
     if Ui.pick-warn != "": Text { text: Ui.pick-warn; color: Theme.warn; font-size: 12.5px; wrap: word-wrap; }
     Footer {
         if Ui.pick-extra != "": Btn { text: Ui.pick-extra; clicked => { Ui.pick-extra-clicked(); } }
         Btn { text: "Cancel"; clicked => { Ui.pick-cancel(); } }
         Btn { text: Ui.pick-ok; kind: "primary"; clicked => { Ui.pick-accept(); } }
-    }
-}
-
-// The plugin list Distant LOD and Quest markers share: tick, drag to reorder, All, None, Reset, Done.
-component PluginOrder inherits VerticalLayout {
-    spacing: 12px;
-    HorizontalLayout {
-        spacing: 6px;
-        Text { text: "Plugins"; font-weight: 600; color: Theme.fg; font-size: 13px; vertical-alignment: center; horizontal-stretch: 1; }
-        Btn { text: "All"; small: true; clicked => { Ui.lod-all-plugins(true); } }
-        Btn { text: "None"; small: true; clicked => { Ui.lod-all-plugins(false); } }
-    }
-    PickList { rows: Ui.lod-plugins; reorder: true; toggled(i, on) => { Ui.lod-toggle-plugin(i, on); } moved(a, b) => { Ui.lod-move(a, b); } }
-    Footer {
-        Btn { text: "Reset"; clicked => { Ui.lod-reset(); } }
-        Btn { text: "Done"; kind: "primary"; clicked => { Ui.lod-accept(); } }
     }
 }
 
@@ -155,14 +148,17 @@ component LodDialog inherits Sheet {
         detail: "Also offer worldspaces the plugins never gave distant LOD";
         Tick { checked: Ui.lod-force; label: "Worldspaces without distant land"; toggled(on) => { Ui.lod-set-force(on); } }
     }
-    PluginOrder { }
-}
-
-component MarkerDialog inherits Sheet {
-    title: "Quest markers";
-    blurb: "Lower in the list wins where two plugins change the same quest. The marker plugin needs every ticked plugin installed.";
-    sheet-width: 640px;
-    PluginOrder { }
+    HorizontalLayout {
+        spacing: 6px;
+        Text { text: "Plugins"; font-weight: 600; color: Theme.fg; font-size: 13px; vertical-alignment: center; horizontal-stretch: 1; }
+        Btn { text: "All"; small: true; clicked => { Ui.lod-all-plugins(true); } }
+        Btn { text: "None"; small: true; clicked => { Ui.lod-all-plugins(false); } }
+    }
+    PickList { rows: Ui.lod-plugins; reorder: true; toggled(i, on) => { Ui.lod-toggle-plugin(i, on); } moved(a, b) => { Ui.lod-move(a, b); } }
+    Footer {
+        Btn { text: "Reset"; clicked => { Ui.lod-reset(); } }
+        Btn { text: "Done"; kind: "primary"; clicked => { Ui.lod-accept(); } }
+    }
 }
 
 component ImportDialog inherits Sheet {
@@ -239,14 +235,47 @@ component RadioRow {
     }
 }
 
+// One of the item groups Oblivion Remastered redraws: its box and its name, which ticks it too.
+component GroupTick {
+    in property <PickRow> group;
+    in property <bool> enabled;
+    callback toggled(bool);
+    horizontal-stretch: 1;
+    preferred-width: 0px;
+    HorizontalLayout {
+        spacing: 8px;
+        Tick { checked: root.group.checked; enabled: root.enabled; label: root.group.name; toggled(on) => { root.toggled(on); } }
+        Text {
+            text: root.group.name;
+            font-size: 12.5px;
+            color: root.enabled ? Theme.fg : Theme.muted;
+            vertical-alignment: center;
+            TouchArea { enabled: root.enabled; mouse-cursor: pointer; clicked => { root.toggled(!root.group.checked); } }
+        }
+    }
+}
+
 component ModeDialog inherits Sheet {
-    title: "Morrowind conversion";
-    blurb: "Every Morrowind plugin converts in the same mode. Converted ones convert again.";
+    title: Ui.mode-dialog-title;
+    blurb: Ui.mode-dialog-blurb;
     Box {
         VerticalLayout {
             for opt[i] in Ui.mode-options: VerticalLayout {
                 if i > 0: Divider { }
                 RadioRow { opt: opt; picked: i == Ui.mode-choice; pick => { Ui.mode-choice = i; } }
+                // The groups belong to the remaster's models alone, so their boxes sit in that card.
+                if opt.key == "remaster" && Ui.item-groups.length > 0: VerticalLayout {
+                    padding-left: 38px;
+                    padding-right: 10px;
+                    padding-bottom: 12px;
+                    spacing: 6px;
+                    for row[g] in Ui.item-groups: GroupTick {
+                        group: row;
+                        enabled: i == Ui.mode-choice;
+                        toggled(on) => { Ui.item-group(g, on); }
+                    }
+                    if i == Ui.mode-choice && !Ui.item-groups-ok: Text { text: "Tick at least one group."; font-size: 12px; color: Theme.warn; }
+                }
                 // The patch belongs to Morroblivion mode alone, so its rebuild box sits in that card.
                 if opt.key == "morroblivion" && Ui.patch-state != "": HorizontalLayout {
                     padding-left: 38px;
@@ -271,13 +300,23 @@ component ModeDialog inherits Sheet {
             }
         }
     }
-    Text { text: "Thrown weapons"; font-weight: 600; font-size: 15px; color: Theme.fg; }
-    Muted { text: "A change converts the creatures and animations of the plugins with thrown weapons again."; }
-    Box {
+    if Ui.throw-options.length > 0: Text { text: "Thrown weapons"; font-weight: 600; font-size: 15px; color: Theme.fg; }
+    if Ui.throw-options.length > 0: Muted { text: "A change converts the creatures and animations of the plugins with thrown weapons again."; }
+    if Ui.throw-options.length > 0: Box {
         VerticalLayout {
             for opt[i] in Ui.throw-options: VerticalLayout {
                 if i > 0: Divider { }
                 RadioRow { opt: opt; picked: i == Ui.throw-choice; pick => { Ui.throw-choice = i; } }
+            }
+        }
+    }
+    if Ui.creature-options.length > 0: Text { text: "Creatures"; font-weight: 600; font-size: 15px; color: Theme.fg; }
+    if Ui.creature-options.length > 0: Muted { text: "A change exports and imports Redguard again."; }
+    if Ui.creature-options.length > 0: Box {
+        VerticalLayout {
+            for opt[i] in Ui.creature-options: VerticalLayout {
+                if i > 0: Divider { }
+                RadioRow { opt: opt; picked: i == Ui.creature-choice; pick => { Ui.creature-choice = i; } }
             }
         }
     }
@@ -287,7 +326,9 @@ component ModeDialog inherits Sheet {
             text: "Save";
             kind: "primary";
             enabled: Ui.mode-options.length > 0 && Ui.mode-options[Ui.mode-choice].ok
-                && Ui.throw-options.length > 0 && Ui.throw-options[Ui.throw-choice].ok;
+                && (Ui.item-groups-ok || Ui.mode-options[Ui.mode-choice].key != "remaster")
+                && (Ui.throw-options.length == 0 || Ui.throw-options[Ui.throw-choice].ok)
+                && (Ui.creature-options.length == 0 || Ui.creature-options[Ui.creature-choice].ok);
             clicked => { Ui.mode-switch(); }
         }
     }
@@ -328,8 +369,14 @@ component AdvancedDialog inherits Sheet {
             }
             Divider { }
             Option {
+                title: "Gauntlets";
+                detail: "Oblivion and Nehrim: worn as a pair, or a left and a right one. A change runs Export, Import, Meshes and Scripts again.";
+                Seg { options: ["Pairs", "Left and right"]; current: Ui.split-gauntlets; selected(i) => { Ui.set-split-gauntlets(i); } }
+            }
+            Divider { }
+            Option {
                 title: "Two-sided collision";
-                detail: "Automatic: on for plugins known to need it";
+                detail: "Automatic: on, except for Oblivion";
                 Seg { options: ["Automatic", "Always on", "Always off"]; current: Ui.two-sided; selected(i) => { Ui.set-two-sided(i); } }
             }
         }
@@ -410,59 +457,51 @@ component NavmeshDialog inherits Sheet {
     }
 }
 
-component PreviewPick inherits VerticalLayout {
-    in property <string> label;
-    in property <[string]> options;
-    in property <int> current;
-    callback picked(int);
-    spacing: 4px;
-    Text { text: root.label; color: Theme.muted; font-size: 12.5px; }
-    ComboBox {
-        model: root.options;
-        current-index: root.current;
-        selected => { root.picked(self.current-index); }
-    }
+component SignCell inherits Text {
+    color: Theme.fg;
+    font-size: 13px;
+    wrap: word-wrap;
+    horizontal-stretch: 1;
+    // The two sets' columns stay equally wide whatever they hold.
+    min-width: 0px;
+    preferred-width: 0px;
 }
 
-component MenuPreviewDialog inherits Sheet {
-    title: "Menu preview";
-    blurb: "Every shared menu, drawn as the game will show it. Pick a look and an icon set to compare them.";
+component SignsDialog inherits Sheet {
+    title: "Birthsigns compared";
+    blurb: "Classes are the same in both, except the Crusader: Strength and Willpower in Oblivion, Strength and Agility in Morrowind.";
     sheet-width: 900px;
     HorizontalLayout {
-        spacing: 12px;
-        PreviewPick { label: "Look"; options: Ui.look-options; current: Ui.preview-look; picked(i) => { Ui.preview-pick("look", i); } }
-        PreviewPick { label: "Icons"; options: Ui.icon-options; current: Ui.preview-icons; picked(i) => { Ui.preview-pick("icons", i); } }
-        PreviewPick { label: "Screen"; options: Ui.preview-screens; current: Ui.preview-screen; picked(i) => { Ui.preview-pick("screen", i); } }
+        padding-left: 12px;
+        padding-right: 24px;
+        spacing: 16px;
+        Text { text: "Sign"; width: 130px; color: Theme.muted; font-size: 13px; font-weight: 600; }
+        SignCell { text: "Oblivion"; color: Theme.muted; font-weight: 600; }
+        SignCell { text: "Morrowind"; color: Theme.muted; font-weight: 600; }
     }
-    Rectangle {
-        height: 520px;
-        border-radius: Theme.r-lg;
-        background: #26292e;
-        clip: true;
-        Image {
-            property <float> aspect: self.source.width / max(1, self.source.height);
-            width: min(parent.width, parent.height * self.aspect);
-            height: self.width / max(0.001, self.aspect);
-            x: (parent.width - self.width) / 2;
-            y: (parent.height - self.height) / 2;
-            source: Ui.preview-image;
-            image-fit: fill;
-            TouchArea {
-                changed mouse-x => { Ui.preview-hover(self.mouse-x / self.width, self.mouse-y / self.height); }
-                changed mouse-y => { Ui.preview-hover(self.mouse-x / self.width, self.mouse-y / self.height); }
-                changed has-hover => { Ui.preview-hover(self.has-hover ? self.mouse-x / self.width : -1, self.has-hover ? self.mouse-y / self.height : -1); }
+    Box {
+        height: max(200px, min(560px, root.height - 260px));
+        ScrollView {
+            width: parent.width;
+            height: parent.height;
+            VerticalLayout {
+                alignment: start;
+                for sign[i] in Ui.sign-rows: VerticalLayout {
+                    if i > 0: Divider { }
+                    HorizontalLayout {
+                        padding: 10px;
+                        padding-left: 12px;
+                        padding-right: 24px;
+                        spacing: 16px;
+                        Text { text: sign.name; width: 130px; color: Theme.fg; font-weight: 600; }
+                        SignCell { text: sign.oblivion; }
+                        SignCell { text: sign.morrowind; }
+                    }
+                }
             }
         }
-        if Ui.preview-busy: Rectangle {
-            background: #00000080;
-            Text { text: "Drawing the menus…"; color: white; font-size: 16px; }
-        }
-        if Ui.preview-error != "": Text { text: Ui.preview-error; color: white; wrap: word-wrap; width: parent.width - 40px; }
     }
-    Footer {
-        Btn { text: "Close"; clicked => { Ui.close-dialog(); } }
-        Btn { text: "Use these"; kind: "primary"; clicked => { Ui.preview-use(); } }
-    }
+    Footer { Btn { text: "Close"; kind: "primary"; clicked => { Ui.close-dialog(); } } }
 }
 
 component AboutDialog inherits Sheet {
@@ -525,12 +564,11 @@ export component Dialogs {
     if Ui.dialog == "confirm": ConfirmDialog { width: root.width; height: root.height; }
     if Ui.dialog == "pick": PickDialog { width: root.width; height: root.height; }
     if Ui.dialog == "lod": LodDialog { width: root.width; height: root.height; }
-    if Ui.dialog == "markers": MarkerDialog { width: root.width; height: root.height; }
     if Ui.dialog == "import": ImportDialog { width: root.width; height: root.height; }
     if Ui.dialog == "mode": ModeDialog { width: root.width; height: root.height; }
     if Ui.dialog == "advanced": AdvancedDialog { width: root.width; height: root.height; }
     if Ui.dialog == "navmesh": NavmeshDialog { width: root.width; height: root.height; }
     if Ui.dialog == "about": AboutDialog { width: root.width; height: root.height; }
     if Ui.dialog == "versions": VersionsDialog { width: root.width; height: root.height; }
-    if Ui.dialog == "menu-preview": MenuPreviewDialog { width: root.width; height: root.height; }
+    if Ui.dialog == "signs": SignsDialog { width: root.width; height: root.height; }
 }

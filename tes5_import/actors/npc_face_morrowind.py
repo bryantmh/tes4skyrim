@@ -15,7 +15,6 @@ See: docs/commentary/tes4_export_redguard.md#people
 """
 
 import json
-import os
 import zlib
 from concurrent.futures import ProcessPoolExecutor
 from functools import lru_cache
@@ -25,6 +24,7 @@ import numpy as np
 
 from asset_convert import paths
 from asset_convert.character.morrowind_head import FEATURES, measure_job
+from core.worker_budget import worker_count
 from output_layout import assets_for
 from ..base.text_reader import get_int, get_str
 from ..base.writer import pack_formid_subrecord
@@ -136,7 +136,7 @@ def _measure_all(jobs: list) -> list:
     """`measure_part` over `jobs`, in a process pool once there are enough to repay its start-up."""
     if len(jobs) < _POOL_MIN:
         return [measure_job(job) for job in jobs]
-    with ProcessPoolExecutor(max_workers=max(1, (os.cpu_count() or 2) - 1)) as pool:
+    with ProcessPoolExecutor(max_workers=worker_count()) as pool:
         return list(pool.map(measure_job, jobs, chunksize=16))
 
 
@@ -199,6 +199,12 @@ def skin_color(rec: dict):
     return _rgb(rec, FACE_SKIN) or PARTS.get(get_str(rec, 'MorrowindHead').lower(), (None, None))[1]
 
 
+def named_hair_color(rec: dict):
+    """The hair tint that shows as the NPC's named color, or None: Skyrim draws hair at twice its tint."""
+    rgb = _rgb(rec, FACE_HAIR_COLOR)
+    return rgb and tuple(value // 2 for value in rgb)
+
+
 def hair_color(rec: dict):
     """The (r, g, b) of the NPC's named hair color or hair texture, or None."""
     return _rgb(rec, FACE_HAIR_COLOR) or PARTS.get(get_str(rec, 'MorrowindHair').lower(), (None, None))[1]
@@ -210,7 +216,7 @@ def _allowed(fid_hex: str, skyrim_race: int) -> bool:
 
 
 def _hair_fid(pick, seed: str, skyrim_race: int, female: bool) -> int:
-    """A vanilla hair pick ('' for bald) if the race may wear it, else one from the race's pool by `seed`."""
+    """A vanilla hair pick ('' for bald) if the race's list has it, else one from the race's pool by `seed`."""
     if pick == '':
         return 0
     if pick and _allowed(pick, skyrim_race):
@@ -222,19 +228,20 @@ def _hair_fid(pick, seed: str, skyrim_race: int, female: bool) -> int:
 def _hair_and_beard(rec: dict) -> tuple:
     """(hair pick or None, pool seed, beard pick or None): named outright, else from the Morrowind tables."""
     if is_named_face(rec):
-        return get_str(rec, FACE_HAIR), get_str(rec, 'EditorID').lower(), get_str(rec, FACE_BEARD)
+        return get_str(rec, FACE_HAIR), '', get_str(rec, FACE_BEARD)
     hair = get_str(rec, 'MorrowindHair').lower()
     return (_data()['hair'].get(hair) if hair else '', hair,
             _data()['beard'].get(get_str(rec, 'MorrowindHead').lower()))
 
 
 def head_part_subs(rec: dict, skyrim_race: int, female: bool) -> bytes:
-    """PNAM subrecords for a Morrowind or named-face NPC's hair and beard (b'' for neither)."""
+    """PNAM subrecords for a Morrowind or named-face NPC's hair and beard (b'' for neither); a named pick stands for any race."""
     subs = b''
     pick, seed, beard = _hair_and_beard(rec)
-    fid = _hair_fid(pick, seed, skyrim_race, female)
+    named = is_named_face(rec)
+    fid = int(pick or '0', 16) if named else _hair_fid(pick, seed, skyrim_race, female)
     if fid:
         subs += pack_formid_subrecord('PNAM', fid)
-    if beard and _allowed(beard, skyrim_race):
+    if beard and (named or _allowed(beard, skyrim_race)):
         subs += pack_formid_subrecord('PNAM', int(beard, 16))
     return subs

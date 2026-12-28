@@ -41,6 +41,7 @@ them does.
 - [A plugin's own race stands in by its shared face parts](#new-races-by-face-parts)
 - [Morrowind faces: authored head and hair, measured sliders](#morrowind-faces)
 - [A creature race is a caster only for a castable spell](#caster-race-needs-a-castable-spell)
+- [Every race on a rig carries the same equipment flags](#one-attack-table-per-project)
 - [Attack reach is per creature: reach-variant races](#reach-variant-races)
 - [A creature race allows PC dialogue only when a creature on it talks](#creature-talk-prompt)
 - [Voice type resolution](#voice-resolution)
@@ -207,6 +208,21 @@ faction graph (converted faithfully into XNAM Group Combat Reaction) then does
 the targeting exactly as it does in vanilla Skyrim, whose own horses, deer,
 elk, cows, goats, foxes and sabre cats are ALL Aggression 0 for the same reason.
 
+### <a id="calm-aggression"></a>The attack line is a game setting: 5 in Oblivion, 30 in Nehrim
+
+**Code:** `actors/disposition.py` (`calm_aggression`, `fighting_aggression`), `script_convert/converter.py` (`_scale_enum_av`)
+
+Oblivion.exe 0x546190 computes the wish to fight as `fFightDispBase - disposition + fFightAggrBase + aggression +
+fFightDistanceBase - 0.005 * distance` and attacks above 0; aggression 0 never attacks. The exe defaults are 50, -80 and
+1, and 0x5ea800 never returns a disposition below 0. So no actor whose aggression is at most `-(50 + fFightAggrBase)`
+ever starts a fight, whatever its factions say. **Oblivion.esm sets `fFightAggrBase` to -55 (the "aggression - 5" of
+UESP); Nehrim.esm does not set it, so its line is 30.** Such an actor is Aggression 0, and its TES4AggressionFaction rank
+at most 5, the value the shared Papyrus rule compares with.
+
+Found in MQ18 (2026-12-25): Callisto (aggression 7, his faction dislikes `Creatur` by 50) attacked Arantheal's, Taranor's
+and his own horse at the gate of the north, chased one across the country and MQ19 could not go on. Nehrim has 372 actors
+with aggression 6 to 30. A fight with a stated target (`StartCombat`) and defending itself are untouched.
+
 ### Rejected: gating tier 2 on player-enemy factions
 
 Gating tier 2 on "does a faction make the player an enemy" was tried and is
@@ -238,6 +254,32 @@ Two terms decide it:
   fires. Measured across Oblivion's creatures, known predators have a median
   margin of 48 and tame animals -47, while Benno scores just 8 — hostile in
   principle, not a threat on sight.
+
+### <a id="race-locomotion-flags"></a>Swims, Flies and Walks: a flier walks
+
+**Code:** `creature_races._race_locomotion_flags`
+
+The AI keeps an actor where its race says it can go. Vanilla: SlaughterfishRace
+0x00100040 (Swims, no Walks), WolfRace 0x00108948 (Swims, Walks, No Combat In
+Water), HorkerRace 0x00100148 (Swims, Walks, fights in water). The DogRace
+template carried the wolf's set for every creature, so slaughterfish walked out
+of the water and bounced around on land (2026-08-23).
+
+**TES4 Flies becomes Walks (2026-12-21).** It used to be copied to RACE Flies
+(0x80). In Skyrim.esm only DragonRace, AlduinRace and UndeadDragonRace carry
+that bit: it hands the actor to the dragon flight system, which needs an FLMV
+movement type. Everything else that hovers (flame atronach, wisp, ice wraith,
+ghost) is a walker whose clips hold it off the ground, as TES4's clips do. With
+the bit set, both Oblivion imps of the creature sweep walked 0 units in 50 s of
+combat. The copied bit was on the races of 333 actors: Oblivion and Nehrim
+imps, cliff racers, netches, Morrowind ancestor ghosts, cazadores, bloatflies,
+eyebots, Mister Handies.
+
+**No bit at all means Immobile only in Morrowind.** OpenMW's `Creature::canWalk` needs the bit or Biped, so the Kwama
+Queen and the Heart of Lorkhan never move. Oblivion has no such rule: `SE02Gatekeeper1`, the Gatekeeper of a low-level
+player, has flags 0 and walks. Nehrim's seven bats and `CreatureGoblinwueste1` have none either, and as Immobile races
+they hung at their spawn point for the whole fight (700 units away for 15 s). FO3 and FNV have a separate Immobile bit
+(0x800000, FNV `TESActorBase::IsImmobile`), which every turret and ZAX eye carries.
 
 ### <a id="tes3-fight-targets-the-player"></a>TES3: Fight targets the player and nobody else
 
@@ -519,8 +561,26 @@ settings:
 
 Not expressible per style: actor skill, fatigue and speed terms, timers,
 power-attack direction chances, standoff and switch distances, range mults,
-rushing attacks, yield and Do Not Acquire. FO3/FNV and Morrowind sources keep
-the old vanilla fallback.
+rushing attacks, yield and Do Not Acquire. Morrowind sources keep the old vanilla
+fallback.
+
+### <a id="fallout-combat-styles"></a>FO3/FNV styles (2026-12-24)
+
+**Code:** `combat_style.py` (`_equipment`, `_is_fallout`), export in
+`tes4_export/record_types/combat_style_falloutnv.py`.
+
+Fallout keeps Oblivion's `CSTD` and `CSAD` numbers, so they convert as above, with `CSAD` always applied and none of
+Oblivion's flags (Fallout reuses the bits). An actor without a style fights by `DefaultCombatstyle` (0000003D), as
+`TESCombatStyle::GetDefaultCombatStyle` has it.
+
+`CSSD` is new. Its Weapon Restrictions (852 New Vegas NPCs name a Ranged Only style) divide the worth of the wrong kind
+of weapon by 10,000 (`CombatFormulas::CalcCombatWeaponDPS`, @fnv 0x00646060): a last resort, not a ban, which is what
+the `CSGD` equipment multipliers do in Skyrim. A Melee Only actor still shoots at a far foe, which the runtime adds
+([why](tes_runtime_guns.md#npc-melee-only)). Not expressible: the cover chance and timers, targeting FOV, combat
+radius, and the range multipliers (33 New Vegas snipers author 0 to 3, every common style 1).
+
+The attack chance is for melee only: a Fallout NPC with a gun rolls none
+([NPC fire rate](tes_runtime_guns.md#npc-fire-rate)).
 
 ### <a id="combat-style-stance"></a>Defensive is capped at Offensive (2026-09-29, confirmed in game: Nehrim trolls)
 
@@ -579,6 +639,12 @@ Oblivion merchant chest when it links one, else a minted chest
 ([vendor-chest](#vendor-chest)). Until 2026-12-12 chestless merchants shared
 one faction per service bitmask, which a shared chest would have turned into
 one shared stock across the map.
+
+### <a id="fences"></a>Fences
+
+An actor whose export says `Vendor.Fence=1` gets the vendor faction of Skyrim.esm's nine fences (`ServicesThievesGuild*`,
+read 2026-12-25): VENV with Only Buys Stolen Items and Not Sell/Buy both 1, and VEND `VendorItemsMisc` (06CB48), whose two
+keywords, `VendorNoSale` and `VendorItemKey`, are then what the fence refuses. No other converted game marks one yet.
 
 ### <a id="vendor-faction-needs-plvd"></a>A vendor faction without PLVD is never selected
 
@@ -704,6 +770,11 @@ GMST in the executable tying spells to gold. Measured: Oblivion.esm 36 spell
 merchants, 588 list entries, all SPEL (one ability); Nehrim has 2 LVSP entries,
 which are not sold.
 
+**A dependent's `Spell[]` edit of a master's merchant** is an override of the master's
+converted record, so the tomes are a rebuilt run of their own (`_RUN_TOMES` in
+`overrides/builder.py`): the master's tomes, told by their BOOK EditorID, leave the
+CNTO run and the merchant's own come in; every other item stays.
+
 **Morrowind rule:** OpenMW `SpellBuyingWindow::setPtr` -- the merchant's known
 spells of type Spell, minus its race's powers, at
 `calcSpellCost x fSpellValueMult`. An NPC whose NPDT is the 12-byte form also
@@ -746,6 +817,9 @@ vanilla Skyrim's. Dependents' actors used to join nothing: measured on
 TR_Mainland, 0 of 9,264 NPCs carried the compatibility patch's origin faction
 while 4,322 of the patch's 4,647 voiced barks were gated on it, so nearly every
 vanilla Morrowind bark was silent on every Tamriel Rebuilt actor.
+
+A Redguard export joins no master's: Oblivion only lends it creatures
+([its own greetings](tes4_export_redguard.md#own-greetings)).
 
 🛑 **Only the masters the plugin's own header lists count, never the inherited
 ones.** A plugin also indexes its masters' masters so it can adopt their support
@@ -876,6 +950,15 @@ the assist graph vanilla-shaped; a positive relation to a DIFFERENT faction
 means "friendly", which is Friend. This is what stops a converted plugin from
 silently wiring bystanders into someone else's fight.
 
+<a id="a-weak-liking-that-stops-an-attack"></a>**A weak liking that stops an attack is Friend too.** **Code:**
+`actors/faction_truce.py`. Nehrim's three groups of arcane guards (MQ15GolemFaction01 to 03, Aggression 40, Personality
+10) like each other by 40: 10 + 40 is above 40 - 5, so in Oblivion they never fight each other, while the player at 10
+is attacked on sight. The second puts them on tier 2, which attacks Neutrals, and 40 became Neutral: all nine were
+fighting each other and had set MQ15 to 25 before the player reached the hall (2026-12-24). A relation of 1 to 49 is
+Friend when no tier 2 member of the faction would attack across it by TES4's own rule. It changes 7 relations in
+Nehrim (the 6 guard ones and Dremora to creatures) and 1 in Oblivion (ImperialWatch to
+ImperialLegionFriend). A relation some members would attack across stays Neutral.
+
 **FO3/FNV author the reaction itself**, so the modifier thresholds apply only to
 TES4. Their XNAM carries the same third field (xEdit omits it only for TES4);
 the exporter writes it as `Relation[i].Reaction` and the importer copies it
@@ -968,7 +1051,7 @@ Oblivion:NPCs#Health). So a faithful conversion solves for the offset:
 
 - **manual**: `offset = pool − 50`, Level untouched.
 - **auto-calc**: `offset = pool − 50 − (L−1)*5`. Converted classes write zero HMS
-  weights, the same as creature classes, so no class share lands on top.
+  weights, so no class share lands on top (creatures wear vanilla classes, [which do add one](#creature-levels)).
 - **PC Level Mult**: `offset = pool − 50`; the level term tracks the player.
 
 The old rule subtracted `(L−1)*5` from every NPC. A manual NPC got that much less
@@ -1082,7 +1165,7 @@ Acquire for it); the mark is NPC_/CREA record flag bit 19 (`0x80000`, xEdit
 get Starts Dead, the resurrect rule above included; before, every one loaded
 alive.
 
-Creatures share the rule: `creature_health_offset` pins a 0 pool at
+Creatures share the rule: `creature_levels.health_and_level` pins a 0 pool at
 −32768, and their refs get the same flag.
 
 ## <a id="hair-color"></a>Hair color: a generated CLFM per authored RGB
@@ -1343,7 +1426,7 @@ collapse the elephant bull/cow/calf to a single size.
 
 A creature's generated RACE is SHARED across every CREA with the same mesh
 folder, so it carries only a flat base and the per-record ACBS offsets carry
-the creature's whole TES4 pool (`creature_health_offset`).
+the creature's whole TES4 pool (`creature_levels.health_and_level`).
 
 Magicka is the same split: the shared race's starting magicka is 0, so the
 actor's whole TES4 SpellPoints pool rides in `ACBS.MagickaOffset`. Without it a
@@ -1354,7 +1437,59 @@ TES4 flag 0x80 "PC Level Offset" makes Level an additive offset from the
 player's; TES5 reuses the bit as "PC Level Mult", where Level is a fixed-point
 multiplier (1000 = 1.0x). A raw TES4 offset (0..5) read as a multiplier is
 0.000x..0.005x, which the CK clamps to the 0.10 minimum, so a PC-levelled actor
-defaults to 1.0x instead.
+defaults to 1.0x, and [its ability](#creature-levels) carries the offset.
+
+### <a id="creature-levels"></a>A creature that levels with the player authors its stats per level
+
+**Code:** `tes5_import/actors/creature_levels.py`
+
+Flag 0x80 means the same thing in Oblivion, Fallout 3 and New Vegas: DATA.Health, SpellPoints and Fatigue are multiplied
+by the creature's level, and its attack damage gains 1 and its three skills 2 per level (`fCreatureCalcDamage` 1.0,
+`fCreatureCalcCombat/Magic/Stealth` 2.0). Oblivion.exe: health 0x51ca10, magicka 0x51caa0, fatigue 0x51cad0, damage
+0x51c980, skills 0x51cb00/0x51cb80/0x51cc00, the level 0x4677f0 (the player's plus ACBS.Level, held between CalcMin and
+CalcMax, never under 1). FNV decomp: `TESCreature::GetFormHealth`, `GetAttackDamage`; its level is the player's times
+ACBS.Level / 1000. These creatures used to ship the per-level stat as the whole pool. Beside a level-16 player an ogre
+(26 a level) had 176 health for Oblivion's 416 and hit for 22 instead of 38. It touched 284 of Oblivion's 914 CREA, 21 of
+Knights' 51, 19 Nehrim, 46 Morrowind_ob, 36 Elsweyr and 45 New Vegas.
+
+TES5 has no per-level stat and no level offset, only a multiplier, so:
+
+- Skyrim adds its own 5 health a level (at the player's level within the bounds, with no offset) **and** the class's share
+  to a PC Level Mult actor, with or without Auto calc stats: measured 566 for an ogre meant to have 416, exactly 10 x 15
+  too much, on a build that cleared the flag. So these creatures wear `TES4LevelledPredator` / `TES4LevelledCaster`, the
+  vanilla class with its health, magicka and stamina weights zeroed, and only the 5 a level is left to solve out.
+- The record carries the least health it needs at any player level, and its magicka at player level 1. One constant Ability
+  per distinct set of authored stats adds the rest with vanilla's own fortify effects, each conditioned on
+  `PlayerRef.GetLevel`, so the offset and both bounds come out exact for player levels 1 to 100.
+- Magicka, stamina and damage come in binary steps (at most 7 each). **Health must not**: effects re-check their conditions at
+  their own moments, and an ogre with 5 health left died 6 times out of 6 as the player went from 16 to 17 or 32 to 33, the
+  small steps gone before the large one came. Each health step switches once, on for a gain and off for a loss.
+- FO3/FNV's level multiplier is written as authored; a TES4 offset has no TES5 field, so `GetLevel` reads the player's level.
+- Skyrim's own 5 a level is a floor. A weak creature whose level lies well under the player's has up to 15 health too much
+  (21 of 458 records; two of them, both rats, more: `SE11SanctifiedRat` has 4 a level and gains 1 too much each). Skills are not
+  carried: an auto-calc actor's come from its class and level.
+
+**A fixed level** keeps Auto calc stats, and its class adds health too: the vanilla classes these creatures use weigh
+health, magicka and stamina 3/0/3 (`EncClassAnimalPredator`: 5 health a level) and 2/3/0 (`EncClassBanditWizard`: 4). The
+offset used to solve out only the engine's own 5 a level, so a level-10 mountain lion had 205 health instead of 160, and the
+median creature above level 1 had 21 to 32 percent too much, by plugin. The wizard class's 6 magicka a level still comes on top.
+
+### <a id="outsize-health"></a>More than 32,767 health needs a race of its own
+
+**Code:** `tes5_import/actors/creature_levels.py` (`outsize_pool`), `creature_races.py` (`_race_shape`, `start_health`)
+
+An auto-calc actor's health is summed in 16 bits (1.6.1170 `0x3bf8ce`: `add ax`, race start + offset + level bonus, stored
+at `TESNPC+0x1b4`) and read back signed (`0x3c01c5`: `movsx`), so none can have more than 32,767. Raising the level until the
+bonus made up the pool, the old rule, summed to the right number and wrapped: Nehrim's 51,000-health arcane golems read
+-14,536 and loaded dead, so MQ06 stopped at stage 21. Before the class share was solved out they had read about 3,600, alive
+by luck. Without auto-calc the engine reads the race's start as a FLOAT plus the offset (`0x3c01e6`), so such a creature
+clears the flag, keeps its authored level, and wears a variant race `TES4<Edid>RaceHealth<pool>` that starts at its pool.
+The group's own race keeps 50 and its FormID. Nehrim has 13 (the six golems and Melvin's summoned creature of MQ06, the MQ16
+rat, five late bosses); Oblivion and Knights none. A creature with no converted project wears a vanilla race and stops at
+that race's start + 32,767 (MQ34Seelenlicht and MQ38Seelenlicht, 43,136; MQ34Eliath, 34,464).
+
+**Testing by level:** a level-up opens the Morrowind character sheet's level-up screen, which pauses the world, and a creature
+spawned while it is open never gets its abilities. Set `[CharacterSheet] Enabled=0` in the instance's LegacyRuntime.ini first.
 
 ### <a id="creature-unarmed-damage"></a>Unarmed damage: race base plus a per-creature ability
 
@@ -1476,10 +1611,72 @@ Lesser Powers (ghosts, atronachs, spriggans, Shivering Isles creatures) without
 the Spell bit, so they never attacked
 ([powers in hand](tes5_import_magic.md#actor-powers-in-hand)).
 
+<a id="castless-rig"></a>**A rig without a cast animation is no caster either.** Oblivion fires a spell at the Hit key of the
+CastSelf, CastTarget or CastTouch animation, so a creature whose folder has none of the three never casts, whatever
+its spell list says: the Shambles carries `SEShambleFrostTouch` and only claws. Skyrim's AI
+put the spell in the creature's hand, walked to spell range and waited there for a cast its graph cannot play.
+Morroblivion's snow wolf (`0BMwolfsnowunique`) and netches stood 574 units from the player for the whole fight.
+Clearing the race's Spell bit changed nothing: the AI weighs the spell list whatever the race says. What it obeys is
+the combat style's magic equipment multiplier (CSGD +16). `creature_combat_style` gives such a creature
+`<its style>NoMagic`, the same style with that multiplier at 0; the spell list stays, for scripts that cast from it.
+Morrowind-format rigs always have a cast
+([cast without a cast group](tes4_export_morrowind.md#cast-without-a-cast-group)).
+
+<a id="unaffordable-spells"></a>**A creature whose magicka pays for no spell it knows is no caster either.** Morrowind and
+Oblivion refuse a spell that costs more than the caster has (OpenMW `getSpellSuccessChance`; Oblivion.exe 0x5f44a0, which
+its AI asks of every candidate spell, compares the cost with actor value 9), and a creature's pool is fixed, so the centurion spider
+(20 magicka, `poisonbloom` at 39) only ever bites. Skyrim discounts the cost by the caster's skill: the converted spider
+paid about 13 of the 32 it has, regained that in 2.5 s, and stood 1,656 units away throwing poison for 50 health a cast for the
+whole fight. From 700 units or less such creatures close in and swing, so a fight started close hides it. They
+get the same `NoMagic` style. `affords_a_spell` (`spell_budget.py`) weighs each Spell at the source game's price for that caster (TES3: the
+flat cost), a leveled spell in every form it can take. A PC Level Offset
+creature's SpellPoints are per level (UESP: an ogre's 26 health is 26 x its level), so `CreatureGoblin4Shaman` with 15
+pays for its spells at level 13. Powers and Lesser Powers are free, so knowing one is enough.
+
+**A caster that empties its pool far away waits there, in vanilla too.** Skyrim's AI picks what to hold by score and
+does not ask whether the magicka is there. Drained 1.5 s into a fight 1,600 units off, vanilla's `EncAtronachStorm`
+(50-damage bolt, 30 unarmed) closed in 0 of 6 times and `EncAtronachFlame` (20-damage bolt) 6 of 6; converted casters split
+the same way (`SummonXivilai` 6 of 6, `SummonLich` 1 of 6, `OGCreatureDaedroth` and `KvatchScampStuntedPatrol` 0 of 6).
+With the player beside them all of these swing. `SummonAtronachFlame` and `SE05Ghost` do not, but their attack spells are
+free and a natural fight never drains them.
+
 This was found while chasing the intro black troll (`SchattenrufAlptraumTroll01`)
 that swung once and never again, but it was NOT that bug's cause: the troll still
 refused after this change. The cause was a hit window on its recoil clip
 ([asset_convert_creature.md](asset_convert_creature.md#hit-window-attacks-only)).
+
+## <a id="one-attack-table-per-project"></a>Every race on a rig carries the same equipment flags
+
+**Code:** `tes5_import/actors/creature_races.py` `_rig_equip_flags`, `_equip_slots`, `_race_shape`.
+
+VNAM does two jobs. It says what a race may equip, and it decides which (right hand, left hand) pairs
+get an attack list at all ([how the engine builds the table](asset_convert_creature.md#attack-sets-gate-the-stance)).
+SkyrimSE 1.6.1170 (0x3e1b20) builds that table once per behavior project and hands it to every later
+race on it. Oblivion's rigs are shared by many generated races, each of which used to carry only its
+own creatures' bits, so the first race loaded decided for the whole rig. Read from memory on
+2026-12-21: no grummite or goblin race had an entry with a shield, no minotaur race one with a mace.
+A creature holding such a pair closed in and never swung. Every race on a rig now carries the union.
+
+What a creature may HOLD is then limited by the race's equip slots (QNAM): a race whose creatures
+wield nothing lists the right hand alone, plus the left for a caster.
+
+**Loot is not a weapon.** TES3 and TES4 creatures use what they carry only with the CREA flag
+Weapon & Shield (ACBS 0x4). Oblivion.esm has 272 creatures carrying a weapon or shield, 5 of them
+without it (an ogre boss, a slaughterfish with a shield); Nehrim 141 and 13. Their items open no VNAM
+bit, and one that shares a race with real wielders gets a `Bare` variant race without the extra slots.
+FO3 and FNV leave the flag clear on nearly every armed creature, so it is not read there.
+
+<a id="pack-animal-arms"></a>**A Fallout creature is armed only on a rig that can hold a weapon.** Fallout has no Weapon &
+Shield flag, so every creature was taken for a wielder. A caravan's pack brahmin carries guns and frag mines as goods:
+it equipped one, had no clip for it and stood still while it was attacked, instead of fleeing (its Confidence is 0).
+The rig decides now: a project with neither `has_gun` nor `has_bow` never wields. Among all rigs of `FalloutNV.esm` and
+`Fallout3.esm` whose creatures carry arms, the brahmin is the only one with neither.
+
+<a id="loot-shield"></a>**A loot shield still opens the Shield bit.** Skyrim's actors wear the armor they carry
+whatever their race's slots say, so a non-wielder's shield ends up on its arm. Morroblivion's rieklings are all
+non-wielders: their races had no shield entry, and the Boarmaster (`0bmRieklingBoarmaster`) stood beside the player
+without ever swinging. The bit adds the fists-and-shield entry to the attack table. Carriers without the flag:
+2 creatures in Oblivion.esm, 1 in Nehrim, 5 in Morrowind_ob, 1 in Bloodmoon.
 
 ## <a id="reach-variant-races"></a>Attack reach is per creature: reach-variant races
 
@@ -1514,6 +1711,53 @@ Bethesda's own values differ between the games with no fixed ratio (Oblivion →
 Skyrim race: troll 100→128, skeleton 36→96, mudcrab 32→120, deer 32→96, rat
 96→64, NPC 76.8→96), so no rescale is applied. Not yet traced: whether
 `0x5c0b80` is the HitFrame hit test itself or the combat AI's approach check.
+
+## <a id="small-creature-reach"></a>A small creature stops outside its own reach
+
+**Code:** `tes5_import/actors/creature_races.py` `_attack_reach`; `bite_travel` in `asset_convert/havok/behavior_clips.py`.
+
+Nehrim's giant bats, small imps, small spiders and a small boar came up to the player and never attacked. Three engine
+constants do not scale with the creature (1.6.1170, read in the running game):
+
+- an attacker takes a slot between 0.67 (`fCombatTargetLocationMinDistanceMult`, `0x844784`) and 1.0 of its reach, and has
+  arrived within 10 units of it (`fCombatTargetLocationPathingRadius`, `0x847e43`);
+- the swing test (`0x8a2ee0`) wants the gap within reach Ã— scale;
+- it adds the attack's own travel, but only past 5 units (`fCombatAttackStationaryAttackDistance`).
+
+So a short scaled reach leaves the creature standing just outside it. Measured, 4 fights each (reach Ã— scale, fights with an attack):
+
+| creature | scale | reach Ã— scale | longest standing travel Ã— scale | fights |
+|---|---|---|---|---|
+| bat, imp rig | 0.6 | 12 / 36 / 48 | 0 | 0 / 1 / 4 |
+| small imp | 0.5 | 32 | 0 | 1 |
+| spider | 0.25 | 16 / 40 / 48 | 0 | 0 / 3 / 4 |
+| spider | 0.3, 0.4, 0.5 | 19, 26, 32 | 0 | 0, 1, 2 |
+| boar | 0.65 | 21 | 4.7 | 0 |
+| boar | 0.8 | 26 | 5.8 | 4 |
+| mudcrab | 0.5 | 16 | 8.4 | 4 |
+
+The boar pair is the 5-unit rule itself. So a creature under scale 1 that carries no blade, axe, mace or bow (a staff has no reach of its own), whose longest attack made
+standing (a forward power attack is made from a run; it counts for a donkey, which has nothing else) stays within 5 scaled units, and whose scaled reach is under 36, gets
+the reach that scales to 48. Every other creature keeps its authored value: full-size ones with reach 32 attack normally, and so do Fallout's
+small ones (New Vegas's geckos at 20 and 28 scaled units: 4 of 4 fights with the authored reach and with a raised one).
+
+## <a id="own-race-chain"></a>A plugin whose creatures need more than the master's race builds its own chain
+
+**Code:** `tes5_import/actors/creature_races.py` `_chain_name`.
+
+A dependent's creature with a master's rig and parts reuses the master's generated race and skin, whose records are
+not written again ([generated records](tes5_import_override.md#generated-records-reuse-the-masters)). Two things
+the dependent needs could then be missing, and both broke silently:
+
+- **A new variant race.** The skin's ARMA lists the races it fits. A reach the master never used made a variant race
+  the master's ARMA does not name, so the creature was invisible: 8 creatures of Morrowind_ob.esm (its Hungers, reach
+  64, and small rats, reach 96) and 2 of Knights.esp.
+- **An equip slot.** Morroblivion's apprentice scamp shares the body set of Oblivion's Staff Scamp, whose own
+  creatures know no spells, so that race has no left hand. The scamp charged its fireball in the right hand, over and
+  over, and never threw it.
+
+When the master's chain lacks either, the plugin now builds race, variants and skin itself, under the master's name
+plus `Own`. A plugin on top of that one adopts the `Own` chain, or adds another `Own` if that does not serve either.
 
 ## <a id="creature-talk-prompt"></a>A creature race allows PC dialogue only when a creature on it talks
 
@@ -1617,7 +1861,7 @@ entry for.
 ## <a id="morrowind-vampirism"></a>Morrowind vampirism is Skyrim's vampirism
 
 **Code:** `tes5_import/actors/vampirism_morrowind.py`, `record_types/equipment.py`, `record_types/npc.py`;
-runtime `tes_runtime/morrowind/plugin/game_calls_spell.cpp` (`LeftToSkyrim`, `CuredBySkyrim`, `PlayerIsVampire`)
+runtime `tes_runtime/legacy/game_calls_spell.cpp` (`LeftToSkyrim`, `CuredBySkyrim`, `PlayerIsVampire`)
 
 Confirmed in game 2026-11-12 (all three clan lines, two full runs each; the cure three times).
 

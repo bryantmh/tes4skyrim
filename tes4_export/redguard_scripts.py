@@ -16,7 +16,13 @@ from pathlib import Path
 from script_convert.context_setup import EXPORT_PAPYRUS
 
 from .redguard_actors import CYRUS
-from .redguard_doors import door_actors
+from .redguard_casts import cast_of
+from .redguard_chests import REPLACED
+from .redguard_creatures import speaks
+from .redguard_doors import PEOPLE, door_actors
+from .redguard_groups import PERFORMERS, clips, push_name
+from .redguard_greetings import is_greeting
+from .redguard_items import description_tags
 from .redguard_papyrus import Translator, def_info, load_library
 from .redguard_routes import talk_starts
 from .redguard_script import function_names, sentence_case, tag_string
@@ -95,10 +101,9 @@ class Scripts:
         return self.pictures.index(rel)
 
     def item_text(self, item: int) -> str:
-        """An item's description line, '' when it has none."""
-        tag = self.items.get(item, {}).get('description', '')
-        entry = self.rtx.get(tag) or next((e for t, e in self.rtx.items() if t.lower() == tag.lower()), None)
-        return sentence_case(entry.text, self.dialogue.nouns) if entry and len(tag) == 4 else ''
+        """The first line of what an item's close-up says, '' when it has none."""
+        tags = description_tags(self.rtx, item, self.items.get(item, {}))
+        return sentence_case(self.rtx[tags[0]].text, self.dialogue.nouns) if tags else ''
 
 
 class SceneContext:
@@ -112,8 +117,14 @@ class SceneContext:
     def line(self, tag: int, cyrus: bool, other: str = '') -> tuple:
         """(index, text, seconds) of a line Cyrus, the object the call acts on (`other`) or the program's object says."""
         made = self.scripts.people.made
-        speaker = made.get(other.upper()) if other else self.speaker
+        speaker = self.speaker
+        if other:
+            speaker = made.get(other.upper()) if speaks(self.scripts.run.table, other.upper()) else None
         return self.scripts.line(tag, made.get(CYRUS) if cyrus else speaker)
+
+    def greeting(self, tag: int) -> bool:
+        """The line is a greeting of the program's person, said by the talk instead."""
+        return is_greeting(self.actor, tag)
 
     def has_rtx(self, tag: int) -> bool:
         """The RTX has the tag."""
@@ -123,22 +134,48 @@ class SceneContext:
         """OpenShell's program index."""
         return self.scripts.shell(self.scene, program)
 
+    def cast(self, group, other: str = ''):
+        """The spell cast with a pushed `group` (redguard_casts.cast_of) by the program's object, or by `other`."""
+        return cast_of(other or self.actor, group)
+
+    def person(self, other: str = '') -> bool:
+        """Whether the program's object, or `other`, is a person or creature."""
+        return (other or self.actor).upper() in self.scripts.people.made
+
+    def pushed(self, group, times):
+        """(name, seconds) of the animation clip a prop drawn with its groups plays, None for any other object."""
+        if self.actor not in PERFORMERS or None in (group, times):
+            return None
+        name = push_name(group, times)
+        return name, clips(self.scripts.run.library, self.scene, self.actor)[name].seconds
+
     def item_text(self, item: int) -> str:
         """An item's description."""
         return self.scripts.item_text(item)
 
-    def log_stage(self, tag: int) -> int:
-        """Cyrus's log stage for an entry, shared with the dialogue."""
-        return self.scripts.dialogue.log_stage(tag)
+    def log_entry(self, tag: int):
+        """(quest index, stage) of an entry of Cyrus's log, None when it has no text."""
+        return self.scripts.dialogue.log_entry(tag)
+
+    def log_mark(self, function: str):
+        """The (quest index, stage) this script's call of `function` reaches without a log entry, else None."""
+        return self.scripts.dialogue.log.script_mark(self.scene, self.actor, function)
 
     def load_world_is_door(self, _map, marker, set_by_script: bool) -> bool:
         """A load door where the object stands does LoadWorld; not a person sending Cyrus to a map they chose, nor
         a cutscene (no approach test), nor NOT_DOORS."""
-        person = self.actor in self.scripts.people.table['people']
         library = self.scripts.run.library
         objects = library.scene(self.scene).objects
-        return not (set_by_script and person) and marker is not None and any(
+        return not (set_by_script and self.actor in PEOPLE) and marker is not None and any(
             o.script.upper() == self.actor for o in objects) and self.actor in door_actors(library, self.scene)
+
+    def flag_start(self, index: int) -> int:
+        """The value one of Redguard's flags starts with."""
+        return self.scripts.dialogue.flag_defs[index][1]
+
+    def opens_door(self) -> bool:
+        """The program's own load door opens only when it says so."""
+        return (self.scene, self.actor) in self.scripts.run.load_doors
 
     def place(self, point: tuple) -> tuple:
         """A scene position (Redguard units) in Skyrim."""
@@ -159,7 +196,8 @@ def export_scripts(run, people, dialogue, sites: dict) -> Scripts:
     order = sorted(sites, key=lambda s: (s != 'ISLAND', s))
     for scene in order:
         for actor, program in sorted(run.library.scripts(scene)[0].items()):
-            _translate(scripts, scene, actor, program)
+            if actor.upper() not in REPLACED:
+                _translate(scripts, scene, actor, program)
     counts = Counter()
     for output in scripts.by_source.values():
         counts.update(output.counts)
@@ -177,7 +215,8 @@ def _translate(scripts: Scripts, scene: str, actor: str, program) -> None:
                                          for c in calls) and bool(talk_starts(
         program.body, library.function_id('PlayerLineUp'), library.function_id('menuNew')))
     placed = [o for o in library.scene(scene).objects if o.script.upper() == actor]
-    speaker = people.made.get(actor) if any(not o.model for o in placed) else None
+    alive = any(not o.model for o in placed) and speaks(scripts.run.table, actor)
+    speaker = people.made.get(actor) if alive else None
     name = f'TMRg{_sanitize(scene)}_{_sanitize(actor)}'
     context = SceneContext(scripts, scene, actor, speaker)
     global_locals = range(len(program.locals)) if talks else ()

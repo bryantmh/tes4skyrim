@@ -13,6 +13,7 @@ import re
 
 from .master_export import records_of
 from .obstacles import code_lines
+from .record import matching_values
 from .text_reader import get_int, get_str
 
 _LOCK_RE = re.compile(r'\b(\w+)[ \t]*(?:\.|->)[ \t]*lock\b(?:[ \t]+(\d+))?', re.IGNORECASE)
@@ -35,19 +36,9 @@ def lock_levels(text: str) -> dict:
 
 
 def _script_texts(by_type: dict):
-    """Every script source text the records hold.
-
-    Whether a field holds script text depends on its name only, so it is decided once per distinct name.
-    """
-    is_script = {}
+    """Every script source text the records hold."""
     for recs in by_type.values():
-        for rec in recs:
-            for key, text in rec.items():
-                hit = is_script.get(key)
-                if hit is None:
-                    hit = is_script[key] = bool(_SCRIPT_KEY_RE.search(key))
-                if hit:
-                    yield text
+        yield from matching_values(recs, _SCRIPT_KEY_RE.search)
 
 
 def _script_levels(by_type: dict) -> dict:

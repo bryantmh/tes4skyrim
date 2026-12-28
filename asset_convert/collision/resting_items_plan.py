@@ -23,12 +23,12 @@ from pathlib import Path
 import numpy as np
 
 from asset_convert.collision.clutter_plan import CLUTTER_TYPES, WEARABLE_TYPES
+from asset_convert.collision.door_geometry import euler_xyz_mat
 from asset_convert.collision.resting_items_morrowind import patch_layout
 from asset_convert.nif.fixture_plan import fixture_model_ids, latched_fixture
 from core.plugin_masters import masters_from_export_header
 from output_layout import record_dir
 from tes4_export.morrowind_patch import PATCH_NAME
-from tes5_import.navmesh.world import rot_matrix
 
 #: Resting-items sub-map key inside the wearable plan: the index file's path.
 RESTING_KEY = '*resting_items*'
@@ -241,7 +241,7 @@ def items_rest_inside(tris) -> bool:
     normals, offsets = _outward_planes(tris)
     for cell, (px, py, pz, rx, ry, rz, scale) in zip(*entry):
         pts = index['cells'][cell] - (px, py, pz)
-        local = pts @ rot_matrix(rx, ry, rz) / scale
+        local = pts @ euler_xyz_mat(-rx, -ry, -rz) / scale
         if np.any(np.all(local @ normals.T < offsets, axis=1)):
             return True
     return False

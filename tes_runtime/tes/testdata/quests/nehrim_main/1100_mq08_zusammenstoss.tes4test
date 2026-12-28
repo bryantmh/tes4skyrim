@@ -1,0 +1,66 @@
+# MQ08 "Zusammenstoss": the chancellor's soldiers storm the Sanktum. Stages are TES4 numbers: 10 Arkt's greeting (MQ07);
+# 20 MQ08Script puts the player into MQ08SanktumWorld; 21/22 Acorias's first lines (AUAcoriasScript, controls off);
+# 25 his "Was ist ueberhaupt passiert?"; 26 his plan; 30 the call to arms; 31 the player past
+# MQ08Performance01TrigBox; 40 soldiers 01 to 07 dead; 50 soldiers 08 to 15 dead (the hall unlocks); 60 Acorias in the
+# hall; 70 to 150 the hall's scene (MQ08HalleScript); 160 the player in the dungeon ErothinKerker01 (MQ09MelvinScript).
+
+# Acorias turns to the player by himself and starts the talk (StartConversation at stage 22).
+case mq08_acorias
+until 900 GetStageDone MQ08 22
+hear 1200 AUAcoriasRef Aber gut, wir werden
+ask "Was ist überhaupt passiert?"
+until 600 GetStageDone MQ08 25
+until 900 GetStageDone MQ08 26
+until 1800 GetStageDone MQ08 30
+end
+
+# The player walks on to the first square and Acorias and the guards come along; the seven soldiers there must die.
+# The player is placed ahead: Acorias and the guards crowd the 100-wide gap at (3900, 3000) and a `walk` there can stall.
+# Their packages are "Continue if PC Near": in both games they hold their places while the player is in their cell.
+case mq08_first_square
+console player.moveto 0021FCEA
+until 3600 AUAcoriasRef.IsInCombat || GetStageDone MQ08 40
+defend
+until 5400 GetStageDone MQ08 40
+end
+
+# On to the hall's square. Acorias holds his last package while the player shares his cell (Continue if PC Near, both
+# games), so the player goes on over the cell line (y < 0), then along with him: he escorts, waiting past 1,800
+# (MQ08PackAcorias03). Eleven soldiers, then the hall door unlocks.
+case mq08_second_square
+walk 3217 -250 10985
+wait 60
+follow AUAcoriasRef
+until 5400 AUAcoriasRef.IsInCombat || GetStageDone MQ08 50
+follow
+defend
+until 5400 GetStageDone MQ08 50
+end
+
+# Acorias goes in first and the exterior door (0021FCF5) unlocks; the scene starts with the player within 150 of
+# MQ08PlayerMarkerRef.
+case mq08_hall
+walk 0021FCF5
+until 3600 GetStageDone MQ08 60
+console player.moveto 0021FCF5
+activate 0021FCF5
+until 900 player.GetInCell AUArkanesSanktumHalle
+walk MQ08PlayerMarkerRef
+wait 60
+hear 900 MerzulSanktumRef Es ist gut zu sehen
+until 1800 GetStageDone MQ08 70
+shot main look MerzulSanktumRef back 500 -- stage 70: Merzul has walked to the sealed door and casts on it
+end
+
+# Merzul's farewell, the breach (90, 100), the quarrel with Barateon (110, 120) and both deaths (130, 140), then the
+# player wakes up in the dungeon.
+case mq08_barateon
+until 9000 GetStageDone MQ08 100
+until 9000 GetStageDone MQ08 120
+until 1800 GetStageDone MQ08 130
+until 5400 GetStageDone MQ08 140
+shot main look MerzulSanktumRef front 400 -- stage 140: Merzul lies dead, killed by the staff
+until 1800 GetStageDone MQ08 150
+until 1800 player.GetInCell ErothinKerker01
+until 900 GetStageDone MQ08 160
+end

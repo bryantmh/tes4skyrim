@@ -21,6 +21,7 @@ Verifies that:
 import os
 import sys
 import time
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -34,6 +35,7 @@ BASE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, BASE)
 
 from asset_convert.character.skin_replacement import (
+    body_nifs,
     is_body_skin_geometry,
     collect_skin_info,
     load_body_geom,
@@ -41,7 +43,9 @@ from asset_convert.character.skin_replacement import (
     is_torso_skin,
 )
 from asset_convert.character.body_slots import HEAD_NECKS, is_skin_shape, skin_bytes
+from asset_convert.character.body_cutouts import find_openings
 from asset_convert.character.fill_weight import carry_to_weight1
+from asset_convert.character.neck_fill import neck_band
 from asset_convert.character.wrap_mesh import block_name, geom_world, iter_skinned_geoms, read_nif
 from asset_convert.character.head_gear import remap_bone_names
 from asset_convert.character.prn_skin import upgrade_skin_instances
@@ -319,12 +323,12 @@ class TestCollectSkinInfo:
             for name in sec:
                 assert isinstance(name, str), f"Section {i} bone name not a str: {name!r}"
 
-    # --- Section verts structure -------------------------------------------
 
-    def test_section_verts_stored(self, male_cuirass_info):
+    def test_section_tris_stored(self, male_cuirass_info):
+        """The body entry carries the embedded skin's triangles."""
         body_info = male_cuirass_info["malebody_0.nif"]
-        assert "section_verts" in body_info
-        assert len(body_info["section_verts"]) > 0, "Should have at least one section vert cloud"
+        assert "section_tris" in body_info
+        assert len(body_info["section_tris"]) > 0, "Should have at least one section surface"
 
 
 # ===========================================================================
@@ -375,6 +379,27 @@ class TestTorsoSkinOverride:
         assert not is_torso_skin(self._Skin([]))
 
 
+def test_body_skin_with_toes_brings_skyrims_feet():
+    """Fallout paints feet on the body texture; skin that stops at the calf keeps to the body file."""
+    def skin(bone):
+        """A skin weighted to one bone."""
+        return SimpleNamespace(bones=[SimpleNamespace(name=bone)], num_bones=1,
+                               data=SimpleNamespace(bone_list=[SimpleNamespace(num_vertices=3)]))
+    texture = 'textures/characters/female/upperbodyfemale.dds'
+    assert body_nifs(texture, skin(b'NPC L Toe0 [LToe]'), True) == {'femalebody_0.nif', 'femalefeet_0.nif'}
+    assert body_nifs(texture, skin(b'NPC L Calf [LClf]'), True) == {'femalebody_0.nif'}
+
+
+def test_foot_texture_on_fingers_brings_hands():
+    """Oblivion paints some gloves' bare hands with the feet texture; the finger bones say they are hands."""
+    def skin(bone):
+        return SimpleNamespace(bones=[SimpleNamespace(name=bone)], num_bones=1,
+                               data=SimpleNamespace(bone_list=[SimpleNamespace(num_vertices=3)]))
+    texture = 'textures/characters/imperial/male/footmale.dds'
+    assert body_nifs(texture, skin(b'NPC L Finger01 [LF01]'), False) == {'malefeet_0.nif', 'malehands_0.nif'}
+    assert body_nifs(texture, skin(b'NPC L Foot [Lft ]'), False) == {'malefeet_0.nif'}
+
+
 class TestLoadBodyGeom:
     def test_malebody_loads(self):
         assert len(load_body_geom("malebody_0.nif")) > 0
@@ -417,21 +442,22 @@ class TestLoadBodyGeom:
 # ===========================================================================
 @skipif_no_body
 class TestClipBodyGeom:
-    def test_no_section_verts_keeps_all_verts(self):
-        """With no section_verts, clip_body_geom must keep every vertex."""
+    def test_no_section_tris_keeps_all_verts(self):
+        """With no section_tris, clip_body_geom must keep every vertex."""
         for ss in load_body_geom("malebody_0.nif"):
             if not is_skin_shape(ss.shape):
                 continue
-            verts, _, _, tris, _, _ = clip_body_geom(ss, section_verts=None)
+            verts, _, _, tris, _, _ = clip_body_geom(ss, section_tris=None)
             assert len(verts) == len(ss.arrays['verts'])
             assert len(tris) == len(ss.tris)
 
-    def test_section_verts_clips_spatially(self):
+    def test_section_tris_clips_spatially(self):
+        """A surface over one spot keeps only the triangles near it."""
         ss = next(s for s in load_body_geom("malebody_0.nif")
                   if is_skin_shape(s.shape))
-        full = clip_body_geom(ss, section_verts=None)
+        full = clip_body_geom(ss, section_tris=None)
         t = ss.shape.translation
-        tight = clip_body_geom(ss, section_verts=[[(t.x, t.y, t.z + 120.0)]],
+        tight = clip_body_geom(ss, section_tris=[np.full((1, 3, 3), (t.x, t.y, t.z + 120.0))],
                                proximity_threshold=3.0)
         assert tight is None or len(tight[0]) < len(full[0]), "Tight cloud should reduce verts"
 
@@ -2138,3 +2164,24 @@ class TestFillOcclusionTrim:
         # ...and without it, that same armor is 40 units away and covers none
         unmoved = drop_armor_covered_tris(fill, surf, (0.0, 0.0, 0.0))
         assert unmoved[3] == fill[3]
+
+
+def test_proximity_reaches_the_middle_of_a_large_source_triangle():
+    """A point on the source skin is near it even when every source vertex is out of range."""
+    from asset_convert.character.skin_replacement import _proximity_mask
+    face = np.array([[[0.0, 0.0, 0.0], [12.0, 0.0, 0.0], [0.0, 12.0, 0.0]]])
+    points = np.array([[4.0, 4.0, 0.5], [4.0, 4.0, 9.0]])
+    assert _proximity_mask(points, [face], 3.8).tolist() == [True, False]
+
+
+def test_the_neck_is_filled_unless_the_collar_hides_it():
+    """The band of body skin at the head's edge is taken where a look down past the collar sees it."""
+    ring = np.array([(4 * np.cos(a), 4 * np.sin(a)) for a in np.arange(8) * np.pi / 4])
+    verts = np.vstack([np.c_[ring, np.full(8, z)] for z in (112.0, 109.0, 95.0)])
+    tris = np.array([t for row in (0, 8) for i in range(8)
+                     for t in ((row + i, row + (i + 1) % 8, row + 8 + i), (row + (i + 1) % 8, row + 8 + (i + 1) % 8, row + 8 + i))])
+    skin = SimpleNamespace(shape=SimpleNamespace(translation=SimpleNamespace(x=0, y=0, z=0)), arrays={'verts': verts}, tris=tris)
+    openings = find_openings(skin, ())
+    assert neck_band(skin, openings, np.zeros((0, 3, 3))).sum() > 16
+    hood = np.array([[[-90, -90, 114], [90, -90, 114], [0, 180, 114]]], dtype=float)
+    assert neck_band(skin, openings, hood) is None

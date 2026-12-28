@@ -8,7 +8,10 @@
 - [Threads: nothing blocks the window](#threads)
 - [What Windows supplies itself](#native-pieces)
 - [Settings and the current choices](#session)
-- [Step 1, Setup](#setup)
+- [Damaged files: settings, records, added mods](#damaged-files)
+- [Odd setups: the window on made-up PCs](#odd-setups)
+- [Step 1, Settings](#menus)
+- [Dependencies](#dependencies)
 - [Step 2, Choose: games and plugins](#choose)
 - [Games: data folders and added mods](#games)
 - [Step 3, Convert](#convert)
@@ -27,7 +30,7 @@ pip installs an exactly pinned pre-release without `--pre`). The look lives in `
 `theme.slint` (colors for light and dark, fonts), `widgets.slint` (buttons, pills, ticks, segmented
 switches), `state.slint` (one global, `Ui`, holding every value a screen shows and every callback it
 raises), one file per step and `dialogs.slint`. The `.slint` files hold no logic. The Python controllers
-(`setup_view`, `choose_view`, `run_view`, `loadorder_view`, `install_view`) set `Ui`'s properties and
+(`menus_view`, `dependencies_view`, `choose_view`, `run_view`, `loadorder_view`, `install_view`) set `Ui`'s properties and
 answer its callbacks; the modules without `_view` (`checks`, `games`, `mods`, `loadorder`, `install`,
 `runner`, ...) read and write the disk and know nothing of Slint, so tests call them directly.
 
@@ -75,7 +78,7 @@ reading Vortex's state once collected a cycle holding a Slint struct and killed 
 collects new objects every tick and does a full pass every `FULL_GC_TICKS` (a full pass measured 9 ms
 unfrozen, 0.2 ms frozen).
 
-The first checks (Setup's `refresh` and the old-version clean-up) start from a one-shot timer once the
+The first checks (Dependencies' and Settings' `refresh`, and the old-version clean-up) start from a one-shot timer once the
 event loop runs, not inside `build()`: a worker started earlier competes for the GIL with the first
 frame, and Nuitka-compiled code hands the GIL over far less often than the interpreter does. Measured
 2026-11-23: the window took 10.7 s to appear from TESRACT.exe while the Vortex read below decompressed
@@ -141,10 +144,12 @@ Both are per-monitor DPI aware before their first window (the launcher by its ma
 in scaled coordinates, then Slint made the process DPI aware and the splash jumped aside.
 
 `window.run_window` builds the window hidden, starts the first checks, and runs posted work itself until
-every job `Ctx.work` started has finished and nothing is left to run (`Ctx.busy`), so Setup, Choose,
-Shared mods and Install are painted before the window is shown. Setup and Shared mods read side by side;
-Choose and Install follow Setup. The update check is not counted (`Ctx.work(..., counted=False)`): its
-footer notice may arrive after the window, but a slow network never holds it back. The release table is
+every job `Ctx.work` started has finished and nothing is left to run (`Ctx.busy`), so Settings, Choose,
+Shared mods and Install are painted before the window is shown. Dependencies, Settings and Shared mods read side by side;
+Choose and Install follow Dependencies. The update check is not counted (`Ctx.work(..., counted=False)`): its
+footer notice may arrive after the window, but a slow network never holds it back. Uncounted jobs start
+once the first counted ones are done (`Ctx.held`): Choose's time estimate beside them stretched the 2 s
+Shared mods read to 14 s. The release table is
 read from its saved copy ([saved table](version_upgrade_planning.md#saved-table)). `STARTUP_WAIT` caps
 the wait for anything else that stalls. The splash closes once Windows has created the window (`_hook`).
 
@@ -154,8 +159,28 @@ parse per file stamp, `version._read_state`), Shared mods read twice at startup 
 now rereads only when statuses really changed), `worldspace_owners` running the whole LOD dialog scan
 (it now asks only for worldspaces by plugin), the CELL dump scan (one byte regex, not a line loop) and
 FO3/FNV LOD tile counting (`os.scandir` instead of a stat per file: 0.29 s to 0.02 s).
+Measured again 2026-12-26 with 40 converted plugins, Shared mods was still blank 100 s after launch and the
+window waited out `STARTUP_WAIT`; it is now filled in when the window shows, about 6 s after launch. The LOD
+scan built every plugin's whole source view (now [four folders](../plans/source_view.md#listing-a-few-folders):
+64 s to 2 s).
+Cut again the same day, 4.8 s to 2.35 s in a fresh process: [no exporter is imported](#light-imports); an
+unreleased commit is told from one `git rev-list` (19 `git tag --contains`, 1.4 s, since "no release yet" is
+never saved); an archive's table skips the folders not asked for, and is listed once however many plugins share
+it; loose LOD folders are walked only for a plugin owning a file there; the LOD stamp nobody read is gone. A
+shorter thread switch interval was tried and gained nothing repeatable.
+The estimate now runs just after the window shows and slows what is clicked meanwhile, so it was cut too: a
+tighter record walk (Oblivion.esm 0.92 s to 0.66 s) and an added mod's files listed without its masters' views
+(nine mods 7.6 s to 2.2 s). The menu preview opened at once draws in 4.4 s, against 7.3 s before those two.
 `script_convert/__init__.py` re-exports nothing, so importing one light submodule no longer loads the
 converter.
+
+#### <a id="light-imports"></a>The window imports no exporter
+
+Choose and Install imported `export_redguard`, `redguard_overhaul` and `export_morrowind` for a plugin name, a
+config key or the overhaul's pack size, and those import the whole mesh and audio converter: scipy's signal,
+stats, sparse and spatial, 1.2 s of a 1.8 s window build (2026-12-26). The names live in
+`core/redguard_options.py` and `core/morrowind_options.py`, the packs in `tes4_export/redguard_pack.py`.
+`tests/test_gui_window.py` fails when any GUI module brings scipy back.
 
 ## <a id="session"></a>Settings and the current choices
 
@@ -165,28 +190,100 @@ LOD worldspaces, the masters to flag, the body-patch plugins, the Oblivion UI me
 folders, and the steps when the user overrides the automatic plan). A load-order mod is included when
 its `include.<key>` setting says so; body patch, start mod and journal are included unless turned off.
 
-## <a id="setup"></a>Step 1, Setup
+## <a id="a-mod-folder-held-open"></a>A mod folder held open
+
+A mod folder is built as `<name>.part` and swapped in by renaming. Windows refuses to rename a folder while a File
+Explorer window shows one of its subfolders, and packaging TESRuntime then ended with "Access is denied"
+(2026-12-27). After the 10 seconds a virus scan is given, `write_mod_folder` now puts the finished files in place one
+by one and deletes the ones the new build does not have.
+
+## <a id="downloads"></a>Downloads: stalls, drops and resuming
+
+Every download (the navmesh cache, the packs, xWMAEncode, TESRACT's own update) goes through `release_assets.fetch`.
+A user's navmesh cache download sat at 40% for 40 minutes: a socket timeout only fires when NOTHING arrives, and a
+connection that brings a few bytes now and then never trips it. `fetch` drops a connection that brings under 64 KB in
+30 seconds, connects again, and asks for the rest of the file with a Range header, so nothing is fetched twice. Six
+connections in a row that bring nothing new end it with the reason; an answer such as 404 ends it at once. The file
+takes its name only when it is complete.
+
+## <a id="damaged-files"></a>Damaged files: settings, records, added mods
+
+**Code:** `core/json_files.py`, `core/settings_file.py`
+
+`conversion_config.json`, `.conversion_state.json` and `export/sources.json` are read and written through
+`json_files`. Before it, the settings were opened for writing in place, and read by five separate functions.
+Measured on made-up PCs (`gui_setups`, 2026-12-26): a settings file that was cut off, empty, all zero bytes,
+a list, saved by Notepad with a byte order mark, read-only, or replaced by a folder ended the program before
+its window opened, and under `pythonw` or TESRACT.exe nothing said so (8 of 8).
+
+- **Reading** never fails: a file nothing can be read from counts as empty, and `settings_file.TYPES` drops a
+  value of the wrong type, so its default applies.
+- **Writing** goes to a temporary file, is flushed to the disk (`fsync`; without it NTFS can leave a file of zero
+  bytes after a power cut), then replaces the old one. A virus scanner or a sync tool holding the file is waited
+  for; a read-only mark is cleared. A damaged file is kept as `<name>.damaged` first.
+- **Changing** holds a named mutex over the read, the change and the write, so a second window or a running
+  conversion never loses the other's change.
+
+- **Damaged while the window is open:** the next saved setting writes back every setting the window knows.
+- **A folder that cannot be written** (Program Files) used to show an empty game list and no reason. The window now
+  says so at the start and tells the user to move TESRACT. A startup failure shows a Windows message box
+  (`gui._message`), and a failing posted callback is shown and printed (`Ctx.run_posted`).
+
+Files other programs write are read by `core/user_files.py`, which never fails: UTF-8, UTF-16 or the Windows code
+page, and ini lines that make no sense are skipped. `documents_dir` asks Windows where Documents is, since OneDrive
+moves it: Skyrim.ini was looked for in `~/Documents`, so a German player there got English text encoding.
+
+`mesh_decimate` had its own reader, of the program's folder: right from source, wrong in TESRACT.exe, whose
+settings are one folder above `app/`, so the LOD detail setting did nothing there.
+
+## <a id="odd-setups"></a>Odd setups: the window on made-up PCs
+
+`python -m tools.validate.gui_setups [--only NAME ...] [--exe PATH]` opens the real window, on a hidden desktop,
+once for each made-up user PC in `tools/validate/setup_boxes.py`: damaged settings and records, a game or drive
+that is gone, 600 plugins, broken Mod Organizer 2 and Vortex files. `TESRACT_DATA_ROOT`, `APPDATA` and
+`LOCALAPPDATA` point into a sandbox whose name holds a space, an apostrophe, an ampersand and an accent, so
+nothing of this checkout is touched. A setup fails when no window appears, an error shows, an expected label is
+missing, or it opens slower than `--limit`. `--code DIR` runs an older checkout, for a before picture. A new report of a setup that breaks TESRACT becomes a new entry there.
+
+## <a id="menus"></a>Step 1, Settings
+
+`menus_view.MenusView`, `ui/menus.slint`. One page round a live [preview](#menu-preview): the look, the icons, the
+screen shown, whether every game asks for a class and a birthsign, and whose birthsigns (Oblivion's or Morrowind's,
+with a table comparing all 13), and what else of the in-game settings a new game should start with: equipment
+degradation (off, converted games, Skyrim's too), the skill cap, and quest markers in the games that never had them
+(`runtime_files.PLAY_CHOICES`; [how the runtime reads them](tes_runtime_settings.md#converter-choices)). The user asked
+for these on 2026-12-28, and the step, until then "Menus", became "Settings". A pick saves at once and serves every converted game. Unset, the look and icons are
+**Automatic** (`menu_art.resolve`): in game each land has its own game's. A PC whose installs allow one look only
+gets that one.
+
+<a id="first-start"></a>**The first start** goes Games found, Settings, Choose (`ChooseView.games_asked`, on Keep these,
+Cancel, or when no game is found). With Skyrim, SKSE or the Address Library missing it stays on
+[Dependencies](#dependencies), whose Continue goes on to Settings. Later starts open on Choose. Before 2026-12-27 the
+menu choices sat under the PC checks in a step named Setup, which a PC with everything installed never showed.
+
+The choices are read beside the first checks, and again when a game folder is added or removed
+(`games_changed`): what the installs hold decides the looks, and `menu_art` keeps what it read of them until
+`forget_installs`.
+
+## <a id="dependencies"></a>Dependencies
 
 Checked on every start on a worker (`checks.py`): Skyrim's folder and version, SKSE64, the Address
 Library for that exact version (also inside MO2's mods), the Creation Kit, xWMAEncode and the bundled
-tools, the output folder, MO2 and Vortex. The window opens on Setup while Skyrim, SKSE or the Address
-Library is missing, and on Choose otherwise. Every build has full support: 1.6 and 1.7, and SE 1.5.97
-and VR 1.4.15, where Setup adds a line for the ESL-support mod they need to load converted plugins
+tools, the output folder, MO2 and Vortex. It is no step: a button under the steps opens it and says "All found" or
+how many things there are to fix. The window opens on it by itself only while Skyrim, SKSE or the Address
+Library is missing. Every build has full support: 1.6 and 1.7, and SE 1.5.97
+and VR 1.4.15, where it adds a line for the ESL-support mod they need to load converted plugins
 ([older builds](core_setup_check.md#older-skyrim)); a missing one is a problem, not a blocker.
 
 When the output folder is on a different drive than Mod Organizer 2's mods folder or Vortex's staging
 folder (`install.drive_notice`, from the paths found above), a notice at the top of "Output and mod
 manager" says installing will copy instead of hardlink and which drive the output folder should be on.
 
-The shared in-game menus (look, icons, classes and birthsigns) are chosen here, because one choice
-serves every converted game. A choice with more than three options (classes and birthsigns lists every
-converted game) is a dropdown: a segmented row does not wrap and ran off the window.
-
 ### <a id="recommended-plugins"></a>Recommended SKSE plugins, never required
 
 `checks._recommended_items` adds one line per entry of `checks.RECOMMENDED` after the Address Library:
 "Found" when its DLL is in `SKSE/Plugins` of Data or of an MO2 mod, else "Recommended" (tone warn, not
-highlighted, a "Download page" button). None keeps the window on Setup.
+highlighted, a "Download page" button). None keeps the window on Dependencies.
 
 - **SSE Engine Fixes** (`EngineFixes*.dll`): the engine's 2 GB default heap fills at a cell load in a large
   converted plugin ([measured](headless_testing.md#default-heap-exhaustion)); its memory patch replaces it.
@@ -195,29 +292,36 @@ highlighted, a "Download page" button). None keeps the window on Setup.
 
 ### <a id="menu-preview"></a>The menu preview
 
-"Preview menus" opens a dialog (`menu_preview_view.MenuPreview`) with its own Look, Icons and Screen
-picks, so any pair can be compared before a conversion builds it. Each pair is built once per window,
-in the GUI's own process, on a worker thread: `tools/generators/menu_preview_screens.screens` makes each
-menu movie with the real generators and parses it once (`menu_preview.Renderer`). A cold pair takes
-0.5-0.9 s; the screens never touch the disk. (The old design ran `menu_preview.py` as a subprocess per
+The [Settings](#menus) page draws the picked screen in the picked look and icons, so any pair can be compared before a
+conversion builds it. Each screen of a pair is built once per window, when it is first shown,
+in the GUI's own process, on a worker thread: `tools/generators/menu_preview_screens.screen` makes the
+menu movie with the real generators and parses it once (`menu_preview.Renderer`). The five screens of a cold pair took
+0.5-0.9 s together; they never touch the disk. Automatic is drawn as Skyrim's, with a line saying so. (The old design ran `menu_preview.py` as a subprocess per
 pair, 3.3-5.5 s, and could not run inside TESRACT.exe at all: that module was not in its run list.)
 
-The dialog is interactive. The image reports the pointer as fractions of itself (`preview-hover`,
+The preview opens on the character sheet, the one menu every game uses. The Skyrim icon sets are offered when the
+player's Skyrim archives are found (`skyrim_assets.find_skyrim_data`), so picking the Skyrim folder in Dependencies reads
+the choices again. Until 2026-12-28 that function marked its answer as cached before it had searched: of two start-up
+checks asking at once, one got "no Skyrim", and both Skyrim sets were missing for the session.
+
+The preview is interactive. The image reports the pointer as fractions of itself (`preview-hover`,
 also when the pointer enters without moving), which map back to stage pixels through the screen's crop.
 Each `Screen` hit-tests the movie's own text fields, where the sample state puts them, and redraws
 (4-21 ms) only when what is under the pointer changes, or as a tooltip follows it:
 
 - the rows, topics, tabs, picks, OK and Goodbye that the runtime lights turn `normalOver`; a pressed
   one keeps its color, as `PushTabs` and the chargen lists do;
-- attributes (character sheet, level up) and skill rows (character sheet) show `StatTip`, placed as
+- the character sheet's tabs open their pages: Condition with Fallout's Vault Boy, Standing, Records and Radio.
+  Without a Fallout install there is no Condition or Radio, as in game;
+- attributes, the lines a click does something on, and limbs show the sheet's highlight or tooltip;
+- attributes (character sheet, level up) show `StatTip`, placed as
   `StatTip::Place` places it (32 px under the pointer, shifted by its share of the stage, kept on the
-  stage, flipped above it at the bottom edge). A skill tip shows Skyrim's name and description and a
-  sample progress, but no governing attribute: the runtime reads that from a loaded Morrowind plugin's
-  SKIL rows, which the preview has no plugin for.
+  stage, flipped above it at the bottom edge);
+- the birthsign menu shows The Lady of the set picked (`menu_preview.lady`).
 
 Each screen is cropped to its menu plus every tooltip it can show, so the picture never jumps. Text
 is drawn in the look's own face (`menu_preview.face`): Monofonto's glyphs for the Fallout looks,
-MysticCards otherwise. "Use these" saves the pair as the Setup choices.
+MysticCards otherwise.
 
 What made a cold pair fast: `menu_preview.py`, Morrowind look and icons, cold process, in order.
 
@@ -267,6 +371,27 @@ Mod archives (`.7z`, `.zip`, `.rar`) and folders are added by dropping them on t
 buttons beside the drop line; an installer with options asks which parts to use (`mods.ImportPick`).
 "From archives" filters the list to plugins that came from one.
 
+### <a id="play-in"></a>Where will you play it?
+
+**Code:** `core/gui/play_in.py`. Every game can be played in Skyrim, in Enderal or in both, from one conversion. Nothing
+used to say so before Install & play, and Enderal needs two shared mods that were off by default, so a Nehrim player
+could finish without learning Enderal was possible. Now a game that has a mod for Enderal's progression
+(`ENDERAL_PROGRESSION`: Nehrim) asks before showing its plugins; the others play in Skyrim until "Change" beside "Plays in
+Skyrim" asks the same question. Enderal's cards show even when Enderal is not found, with "Locate Enderal". The answers
+are saved per game as `playIn`, and nothing converts again when one changes.
+
+An answer does three things (`ChooseView._use_play`):
+- turns on the start mod of each game it names, and Nehrim's progression mod for Enderal. Enderal's mods go back to off
+  when no game is played there; Skyrim's start mod is never turned off.
+- points Install & play at that game (again when a conversion starts), so its list opens on the right one.
+- decides which mods start ticked there: a mod belongs to the games whose plugins are at its root, or to the one it was
+  made for (`install_mods.COMPANION_OF`); a shared mod follows any converted game. A mod already installed there still
+  ticks when it changed.
+
+Install & play then counts what is left on each side of its switch ("Enderal · 3 to do"), and names any mod the ticked
+games cannot be played without that is not built (the runtime, the start mod, the progression mod) with a Build button.
+A mod the user turned off on Shared mods is not named.
+
 ### <a id="loose-files"></a>Loose files in the Data folder
 
 A Data-folder plugin converts the loose files it owns: those overriding its archives, those its records
@@ -298,6 +423,30 @@ The cards are in a fixed order: registered Data folders in the order they were a
 configured `tes4DataPath` when it is not registered, then standalone added mods, newest first. The
 configured folder used to come first, and picking a game saves its folder there, so the cards
 reordered on every start.
+
+<a id="redguard-models"></a>**Redguard's models** (`core/gui/redguard.py`) are asked for the same way as Morrowind's mode:
+Vanilla or Visual overhaul, before its plugin list, and later through Change. `choose_view._asks` picks the module that
+asks (`morrowind` or `redguard`; they share names and the same cards). The overhaul card says what it will download, or
+that it already has. A changed answer drops Redguard's Meshes record, so it shows as out of date; so does
+a converter update that pins a newer pack (`redguard.owe_new_pack`, on every reload). `release_notes.RULES` gives the pin no
+step, since its steps apply to every game and would convert all of Oblivion's meshes again
+([what the step does](assets_redguard_visual_overhaul.md#choosing)).
+
+<a id="redguard-creatures"></a>**Redguard's creatures.** The same card and dialog ask a second question, "Creatures":
+Oblivion's (Recommended) or Skyrim's ([what it does](tes4_export_redguard.md#oblivion-creatures)). Oblivion's needs
+`Oblivion.esm` converted first, since it becomes a master; until then the card says so, Skyrim's is picked and that
+answer is not saved, so the question comes back once Oblivion is converted. `redguard.owe_creatures`, on every reload,
+compares the masters in the last export's header with the ones the next would have, and drops the Export, Import, Sounds
+and Scripts records when they differ. That covers a changed choice, an Oblivion converted or removed since, and a
+Redguard converted by an older version.
+
+<a id="item-models"></a>**Oblivion's and Nehrim's item models** (`core/gui/remaster.py`) use the same dialog, but are never
+asked for: the header shows "Original items", and Change offers Oblivion Remastered's
+([what it does](asset_convert_remaster.md)). The card says where that game was found (a Steam library, else the folder its
+button picks, which may be the install folder or any folder in it) and what it still downloads. The choice covers both
+games. It owes one small step of its own, Remastered Items, which only a plugin with that choice lists
+(`games._available`): while the remaster is chosen, or while its mod is still in the output and has to go. Its card has a box
+for each group of items (`GroupTick`); Save waits until one is ticked, and changed boxes owe the step again.
 
 <a id="redguard"></a>**Redguard** has no plugin file: its one plugin, `Redguard.esm`, is made from the install
 that `redguardSource` names (the installed folder or the install disc;
@@ -416,6 +565,8 @@ lanes cannot disagree about where one ends.
 | | Generating navmeshes | `Generating N navmeshes` | indoor pathgrids, exterior cells (warm: navmesh cache) |
 | | Writing the plugin | `Phase: navmesh generation` / `Converting N LAND` | records MB |
 | | Morroblivion companion | `… Morroblivion Hybrid.esp] Importing` | hybrid; the plugin's and masters' MB |
+| | Painting face skins | `Painting N face skins` | the skins that many NPCs wear (Oblivion and Fallout) |
+| | Baking faces | `Baking N faces` | NPC records (their `n/N` lines give progress) |
 | Sounds | Voices | step start | voice files (Morrowind: voiced lines) (warm: cached) |
 | | Sounds | `[Non-voice sounds]` | sound files |
 | | Music | `Converting music to xWMA` | music files |
@@ -431,6 +582,49 @@ matching Morroblivion models and ground...` line, printed before `apply_hybrid`,
 copy follows files, not bytes (Tamriel_Data's 4 GB of HD textures copied in 15 s, 1.0-1.6 ms per file across
 all four plugins), and the "silent pre-pass" before Tamriel_Data's NIF batch is the Morrowind armor assembly,
 200 s single-core for 1,732 worn meshes.
+
+<a id="faces-and-redguard"></a>**Faces and Redguard** (2026-12-26). Import bakes every NPC's face after the plugin is
+written, 80-205 s that printed nothing and that no sub-step timed, so "Writing the plugin" stood at 3 to 10 times its
+estimate. It is two sub-steps now, each printing its count. Redguard has no plugin file to measure, so it had no
+estimate at all: seven steps of 1:00, "about 6:54 left" for any selection. There is one Redguard, so its entries
+(format `redguard`) are plain medians of logged runs.
+
+<a id="no-made-up-time"></a>**Every lane has a time of its own** (2026-12-26). A lane nobody could time counted as 60
+seconds: every shared mod but Create LOD, every download, all of Redguard, and every lane of a run in which one plugin
+could not be read. Hiding the time instead was no better: Masters takes 0.2 s, had no time, and so blanked the time left
+of a whole shared-mods run. There is no default any more; `test_everything_the_convert_page_can_run_has_a_time` walks
+what the page can run:
+
+- The other load-order actions and the journal are timed by their last run on this PC, before that by `ACTION_SECONDS`.
+- Morroblivion's patch and its export for hybrid mode run convert.py, so they show its steps, timed like any plugin's.
+- A step with nothing of its kind in the plugin, or whose plugin cannot be opened, takes `IDLE_SECONDS`.
+- Create LOD takes its worldspaces and plugins from the page, which has them; working them out again cost 2-5 s in
+  which the lane had no time.
+- <a id="download-times"></a>A download takes its size over this connection's learned speed (`download_seconds`, 10 MB a
+  second until one has run), then its own `done/total MB` lines. The import's navmesh cache is one:
+  `navmesh_cache.upcoming_download` says beforehand whether it comes and whether it is this code's. Before, a first
+  Oblivion import was timed as building every navmesh and the 572 MB were not mentioned.
+- <a id="release-list"></a>That answer needs GitHub's release list, which allows 60 anonymous requests an hour, and every
+  import without a cache of its own asked for it: 60 mods in an hour, and Oblivion's cache was refused.
+  `release_assets.recent_json` keeps the list for an hour, and uses the old one when GitHub refuses.
+- The bar at the top is the elapsed share of the whole run, not the share of finished steps (0 of 7 for the first
+  quarter hour of a conversion). It never moves back.
+- <a id="queue-wait"></a>While another conversion holds the build queue, the page says so, and how long the run takes once
+  it starts. The wait delays the running
+  lane instead of counting as its work: 72 logged runs had waited, and each taught its step that wait as its speed.
+
+<a id="ended-lanes"></a>**How a lane ends.** `Lane.halt`: after a failure or Cancel the running step reads "Stopped" with
+its time and the later ones "Not started"; all of them used to go back to "Queued". Masters flags the saved choice's
+plugins that are still converted (`runner._master_plugins`): one deleted plugin used to stop the flagging of all others.
+
+<a id="learned-times"></a>**What a PC learns** (`logs/step_speed.json`). Each finished sub-step of 3 s or more moves the
+shared correction `step/sub-step` halfway to what it took, and sets the plugin's own, `plugin|step/sub-step`: the first
+run whole, later ones halfway. A plugin's own wins. Before, only the shared one existed, so a plugin the model misjudges
+skewed all others: Planning stood at 8.5 times and armor assembly at 9.4 for everyone. The shared one is held within 2.5
+times either way, which covers a PC's speed beyond the benchmark; a plugin's own within 10. A sub-step that ran from its
+cache is learned apart (`(cached)`), as the plan had it: asked after the run, a cold run had just filled its cache and
+taught the cached time. Sounds count as cached only while the voice lines' version holds (`voices_current`): Redguard's
+8,239 lines made again took 53-58 s against 5 s estimated. Older files hold only shared corrections and still count.
 
 <a id="morrowind-creature-driver"></a>**Morrowind creatures follow models, not `.kf` files.** A Morrowind plugin
 splits one project per CREA model its own assets ship (the export's `MorrowindModel`), however many `.kf` files
@@ -523,6 +717,43 @@ seven runs at 29 workers (non-negative least squares on relative error, which pu
 Cells were the driver before, at 658 s / 33,639 cells, which made Wasteland 752 s: most of its cells are empty
 wilderness. Counting only the owners' land was tried too: it misses TR_Mainland, most of WrldMorrowind.
 
+### <a id="disk-space"></a>Disk space
+
+Convert asks first when the drive may be too small (`core/gui/disk.py`): 20 GB for a whole game not converted
+yet, 3 GB for anything else. Measured 2026-12-26, output + export: Oblivion 12.5 + 3.6 GB, Nehrim 10.2 + 1.1,
+New Vegas 8.9 + 1.0, Fallout 3 6.6 + 1.0. A run that fails with under 0.5 GB free ends its error summary with
+"The disk is full", because the errors themselves name whichever file happened to be written then.
+
+### <a id="path-room"></a>A folder too deep for Windows
+
+Windows allows 259 characters for a full path unless a registry switch (`LongPathsEnabled`) is on; it ships off, and
+it is on where this was developed, so nobody saw what happens. In a 170-character folder with the limit on, a mesh
+extracted from an archive could not be opened again: one `[RD]` line, "Meshes complete", and the mesh missing from the
+game. Longest path below TESRACT's folder, 2026-12-26: Better Cities 222, the Morroblivion patch 215, Unique
+Landscapes 203, Oblivion and Nehrim 165, New Vegas 152, Redguard 129.
+
+`core/gui/path_room.py` asks Windows whether this process is limited (`RtlAreLongPathsEnabled`) and, if it is, whether
+the ticked plugins' paths fit: exact for the export (the names in the archives), an upper bound for the output (as if
+every mesh had an animation and every plugin a creature). It covers the longest path each of the 21
+plugins converted here really wrote, by 0 to 83 characters. Convert then says how many characters too many there are and what to do. The setup
+`deep_folder` runs on a copy of Python without the `longPathAware` line in its manifest, which Windows holds to the
+limit whatever the switch says.
+
+### <a id="walk-settings"></a>The window walk borrows the settings
+
+`gui_walk` runs the window on this checkout with fake mod manager folders in `conversion_config.json`. It put the real
+settings back in a `finally`, which a killed process never reaches: on 2026-12-26 a time limit ended a walk at step 137,
+the next walk took the fakes for the user's settings, and for 1 h 40 min mods installed into the fake folder, while the
+walk's "Use Vanilla" answer made a Redguard build delete the visual overhaul. The real file now waits in
+`conversion_config.walk_saved.json`; a guard process of its own puts it back when the walk ends in any way, and every
+walk starts by doing the same.
+
+### <a id="close-while-running"></a>Closing the window during a run
+
+The close button, Alt+F4 and the taskbar all send `WM_CLOSE`. While a run is going, `native.DropTarget` (which
+already sees the window's messages) holds it back and the window asks "Stop the conversion?". "Stop and close"
+ends the event loop; the job object then kills convert.py and its workers. Setup: `close_while_running`.
+
 ## <a id="quiet-tasks"></a>Jobs that are not a conversion
 
 Clearing a plugin's output, installing, uninstalling and adding a mod run beside the pages (`core/gui/tasks.py`):
@@ -551,7 +782,11 @@ Creatures needs CREA, a `meshes\creatures\` folder, or FNV WEAP (whose gun clips
 SOUN, DIAL, INFO or MUSC, or a `sound\` or `music\` folder. A plugin whose file cannot be read keeps every step.
 Measured: 1 ms (Tamriel.esp, none of the three) to 64 ms (Morrowind.esm, the record walk).
 
-It runs only for ticked plugins, on the worker that also computes the time estimate (`games.read_idle`, called
+Such a step never runs, so it never gets a record. `games._row` therefore reads the idle steps of an out-of-date
+plugin that owes nothing but idle-able ones (`IDLE_ABLE`); before, it stayed "Out of date" for good while the page
+said "Nothing to do". A plugin whose output folder is gone reads "Not converted", whatever its records say.
+
+Otherwise it runs only for ticked plugins, on the worker that also computes the time estimate (`games.read_idle`, called
 from `ChooseView._estimate`), and the go bar repaints when it returns. Nothing reads it at startup, because
 nothing on screen shows a plugin's steps until it is ticked: reading `eta.content` for all 233 plugins of six
 games in the startup rows took 19.4 of the 19.5 s the rows took, past the splash's wait, so the window opened
@@ -560,19 +795,7 @@ empty.
 ## <a id="load-order"></a>Step 4, Shared mods
 
 The mods built once for every converted game: SKSE runtime, body slot patch, start mod, quest journal
-stage text, masters, distant LOD, and the optional extras: the Oblivion UI and
-[quest markers](morrowind_runtime.md#quest-markers). The quest marker mod is read back off disk: it is
-out of date while any Morrowind-format plugin it reads was converted after it was built, or while its
-plugin masters other plugins than the ticked ones and the masters they pull in. Its Plugins dialog is Distant LOD's plugin list
-(`loadorder.PluginOrder`, Slint `PluginOrder`): tick, reorder, All, None, Reset, Done, a master's
-dependents greyed while it is off, saved as `markerChoice` the way `lodChoice` is. It lists only plugins the Morrowind mode loads
-(`morrowind.mode_loads`: the compatibility patch in Morroblivion mode only, where it replaces Morrowind,
-Tribunal and Bloodmoon) that own a journal with a marker (`build_quest_markers.quest_plugins`). Working that out reads every
-plugin's dialogue, about 3 s, so the screen's background read does it once and keeps the answer for the
-session, keyed to the plugin and dialogue files' size and time; the dialog then opens in 0.3 s and
-closes in 0.1 s (measured in the GUI walk), where each had taken several seconds.
-A master left off the list, such as Tamriel_Data (three one-page `t_rules_*` journals, no marker), is
-still read and mastered when a ticked plugin needs it. Each is up to date while its stamp
+stage text, masters, distant LOD, and the optional Oblivion UI. Each is up to date while its stamp
 (`runner.global_is_current`) matches what it was built from. "Build ready" builds every included mod
 that is out of date, one after another, the journal patch last (in-process, `journal.build_journal_mod`).
 
@@ -657,6 +880,22 @@ was already a folder and no longer zips itself, and the Distant LOD item runs on
 a Build-menu action). An end user upgrading from a zip-only build sees those mods as not built on Load order
 until they are built again; the old installs still uninstall, since that reads only `tesract.json`.
 
+**Skyrim or Enderal** (`core/gui/destinations.py`): with Enderal Special Edition installed, a switch above picks the game to
+install into; each has its own manager folders. Choose's [Where will you play it?](#play-in) picks the side and the
+ticks. See [enderal.md](enderal.md#install).
+
+**Which MO2 instance** (`core/mo2.py`): the folder the user picked when it holds a ModOrganizer.ini; otherwise the
+portable instance beside the registered program and those in `%LOCALAPPDATA%/ModOrganizer`, Skyrim Special Edition's
+first, then the one MO2 last opened. The ini holds Qt escapes (`@ByteArray(...)`, `\\`, `\xNN`), undone by
+`user_files.qt_value`.
+
+**The load order with MO2** (`core/load_order.py`): the game's own Data folder and plugins.txt hold none of an MO2
+user's mods, so the body patch listed Skyrim's plugins only, the journal patch patched vanilla's journal instead of
+SkyUI's, and LOD ignored the user's order. `plugins_txt` reads the profile's list, and `data_folders` gives Overwrite
+and the switched-on mods over Data when MO2 runs that same game (its `gamePath`). A user who installs with Vortex or
+by hand keeps the game's own. Plugin lists too long for a Windows command line go through a file
+(`python_cmd.names_args`).
+
 Three ways, saved as `modManager` (a saved `vortex_downloads` falls back to Mod Organizer 2):
 
 | Way | What it does |
@@ -698,10 +937,10 @@ listed path that would leave the mod folder is refused.
   runs through it), so with MO2 closed this is the whole uninstall, deployed or not.
 - Vortex: when the staging folder is Vortex's own, `install.vortex_uninstall` first takes the mod's deployed
   files out of the game's Data folder ([vortex-deployed-uninstall](#vortex-deployed-uninstall)), then removes
-  the staging files and unregisters the mod. A folder picked in Setup that Vortex does not use only loses the
+  the staging files and unregisters the mod. A folder picked in Dependencies that Vortex does not use only loses the
   files.
 
-MO2 is found from the folder saved in Setup, else beside the `nxm:` handler MO2 registers, with the
+MO2 is found from the folder saved in Dependencies, else beside the `nxm:` handler MO2 registers, with the
 instance in its own folder (portable) or `%LOCALAPPDATA%\ModOrganizer\<instance>` whose `gameName` is
 Skyrim Special Edition.
 
@@ -728,6 +967,26 @@ An install reads each ticked mod's files fresh, and the marker it writes records
 is saved as the mod's summary (`install_mods.save_summary`) and the list is reread afterwards, so a summary
 that went stale for any reason can't make a just-installed mod read "Update".
 
+#### <a id="lod-per-game"></a>Distant LOD: only the worldspaces of the mods in that game
+
+**Code:** `core/gui/lod_share.py`. Create LOD bakes one mod for every converted game, so with Nehrim alone played in
+Enderal, Install & play still put all of it there: 128,040 files, 30.0 GB, Cyrodiil, Vvardenfell and the Mojave
+included. Each game now gets the LOD of the mods that go into it: those played there by Choose's answer, those already
+installed there, and those ticked for the same install.
+
+A worldspace belongs to every plugin whose converted ESM defines it (0.4 s for all 53 mods), so a DLC or landscape mod
+of a game that is there keeps it. The one baked worldspace no root worldspace scan lists (`RGEXTPALAC`) goes by the
+owner in the bake record. The generated far models and their textures go by the asset namespace (`meshes/nehrim`);
+object tiles name only textures of their own game. Folders nobody claims (`textures/landscape`) are always installed.
+
+The Morroblivion compatibility patch is not listed on Choose, so it counted as shared by every game: Enderal had it ticked
+and got Vvardenfell's LOD with it. It now follows `Morrowind_ob.esm` (`install_mods.COMPANION_OF`).
+
+What is left out travels on the mod itself (`Mod.skip`), so files, summary, status and zip agree. Each share's summary is
+saved beside the whole mod's (`shares`). When a game is added, the LOD row turns to Update and is ticked; an install made
+before this one drops the files it no longer needs. Enderal's zip is `AutoConvertLOD (Enderal).zip`, so it never replaces
+Skyrim's.
+
 #### <a id="install-ticks"></a>Which rows start ticked
 
 A row is ticked when it newly has work to do: the first time it is listed, or whenever its status or its
@@ -751,7 +1010,9 @@ about 2 s per setting on a real 2,612-block state, twice per start; the indexed 
 both. The staging
 folder is the value of `settings###mods###installPath###skyrimse`, with `{game}`, `{GAME}` and
 `{USERDATA}` expanded. Vortex holds the `.log` open while it runs, so a running Vortex's newest
-change may not be readable yet; the `.ldb` tables always are. A folder chosen in Setup overrides it.
+change may not be readable yet; the `.ldb` tables always are. A folder chosen in Dependencies overrides it. A game whose
+folder was never changed has no such value (Enderal's, on the PC this was found on): Vortex then uses
+`%APPDATA%\Vortex\<game>\mods`, taken when it exists.
 
 Vortex lists a mod only when `persistent.mods.skyrimse.<id>` exists in that database; a folder dropped into
 staging is ignored. Writing LevelDB ourselves is not an option, so `install.vortex_register` uses Vortex's
@@ -775,10 +1036,22 @@ Vortex did not save raises instead of being left half-written. Vortex's "Repair"
 One-per-start alone did not heal the record an older build had already broken: Vortex kept showing the error
 until Quest Markers itself was installed again. So every Vortex install also re-registers any of our mods
 that `install.vortex_half_saved` finds with an `attributes.name` but no `installationPath`. Vortex must be closed (it holds the database). Registration
-happens only when the staging folder is the one Vortex itself uses; a folder picked in Setup just receives
+happens only when the staging folder is the one Vortex itself uses; a folder picked in Dependencies just receives
 the files. Unverified against a live Vortex: the argument shapes are unit-tested, but no run was made
 against a real state (a test run against a temporary user-data folder opened Vortex on the real profile, so
 it was stopped); the first real install is the check. The user enables and deploys the mods in Vortex.
+
+### <a id="vortex-breaks-its-own-record"></a>Vortex can break a record itself
+
+Not every "Application state is invalid" is ours. On 2026-12-27 the bad record was
+`falloutnv` / `FNVLODGen Resources-58562-1-1`, a Nexus mod, holding an `archiveId` and Nexus ids but no
+`installationPath`. `vortex.log` shows the order: switching to New Vegas, Vortex found five listed mods whose
+staging folders were gone (`manual mod changed`, `removedMods`) and dropped their records. Six seconds later its
+archive check (`archive referenced in mod doesn't exist`, `reassigning to archive`) wrote a new `archiveId` onto
+one of the five, which re-created it as a shell. What had removed the folders is unknown; no session
+transcript names them. The start-up check's Repair (`sanitizing application state`) did not reach the disk: the
+record still had no `installationPath` after Vortex closed. Vortex's `--del persistent.mods.<game>.<id>` (Vortex
+closed) removed it, checked by reading the database back.
 
 ## <a id="vortex-deployed-uninstall"></a>Uninstalling a mod Vortex has deployed
 
@@ -800,7 +1073,7 @@ source (github.com/Nexus-Mods/Vortex, master, read 2026-11-24), not guessed:
   way here, and the msgpack copy with a small encoder (`vortex_deploy.msgpack`), so a later "Restore from
   backup" (`getManifestImpl`) never brings our entries back.
 - **Which Data folder.** Vortex's state key `settings###gameMode###discovered###skyrimse###path` (the
-  `discovered` selector in `gamemode_management/selectors.ts`) plus `Data`, falling back to Setup's Skyrim
+  `discovered` selector in `gamemode_management/selectors.ts`) plus `Data`, falling back to Dependencies' Skyrim
   Data folder. The manifest is used only when its `gameId` is `skyrimse` and its `stagingPath` is the
   staging folder we installed into.
 - **Is the file still ours.** A file is removed only when it is still the one Vortex placed from our
@@ -931,14 +1204,19 @@ entries into a subfolder; the launcher does instead. A release is that folder zi
 
 ## <a id="updates"></a>Updating TESRACT
 
-Setup's Update (when a newer release tag exists, `version.check_for_update`) downloads the release's
+Dependencies' Update (when a newer release tag exists, `version.check_for_update`) downloads the release's
 `TESRACT.zip` asset into `.update/` in the TESRACT folder and unpacks it to `.update/new`
 (`core/gui/exe_update.py`). Windows will not replace a running program's files, so the new copy
 finishes the job: "Restart now" starts `.update/new/app/TESRACT.exe --tesract-run core.gui.exe_update
-finish <folder> <pid>` and closes the window; that process waits for the old one to exit, deletes
-exactly the files the old `tesract_files.txt` lists (and the folders that leaves empty), copies the new
-folder in and starts the updated TESRACT.exe, whose start deletes `.update/`. "Later" does the same
+finish <folder> <pid>` and closes the window; that process waits for the old one to exit, renames
+exactly the files the old `tesract_files.txt` lists into `.update/old`, copies the new folder in and starts the updated TESRACT.exe, whose start deletes `.update/`. "Later" does the same
 when the window closes, without starting TESRACT again.
+
+<a id="update-all-or-nothing"></a>It used to delete the old files one by one. With a second TESRACT window open from
+the same folder (or an antivirus holding one file) that stopped at the first file in use: part of the program was gone,
+nothing new had arrived, and TESRACT no longer started. Windows does rename a running exe and a loaded DLL, so a second
+window no longer matters; a file that cannot even be renamed is waited for 10 s, then every file goes back to its place
+and a message names the file. The same happens when the disk fills while the new files are copied.
 
 Nothing the player made is touched: export, output, logs, settings, `.conversion_state.json` and a
 located xWMAEncode.exe are never in the manifest, so after the update the plugin list marks exactly the
@@ -960,6 +1238,7 @@ gate, whose prelude captures git's ref list.
 
 A push that moves master runs it before anything is sent:
 
+0. The [asset packs](#pack-releases) the commit pins are uploaded.
 1. The next tag comes from `navmesh_cache_hook.next_tag()` (the same numbering as `tag-on-push.yml`), or
    the release tag the commit already has when an earlier attempt failed after tagging.
 2. The pushed commit is checked out in the worktree `.release/src` and built there, so uncommitted edits in
@@ -990,3 +1269,27 @@ commit has and re-uploads to the existing release). A push of a commit whose rel
 `TESRACT-<tag>.zip` (a push whose master update failed after the release went out) skips the build and
 lets master through. `--sha HEAD --dry-run` builds and writes the notes without tagging or publishing.
 `gh workflow run announce-release.yml -f tag=<tag>` posts a release to Discord by hand.
+
+### <a id="pack-releases"></a>Asset packs
+
+**Code:** `tools/release/release_packs.py`; the downloads are `core/release_assets.py` (`pinned_pack`).
+
+Redguard's visual overhaul ([in four parts](assets_redguard_visual_overhaul.md#parts)), guard voices and voice treble are built on the developer's machine and downloaded by users. Each has a pin in
+`tes4_export/` (release name, SHA-256, size, and `source`, one hash of the git blobs of the files it is built from), and
+a zip in a folder git ignores. The build scripts (`assets/redguard/visual_overhaul/pack.py`, `assets/redguard/guard_voices/build.py`,
+`assets/redguard/voice_treble/build.py`) write
+the pin through `record_pack`. It moves to the next release name when the pinned one already carries another pack, because
+older converters keep downloading that one.
+
+The push reads the pins and sources from the pushed commit, never the working tree. A pack whose release already carries
+the pinned hash is left alone. A missing one is uploaded to a pre-release with `--latest=false`: never the Latest
+release, never on Discord, and its tag is not a version number, so no version check reads it. All packs are checked
+before any is uploaded. The push is blocked when:
+
+- the committed sources no longer match the pin's `source` (changed without packing; Markdown and the review tools
+  do not count);
+- the release already carries a different zip of that name;
+- the zip on this machine is missing or is not the pinned one.
+
+It cannot tell a pack made from an output folder that was not rebuilt first. A PR merged in GitHub's UI runs no
+hook: `release_packs.py --sha <commit>` uploads by hand, and `--dry-run` only checks.

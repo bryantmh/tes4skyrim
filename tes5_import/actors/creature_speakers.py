@@ -12,6 +12,9 @@ from ..base.text_reader import get_formid, get_int, get_str
 from ..dialogue.converter import DIAL_TYPE_CONVERSATION, classify_topic
 from ..dialogue.morrowind_sidecar import export_records
 
+#: Export key of an NPC_ whose body is a creature's: the FormID of the CREA whose race it takes.
+RIG = 'Rig'
+
 #: TES3 MWIN line kinds said to the player in the dialogue menu.
 _MWIN_TALK_TYPES = frozenset({'Topic', 'Greeting', 'Persuasion'})
 
@@ -47,11 +50,11 @@ def talking_creatures(creatures: list, by_type: dict, master_export: dict,
     """FormIDs of the CREA records in `creatures` that are named as a talk-line speaker.
 
     Reads this plugin's and its masters' INFO GetIsID conditions and this
-    plugin's TES3 MWIN `Actor` ids.
+    plugin's TES3 MWIN `Actor` ids; a creature a person's body is made of (`RIG`) counts as one.
     """
     records = list((master_export or {}).values())
     records += by_type.get('DIAL', []) + by_type.get('INFO', [])
-    fids = _info_speakers(records)
+    fids = _info_speakers(records) | {get_formid(rec, RIG) for rec in by_type.get('NPC_', []) if rec.get(RIG)}
     ids = _mwin_speakers(export_dir)
     return {get_formid(rec, 'FormID') for rec in creatures
             if get_formid(rec, 'FormID') in fids

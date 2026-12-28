@@ -16,6 +16,7 @@
     "pos.vx": 1,
     "pos.vy": 2,
     "pos.vz": 3,
+    "rope": 10,
     "torch_timer": 9
   },
   "kinds": {
@@ -339,10 +340,6 @@
       "noeffect",
       "animation"
     ],
-    "ResetGroupSync": [
-      "native",
-      "group sync"
-    ],
     "ScriptParticles": [
       "noeffect",
       "particles"
@@ -448,8 +445,8 @@
       "camera"
     ],
     "chargeWeapon": [
-      "noeffect",
-      "AI"
+      "approximate",
+      "weapon hit"
     ],
     "lookCyrus": [
       "noeffect",
@@ -541,6 +538,8 @@
     "TrapSparks01": "07E56B",
     "VoiceFireBreath1": "03F9EB",
     "XMarker": "00003B",
-    "PlayerRef": "000014"
+    "PlayerRef": "000014",
+    "ClothesBarKeeper": "05B6A1",
+    "ClothesBarKeeperShoes": "05B6A0"
   }
 }

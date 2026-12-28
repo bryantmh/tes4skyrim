@@ -1,0 +1,28 @@
+# Spellmaking at a Morrowind mage (docs/commentary/tes_runtime_spellmaking.md): Estirdalin's service row opens the
+# window, a spell of the player's known effects is made at that seller's price.
+
+case spellmaking_service
+run
+player->AddItem Gold_001 5000
+player->SetDestruction 100
+player->SetAlteration 100
+player->SetRestoration 100
+player->AddSpell "fire bite"
+player->AddSpell "hearth heal"
+player->AddSpell "water walking"
+player->PositionCell -60 -1140 -730 0 "Balmora, Guild of Mages"
+wait 120
+talk estirdalin
+shot estirdalin_topics -- the services a Morrowind mage lists, Spellmaking among them
+ask Spellmaking
+wait 90
+pick "Fire Damage"
+pick "Magnitude=10"
+pick "Duration=5"
+pick "Range=Target"
+pick "Name=Slow Burn"
+wait 20
+shot morrowind_ready -- a Morrowind effect, what it does, and the seller's price
+pick "Create"
+wait 60
+end

@@ -3188,53 +3188,6 @@ Bloodmoon, 2,599 adjacent page transitions):
 Cross-journal steps prove even less: Mehra Milo's topics are gated only on
 `A1_V_VivecInformants >= 1`, which holds after the first of four informants.
 
-### <a id="quest-markers"></a>Quest markers point at the NPC whose line a page opens up and that moves the journal on
-
-**Code:** `tools/release/build_quest_markers.py`; GUI: Shared mods, optional extra "Quest markers".
-
-An optional shared mod, `output/Quest Markers/`, with one `Quest Markers.esp` that masters every converted
-plugin with TES3 dialogue (and their masters). A journal page's objective gets a target on each NPC with an INFO
-that
-- has an `Actor`;
-- has a journal condition on that journal that holds at the page and fails at the page before
-  (or at 0 for the first page), so the page opens the line up;
-- has a result script that writes a later page of the same journal (comments skipped).
-
-Every part is authored data, and the target is the NPC who takes the quest on. Measured over the
-whole build (MW, Tribunal, Bloodmoon, Arktwend, Sky_Main, TR, the Morroblivion patch): 3,450 of
-13,151 pages get a marker, 2,991 of them on one NPC. Two rules were measured and dropped:
-- **Any line the page opens up** marked 9,154 pages, up to 6+ NPCs each. These were mostly
-  reminders: "Speak with Sul-Matuul" pointed at Caius and Huleeya.
-- **Cross-journal steps** were not used, for the reason in
-  [objective-completion](#objective-completion).
-
-Pages that no step is gated on get no marker. That covers every Mehra Milo page: her lines are
-gated on `A1_V_VivecInformants` or on her script variable `travelDone`.
-
-**Layout.** The plugin overrides each marked journal QUST, copied from the last plugin that loads the
-journal's owner and writes it, as vanilla lays it out:
-- per objective, a `QSTA` (alias index, then 0) right after its `NNAM`;
-- `ANAM` set to the alias count;
-- one forced-reference alias per NPC: `ALST ALID FNAM ALFR VTCK(0) ALED`, vanilla's commonest
-  order (2,113 of Skyrim.esm's forced aliases).
-
-`FNAM` is Optional (0x2), so a reference that cannot fill never stops the journal quest starting.
-The reference is the one the runtime already commands by id (`refs_formid.txt`). Converted NPC
-references are persistent (flag 0x400), so the marker finds them in unloaded cells.
-
-A journal's markers are read over every plugin that loads its owner, so an expansion's lines count
-toward its master's journals. Being one shared plugin, it needs every plugin it masters installed, so it covers only the plugins
-ticked in its Plugins dialog (`--plugins`): Morrowind, Tribunal, Bloodmoon, Tamriel_Data, TR_Mainland
-and Sky_Main mark 1,312 quests with 7 masters, against 1,343 and 12 for every plugin in the output
-(Arktwend and the Morroblivion patch add Dragonborn, Oblivion.esm and Morrowind_ob.esm). The patch
-belongs to Morroblivion mode only: it carries Tribunal's journals under its own name, so building it
-beside the vanilla masters took all 59 of Tribunal's journals away from Tribunal. The GUI reads
-it as out of date when its built masters are not the ticked plugins, or when any plugin it reads, or its staged
-dialogue, is newer than the built mod.
-
-Aliases fill when a quest starts. A quest already running in a save before the mod was installed
-starts with no aliases, so its markers appear only once the quest restarts.
-
 ### <a id="quest-names"></a>A journal with no QSTN takes its name from UESP
 
 **Code:** `quest_morrowind.py:quest_name`, `tools/generators/gen_morrowind_quest_names.py`
@@ -3285,8 +3238,18 @@ curated key at a difflib ratio of at least 0.85. A match was rejected when its s
 line named a capitalized word the page lacks, which catches sibling pages that
 differ only by a book or NPC name. The other 200 were written by hand. Only the 3
 pages that are nothing but a title (`VA_VampChild`, `Colony_update`, `CO_Estate`)
-have no entry; they show that title. TR and Arktwend pages that are not vanilla
-text keep the derived line: the first sentence, else a word-boundary cut with "...".
+have no entry; they show that title.
+
+Tamriel Rebuilt 25.08.12, Arktwend and Myar Aranath have 8,775 lines of their own
+in the same file (2026-12-24), each written by reading the page and its quest, in
+the page's language (Myar Aranath still has German pages). The table is keyed by
+page text, so a page several quests share (`%Name is dead.`) needs a line true in
+all of them. The 7 pages without a line are author placeholders ("NOT IN USE YET").
+A page with no entry, such as one a newer TR release adds, keeps the derived line:
+the first sentence, else a word-boundary cut with "...". List those with
+`objective_text_extract.py --plugin <export folder>`, which reads TES3 journals too,
+and check a new line against the fault found most: telling the player to do what the
+page says is already done.
 
 ### <a id="game-calls"></a>Natives, found at their registrations
 
@@ -3977,7 +3940,7 @@ them and they have no `DATA.Soul` anywhere. A `HasSoulGem` on one answers 0.
 
 ## <a id="teleport-effects"></a>Mark, Recall and the Interventions
 
-**Code:** `plugin/game_calls_teleport.cpp`, `tes5_import/dialogue/morrowind_teleport.py`,
+**Code:** `legacy/game_calls_teleport.cpp`, `tes5_import/dialogue/morrowind_teleport.py`,
 `record_types/crime.py:anchor_rows`, `record_types/magic_morrowind.py:MW_TELEPORTS`.
 
 **Status: built, NOT yet confirmed in game.**
@@ -4076,13 +4039,12 @@ SSCR, so Morroblivion's own quest would have to start it.
 Almsivi Intervention stays Temple markers only, so outside Morrowind it does
 nothing, as in vanilla.
 
-### <a id="adding-a-runtime-effect"></a>Adding a runtime effect (the remaining missing ones)
+### <a id="adding-a-runtime-effect"></a>Adding a runtime effect
 
-Still inert: the `NATIVE_NONE` entries of `MW_EFFECT_ARCHETYPES`. Those are
-Disintegrate Weapon/Armor 37/38, Detect Enchantment/Key 65/66 and ExtraSpell
-126. Each converts as an inert Value Modifier (the teleports as a script-less
-Script effect), and every effect record it lands as already reaches the
-runtime's apply sink. Adding one takes these steps, in this order:
+None is left inert: every `NATIVE_NONE` entry of `MW_EFFECT_ARCHETYPES` is in
+`MW_RUNTIME_EFFECTS`. Each converts as a script-less Script effect, and every
+effect record it lands as reaches the runtime's apply sink. Another takes these
+steps, in this order:
 
 1. **Runtime.** An instant effect is handled by index in
    `game_calls_teleport.cpp:OnTeleportEffect`, following OpenMW's
@@ -4128,8 +4090,7 @@ runtime's apply sink. Adding one takes these steps, in this order:
 
 **Code:** `legacy/game_calls_flight.cpp`, `plugin/ids.h`, `OpSetLevitation` in `plugin/script_ops_control.cpp`
 
-Levitate and SlowFall are confirmed in game. 🛑 **SwiftSwim is NOT: re-check
-it** (the open lead is at the end of this section).
+All three are confirmed in game.
 
 SwiftSwim, Levitate and SlowFall are script-less Script effects, runtime-carried like the
 teleports, so `teleports_formid.txt` lists every copy of them
@@ -4184,21 +4145,16 @@ its input sink zeroes that block, then hands `this+0x24` to every handler.
 MovementHandler writes strafe at `+0` and forward at `+4` of it.
 
 **SwiftSwim** wraps the Swimming state's slot 8 (`0xf02b30`, id 80110; vtable
-id 240836). That simulate rotates the stroke at controller `+0x70` into the
-velocity at `+0x90` (via `0xf3d670`), then adds buoyancy. For the player the
-wrapper scales the stroke by OpenMW's `1 + 0.01 × magnitude` for the
-original's read and restores it after, so buoyancy is untouched and nothing
-compounds. The log shows `flight: SwiftSwim now N`, then one
-`flight: swim stroke (…) ×S -> velocity (…)` on the next moving stroke.
-
-🛑 **Open: SwiftSwim feels no faster.** In game, 60 points logged
-`SwiftSwim now 60` and a ×1.60 stroke, yet swimming felt unchanged. Every
-logged stroke is a UNIT vector (`(0.852, 0.523, 0)`), and `0xf3d670` opens
-with a cross product and its squared length, which looks like building a
-direction frame. If it keeps only the stroke's direction, scaling it cannot
-change the speed, and the speed comes from another controller field. Unproven:
-compare the logged velocity's length with and without the effect, then find
-the field the speed comes from.
+id 240836). That simulate hands Havok's `calculateMovement` (`0xf3d670`) the
+stroke at controller `+0x70`, which only gives the direction, and the wanted
+velocity at `+0xb0`, which gives the speed; the result lands in the velocity at
+`+0x90`, and buoyancy is added. For the player the wrapper scales the wanted
+velocity by OpenMW's `1 + 0.01 × magnitude` for the original's read and restores
+it after, so buoyancy is untouched and nothing compounds. The log shows
+`flight: SwiftSwim now N`, then one `flight: swim speed (…) ×S -> velocity (…)`
+on the next moving stroke. Measured in the Sea of Ghosts: 381 units a second
+without the effect, 747-784 with 100 points. Until 2026-12-24 the wrapper scaled
+the stroke, a unit vector, and swimming got no faster.
 
 Limits: the player only (OpenMW flies and swims any actor with the effect),
 and the player keeps Skyrim's falling animation while levitating.
@@ -4207,44 +4163,136 @@ and the player keeps Skyrim's falling animation while levitating.
 saved in the co-save as a `V` line. `TribunalMain` disables levitation in
 Mournhold and Sotha Sil.
 
+### <a id="disintegrate-and-extraspell"></a>Disintegrate Weapon, Disintegrate Armor and ExtraSpell
+
+**Code:** `legacy/game_calls_wear.cpp`, `Disintegrate` in `legacy/condition.cpp`
+
+All three act on what an actor has on, for as long as they last. The apply sink
+notes whom one lands on; a sweep of the nearby actors once a second finds the
+ones a save carried. Rules: OpenMW `spelleffects.cpp`.
+
+- **Disintegrate Weapon** takes its magnitude in health every second off the
+  weapon in the right hand, **Disintegrate Armor** off the first worn piece with
+  any left: shield, cuirass, left and right pauldron, left and right gauntlet,
+  helmet, greaves, boots. Both write [the condition store](tes_runtime_condition.md),
+  so they do nothing while weapon condition is off. At 0 the item comes off; an
+  NPC does not put it on again, and the player's needs a repair first.
+- **ExtraSpell** strips an NPC (never the player) of all but weapons, torch and
+  pants, and dresses it again when it ends. What it took off is kept in the
+  dialogue state under `extraspell|<FormID>`, so a save carries it. 🛑 It has no
+  magnitude, which Skyrim lists as 0, so its presence is what counts.
+
+Morrowind gives every one of these effects at least a second (OpenMW
+`activespells.cpp`), and Skyrim never lists an effect of 0 seconds, so
+`mw_duration` writes 1 for an authored 0 (`Crescent Moon`, `sword_soscean_en`).
+
+### <a id="detect-key-and-enchantment"></a>Detect Key and Detect Enchantment
+
+**Code:** `legacy/game_calls_detect.cpp`, `legacy/cell_refs.cpp`, `tools/release/detect_glows.py`,
+`tes5_import/record_types/enchanted_items.py`
+
+Morrowind marks what they find on its minimap. Skyrim has none, so each found
+reference glows, as Skyrim's Detect Life shows the living, and a thing has a spot of
+light where it lies that shows through walls: gold for keys, blue for enchantments. Every half second the runtime looks at the loaded
+references within the magnitude in feet of 22 units (OpenMW
+`listDetectedReferences`): a key, an enchanted item or a scroll lying loose, or an
+actor or container carrying one.
+
+- `LoadedRefs` is the engine's own walk (`0x1a6ef0`): the attached cells of the
+  TES singleton's grid, or its interior, and the worldspace's persistent cell,
+  each cell's reference set read under its lock.
+- The glows are two EFSH of `LegacyRuntime.esp` played with `EffectShader.Play`. 🛑 An
+  EFSH without a fill texture draws no membrane at all, and a membrane is never seen
+  through what stands before it. Its particles are, but the engine only makes them on
+  an actor, so a thing gets the spot as well.
+- The spots are the runtime's own copies of two NIFs (`Meshes/LegacyRuntime/`, an
+  additive billboard with no depth test), made anew at each search and hung beside
+  the thing, under its node's parent. Right under `ObjectLODRoot` they are not drawn.
+  🛑 **Never hang one on the thing itself**, as an RFCT's art object does: the engine
+  builds a new reference by copying the node of a loaded one of the same model, so an
+  empty chest that loaded near a lit one was lit too, for good (2026-12-24, 6 of 6
+  dropped keys). Art on a thing at rest also stays at the world's origin until its
+  node is updated.
+- The engine saves a playing shader. One saved as the spell ends has nothing left to
+  stop it, so the first search after a load stops both shaders on every loaded
+  reference (`ForgetDetected`).
+- 🛑 **Skyrim drops a used enchantment on anything but a staff.** 383 of
+  `Morrowind.esm`'s weapons, armor and clothing carry one ("cast when used", ENIT
+  type 12), and the loaded form's enchantment is null. `<plugin>.enchanted.json`
+  lists them for the detection, and [their own spell](#items-cast-when-used) casts
+  it.
+
+### <a id="items-cast-when-used"></a>Items cast when used
+
+**Code:** `tes5_import/record_types/enchanted_items.py`, `tes_runtime/legacy/used_items.cpp`,
+`tes_runtime/legacy/condition.cpp` (the charge)
+
+Skyrim has no enchantment that a weapon, a piece of armor or a ring casts when used, so
+each such item gets a spell of its own: `<EditorID>Used`, free, for either hand, with the
+enchantment's effects and the item's name. The sidecar's `items` maps each item to
+`{spell, cost, charge}`, the cost and charge verbatim from `ENDT`.
+
+- **Who has it:** whoever carries the item. The player is looked at every 8 ticks, every
+  other actor nearby once a second; the spell goes when the item does. NPCs then choose it
+  as they choose any spell.
+- **The magic menu** shows the charge after the name, `(77/95)`, as Morrowind's does.
+  Choosing the spell puts wearable items on (OpenMW `onEnchantedItemSelected`). A weapon
+  stays where it is: Skyrim's hand holds the spell.
+- **Paying:** the cast asks and pays the item's charge, never magicka. The hooks are
+  `ActorMagicCaster`'s own `CheckCast` and `SpellCast` (vtable slots 10 and 9), so every
+  way of casting goes through them. The cost is `cost - cost / 100 * (Enchanting - 10)`,
+  at least 1 (`getEffectiveEnchantmentCastCost`). Too little charge refuses the cast with
+  the engine's own reason 5, and Skyrim says "Your item has insufficient charge".
+- **Recharging:** `fMagicItemRechargePerSecond` (0.05) a second, and the seconds waited,
+  slept or traveled.
+- **One charge per item:** kept by the item's identity, beside its
+  [condition](tes_runtime_condition.md#one-condition-per-item), so it follows the item into
+  a chest, onto the ground and back. Co-save records `CHRG` and, for an item with no extra
+  data of its own, `CHRF` by owner and form.
+- **Not done:** using an item teaches no Enchanting (Morrowind gives a tenth of the usual).
+
 ### <a id="jump-and-acrobatics"></a>Jump and Acrobatics
 
-**Code:** `plugin/game_calls_jump.cpp`; `MW_JUMP` and `MW_ACROBATICS_EFFECTS` in
+**Code:** `legacy/game_calls_jump.cpp`; `MW_JUMP` and `MW_ACROBATICS_EFFECTS` in
 `tes5_import/record_types/magic_morrowind.py`
 
 Confirmed on the headless instance. Not yet confirmed in the user's game.
 
 Jump (9), and Fortify and Drain Skill on Acrobatics (83, 21), keep landing on
-`JumpingBonus`. Skyrim's own jump reads no actor value for its height: on
-1.6.1170 the JumpUp handler (`0x7ba6d0`) sets the controller's jump height
-(`+0x23c`, via `0xe9ea30`) to `fJumpHeightMin` times the actor's scale. The
-input JumpHandler only sends the graph event. Measured: one rise at
-JumpingBonus 0, 100, 500, 1000 and 2000, and with the scroll active.
+`JumpingBonus`. Skyrim's own jump reads no actor value for its height: as an
+actor takes off, `JumpAnimEventHandler` slot 1 (`0x7ba6d0` on 1.6.1170) sets the
+controller's jump height (`+0x23c`, via `0xe9ea30`) to `fJumpHeightMin` times the
+actor's scale. The player's Jump key goes through a second function, Actor's own
+jump (`0x6626f0`, id 37257), which does the same sum; those two are the setting's
+only readers on every build (`GetScale` call at +0x17F on AE, +0x190 on 1.5.97 and
+VR). Hooking the handler alone left the key's jump at 74 with the effect active
+(2026-12-22, Redguard), so test with the key, not by calling the handler. Measured: one
+rise at JumpingBonus 0, 100, 500, 1000 and 2000, and with the scroll active.
 
-So `teleports_formid.txt` lists them too: Jump as `9`, and the Acrobatics
-variants and their clones as `83:s20` / `21:s20` (TES3 skill 20). Each tick,
-while any is active, `fJumpHeightMin` becomes its vanilla value times
-(OpenMW `Npc::getJump` speed with the effects ÷ without)². Both speeds use the
-player's own Acrobatics, load and fatigue, since height goes with speed
-squared. With none active, the vanilla value is back. Landing and fall
-damage stay Skyrim's, so a big jump kills on landing as in Morrowind.
-Damage Acrobatics is left out: OpenMW lowers the skill by it each second,
-and no runtime store carries that loss.
+Both functions' one `GetScale` call (the handler's at +0x4D on every build) is
+hooked. It answers the jumper's scale times (OpenMW `Npc::getJump`
+speed with the effects on THAT actor ÷ without)², from its own Acrobatics, load
+and fatigue, since height goes with speed squared. The setting is never written.
+`teleports_formid.txt` lists the effects: Jump as `9`, the Acrobatics variants and
+their clones as `83:s20` / `21:s20` (TES3 skill 20), and `1000`, the converter's
+own `TESJumpHeight`, whose magnitude is the height in percent
+([Redguard's potion](tes4_export_redguard.md#additions)). Landing and fall damage
+stay Skyrim's, so a big jump kills on landing as in Morrowind. Damage Acrobatics
+is left out: OpenMW lowers the skill by it each second, and no runtime store
+carries that loss.
 
-Measured with `icarian_flight` (Fortify Acrobatics 500 for 5 s):
-`fJumpHeightMin` 76 → 9334 (×122.82), back to 76 after; take-off speed
-51.7 havok/s, about 9,500 units of apex. Outdoors near Seyda Neen the
-player rose 3,377 units before hitting something, and the landing killed
-them.
-
-The setting is global, so an NPC that jumps while the player's effect is
-active jumps as high.
+Until 2026-12-22 a tick wrote the player's height into `fJumpHeightMin` itself, so
+every actor that jumped meanwhile got it and an NPC's own effect did nothing.
+Measured near Seyda Neen with `p_jump_e` (Jump 20), the rise of Fargoth's jump:
+697 -> 65 while only the player had the potion, 71 -> 855 with his own; the
+player's stayed at 743 / 744.
 
 ### <a id="sanctuary"></a>Sanctuary
 
-**Code:** `plugin/game_calls_sanctuary.cpp`, `ApplyHook` in `plugin/game_calls_teleport.cpp`
+**Code:** `plugin/game_calls_sanctuary.cpp`, `ApplyHook` in `legacy/game_calls_teleport.cpp`
 
-Untested in game.
+Confirmed in game: a swordsman took 750 health from the player in ten seconds
+without it, and none under Sanctuary 100.
 
 The dodge itself is a native perk: `MWSanctuaryPerk`'s entry `k` zeroes a
 weapon hit `k`% of the time on an actor ranked `k` in `MWSanctuaryFaction`
@@ -4268,7 +4316,7 @@ over the TR chain.
 
 ### <a id="brawls"></a>Brawls
 
-**Code:** `plugin/game_calls_brawl.cpp`, `IsBrawler` in `plugin/object_script.cpp`,
+**Code:** `legacy/game_calls_brawl.cpp`, `IsBrawler` in `plugin/object_script.cpp`,
 `NoteHit` in `plugin/game_calls_query.cpp`; `tes5_import/actors/brawl.py`
 
 A TES3 punch drains fatigue and leaves health alone (OpenMW
@@ -4633,6 +4681,14 @@ own temporary handle and returns a raw pointer) and, when the speaker's base is
 a Morrowind speaker, closes Skyrim's menu and opens the Morrowind conversation
 with that guard, whose crime greeting now passes.
 
+## <a id="strings-at-load"></a>Engine strings made while SKSE loads plugins
+
+`InstallZoom` made two `FixedString`s in `SKSEPlugin_Load`. On AE that works; on SE 1.5.97 it crashed the load, SKSE
+logged LegacyRuntime as "disabled, fatal error occurred while loading plugin", and nothing of ours ran whenever a
+Fallout game was installed (found 2026-12-27; the earlier SE check used Oblivion, which has no guns). A `FixedString`
+made during the load now holds null and is made when the Papyrus VM arrives: 32 of them with New Vegas, after which
+LegacyRuntime loads on SE.
+
 ## <a id="licensing"></a>Licensing
 
 OpenMW is **GPL-3.0**, vendored from 0.52.0 (`b4b1c5ae`). This follows the
@@ -4668,7 +4724,7 @@ Two more windows, built and registered exactly as the dialogue window is:
 
 | Menu name | Movie | Layout |
 |---|---|---|
-| `MorrowindStatsMenu` | `Interface/morrowind_stats.swf` | `openmw_stats_window.layout`, 500 x 342 |
+| `MorrowindStatsMenu` | `Interface/morrowind_stats.swf` | our own, 1060 x 440 ([its topics](tes_runtime_side_panel.md)) |
 | `MorrowindLevelUpMenu` | `Interface/morrowind_levelup.swf` | `openmw_levelup_dialog.layout`, 440 x 496 |
 
 **More than one menu.** `menu.cpp` now keeps each window's state in a
@@ -4741,7 +4797,9 @@ that menu is open a key hint, **[C] CHARACTER**, sits in the screen's
 bottom-left corner, in the empty end of vanilla's bottom bar. Clicking it or
 pressing the key opens the sheet over the perks; the hint then reads **BACK TO
 PERKS**, and the click, the key or Tab returns to them. The key cap shows the
-configured `Hotkey`, drawn at 4x so it stays sharp up to a 4K screen.
+configured `Hotkey`, drawn at 4x so it stays sharp up to a 4K screen. A second hint, **[M] MORE PERKS** (X on a
+controller), sits in the bottom-right corner while a loaded game has a skill Skyrim lacks; it leaves the perks menu
+for [those skills' trees](../plans/more_perks.md#menu), over which neither hint shows.
 
 Measured in game on the user's 3440×1440 screen (log, 2026-10-03): the
 button placed at stage (-202, 666), so the visible stage starts 202 px left
@@ -4779,10 +4837,16 @@ what leaked: the perks menu's mouse buttons come through its own
 every registered handler whose `CanProcess` agrees -- it records the result
 and moves on, so no handler can consume an event for the rest. So the plugin
 swaps that handler's `CanProcess` (slot 1 of `StatsMenu`'s second vtable, id
-215975; the original is id 52518): while the button shows and the movie's
-own mouse is on it, a mouse BUTTON event (device 1 at `+0x8`, type 0 at
-`+0xC`) is refused. Moves, the keyboard and the controller still reach the
-perks.
+215975; the original is id 52518): a mouse BUTTON press (device 1 at `+0x8`,
+type 0 at `+0xC`, value at `+0x28`, seconds held at `+0x2C`) that begins while
+the movie's own mouse is on a button is refused until it is let go. Moves, the
+keyboard and the controller still reach the perks.
+
+The press, not the cursor, decides (2026-12-27): More Perks changes menus while
+the mouse button is still down, and its hint turns from MORE PERKS (176 px) into
+SKILLS (90 px). Judged by the cursor alone, a click on the left half was let go
+beside the new hint and closed the menu. SKILLS also answers over the whole
+176 px, so a double click there cannot miss it either.
 
 **Always the bottom-left corner.** The movie loads with show-all scaling,
 which centers the 1280×720 stage, so on an ultrawide or 16:10 screen the
@@ -4801,7 +4865,8 @@ the sleep/wait toggle calls it with the menu manager on all three builds, and
 it ends in the same `test byte [menu+0x1c], 0x40`
 ([hand-proven](../reference/address_library_formats.md#hand-proven)). The
 input gate below resolves on SE too (its `CanProcess` by masked bytes, the
-vtable by its class); VR's perks menu is a different one, so it has neither.
+vtable by its class), and on VR, where the hints stand in the perks menu's own bar
+([More Perks in VR](../plans/more_perks.md#vr)).
 
 ### <a id="capped-skills"></a>A capped skill is named red in the perks menu (2026-10-03, unconfirmed in game)
 
@@ -4963,48 +5028,28 @@ The description is Morrowind's own, cut down to what the attribute does here:
 Personality reads its GMST, so a translated Morrowind keeps its language; the
 changed lines are English.
 
-### <a id="skyrim-skill-list"></a>The skill list is Skyrim's (2026-10-02, unconfirmed in game)
+### <a id="skyrim-skill-list"></a>Skyrim's skills are named, not listed (changed 2026-12-26)
 
-**Code:** `plugin/stats_sheet.cpp` `BuildRows` / `kSkillGroups`;
-`asset_convert/ui/skyrim_skills.py`.
+**Code:** `asset_convert/ui/skyrim_skills.py`; `legacy/stat_tip.cpp` (`SkyrimSkillName`).
 
-The player's skills ARE Skyrim's, so the stats window lists Skyrim's 18, in
-the three groups Skyrim's own skills menu draws (warrior, mage, thief) under
-Morrowind's `sSpecializationCombat/Magic/Stealth` headings, each group by
-name, with the actor value's current value. (The first sheet copied OpenMW's
-list of Morrowind's 27 skills, against [the plan](../plans/character_sheet.md#m2-swf);
-that was wrong.) The converted games' [custom skills](tes_runtime_custom_skills.md) join
-it, each in its group: Unarmored (now the runtime's own skill 17, no longer
-Light Armor) while a Morrowind-format game runs, Science, Explosives and Guns
-while a Fallout game runs.
+The stats window has no skill list. It once copied OpenMW's 27 Morrowind skills, then listed Skyrim's 18, but the
+perks menu it opens over already shows those, and the [added skills](tes_runtime_custom_skills.md) have trees of their
+own in [More Perks](../plans/more_perks.md).
 
-The names and descriptions are Skyrim's own, in the install's language:
-`package_runtime_dll.py` reads the 18 skill AVIFs from the player's Skyrim.esm
-(FormIDs 0x44C..0x45D, actor value 6 first; Illusion's is `AVMysticism`), looks
-their FULL and DESC string ids up in `strings\skyrim_<sLanguage>.strings` /
-`.dlstrings` from the Skyrim BSAs, and ships `skyrim_skills.txt`
-(`av=name|description`) beside the menus. Nothing of Bethesda's is committed;
-without the table the runtime shows English names and no description.
+Skill names are still needed: an attribute's tooltip names the skills it governs, and a faction's names its favored
+skills. They are Skyrim's own, in the install's language: `package_runtime_dll.py` reads the 18 skill AVIFs from the
+player's Skyrim.esm (FormIDs 0x44C..0x45D, actor value 6 first; Illusion's is `AVMysticism`), looks their FULL and DESC
+string ids up in `strings\skyrim_<sLanguage>.strings` / `.dlstrings` from the Skyrim BSAs, and ships
+`skyrim_skills.txt` (`av=name|description`) beside the menus. Nothing of Bethesda's is committed; without the table the
+runtime shows English names. The running game's own AVIF name wins over the table's
+([Enderal](enderal.md#hero-menu)).
 
-### <a id="skill-tooltips"></a>Skill tooltips (2026-10-02, unconfirmed in game)
+### <a id="skill-tooltips"></a>What an attribute governs (changed 2026-12-26)
 
-**Code:** `plugin/stat_tip.cpp` (`StatTip`, which also shows the attribute
-tooltips); `gen_morrowind_stats_swf.tip_tags`. OpenMW's `SkillToolTip`
-(`openmw_tooltips.layout`) laid over a Skyrim skill: its icon (the nearest
-Morrowind or Oblivion skill picture, `SKILL_ICONS` / `OB_SKILLS`), Skyrim's
-name, `sGoverningAttribute`: "Governing Attribute: X" (the attribute the cap
-and the level-up credit use, `GoverningAttribute`), Skyrim's description, then
-`sSkillProgress` ("Progress towards skill increase") over a red bar reading
-`NN/100`, or `sSkillMaxReached` alone at 100. Hovering a skill row shows it;
-headings show nothing, and faction rows show the
-[faction tooltip](#faction-and-level-tooltips).
+**Code:** `legacy/stat_tip.cpp`; `CustomSkillAttribute` in `legacy/custom_skills.cpp`.
 
-**The progress** is `PlayerSkills` data's `points / pointsMax` for the skill.
-The pointer's offset in PlayerCharacter differs by build (0x9b8 on 1.6.1170,
-0x9c0 on 1.7.104), so it is read from `PlayerCharacter::AdvanceSkill`'s own
-`mov rcx,[rcx+disp32]`; the 12-byte `{level, points, pointsMax}` entries from
-+0x08 are what `PlayerSkills::AdvanceSkill` adds to and compares (`ids.h`, read
-on both builds).
+With no skill rows there are no skill tooltips. What only they said, each skill's governing attribute, is in the
+attribute's tooltip: its description, then the skills it governs, the added ones of the running game included.
 
 ### <a id="faction-and-level-tooltips"></a>Faction and level tooltips (2026-10-03, unconfirmed in game)
 
@@ -5066,8 +5111,9 @@ the two objects have the same members: `compose_frame`, `compose_box`,
 which object it is built with; the layout, the field names and the plugin's
 hit rects do not move.
 
-Two choices, made apart, both in `conversion_config.json` and in Settings ▸
-Menu style:
+Two choices, made apart. Every pair is packaged, and the player switches between
+them [in the MCM](#menu-variants); the one in `conversion_config.json` (the
+window's Settings step; unset, Automatic) is what they start with:
 
 - **The look** (`menuStyle`): `morrowind` uses Morrowind's frame art (never
   committed); `skyrim` draws everything: thin light rules that fade at their
@@ -5075,11 +5121,11 @@ Menu style:
   shaded meters, white text that greys when disabled.
 - **The icons** (`menuIcons`): `morrowind` (`icons\k`, `textures\levelup`, the
   gold coin) or `oblivion` (`textures\menus`: `level_up\attributes_icons`,
-  `class\attributes\load_image_*_small`, `level_up\class_creation`, whose tall
+  `level_up\class_creation`, whose tall
   portraits on a transparent 512 px square are cropped to the painted part
-  and fitted whole into the 2:1 picture box). Each Skyrim skill shows its
-  nearest picture (Two-handed as Axe or Blunt, Pickpocket as Sneak,
-  Enchanting as Enchant or Mysticism). Fallout's pictures are one-color
+  and fitted whole into the 2:1 picture box). The menus show the eight
+  attributes, the class and birthsign pictures and a coin; no skill has an
+  icon. Fallout's pictures are one-color
   (white on transparent), so `menu_art.icon_tint` colors them for the look
   they sit in: a Fallout look's own green, amber or white, Morrowind's normal
   text gold, Oblivion's normal text brown, Skyrim's white.
@@ -5124,9 +5170,91 @@ plugins are called. So Arktwend's Data Files supply Morrowind's art and
 Nehrim's supply Oblivion's; the scan takes about a second here. The GUI greys
 out a choice no install can supply, and fills its cascade on first open so
 startup pays nothing. An unset choice (or one whose art is missing on this
-machine) builds from what is there: Morrowind's look and icons when found,
+machine) starts with what is there: Morrowind's look and icons when found,
 else Skyrim's look and Oblivion's icons. `package_runtime_dll.py` reads both
 keys (`--menu-style`, `--menu-icons` override them).
+
+#### <a id="skyrim-frame"></a>Skyrim's frame (2026-12-27)
+
+**Code:** `asset_convert/ui/skyrim_frame.py`, `swf_shapes.py`.
+
+The Skyrim look was thin rules on a black panel. Its windows now stand in a frame made of whole pieces of Skyrim's own
+menus, read as vector shapes from the player's archives: the message box's corners and line, the journal's pair of
+dragons over the top line, and the journal's double rail between two panes. The user turned down a frame with cut
+corners, and one with knots set in the middle of the top and bottom lines.
+
+- **A shape is found by its size**, not its number: the dragons are character 538 in vanilla's `quest_journal.swf` and
+  171 in Enderal's copy of the same drawing.
+- **The line's place is measured from the corner piece.** Typed in by eye it was 2 px off, which showed at every joint.
+- **The black panel reaches the line's outer edge** along the whole frame, as in the message box. It first started
+  at the line's middle, so black showed outside the corners only (user, 2026-12-27).
+- **Only the character sheet has the dragons**; the smaller menus have the plain top line (user, 2026-12-27).
+- The frame stands outside the window it goes round, so no menu's layout moves.
+- Without Skyrim's archives the old drawn rules are used.
+
+#### <a id="skyrim-font"></a>Skyrim's own lettering (2026-12-27)
+
+**Code:** `asset_convert/ui/skyrim_font.py`, `ttf_glyphs.mystic_cards`.
+
+`Interface/fonts_en.swf` holds Futura Condensed (`$EverywhereMediumFont`) as a plain `DefineFont3`: outlines in the em
+`define_font2` writes, 16-bit codes, advances. The Skyrim look embeds those glyphs as Fallout's embeds Monofonto, and the
+`FontMetrics` field gives the plugin its advances. The face has 206 letters; a code it lacks (Cyrillic, say) keeps
+MysticCards' glyph, so no language loses its text. Without Skyrim's archives the look keeps MysticCards throughout.
+
+#### <a id="skyrim-icons"></a>Skyrim's icon set, flat and blue (2026-12-27)
+
+**Code:** `asset_convert/ui/skyrim_icons.py`, `svg_paths.py`.
+
+Skyrim has no attributes and no class or birthsign menus, so its set is put together from what it does have, read
+from the player's own archives when the menus are packaged:
+
+- **Classes:** one picture each: the perks menu's emblem of the class's foremost skill, or for the Mage, Thief and
+  Warrior the Standing Stone of that name (the Witchhunter shares the Archer's bow). All 18 lie packed in the alpha of
+  `INTConstellationImages.dds`. The perks menu's sky (`intperkskydome.nif`) says which is which: its meshes
+  `cImage00` to `cImage17` stand 20 degrees apart in the menu's own order from Enchanting, and Destruction's flaming
+  ball in a screenshot of the menu agrees. Guessed by eye, six were wrong. Each emblem is cut along its mesh's own
+  texture triangles, since their boxes overlap.
+- **Birthsigns:** the carvings of the 13 Standing Stones (`BirthSign<Name>01.dds`; the Mage's is `Wizard`). All
+  thirteen are carved into the same stone, so the median of them is the bare stone, and a carving is what is darker
+  than it. The constellation is the stone's glow map, laid over at 75%.
+- **Attributes and the coin** are drawn as path data.
+
+#### <a id="menu-variants"></a>Every look and icon set ships; the MCM picks one
+
+**Code:** `package_runtime_dll.shared_menus`, `runtime_files.variant`,
+`legacy/menu_style.cpp`, `CustomMenu::LoadView`.
+
+Each menu ships once per look, and once per look and icon set when it shows
+icons (`morrowind_dialogue-oblivion.swf`,
+`morrowind_levelup-oblivion-fallout.swf`). With every game installed that is
+147 movies, 115 MB, composed in about 24 s: `ui_menus.picture_tag` compresses a picture once however many looks
+show it (41 s without). The karma notice and the rad meter
+ship once per look too, for their Fallout color. The perks menu's button is the
+same in every look and keeps its plain name.
+
+- **The names are flat, not folders**, because the movies import
+  `gfxfontlib.swf` by a path relative to their own.
+- **The setting** is `[Menus]` `Style` and `Icons`, an index into `STYLES` and
+  `ICON_SETS` (a test holds `menu_style.cpp` to the same order: append, never
+  reorder). With no line in the ini the default is
+  `SKSE\Plugins\LegacyRuntime\menu_default.txt`, the converter's choice. It is
+  not an `.ini` because an install never replaces those
+  (`install.is_settings`), so a new choice in the window would not arrive.
+- **What the MCM offers** is read off the shipped files: `Menus.StylesShipped`
+  and `Menus.IconsShipped` answer a bit per look or icon set. A pick that is
+  not shipped plays as the default.
+- **The switch happens when a menu next opens.** `CustomMenu` asks for its file
+  at every open and loads a new one beside the old. A loaded movie is kept for
+  the session: releasing one crashes in its teardown. The loader (id 82325)
+  releases whatever its output slot holds, so each load gets an empty slot. It
+  also replaces the menu's delegate at +0x28; each view is handed its own
+  delegate as external interface before the next load.
+- **An older package** has only the plain names: they still open, and the log
+  says `DEPRECATED`.
+
+Verified headless on AE 1.6.1170 with SkyUI 5.2 SE (2026-12-26): all six looks
+picked in the MCM in one session, the class, birthsign, level-up, stats, repair
+and spellmaking menus opened in each, then a return to a movie loaded before.
 
 **The plugin's colors follow the movie.** The runtime colors names, topics and
 buttons itself (hover, disabled, headers), so both palettes are generated into
@@ -5136,12 +5264,21 @@ carries an empty `SkyrimStyle` sprite; each menu checks for it when it opens
 matching palette. A movie and its palette therefore always agree, whichever
 style the user packaged.
 
-**The font stays MysticCards in both styles.** The plugin lays text out with
-that face's advance table (`menu_layout.h` `kAdvance`: dialogue page breaks,
-the level-up values beside their names), so a second face would need a second
-table chosen at runtime. Skyrim's own `$EverywhereMediumFont` (imported from
-`gfxfontlib.swf`, which the first probe proved draws) is the candidate if the
-look needs it.
+**Each look measures its own face.** The plugin lays text out with MysticCards' advance table (`menu_layout.h`
+`kAdvance`: dialogue page breaks, the level-up values beside their names) unless the movie carries a `FontMetrics` field,
+as the Fallout and [Skyrim](#skyrim-font) looks do.
+
+#### <a id="automatic-design"></a>Automatic: the look of the land the player is in (2026-12-27)
+
+**Code:** `menu_style.cpp` (`Here`, `MovieFor`), `tes5_import/record_types/land.py`.
+
+`Automatic` is one more choice for `Style` and for `Icons`, value 16: past every look, and low enough that the shipped
+mask survives the trip through a global's 24-bit float mantissa. Each import writes `<plugin>.land.json` with its game
+(`morrowind`, `oblivion`, `fallout3`, `falloutnv`, `redguard`) when the plugin has cells: its rules' game, but for `LAND_FILES`, whose land another game's rules play
+(Tale of Two Wastelands' Fallout 3, Morroblivion). When a menu opens, the file that owns
+the player's worldspace, or interior, picks the pair: Morrowind and Oblivion (Nehrim too) their own, Fallout 3 green,
+New Vegas amber, Redguard, Skyrim and any place no converted game made Skyrim's. A look that is not shipped falls back to
+the default. It is offered only when there is more than one look to pick from.
 
 #### <a id="menu-previews"></a>Previews without the game
 
@@ -5393,6 +5530,25 @@ Oblivion, Nehrim and Morroblivion creatures are authored above it (up to
 `tools/release/package_runtime_dll.chargen_table`; `core/gui/morrowind.menu_choices`;
 `tools/generators/gen_morrowind_chargen_swf.py`.
 
+**A game whose opening never had one of them** asks too, once per character ([the plan](../plans/character_sheet.md#redesign)):
+
+- Fallout's scripts call `TES4_Chargen.AskOnce`, which writes 4 (class) or 5 (birthsign) to the request global: for
+  `SetTagSkills`, for `ShowTraitMenu`, and after `ShowRaceMenu` in a game with no trait menu (`commands_falloutnv.sign_after_race`).
+- Nehrim (from TESGameSelect, after its race menu) and Redguard (from `TMRgStart`) send the mod event
+  `LegacyRuntimeAskChargen` with the plugin and the kind. Enderal's game picker sends none, so the Enderal progression has no class.
+- A character with a class or birthsign from another game is left alone. One picked for the same plugin is offered again,
+  as both Fallouts' exit prompts do.
+- The shared `chargen.txt` also carries the source game's `race.` rows, the starting attributes of a player whose games have no races.
+
+<a id="built-in-chargen"></a>**The two sets (2026-12-27).** `chargenSource` names one of `chargen_source.SETS`: `oblivion`
+(the default, closer to Skyrim's balance) or `morrowind`. Both are always offered:
+`script_convert/data/chargen/<set>/` holds each game's 21 classes, 13 signs, their spells and effects and its 10 races in
+the export's own format, without art or sounds, under the game's own ids; Morrowind's signs also carry their written
+lines (`Display[i]`), which otherwise come from its binaries. A set whose game is exported is read from that export, so a
+translated game keeps its words. Every row, race and spell record of both copies equals what the real export gives.
+Before, the menus showed whichever converted game's was picked from a list, and Fallout or Redguard alone had neither.
+With no Oblivion or Morrowind install the sign menu shows its spells without effect icons.
+
 Two windows of our own, built like the level-up dialog: a class menu
 (OpenMW's `PickClassDialog` and `CreateClassDialog` in one window, without
 major and minor skills) and a birthsign menu (`BirthDialog`). The console
@@ -5401,14 +5557,10 @@ opens them with `showmenu MorrowindClassMenu` / `showmenu MorrowindBirthMenu`.
 **One menu for every game.** A player can have several converted games
 installed, and there is ONE class menu and ONE birthsign menu. Their rows
 are the shared `SKSE/Plugins/MorrowindRuntime/chargen.txt`, which the
-packaged runtime carries: `package_runtime_dll` builds it from the exported
-game that `chargenSource` in conversion_config.json names (Settings ▸
-Classes and birthsigns in the GUI, listing every exported plugin whose own
-records hold a playable class or a birthsign, Fallout excluded). Unset, it is
-the first such game whose table is complete: birthsigns, and every class
-naming its favored attributes (an export from before the TES3 CLAS export
-carried them reads -1). A menu that game has none of (Nehrim has no playable
-classes) comes from the next game that has it. Each plugin's own `chargen.txt` names only its request and
+packaged runtime carries: `package_runtime_dll` builds it from the
+[set](#built-in-chargen) that `chargenSource` in conversion_config.json names (Birthsigns, on the
+window's Settings step). An export whose classes do not all name their favored attributes (one from before the TES3
+CLAS export carried them) is passed over for the copy. Each plugin's own `chargen.txt` names only its request and
 choice globals and its own entries in menu order (`class.<i>=name`), so the
 runtime can answer a script in that plugin's terms.
 
@@ -5513,6 +5665,25 @@ takes the last sign's back, as OpenMW rebuilds them. A row names each spell by
 its TES3 id, or for a TES4 sign as `Owner.esm@FormID`, the owner read off the
 sign record's own master list (a converted TES4 spell keeps its local FormID).
 
+<a id="sign-spell-copies"></a>**Copies of the signs' spells (2026-12-27).** The menus' signs come from one exported
+game, and their spells are records of its plugin. Without that plugin loaded (Fallout alone, Redguard, Oblivion with
+Morrowind's signs) The Lady showed "Fortify Endurance 25 pts" and gave nothing. `tools/release/sign_spells.py` runs
+the signs' spells through the importer's own magic converter into `LegacyRuntime.esp`, under ids hashed from their
+EditorIDs, and adds to the shared `chargen.txt`: `signspell.<id>` (the copy), `signeffect.<effect>` (what
+`teleports_formid.txt` holds for a game) and `signform.sanctuary`. `SpellForm` gives the game's own spell when its
+plugin is loaded, else the copy. The copies use Skyrim's effect art, since the source game's is in its own archives.
+
+<a id="chargen-switch"></a>**The switch (2026-12-27).** `Menus.ClassAndBirthsign` ("Class and Birthsign" in the MCM)
+turns both menus off in every game. Its default is the converter window's "Pick a class and birthsign" (config
+`chargenMenus`, written to `menu_default.txt` when the runtime is packaged); a line in the ini wins. Off, a TES3
+script goes on as with the character sheet off, and a TES4 or Fallout script gets the answer a pick its plugin does
+not list gets, so neither shows its own message pages. Fallout's attribute screen is not part of it. Turned on in
+play, it asks a player who has no class or no birthsign for what is missing, as the MCM closes.
+
+**Skyrim** has neither menu. TESGameSelect waits for the race menu of Skyrim's own opening to close and sends the
+event Nehrim and Redguard send, naming `Skyrim.esm`. Enderal's variant never asks: its talents and memory points
+stand in for a class.
+
 **The class menu.** The list holds the shared classes (by display name) and a
 last "custom class" row (`sCustomClassName`). It opens on the player's class,
 else the first row, as OpenMW's dialogs do. A class shows its
@@ -5576,14 +5747,13 @@ movie holds depends on the art installed.
 
 ### <a id="statistics-tab"></a>The Statistics tab (2026-10-02, unconfirmed in game)
 
-**Code:** `plugin/stats_sheet.cpp`, `plugin/stat_rows.cpp`;
+**Code:** `legacy/stats_sheet.cpp`, `legacy/stat_rows.cpp`;
 `tes5_import/actors/misc_stats.py`, `record_types/crime.bounty_rows`;
 `script_convert/misc_stats.py`, `commands.pc_misc_stat`, `converter._mirror_page_stat`.
 
-The stats window's right pane has two tabs above it: Skills (Skyrim's 18 and
-the player's factions, as before) and Statistics. The box on the left holds
-Level, Race and Class, as OpenMW's does (the race's name is TESRace's
-`TESFullName`, `+0x28`). The Statistics tab lists the birthsign, then under
+Since 2026-12-26 the window has no tabs and no health, magicka or fatigue bars (Skyrim's perks menu shows its own):
+one plain 300 x 450 panel at the left edge holds Level, Class and Birth Sign, the attributes, karma, the factions, and
+these statistics below them in one list. The list shows, under
 each converted game's name: its bounty per realm, its Fame and Infamy, its
 general statistics and the rows of its own statistics page. Morrowind_ob's
 heading is Morroblivion. Reputation is Morrowind's own stat, so it leads the
@@ -5647,6 +5817,35 @@ that the runtime evaluates against each quest's current stage, the u16 at
 TESQuest `+0x228` that `Quest.GetCurrentStageID` returns on 1.6.1170, 1.5.97
 and VR alike. Both labels are English.
 
+### <a id="journal-statistics"></a>The same rows in the pause menu (2026-12-26)
+
+**Code:** `legacy/journal_stats.cpp`, `legacy/stat_rows.cpp`, `common/custom_menu.cpp` (`MovieCreate`).
+
+Skyrim's pause menu has a statistics page of its own (General Stats). Our stats window opens only from the
+perks menu, and Enderal has none, so a player there raised attributes and never saw them again. The page now
+holds the converted games' rows in every game; the stats window keeps its copy.
+
+| Where on the page | Rows |
+|---|---|
+| Crime (Skyrim's own category) | each converted realm's bounty, as "<realm> Bounty", beside the holds' |
+| Character | class, birthsign, the eight attributes, the extra skills in use, karma |
+| Faction | each faction's rank, for the games that keep ranks |
+| one category per game | Fame, Infamy, its general statistics and its own page's rows (Nehrim: symbols, bank balance, interest) |
+
+A category with no rows is left out. A name is put in capitals when the movie draws its own that way (Skyrim's does,
+Enderal's does not), read from the first list slot that has an `itemIndex`: `Entry0` is often unused and holds the
+movie file's placeholder "CATEGORY".
+
+**How.** `quest_journal.swf`'s page (`QuestJournalFader.Menu_mc.StatsFader.Page_mc`) lists its categories in
+`CategoryList.entryList`, each `{text, stats: [{text, value}], savedHighlight}`. The engine fills them the first time
+the page is shown. A 50 ms tick at UI time waits until the first category has rows, appends ours, and marks the page
+(`TESRT_Statistics`), so opening the page again adds nothing. The vanilla movie, SkyUI's and Enderal's share this
+layout; a movie without it is left alone. No engine address is new: objects and arrays come from GFxMovieView's
+own `CreateObject` (slot 0x0d) and `CreateArray` (0x0e).
+
+Tested in game on 1.6.1170: Enderal with Nehrim, Skyrim with Oblivion, Morrowind, New Vegas and Redguard, and
+Skyrim with New Vegas alone, where the page and the stats window show the same numbers. Not run on SE or VR.
+
 ## <a id="a-spell-load-cancelled-in-flight"></a>A spell load cancelled in flight (2026-11-29)
 
 **Code:** `plugin/game_calls_preload.cpp`.
@@ -5669,6 +5868,16 @@ Tested: the seven Kvatch cases pass on a build with the wait set to 0 (no cancel
 there). Then, in the first full main-quest run on the 1 s build (mq_fix1, 11-29), the give-up fired
 once, at 20:31:20 between MQ09 and MQ12; the game ran on for 20 more minutes and 30 more cases with
 no crash. One occurrence: where it used to be a hang, the log now has that line.
+
+## <a id="spell-effects-query"></a>GetSpellEffects asks for the spell
+
+**Code:** `tes_runtime/legacy/game_calls_spell.cpp` (`SpellIsActive`)
+
+A spell's effect slots carry a copy of the magic effect for their range
+([delivery copies](tes5_import_magic.md#owner-casting-type)), so asking whether the effect's own
+record is active missed every touch spell: with `trap_silence00` on the player, its copy `1B41AC` was
+active and the base `4DB0A2` was not, and `GetSpellEffects` answered 0. It now answers 1 when an active
+effect's source is the spell, which is what OpenMW asks, and keeps the old test beside it.
 
 ## <a id="disease-queries"></a>GetCommonDisease, GetBlightDisease and GetAttacked
 
@@ -5752,3 +5961,60 @@ a rented bed over; once it clears, the authored owner comes back through
 loaded has no form, so it is retried every 500 ms until it loads. A load
 forgets what was applied, since the save holds whatever owner the reference
 had then.
+
+## <a id="traps"></a>Traps and probes
+
+**Code:** `tes_runtime/legacy/traps.cpp`, `tes5_import/dialogue/morrowind_traps.py`,
+`tes5_import/record_types/probe_morrowind.py`, `export_morrowind.ref_lines`.
+
+A TES3 door or container reference can name a trap spell (`TNAM`): 457 in Morrowind.esm, 3 in
+Tribunal, 8 in Bloodmoon, 732 in TR_Mainland. Skyrim's REFR has no trap field (its traps are
+separate activators), so the export writes `MorrowindTrap=<spell id>`, the import stages
+`traps.txt` (`Plugin|ref=spell|cost`) and `probes.txt` (`id=Plugin|FormID|quality|uses`), and the
+runtime plays OpenMW's rules (`mwclass/door.cpp`, `container.cpp`, `actiontrap.cpp`,
+`mwmechanics/security.cpp`):
+
+| Event | What happens |
+|---|---|
+| The player activates it, unlocked | The trap spell is cast from the object at the player, `Disarm Trap Fail` plays, the trap is gone, and the object does **not** open; the next activation opens it |
+| Locked, no key | Skyrim's lockpicking, the trap untouched |
+| Locked, key carried | The key unlocks it and disarms the trap (`Disarm Trap`) |
+| A probe is swung at it, locked or not | The disarm roll, one use spent |
+| An NPC activates it | It opens and the trap stays. TES3's AI never opens a trapped door; Skyrim's paths through every door |
+
+**A probe is a weapon.** TES3 holds a probe in the right hand and uses it with the attack button on
+the object under the crosshair. It is exported as MISC (its FormID is hashed from that type, so the
+type cannot change without moving ids) and imported as a WEAP: a damageless dagger, `Non-hostile`
+and `Not Used in Normal Combat` (one swung at a guild member did no damage, started no fight and
+was no crime). The swing is SKSE's `WeaponSwing` action event, the target its crosshair event.
+
+**The target is what the player aimed at when the attack began.** The first-person attack tilts the
+camera, so in about half the swings at a tall urn the crosshair event had already said "nothing" when
+the swing came (attack state 1, drawing back, in every such loss; the swing itself makes it 2). A
+reference lost in state 1 stays the target of that one swing. Then 8 of 8 swings rolled.
+
+**The roll:** `(0.2 Agility + 0.1 Luck + Security + fTrapCostMult x spell cost) x quality x fatigue
+term`, a success when 0-99 rolls at or under it. Security is Lockpicking; a success credits
+Security's disarm use value (`SKIL` use 0). At zero or below, `sTrapImpossible`. Morrowind.esm's
+`fTrapCostMult` is 0. Uses are counted per probe type, since a Skyrim stack has no charge: the open
+probe's spent uses are saved, and the last use takes one from the pack.
+
+**Crime:** each attempt on an owned object is a trespass (OpenMW `unlockAttempted`), raised as
+Skyrim's lockpicking menu raises it (0x939b52 on 1.6.1170): `TrespassAlarm(player, ref, owner, -1)`
+when the player is no owner.
+
+**The label:** a trapped object's crosshair text gets Morrowind's `sTrapped` line, appended to the
+door's or container's own `GetActivateText` (slot 76), so a locked one reads its lock level, then
+Trapped. The HUD words an object only when the crosshair's object changes, so the runtime calls
+`PlayerCharacter::UpdateCrosshairs` (id 40621, the function SKSE's crosshair event hooks) once a trap
+goes; without it "Trapped" stayed until the player looked away.
+
+**A picked lock:** Skyrim's lockpicking menu activates what it opened (0x9388e0) before it posts its
+own close, so an activation of a trapped object while that menu is up is the menu's: it stays shut and
+trapped, as TES3's lockpick only unlocks.
+
+**Testing:** `ingame/80_traps.mwtest`. God mode (`--fast`) keeps every hostile effect off the player,
+so its spring case turns it off.
+
+**Morroblivion mode:** Morroblivion's own probes are clutter for its scripted doors, so the compat
+patch supplies the vanilla probes and a plugin's references to them resolve to the patch.

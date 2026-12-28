@@ -176,12 +176,16 @@ void DivertEngineDialogue() {
 // that comes due the tick an asked class or birthsign menu closes over an
 // ended conversation is dropped the same way, so the gate also holds while
 // one of those menus is up, while the engine still names a speaker, and for
-// kGateSettleTicks quiet ticks after all of that.
-constexpr int kGateSettleTicks = 15;
+// kGateSettleTicks quiet ticks after all of that, or the same time on the game's clock: ticks are real time, and
+// a game running faster would hold a greeting back for many of its seconds.
+// See: docs/commentary/tes_runtime_dialogue.md#the-dialogue-gate-settles-in-game-time
+constexpr int kGateSettleTicks = 15, kGateLeastTicks = 2;
+constexpr std::uint32_t kGateSettleMs = 500;
 // The last speaker by runtime FormID: a pointer kept across the settle ticks may be gone by then.
 std::uint32_t g_gateSpeaker = 0;
 bool g_gateOpen = false;
 int g_gateQuiet = 0;
+std::uint32_t g_gateQuietFrom = 0;  // the game clock when the quiet began
 
 // The speakers of Skyrim's open Dialogue Menu by runtime FormID. When it closes each joins every
 // talked-to-the-player faction, as a TES4 actor's GetTalkedToPC is set when its conversation ends.
@@ -203,6 +207,16 @@ void NoteTalkedToPc(void* speaker, bool menuOpen) {
     g_talkedSpeakers.clear();
 }
 
+// Counts this tick; whether the gate has been quiet long enough to open.
+bool GateSettled(bool busy) {
+    const auto clock = Hooks().frameClockMs;
+    const std::uint32_t now = clock ? clock() : 0;
+    g_gateQuiet = busy ? 0 : g_gateQuiet + 1;
+    if (g_gateQuiet <= 1) g_gateQuietFrom = now;
+    return g_gateQuiet >= kGateSettleTicks ||
+           (g_gateQuiet >= kGateLeastTicks && now - g_gateQuietFrom >= kGateSettleMs);
+}
+
 void DialogueGateTick() {
     void* speaker = nullptr;
     if (g_getSpeaker && g_topicManager && *g_topicManager) g_getSpeaker(*g_topicManager, &speaker);
@@ -210,8 +224,8 @@ void DialogueGateTick() {
     NoteTalkedToPc(speaker, menuOpen);
     const bool busy = menuOpen || ChargenMenuOpen() || speaker;
     if (speaker) g_gateSpeaker = FormIdOf(speaker);
-    g_gateQuiet = busy ? 0 : g_gateQuiet + 1;
-    const bool open = busy || (g_gateOpen && g_gateQuiet < kGateSettleTicks);
+    const bool settled = GateSettled(busy);
+    const bool open = busy || (g_gateOpen && !settled);
     for (const FormRef& gate : DialogueGateGlobals()) {
         float* slot = Hooks().globalSlot ? Hooks().globalSlot(gate.plugin, gate.formId) : nullptr;
         if (slot) *slot = open ? 1.0f : 0.0f;

@@ -9,6 +9,7 @@
 
 #include "addresses.h"
 #include "engine.h"
+#include "fire.h"
 #include "hook.h"
 #include "ids.h"
 #include "json.h"
@@ -58,12 +59,14 @@ constexpr std::size_t kAddonSlotCallOffset = 4;
 
 using UpdateFn = void (*)(void* biped, float scale, bool reset);
 using AttachFn = std::uintptr_t (*)(void* biped, void* model, void* part, int slot);
+using AttachAmmoFn = void (*)(void* biped, void* ammo);
 using HasSlotFn = bool (*)(void* bipedObject, int slot);
 using PlaceFn = void (*)(void* biped, void* armo, void* arma, void* model, void* skin);
 using AsNodeFn = void* (*)(void* self);
 
 UpdateFn g_origUpdate = nullptr;
 AttachFn g_origAttach = nullptr;
+AttachAmmoFn g_origAttachAmmo = nullptr;
 HasSlotFn g_origHasSlot = nullptr;
 PlaceFn g_origPlace = nullptr;
 
@@ -186,14 +189,18 @@ void ApplySleeves(void* node, bool pipboy, int depth) {
     if (kind) SetNodeHidden(node, (kind == 1) != pipboy);
 }
 
+// Fallout never shows equipped ammo: a gun round's model is its box on the ground and in the menus.
+// See: docs/commentary/tes_runtime_guns.md#quiver
 void ApplyEntry(void* biped, std::size_t slot, bool pipboy) {
-    ApplySleeves(At<void*>(Entry(biped, slot), kEntryObject), pipboy, 0);
+    void* model = At<void*>(Entry(biped, slot), kEntryObject);
+    if (model && IsGunRound(At<void*>(Entry(biped, slot), kEntryItem))) return SetNodeHidden(model, true);
+    if (!g_pipboys.empty()) ApplySleeves(model, pipboy, 0);
 }
 
 // Biped::Update (id 15678): every worn model attached or refreshed.
 void UpdateHook(void* biped, float scale, bool reset) {
     g_origUpdate(biped, scale, reset);
-    if (!biped || g_pipboys.empty()) return;
+    if (!biped) return;
     const bool pipboy = WearsPipBoy(biped);
     for (std::size_t i = 0; i < kBipedEntries; ++i) ApplyEntry(biped, i, pipboy);
 }
@@ -201,10 +208,16 @@ void UpdateHook(void* biped, float scale, bool reset) {
 // Biped::AttachObject (id 15701): one slot's model, once its file has loaded.
 std::uintptr_t AttachHook(void* biped, void* model, void* part, int slot) {
     const std::uintptr_t r = g_origAttach(biped, model, part, slot);
-    if (biped && !g_pipboys.empty() && slot >= 0 && static_cast<std::size_t>(slot) < kBipedEntries) {
+    if (biped && slot >= 0 && static_cast<std::size_t>(slot) < kBipedEntries) {
         ApplyEntry(biped, static_cast<std::size_t>(slot), WearsPipBoy(biped));
     }
     return r;
+}
+
+// Biped::AttachAmmo (id 15688): the equipped ammo, filed in the last entry.
+void AttachAmmoHook(void* biped, void* ammo) {
+    g_origAttachAmmo(biped, ammo);
+    if (biped) ApplyEntry(biped, kBipedEntries - 1, false);
 }
 
 // The placement's first `lea rcx, [reg+0x30]` (the armature's slot form)
@@ -260,16 +273,19 @@ bool InstallWornItemRule() {
 bool InstallSleeves() {
     const std::uintptr_t update = Resolve("Biped::Update", ids::kBipedUpdate, nullptr);
     const std::uintptr_t attach = Resolve("Biped::AttachObject", ids::kBipedAttachObject, nullptr);
-    if (!update || !attach) {
+    const std::uintptr_t ammo = Resolve("Biped::AttachAmmo", ids::kBipedAttachAmmo, nullptr);
+    if (!update || !attach || !ammo) {
         Log("armor: a biped address is unresolved; Pip-Boy sleeves not installed");
         return false;
     }
     g_origUpdate = reinterpret_cast<UpdateFn>(update);
     g_origAttach = reinterpret_cast<AttachFn>(attach);
+    g_origAttachAmmo = reinterpret_cast<AttachAmmoFn>(ammo);
     const int a = PatchAllCalls(update, reinterpret_cast<void*>(&UpdateHook), "Biped::Update");
     const int b = PatchAllCalls(attach, reinterpret_cast<void*>(&AttachHook), "Biped::AttachObject");
-    Log("armor: patched %d Biped::Update and %d Biped::AttachObject calls", a, b);
-    return a > 0 && b > 0;
+    const int c = PatchAllCalls(ammo, reinterpret_cast<void*>(&AttachAmmoHook), "Biped::AttachAmmo");
+    Log("armor: patched %d Biped::Update, %d Biped::AttachObject and %d Biped::AttachAmmo calls", a, b, c);
+    return a > 0 && b > 0 && c > 0;
 }
 
 void ResolveList(std::vector<PendingForm>& pending, const char* what, void (*keep)(void*, std::uint32_t)) {
@@ -292,7 +308,7 @@ bool InstallPipBoySleeves() {
         return false;
     }
     const bool addons = g_pendingAddons.empty() || InstallAddonSlots();
-    const bool sleeves = g_pendingPipBoys.empty() || InstallSleeves();
+    const bool sleeves = InstallSleeves();
     const bool worn = InstallWornItemRule();
     Log("armor: addon slots %s, Pip-Boy sleeves %s, worn-item rule %s", addons ? "installed" : "NOT installed",
         sleeves ? "installed" : "NOT installed", worn ? "installed" : "NOT installed");

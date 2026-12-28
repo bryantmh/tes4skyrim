@@ -43,6 +43,8 @@ from tools.live import test_instance
 from tools.live.game_bridge import Bridge, BridgeError
 
 LOOKUP_BY_ID = 14617
+#: Words referenced behaviors may append to a root graph's own; a larger size is not a value set.
+MAX_LINKED = 1000
 
 
 def _bytes(r: dict) -> bytes:
@@ -140,6 +142,12 @@ def variable_names_xml(xml_path: str) -> list[str]:
     return names
 
 
+def live_names(m: Mem, hkb: int) -> list[str]:
+    """A running root graph's variable names in value order (its data +0x88, string data +0x78, names +0x30)."""
+    data, size = hkarray(m, m.u64(m.u64(hkb + 0x88) + 0x78) + 0x30)
+    return [m.cstr(m.u64(data + 8 * i) & ~1) for i in range(size)]
+
+
 def _is_id_map(m: Mem, data: int, size: int) -> bool:
     """True when the int32 array holds exactly 0 .. size-1 (a symbol id map), or cannot be read."""
     try:
@@ -166,7 +174,7 @@ def value_set(m: Mem, hkb: int, n: int) -> int:
             _v, vn = hkarray(m, p + 0x30)
         except BridgeError:
             continue
-        if size >= n and data > 0x10000 and 0 <= qn < 64 and 0 <= vn < 64 and not _is_id_map(m, data, size):
+        if n <= size <= n + MAX_LINKED and data > 0x10000 and 0 <= qn < 64 and 0 <= vn < 64 and not _is_id_map(m, data, size):
             if size == n:
                 return p
             if best is None or size < best[0]:

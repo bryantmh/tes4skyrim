@@ -27,7 +27,7 @@ Vanilla template followed exactly (Skyrim.esm NPCWolfFootFrontWalk* chain):
     (_FOOTSTEP_MATERIALS) rather than inventing per-material variants.
   * FSTP = EDID + DATA->IPDS + ANAM tag string. ANAM is matched VERBATIM
     against the footstep event the animation fires (FootFront/FootBack/
-    FootLeft/FootRight — creature_pipeline.foot_tags on both sides).
+    FootLeft/FootRight — creature_sounds.foot_tags on both sides).
   * FSTS = EDID + XCNT(20: walk/run/sprint/sneak/swim counts) + DATA, the
     FSTP FormID arrays. NOTE the DATA array order is the REVERSE of XCNT:
     swim, sneak, sprint, run, walk (xEdit wbDefinitionsTES5 line 7108).
@@ -92,7 +92,7 @@ def _build_one(writer, folder: str, tag_sndrs: dict) -> int:
     """IPCT+IPDS per distinct foot sound, one FSTP per TAG, then one FSTS.
 
     tag_sndrs: {footstep tag: SNDR FormID}. The tag (FootFront/FootBack/
-    FootLeft/FootRight, from creature_pipeline.foot_tags) goes into FSTP.ANAM
+    FootLeft/FootRight, from creature_sounds.foot_tags) goes into FSTP.ANAM
     VERBATIM — the engine matches the animation's footstep event against that
     string exactly, so an invented tag name is a silent footstep. Vanilla:
     NPCWolfFootFrontWalkFootstep ANAM=FootFront. Returns the FSTS FormID.
@@ -151,7 +151,7 @@ def build_creature_footsteps(writer, sound_slots: dict,
 
     Returns the number of folders wired.
     """
-    from asset_convert.havok.creature_pipeline import foot_tags
+    from asset_convert.havok.creature_sounds import foot_tags
 
     _CREA_FSTS_MAP.clear()
     if not sound_slots:

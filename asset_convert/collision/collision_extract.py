@@ -846,16 +846,15 @@ def _list_nifs(mesh_dir_norm: str):
 
 
 def scan_mesh_data(mesh_dir: str, collision_cache: str, bounds_cache: str,
-                   workers: int = None, seed_bounds=None, seed_collision=None):
-    """Scan the CONVERTED mesh dir ONCE, writing both caches.
+                   workers: int = None, seed_bounds=None, seed_collision=None, only=None):
+    """Scan the CONVERTED mesh dir ONCE, or just the keys `only` of it, writing both caches.
 
     Bounds and collision share one NIF parse, which dominates both analyses.
     `seed_bounds`/`seed_collision` carry entries the producing stage already
     computed from the graph it was writing; only meshes missing from them are
     parsed here.
 
-    The two caches stay SEPARATE files in their existing formats, so every
-    consumer (load_collision / mesh_bounds.load_mesh_bounds) is unchanged.
+    The two caches stay SEPARATE files in their existing formats.
 
     Returns (n_collision, n_bounds).
     See: docs/commentary/tes5_import_pipeline.md#producer-emitted-mesh-entries
@@ -865,7 +864,7 @@ def scan_mesh_data(mesh_dir: str, collision_cache: str, bounds_cache: str,
         print(f"  Mesh scan: mesh dir not found ({mesh_dir}), skipping")
         return 0, 0
 
-    nif_files = _list_nifs(mesh_dir_norm)
+    nif_files = [job for job in _list_nifs(mesh_dir_norm) if only is None or job[1] in only]
     if not nif_files:
         print(f"  Mesh scan: no .nif files found in {mesh_dir}")
         return 0, 0
@@ -906,7 +905,7 @@ def fold_mesh_entries(mesh_dir: str, collision_cache: str, bounds_cache: str,
     """Layer producer entries over both CURRENT caches, parsing no NIF.
 
     Keeps only meshes still on disk, so a removed file drops out as it would
-    from a full scan.
+    from a full scan; a mesh rebuilt without collision loses its old soup.
     See: docs/commentary/tes5_import_pipeline.md#producer-emitted-mesh-entries
     """
     on_disk = {key for _path, key in _list_nifs(os.path.normpath(mesh_dir))}
@@ -914,7 +913,7 @@ def fold_mesh_entries(mesh_dir: str, collision_cache: str, bounds_cache: str,
         bounds = {k: tuple(v) for k, v in json.load(fh).items()
                   if k != _BOUNDS_SCHEMA_KEY}
     with open(collision_cache, 'rb') as fh:
-        collision = _deserialize(fh.read())
+        collision = {k: v for k, v in _deserialize(fh.read()).items() if k not in seed_bounds}
     bounds.update(seed_bounds)
     collision.update(seed_collision)
     _write_mesh_caches({k: v for k, v in collision.items() if k in on_disk},

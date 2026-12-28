@@ -1,7 +1,8 @@
-"""The Skyrim builds a test instance can run: AE 1.6.1170 (the default), SE 1.5.97 and VR 1.4.15.
+"""The builds a test instance can run: AE 1.6.1170 (the default), SE 1.5.97, VR 1.4.15, and Enderal on AE's exe.
 
 Each build names its unpacked exe, the SKSE that loads it, its profile folders and INI names, the window class
-captures use, and the extra root files it needs. An instance remembers its build in `_profile/exe_build.txt`.
+captures use, and the extra root files it needs. An instance remembers its build in `_profile/exe_build.txt`, all
+but Enderal, which each `build` must ask for (`PER_BUILD`).
 
 See: docs/commentary/headless_testing.md#pre-ae-exes
 """
@@ -12,6 +13,7 @@ import os
 import subprocess
 
 from core.subprocess_flags import POPEN_FLAGS
+from output_layout import GAME_SELECT
 
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 DEPOT = r'C:\Program Files (x86)\Steam\steamapps\content\app_489830\depot_489833'
@@ -27,6 +29,10 @@ SE_DATA_FILES = ('Skyrim.esm', 'Update.esm', 'Dawnguard.esm', 'HearthFires.esm',
 #: VR's own masters and the archive with its VR-only meshes (the target-lock questMarker.nif its player loads).
 VR_DATA_FILES = SE_DATA_FILES[:5] + ('SkyrimVR.esm', 'Skyrim_VR - Main.bsa')
 
+#: Enderal's masters, its interface mod, and the archives past `Skyrim - *.bsa` that hold its own content.
+ENDERAL_MASTER = 'Enderal - Forgotten Stories.esm'
+ENDERAL_DATA_FILES = SE_DATA_FILES[:5] + (ENDERAL_MASTER, 'SkyUI_SE.esp', 'SkyUI_SE.bsa')
+
 
 @dataclasses.dataclass(frozen=True)
 class ExeBuild:
@@ -37,7 +43,8 @@ class ExeBuild:
     `esl_dir` the extracted ESL-support mod (BEES on SE; SkyrimVRESL and the VR Address Library it needs on VR)
     beside instance 1, which loads AE's 1.71-header plugins; `skse_entry` the SKSE export ordinal to call after
     loading it (SKSEVR exports none: its DllMain starts it); `game` the source_paths key of the install whose
-    vanilla `data_files` and `Skyrim - *.bsa` the instance links."""
+    vanilla `data_files` and `archives` the instance links; `plugins` those of `data_files` Plugins.txt must name;
+    `default_ini` that install's own Skyrim.ini, else Skyrim SE's; `start_mod` the game selector linked with any mod."""
     key: str
     version: str
     exe: str
@@ -54,6 +61,12 @@ class ExeBuild:
     skse_entry: int = 1
     game: str = 'skyrimse'
     data_files: tuple = SE_DATA_FILES
+    archives: tuple = ('Skyrim - *.bsa',)
+    plugins: tuple = ()
+    default_ini: str = ''
+    start_mod: str = GAME_SELECT
+    #: The folder in `my_games` its INI saves to.
+    saves: str = 'Saves'
 
 
 BUILDS = {
@@ -69,6 +82,12 @@ BUILDS = {
                        ('openvr_api.dll', os.path.join(STEAMVR, 'bin', 'win64', 'openvr_api.dll')),),
                    esl_dir='_vresl', skse_entry=None, game='skyrimvr', data_files=VR_DATA_FILES),
 }
+BUILDS['enderal'] = dataclasses.replace(
+    BUILDS['ae'], key='enderal', game='enderal', data_files=ENDERAL_DATA_FILES,
+    archives=('Skyrim - *.bsa', 'E - *.bsa', 'L - *.bsa'), plugins=(ENDERAL_MASTER, 'SkyUI_SE.esp'),
+    default_ini='Enderal_default.ini', start_mod='EnderalGameSelect', saves='EnderalSaves')
+#: Builds a `build` without `--exe` turns back into AE, so the next session on that slot never gets them unasked.
+PER_BUILD = frozenset({'enderal'})
 
 
 def chosen(instance: str) -> ExeBuild:
@@ -87,6 +106,19 @@ def choose(instance: str, key: str) -> ExeBuild:
     with open(path, 'w', encoding='utf-8') as f:
         f.write(key)
     return BUILDS[key]
+
+
+def archives(build: ExeBuild, data: str, plugins) -> list:
+    """The archive names to link from the install `data`: the game's own, then each of `plugins`'."""
+    stems = [glob.escape(os.path.splitext(plugin)[0]) for plugin in plugins]
+    patterns = list(build.archives) + [stem + end for stem in stems for end in ('.bsa', ' - *.bsa')]
+    return [os.path.basename(p) for pattern in patterns for p in glob.glob(os.path.join(data, pattern))]
+
+
+def settle(instance: str, key: str, building: bool) -> None:
+    """Records the build a command asks for: `key`, or AE when `building` a PER_BUILD instance without one."""
+    if key or (building and chosen(instance).key in PER_BUILD):
+        choose(instance, key or 'ae')
 
 
 def extract_once(archive: str, dest: str, option: str) -> None:

@@ -26,6 +26,7 @@ the swim IsSwimming CTDA copied verbatim from Skyrim.esm DogMoveStart/
 DogSwimRoot/DogSwimStart/DogSwimStop etc.).
 """
 
+import struct
 
 from ..base.writer import pack_record, pack_subrecord, pack_string_subrecord
 
@@ -111,6 +112,8 @@ _SWIM_CTDA = bytes.fromhex(
 # idle handling we do not generate yet.
 _VOCAL_WARN_DATA = bytes.fromhex('000000000000')
 _SWIM_DATA = bytes.fromhex('0000003F0000')
+#: DATA of vanilla's DraugrDraw and DraugrWeaponRightHandForceEquip.
+_WEAPON_NODE_DATA = bytes.fromhex('000000000000')
 # vanilla DogDeathWait conditions (verbatim) — gate the DeathAnimation
 # branch; when false the walk falls through to the Ragdoll sibling
 _DEATH_ANIM_CTDAS = [bytes.fromhex(
@@ -149,82 +152,127 @@ _FN_GET_WANT_BLOCKING = 0
 _FN_HAS_EQUIPPED_SPELL = 570
 _FN_GET_CURRENT_CASTING_TYPE = 571
 _FN_GET_EQUIPPED_ITEM_TYPE = 597
+_FN_IS_WEAPON_OUT = 101
+_FN_IS_SWIMMING = 185
+_FN_GET_REPLACED_ITEM_TYPE = 664
 _CASTING_TYPE_FIRE_FORGET = 1.0
+_ITEM_TYPE_SPELL = 9.0
+#: CTDA type bytes: `!=`, and `==` ORed with the next condition.
+_NOT_EQUAL, _EQUAL_OR = 0x20, 0x01
+_RIGHT_HAND = 1
+_ITEM_TYPE_STAFF = 8.0
 
 
-def _ctda(func: int, value: float, param1: int = 0) -> bytes:
-    """One 32-byte CTDA: `func(param1) == value`, run on subject."""
-    import struct
-    return struct.pack('<B3xfHHIIIIi', 0, value, func, 0, param1, 0, 0, 0,
+def _ctda(func: int, value: float, param1: int = 0, kind: int = 0) -> bytes:
+    """One 32-byte CTDA: `func(param1) == value`, run on subject; `kind` is its operator and OR byte."""
+    return struct.pack('<B3xfHHIIIIi', kind, value, func, 0, param1, 0, 0, 0,
                        -1)
 
 
-def _build_cast_idles(writer, base: str, dnam: str, hand: str) -> None:
-    """The magic action tree — the ENGINE side of creature spellcasting,
-    copied node-for-node from the vanilla flame atronach's IDLE set:
+#: Equip state suffix -> the GetEquippedItemType values it draws, in the order the leaves are tried.
+_STANCE_ITEM_TYPES = {'OneH': (1, 2, 3, 4), 'TwoH': (5, 6), 'Bow': (7,), 'Staff': (8,), 'Gun': (12,)}
 
-      Action<hand>Attack (AACT) -> <X>AttackRoot -> <X>AttackMagic
-        -> <X>MagicFireForgetRoot -> <X>MagicFireForget
-           (ENAM Spell_FireForget_LH/RH — the graph's cast-chain entry)
-      Action<hand>Release   -> root -> leaf ENAM Spell_Release
-      Action<hand>Ready     -> root -> leaf ENAM Spell_Ready
-      Action<hand>Interrupt -> root -> leaf ENAM Spell_Interrupt
-      ActionForceEquip      -> root -> node -> leaf ENAM Magic_Equip
+#: (suffix, ENAM verb, conditions before the weapon test): how each action reaches an equip state.
+_WEAPON_SWAPS = (
+    ('Draw', 'equipStart', [_ctda(_FN_IS_SWIMMING, 0.0)]),
+    ('Sheathe', 'unequipStart', [_ctda(_FN_IS_SWIMMING, 0.0)]),
+    ('Swap', 'equipStart', [_ctda(_FN_IS_WEAPON_OUT, 1.0),
+                            _ctda(_FN_GET_REPLACED_ITEM_TYPE, -1.0, _RIGHT_HAND, _NOT_EQUAL)]),
+)
 
-    Without this tree the AI's cast actions reach NO graph event and the
-    creature never casts, no matter how correct the graph and records are —
-    the same action-routing gate as movement (this module's docstring).
 
-    THE CONDITIONS ARE LOAD-BEARING. The engine walks this same tree for an
-    ordinary MELEE left attack: vanilla gates the magic branch with
-    `HasEquippedSpell(Left) == 1` and the FireForget root with
-    `GetCurrentCastingType(Left) == 1`, so a melee swing falls through and
-    the graph's ATKE attack fires instead. Shipping the branch unconditioned
-    (2026-08-22) routed EVERY melee left attack into the cast chain, where
-    the actor parked waiting for a release that never came — the scamp
-    "chases but can't melee and never casts" report. The concentration
-    branch is omitted: every converted TES4 spell is FireForget.
+def _build_weapon_idles(writer, base: str, dnam: str, swap: str, root: int, states: set) -> int:
+    """One of _WEAPON_SWAPS under `root`: a node for an armed right hand, a leaf per weapon stance.
 
-    hand: 'Left' (vanilla caster convention — atronach/hagraven/spriggan)
-    unless the creature also blocks, which owns the left-hand actions
-    (the vanilla wisp splits exactly this way: block left, cast right).
+    The last leaf serves a weapon whose stance the rig has no clip for.
+    Returns the node's FormID, the previous sibling of whatever follows it; 0
+    for a rig with no such clip.
+    See: docs/commentary/asset_convert_creature.md#equip-clips
     """
-    fire_evt = ('Spell_FireForget_LH' if hand == 'Left'
-                else 'Spell_FireForget_RH')
-    src = 0 if hand == 'Left' else 1            # wbCastingSourceEnum
-    has_spell = _ctda(_FN_HAS_EQUIPPED_SPELL, 1.0, src)
-    is_ff = _ctda(_FN_GET_CURRENT_CASTING_TYPE, _CASTING_TYPE_FIRE_FORGET,
-                  src)
+    verb, gates = next((v, c) for name, v, c in _WEAPON_SWAPS if name == swap)
+    prefix = 'Equip_' if verb == 'equipStart' else 'Unequip_'
+    own = [stance for stance in _STANCE_ITEM_TYPES if prefix + stance in states]
+    spare = next(iter(own), 'H2H' if prefix + 'H2H' in states else None)
+    if spare is None:
+        return 0
+    node = _idle(writer, f'{base}{swap}Weapon', dnam, '', root, 0, _WEAPON_NODE_DATA, ctda=gates + [
+        _ctda(_FN_GET_EQUIPPED_ITEM_TYPE, bare, _RIGHT_HAND, _NOT_EQUAL) for bare in (0.0, _ITEM_TYPE_SPELL)])
+    previous = 0
+    for stance in own:
+        types = _STANCE_ITEM_TYPES[stance]
+        previous = _idle(writer, f'{base}{swap}{stance}', dnam, f'{verb}_{stance}', node, previous,
+                         _WEAPON_NODE_DATA, ctda=[
+                             _ctda(_FN_GET_EQUIPPED_ITEM_TYPE, float(t), _RIGHT_HAND, _EQUAL_OR if t != types[-1] else 0)
+                             for t in types])
+    _idle(writer, f'{base}{swap}Spare', dnam, f'{verb}_{spare}', node, previous, _WEAPON_NODE_DATA)
+    return node
+
+
+#: (_LEAVES suffix, swap, event of the leaf an unarmed or swimming actor falls to).
+_STANCE_LEAVES = (('CombatStance', 'Draw', 'combatStanceStart'), ('CombatStanceStop', 'Sheathe', 'combatStanceStop'))
+
+
+def _build_stance_idles(writer, base: str, dnam: str, states: set) -> None:
+    """ActionDraw and ActionSheath: the weapon's own clip, else the bare combat stance event."""
+    for suffix, swap, event in _STANCE_LEAVES:
+        root = writer.derive_formid('CREA_IDLE', f'{base}{suffix}')
+        node = _build_weapon_idles(writer, base, dnam, swap, root, states)
+        if node:
+            _idle(writer, f'{base}{swap}Bare', dnam, event, root, node, _WEAPON_NODE_DATA)
+
+
+def _build_force_equip_idles(writer, base: str, dnam: str, cast: bool, states: set) -> None:
+    """ActionForceEquip, an equip the actor makes by itself: a drawn weapon is drawn again, a spell readied.
+
+      root -> weapon node (`_build_weapon_idles`), then node -> leaf ENAM
+      Magic_Equip while the left hand holds a spell
+    """
+    feroot = writer.derive_formid('CREA_IDLE', f'{base}ForceEquipRoot')
+    node = _build_weapon_idles(writer, base, dnam, 'Swap', feroot, states)
+    if not (node or cast):
+        return
+    _idle(writer, f'{base}ForceEquipRoot', dnam, '', _ACTIONS['ActionForceEquip'], 0, bytes.fromhex('000000320000'))
+    if not cast:
+        return
+    fe = _idle(writer, f'{base}ForceEquip', dnam, '', feroot, node,
+               bytes.fromhex('000000330000'))
+    _idle(writer, f'{base}EquipMagic', dnam, 'Magic_Equip', fe, 0,
+          bytes.fromhex('000000330000'),
+          ctda=_ctda(_FN_GET_EQUIPPED_ITEM_TYPE, 9.0))
+
+
+def _build_cast_idles(writer, base: str, dnam: str, hand: str) -> None:
+    """One hand's magic action tree, node-for-node the vanilla flame atronach's.
+
+      Action<hand>Attack (AACT) -> <hand>AttackRoot -> <hand>AttackMagic
+        -> MagicFireForgetRoot -> MagicFireForget (ENAM Spell_FireForget_LH/RH)
+      Action<hand>Release/Ready/Interrupt -> root -> leaf ENAM Spell_<same>
+
+    The left hand casts spells; the right one only a staff, every leaf gated on
+    it, so a spell the AI holds there too never cuts into the left hand's cast.
+    See: docs/commentary/asset_convert_creature.md#cast-idle-tree
+    """
+    left = hand == 'Left'
+    source, event, key = (0, 'Spell_FireForget_LH', base) if left else (1, 'Spell_FireForget_RH', f'{base}Right')
+    gate = _ctda(_FN_HAS_EQUIPPED_SPELL, 1.0) if left else _ctda(_FN_GET_EQUIPPED_ITEM_TYPE, _ITEM_TYPE_STAFF, source)
     aroot = _idle(writer, f'{base}{hand}AttackRoot', dnam, '',
                   _ACTIONS[f'Action{hand}Attack'], 0,
                   bytes.fromhex('0000006F0000'))
     amagic = _idle(writer, f'{base}{hand}AttackMagic', dnam, '', aroot, 0,
-                   bytes.fromhex('000000410000'), ctda=has_spell)
-    ffroot = _idle(writer, f'{base}MagicFireForgetRoot', dnam, '', amagic, 0,
-                   bytes.fromhex('000000460000'), ctda=is_ff)
-    _idle(writer, f'{base}MagicFireForget', dnam, fire_evt, ffroot, 0,
+                   bytes.fromhex('000000410000'), ctda=gate)
+    ffroot = _idle(writer, f'{key}MagicFireForgetRoot', dnam, '', amagic, 0,
+                   bytes.fromhex('000000460000'),
+                   ctda=_ctda(_FN_GET_CURRENT_CASTING_TYPE, _CASTING_TYPE_FIRE_FORGET, source))
+    _idle(writer, f'{key}MagicFireForget', dnam, event, ffroot, 0,
           bytes.fromhex('000000310000'))
-    for action, suffix, evt, data, cond in (
-            ('Release', 'Release', 'Spell_Release', '000000460000',
-             has_spell),
-            ('Ready', 'Ready', 'Spell_Ready', '000000370000', None),
-            ('Interrupt', 'Interrupt', 'Spell_Interrupt', '000000360000',
-             None)):
+    for suffix, data, always in (('Release', '000000460000', True),
+                                 ('Ready', '000000370000', False),
+                                 ('Interrupt', '000000360000', False)):
         root = _idle(writer, f'{base}{hand}{suffix}Root', dnam, '',
-                     _ACTIONS[f'Action{hand}{action}'], 0,
+                     _ACTIONS[f'Action{hand}{suffix}'], 0,
                      bytes.fromhex('000000410000'))
-        _idle(writer, f'{base}{hand}{suffix}', dnam, evt, root, 0,
-              bytes.fromhex(data), ctda=cond)
-    feroot = _idle(writer, f'{base}ForceEquipRoot', dnam, '',
-                   _ACTIONS['ActionForceEquip'], 0,
-                   bytes.fromhex('000000320000'))
-    fe = _idle(writer, f'{base}ForceEquip', dnam, '', feroot, 0,
-               bytes.fromhex('000000330000'))
-    # vanilla AtronachFlameActionEquipMagic: GetEquippedItemType(Left) == 9
-    # (9 = spell in the equipped-item-type enum)
-    _idle(writer, f'{base}EquipMagic', dnam, 'Magic_Equip', fe, 0,
-          bytes.fromhex('000000330000'),
-          ctda=_ctda(_FN_GET_EQUIPPED_ITEM_TYPE, 9.0, src))
+        _idle(writer, f'{base}{hand}{suffix}', dnam, f'Spell_{suffix}', root, 0,
+              bytes.fromhex(data), ctda=gate if always or not left else None)
 
 
 #: Vanilla DraugrBowAttackRight's condition, verbatim: GetEquippedItemType(Left) == 7, a bow.
@@ -239,7 +287,7 @@ _BOW_RELEASE_CTDAS = [bytes.fromhex(
 #: A gun's attack leaf: GetEquippedItemType == 12, the crossbow FalloutRuntime answers for a gun (hand type 13).
 _GUN_EQUIPPED_CTDA = _BOW_EQUIPPED_CTDA[:4] + bytes.fromhex('00004041') + _BOW_EQUIPPED_CTDA[8:]
 
-#: (action, root suffix, cast leaf under that root, bow leaf, event, root DATA, leaf DATA, leaf CTDA).
+#: (action, root suffix, staff leaf under that root, bow leaf, event, root DATA, leaf DATA, leaf CTDA).
 _BOW_BRANCHES = (
     ('ActionRightAttack', 'RightAttackRoot', 'RightAttackMagic', 'BowAttack',
      'bowAttackStart', '000000100000', '000000110000', _BOW_EQUIPPED_CTDA),
@@ -252,21 +300,20 @@ _GUN_LEAVES = {'ActionRightAttack': ('GunAttack', 'TES4GunFire', '000000110000')
                'ActionRightRelease': ('GunRelease', 'attackRelease', '000000630000')}
 
 
-def _build_bow_idles(writer, base: str, dnam: str, cast_right: bool, bow: bool = True, gun: bool = False) -> None:
+def _build_bow_idles(writer, base: str, dnam: str, cast: bool, bow: bool = True, gun: bool = False) -> None:
     """The ranged action tree, routed as vanilla's draugr routes the bow.
 
       ActionRightAttack  -> root -> leaf ENAM bowAttackStart (bow equipped), then a gun leaf ENAM TES4GunFire
       ActionRightRelease -> root -> leaf ENAM attackRelease, then a gun leaf ENAM attackRelease
 
-    A graph has one root per action, so a right-hand cast tree's roots
-    (`cast_right`) take these leaves as later siblings of its own.
+    A graph has one root per action, so a caster's staff tree (`cast`) takes
+    these leaves as later siblings of its own.
     See: docs/commentary/asset_convert_falloutnv.md#creature-guns
     """
-    for (action, root_sfx, cast_sfx, leaf_sfx, evt, root_data, leaf_data,
-         ctda) in _BOW_BRANCHES:
-        if cast_right:
+    for action, root_sfx, staff_sfx, leaf_sfx, evt, root_data, leaf_data, ctda in _BOW_BRANCHES:
+        if cast:
             root = writer.derive_formid('CREA_IDLE', f'{base}{root_sfx}')
-            previous = writer.derive_formid('CREA_IDLE', f'{base}{cast_sfx}')
+            previous = writer.derive_formid('CREA_IDLE', f'{base}{staff_sfx}')
         else:
             root = _idle(writer, f'{base}{root_sfx}', dnam, '',
                          _ACTIONS[action], 0, bytes.fromhex(root_data))
@@ -279,19 +326,24 @@ def _build_bow_idles(writer, base: str, dnam: str, cast_right: bool, bow: bool =
             _idle(writer, f'{base}{g_sfx}', dnam, g_evt, root, previous, bytes.fromhex(g_data), ctda=_GUN_EQUIPPED_CTDA)
 
 
-def _build_block_idles(writer, base: str, dnam: str) -> None:
-    """The block action tree — the ENGINE side of creature blocking, copied
-    from the vanilla frost atronach (the unarmed-blocker layout):
+#: (action, cast root, cast leaf under it, guard leaf, event, leaf DATA, GetWantBlocking value vanilla tests).
+_BLOCK_BRANCHES = (
+    ('ActionLeftAttack', 'LeftAttackRoot', 'LeftAttackMagic', 'LeftAttackBlock', 'blockStart', '000000000000', 0.0),
+    ('ActionLeftRelease', 'LeftReleaseRoot', 'LeftRelease', 'LeftReleaseBlock', 'blockStop', '000000740000', 1.0),
+)
+
+
+def _build_block_idles(writer, base: str, dnam: str, cast_left: bool) -> None:
+    """The block action tree, copied from the vanilla frost atronach (an unarmed blocker).
 
       ActionBlockAnticipate -> root -> leaf ENAM blockStart
       ActionBlockHit        -> root -> leaf ENAM blockHitStart
       ActionLeftAttack      -> root -> leaf ENAM blockStart
       ActionLeftRelease     -> root -> leaf ENAM blockStop
 
-    An unarmed creature raises its guard by 'holding the left attack'
-    (AtronachFrostLeftAttack ENAM=blockStart, ...LeftRelease ENAM=blockStop
-    — verbatim), so the left-hand actions belong to blocking; a creature
-    that also casts uses the right-hand actions for magic (wisp split).
+    A graph has one root per action, so a left-hand cast tree's roots
+    (`cast_left`) take the last two leaves after its own, as DraugrRace's do.
+    See: docs/commentary/asset_convert_creature.md#cast-idle-tree
     """
     aroot = _idle(writer, f'{base}AnticipateBlockRoot', dnam, '',
                   _ACTIONS['ActionBlockAnticipate'], 0,
@@ -303,22 +355,43 @@ def _build_block_idles(writer, base: str, dnam: str) -> None:
                   bytes.fromhex('000000000000'))
     _idle(writer, f'{base}BlockHit', dnam, 'blockHitStart', hroot, 0,
           bytes.fromhex('000000690000'))
-    # Gated exactly as vanilla gates them (AtronachFrostLeftAttack /
-    # ...LeftRelease, WispLeftAttack / ...LeftRelease, byte-identical
-    # conditions): `GetWantBlocking == 0` on the raise, `== 1` on the drop.
-    # Unconditioned, every melee left attack would raise the guard instead.
-    laroot = _idle(writer, f'{base}LeftAttackBlockRoot', dnam, '',
-                   _ACTIONS['ActionLeftAttack'], 0,
-                   bytes.fromhex('0000003A0000'))
-    _idle(writer, f'{base}LeftAttackBlock', dnam, 'blockStart', laroot, 0,
-          bytes.fromhex('000000000000'),
-          ctda=_ctda(_FN_GET_WANT_BLOCKING, 0.0))
-    lrroot = _idle(writer, f'{base}LeftReleaseBlockRoot', dnam, '',
-                   _ACTIONS['ActionLeftRelease'], 0,
-                   bytes.fromhex('0000003A0000'))
-    _idle(writer, f'{base}LeftReleaseBlock', dnam, 'blockStop', lrroot, 0,
-          bytes.fromhex('000000740000'),
-          ctda=_ctda(_FN_GET_WANT_BLOCKING, 1.0))
+    for action, root_sfx, magic_sfx, leaf_sfx, evt, data, wants in _BLOCK_BRANCHES:
+        if cast_left:
+            root = writer.derive_formid('CREA_IDLE', f'{base}{root_sfx}')
+            previous = writer.derive_formid('CREA_IDLE', f'{base}{magic_sfx}')
+        else:
+            root = _idle(writer, f'{base}{leaf_sfx}Root', dnam, '',
+                         _ACTIONS[action], 0, bytes.fromhex('0000003A0000'))
+            previous = 0
+        _idle(writer, f'{base}{leaf_sfx}', dnam, evt, root, previous,
+              bytes.fromhex(data), ctda=_ctda(_FN_GET_WANT_BLOCKING, wants))
+
+
+#: {'<folder>:<gesture>': IDLE FormID} of the gestures this run's projects hold.
+GESTURES = {}
+#: ANAM parent and DATA of an idle a response plays, verbatim from vanilla Dragon_PerchRoar.
+_GESTURE_DATA = bytes.fromhex('000001750000')
+
+
+def _build_gestures(writer, folder: str, dnam: str, states: list) -> None:
+    """One IDLE per gesture state, for the responses that name it.
+
+    See: docs/commentary/asset_convert_creature.md#gestures
+    """
+    for name in states:
+        GESTURES[f'{folder}:{name}'.lower()] = _idle(writer, f'TES4{folder}{name}', dnam, f'{name}Start', 0, 0, _GESTURE_DATA)
+
+
+def _build_aware_idle(writer, base: str, dnam: str, proj: dict) -> None:
+    """The way into the graph's AwareVocal state (CSDT Aware slot), laid out as vanilla WolfIdleWarn.
+
+    ActionIdleWarn fires during an aggro warning: the engine's equivalent of Oblivion's 'Aware' sound. The Idle slot has
+    no record, as `_ACTIONS` says of ActionIdle.
+    """
+    for v in proj.get('vocal_events') or []:
+        if v.get('event') == 'awareVocalStart':
+            _idle(writer, f'{base}IdleWarn', dnam, 'awareVocalStart',
+                  _ACTIONS['ActionIdleWarn'], 0, _VOCAL_WARN_DATA)
 
 
 def build_creature_idles(writer, folder: str, proj: dict) -> None:
@@ -336,8 +409,12 @@ def build_creature_idles(writer, folder: str, proj: dict) -> None:
     # strips exactly these for the witchlight -- ENAM omitted, so the IDLE
     # resolves and sends no event.
     has_ragdoll = bool(proj.get('has_ragdoll'))
+    states = {name for name in proj.get('clips') or [] if name.startswith(('Equip_', 'Unequip_'))}
+    armed = {name for name in states if not name.endswith('_H2H')}
     for suffix, event, action, data_hex in _LEAVES:
         if not has_ragdoll and suffix in _RAGDOLL_ONLY_LEAVES:
+            event = ''
+        if armed and suffix in {leaf[0] for leaf in _STANCE_LEAVES}:
             event = ''
         _idle(writer, f'{base}{suffix}', dnam, event, _ACTIONS[action], 0,
               bytes.fromhex(data_hex))
@@ -382,26 +459,17 @@ def build_creature_idles(writer, folder: str, proj: dict) -> None:
         _idle(writer, f'{base}DeathWait', dnam, 'deathStart', droot, 0,
               _DEATH_ANIM_DATA)
 
-    # Spellcasting / blocking action routing (see the helpers above). A
-    # creature with both lanes blocks on the LEFT-hand actions and casts on
-    # the RIGHT (the vanilla wisp split); a single lane takes the left.
+    if armed:
+        _build_stance_idles(writer, base, dnam, states)
     has_cast = bool(proj.get('has_cast'))
     has_block = bool(proj.get('has_block'))
     if has_cast:
-        _build_cast_idles(writer, base, dnam,
-                          'Right' if has_block else 'Left')
+        _build_cast_idles(writer, base, dnam, 'Left')
+        _build_cast_idles(writer, base, dnam, 'Right')
+    _build_force_equip_idles(writer, base, dnam, has_cast, states)
     if has_block:
-        _build_block_idles(writer, base, dnam)
+        _build_block_idles(writer, base, dnam, has_cast)
     if proj.get('has_bow') or proj.get('has_gun'):
-        _build_bow_idles(writer, base, dnam, has_cast and has_block, bool(proj.get('has_bow')),
-                         bool(proj.get('has_gun')))
-
-    # Aware vocal: the entry point for the graph's AwareVocal state (CSDT
-    # Aware slot). ActionIdleWarn fires during an aggro warning — the exact
-    # vanilla WolfIdleWarn layout, and the engine-native equivalent of
-    # Oblivion's 'Aware' sound. (The Idle slot has NO record here — see the
-    # ActionIdle warning above.)
-    for v in proj.get('vocal_events') or []:
-        if v.get('event') == 'awareVocalStart':
-            _idle(writer, f'{base}IdleWarn', dnam, 'awareVocalStart',
-                  _ACTIONS['ActionIdleWarn'], 0, _VOCAL_WARN_DATA)
+        _build_bow_idles(writer, base, dnam, has_cast, bool(proj.get('has_bow')), bool(proj.get('has_gun')))
+    _build_aware_idle(writer, base, dnam, proj)
+    _build_gestures(writer, folder, dnam, [name for name in proj.get('clips') or [] if name.startswith('Gesture')])

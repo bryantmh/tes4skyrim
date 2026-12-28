@@ -147,11 +147,14 @@ bye if open
 end
 
 # 72 moves Baurus to MQ05BaurusStage72. "Mythic Dawn meeting" (INFO 00022CF0, 70 <= MQ05 < 75) sets 75: he leads
-# the way to the Sunken Sewer.
+# the way to the Sunken Sewer. At 72 he also comes to find the player (MQ05BaurusMeetPlayerAtSewer, a Find at
+# MQ05 == 72), so the player goes back to Luther Broad's street, where 72 put him: the Gwinas case can end on
+# either side of the Palace wall door, and a meeting there led the walk through that door (12-19).
 case mq05_baurus_meeting
 run
-player.moveto BaurusRef
+player.moveto MQ05BaurusStage72
 wait 120
+until 1800 BaurusRef.GetInWorldspace ICElvenGardensDistrict == 1
 approach BaurusRef
 talk BaurusRef
 ask "Mythic Dawn meeting"
@@ -169,14 +172,13 @@ end
 # Elven Gardens sewer (01, door 00023D2E: the gate wheel, the tunnel gate), the Sewer Waterworks (03, door 0006B0F7)
 # and 01 again for the lower hall (door 0006AE80). (Run 44b: an `approach` teleport onto him in 01's cramped arrival
 # room pushed him through the wall; 44d: the street door was never loaded once the player was already inside.)
-# Out of the inn the player takes its street door (0002C210) after him, as a player does: an `approach` put the
-# player 80 IN FRONT of him, in the sewer doorway, and he never went through it (55a; 44a the same).
+# At 72 he comes to the player (MQ05BaurusMeetPlayerAtSewer, a Find of the player at MQ05 == 72), so the meeting
+# is in the street and the walk starts there (the inn's street door step went with the 12-19 Find fix); the
+# player follows until he is down in 01 (GetInSameCell turns 0 at every exterior cell border). An
+# `approach` put the player 80 IN FRONT of him, in the sewer doorway, and he never went through it (55a; 44a).
 case mq05_sewer_plan
 defend BaurusRef
 follow BaurusRef
-until 1800 BaurusRef.GetInSameCell player == 0
-activate 0002C210
-wait 60
 until 3600 BaurusRef.GetInCell ImperialSewersElvenGardens01 == 1
 run
 player.moveto 00023D2E

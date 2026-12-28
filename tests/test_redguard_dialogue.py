@@ -3,7 +3,7 @@ responses."""
 
 import struct
 
-from tes4_export.redguard_dialogue import Dialogue, route_segments
+from tes4_export.redguard_dialogue import route_segments
 from tes4_export.redguard_routes import EQ, NE, Cursor, Talk, follow, menu_items, talk_starts
 from tes4_export.redguard_script import load_rtx, sentence_case, wav_bytes
 from tes4_export.redguard_soup import AssignStmt, CallStmt, Flag, FnValue, IfStmt, JumpStmt, Local, Num, Program
@@ -75,7 +75,7 @@ def test_a_talk_without_a_line_up_starts_after_its_idle_loop():
     assert talk_starts(body, LINE_UP, MENU_NEW) == [12]
     assert talk_starts([CallStmt(0, LINE_UP, ())] + body[1:], LINE_UP, MENU_NEW) == [0]
     talk = _talk(body)
-    assert talk.loose and talk.starts == [12]
+    assert talk.starts == [12]
     [route] = follow(talk, Cursor(talk.index.at[12]), {}, [])
     assert route.events == [('player', 2), ('npc', 3), ('log', 9), ('bye',)]
 
@@ -104,18 +104,6 @@ def test_segments_split_at_later_player_lines():
     events = [('player', 1), ('npc', 2), ('set', 'F1', 1), ('player', 3), ('npc', 4), ('bye',)]
     assert route_segments(events) == [[1, [2], [('set', 'F1', 1)]], [3, [4], []]]
     assert route_segments([('npc', 2), ('bye',)]) == [[None, [2], []]]
-
-
-def test_log_stage_is_the_rtx_place():
-    """A log stage comes from the entry's place in the RTX index, whatever order the export asks in."""
-    def stages(order):
-        """{tag: stage} asked for in `order` from a fresh three-entry RTX."""
-        d =Dialogue.__new__(Dialogue)
-        d.rtx_order, d.stages = {'aaaa': 0, 'bbbb': 1, 'cccc': 2}, {}
-        return {t: d.log_stage(struct.unpack('<i', t.encode('latin1'))[0]) for t in order}
-    assert stages(['cccc', 'aaaa']) == {'cccc': 30, 'aaaa': 10}
-    assert stages(['aaaa', 'cccc']) == {'aaaa': 10, 'cccc': 30}
-    assert stages(['zzzz']) == {'zzzz': 0}
 
 
 def test_a_topic_declares_its_speak_as_sites():

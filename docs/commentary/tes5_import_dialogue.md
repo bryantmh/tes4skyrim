@@ -86,6 +86,16 @@ Measured on the 2026-11-19 imports (`tools/dialog/voice_audit.py`, before -> aft
 - Morrowind_ob is almost entirely unvoiced: 3,709 lines that state their speaker audience lost the inherited gate; its 13 newly gated voiced lines all have their file.
 - Every humanoid voice type an Oblivion NPC uses has recordings; 20 Nehrim NPCs (`TES4MaleImperial`, `TES4FemaleHochelf`, `TES4FemaleImperial`) have none, so they no longer get voiced generic lines they could never play.
 - Recorded sets are at most 14 voice types (Oblivion), so the OR-chain stays inside the engine's condition limit.
+<a id="a-said-topic-keeps-its-speaker"></a>
+**A topic a script says keeps its speaker (`_topic_audience`, `said`).** A conversation topic whose lines name
+no speaker inherits, as its identity gate, every NPC its quest's lines name (`quest_npc_fids`), so a menu topic
+does not reach every NPC. A topic only scripts speak (`_said_off_menu`: a script Conversation topic, or a topic
+a script says that nothing reveals to the player, `unlock_plan['unreachable']`) never reaches a menu, and the
+script names who says it. Nehrim's `NQ00Soldat01` ("Die Seife ist hier oben ...",
+INFO 00205717, no conditions) is said only by `WachsoldatBranickRef.SayTo Player NQ00Soldat01` in TateScript.
+It inherited NQ00Karick's NPCs (Karick, Tate, Merre, Porim), so Branick's Say played nothing (run n19,
+2026-12-18). Such a topic now keeps only the GetIsID tests its own lines carry.
+
 - **CTDA OR flag**: bit 0 of type byte. Voice type chain: VT1(OR)|VT2(OR)|...|VTn(AND) → evaluates as (any voice type matches) AND (remaining TES4 conditions). LAST voice type CTDA must NOT have OR flag.
 - **Voice type injection order**: Voice type CTDAs are injected BEFORE TES4-converted conditions in INFO. This isolates the OR chain from any trailing OR flags in TES4 data.
 
@@ -233,7 +243,7 @@ Measured on the 2026-11-19 imports (`tools/dialog/voice_audit.py`, before -> aft
   - **Do NOT "complete every lower-numbered objective"** (the obvious-looking fix). Quests legitimately hold several objectives open at once and have side branches that a higher-numbered stage does not supersede — a blanket sweep force-ticks them. Corpus check over the 262 quests with fragments: **1030 fragments display an objective while closing nothing** (it stays open in parallel) and **149 fragments close >1 objective at once** (parallel threads converging), across **98 quests**. FGC01Rats stages 40 and 50 are both open together (Pinarus's marker spans 40–50) and close together at 55.
   - **TES4 has no fail bit.** QSDT flag values across all of Oblivion are only 0 and 1 (histogram: 2605×0, 378×1), and 0x01 means "complete the **QUEST**", not "complete this objective" — 89 of 390 quests have several such stages (FGC01Rats: 100 success, 110 success-variant, 200 failure, all flag 1). So a complete-flagged stage emits `CompleteAllObjectives()` + `CompleteQuest()`: the engine closes whatever is still displayed on whichever branch the player actually took, and leaves the never-shown entries of the skipped branch alone. A static per-index sweep can't know the branch; `CompleteAllObjectives`/`IsObjectiveDisplayed` are both real natives (verified in vanilla `Quest.psc`, and the generated calls compile clean against the Skyrim SE headers).
 - **Say-driven scenes: the timer estimate is GONE (2026-08-16)**: every previous design (2026-07-25 park/release, per-owner thresholds, race-safe decrement, quest-scoped release, OnBegin re-charge) tried to reconstruct the length TES4's synchronous `Say` returned, and each had an edge where a line was cut, repeated, dropped or held. The rewrite gets the number from the engine: `set T to Say topic` → `T = TES4Polyfill.SayLine(speaker, topic, fallback)`, which blocks until the INFO's OnBegin fragment reports the selected line's measured length and returns it (+1s tail); every INFO carries a Begin/End fragment pair whose only fixed job is `LineBegan`/`LineEnded` on the speaker (state in script Actor Values, no owner analysis, no property binding); fragments never write a timer; the countdown is a plain `T = T - dt` again. Full contract, evidence and traps: [papyrus_conversion_notes.md — Say() timers](script_convert.md#polled-conversations).
-- **Oblivion has an NPC-to-NPC conversation SCHEDULER; Skyrim has none (SOLVED 2026-08-07)**: symptom — CharacterGen reaches stage 26 with the assassins dead and everyone in position, then stalls forever; the guards never start talking, and `setstage charactergen 27` from the console resumes it normally. The stage-26 result script only calls `evp` — **nothing in the plugin starts the conversation**. Oblivion's engine picks two nearby idle NPCs, has the initiator speak a `HELLO` line whose conditions name BOTH actors (`GetIsID(speaker)` subject-side + `GetIsID(listener)` **Run-on-Target**), then walks the `TCLT` chain alternating speakers per `DATA.NextSpeaker` until a `GOODBYE`, running each INFO's result script — and the quest payload rides that last result (`setstage charactergen 27`). No record conversion substitutes for the scheduler: on `HELO` Skyrim only ever evaluates against the PLAYER, so the target-side identity can never pass. **`ACAC` (subtype 92) is NOT the destination — it is "ActorCollidewithActor", the bump bark** (xEdit `f4se_plugin_xEdit` subtype table); routing heads there was tried 2026-08-07 and is still silent in-game, do not retry. Fix: `tes5_import/dialogue/conversations.py` replays the **quest-advancing** chains through the proven `Actor.Say()` path — head INFOs reparented onto synthesized hidden `TES4NPCConv<plugin>Topic<N>` topics, driven by a generated start-game-enabled `TES4NPCConv<plugin>` quest that polls each chain's compiled gate plus the scheduler's own preconditions (both loaded/alive/not-fighting/within 500u). Line selection stays with the engine (per-INFO CTDAs), so End fragments fire normally. 15 chains restored in Oblivion.esm (CharacterGen, MQ04, MQ15, **MQ16 endgame ×3**, MQConversations/MQ13, MS91 ×3, TG01, TG03, SEConversations ×3), 2 skipped, 99 VMAD properties. Flavor chatter stays dropped (TODO.txt #16). Full design, selection rules and traps: [ambient_dialogue_channel_plan.md](tes5_import_dialogue.md#the-npc-to-npc-conversation-scheduler). Regression: `tests/test_dialog.py::TestNpcConversationChains`.
+- **Oblivion has an NPC-to-NPC conversation SCHEDULER; Skyrim has none (SOLVED 2026-08-07)**: symptom — CharacterGen reaches stage 26 with the assassins dead and everyone in position, then stalls forever; the guards never start talking, and `setstage charactergen 27` from the console resumes it normally. The stage-26 result script only calls `evp` — **nothing in the plugin starts the conversation**. Oblivion's engine picks two nearby idle NPCs, has the initiator speak a `HELLO` line whose conditions name BOTH actors (`GetIsID(speaker)` subject-side + `GetIsID(listener)` **Run-on-Target**), then walks the `TCLT` chain alternating speakers per `DATA.NextSpeaker` until a `GOODBYE`, running each INFO's result script — and the quest payload rides that last result (`setstage charactergen 27`). No record conversion substitutes for the scheduler: on `HELO` Skyrim only ever evaluates against the PLAYER, so the target-side identity can never pass. **`ACAC` (subtype 92) is NOT the destination — it is "ActorCollidewithActor", the bump bark** (xEdit `f4se_plugin_xEdit` subtype table); routing heads there was tried 2026-08-07 and is still silent in-game, do not retry. Fix: `tes5_import/dialogue/conversations.py` replays the **quest-advancing** chains through the proven `Actor.Say()` path — head INFOs reparented onto synthesized hidden `TES4NPCConv<plugin>Topic<N>` topics, driven by a generated start-game-enabled `TES4NPCConv<plugin>` quest that polls each chain's compiled gate plus the scheduler's own preconditions (both loaded/alive/not-fighting/within 500u). Line selection stays with the engine (per-INFO CTDAs), so End fragments fire normally. 15 chains restored in Oblivion.esm (CharacterGen, MQ04, MQ15, **MQ16 endgame ×3**, MQConversations/MQ13, MS91 ×3, TG01, TG03, SEConversations ×3), 2 skipped, 99 VMAD properties. Flavor chatter is a separate system: [tes5_import_ambient_conversations.md](tes5_import_ambient_conversations.md). Full design, selection rules and traps: [ambient_dialogue_channel_plan.md](tes5_import_dialogue.md#the-npc-to-npc-conversation-scheduler). Regression: `tests/test_dialog.py::TestNpcConversationChains`.
 
 
 ## Ambient dialogue channels: diagnosis and plan of attack
@@ -423,13 +433,13 @@ expensive, and it is a genuine design decision, not a mechanical translation.
 **Resolution: drop these lines rather than convert them wrong** (Step 1). There
 is no cheap correct destination — a topic in the player menu is wrong, and a
 solo ambient bark is the very "NPCs talking to themselves" defect being fixed.
-Absence is the only honest intermediate state. The content is recorded in
-TODO.txt #16.
+Absence is the only honest intermediate state.
 
 **Update 2026-08-07:** the *quest-advancing* subset of these conversations is
 no longer absent — 15 chains are replayed by a generated driver quest. See
 [The NPC-to-NPC conversation scheduler](#the-npc-to-npc-conversation-scheduler).
-The flavor families below remain dropped.
+The flavor families are Story Manager scenes since 2026-12-27:
+[tes5_import_ambient_conversations.md](tes5_import_ambient_conversations.md).
 
 ---
 
@@ -466,8 +476,7 @@ That leaves the ~423 pure NPC-to-NPC response families to drop.
 output — so routing the drop through that same path gets the cleanup for free.
 This is the reason to skip properly rather than to suppress `BNAM`.
 
-**Do not lose the content.** Recorded as TODO.txt "Later Issues" #16 so the
-dropped families can be restored via Step 4.
+**The content is not lost.** Step 4 brings the dropped families back as scenes.
 
 #### ⚠ The trap that nearly broke CharacterGen
 <a id="script-driven-type-1-topics"></a>
@@ -613,25 +622,20 @@ unnecessary.
 
 ---
 
-### Step 4 — Restore NPC-to-NPC conversations (partially done 2026-08-07)
+### Step 4 — Restore NPC-to-NPC conversations (done 2026-12-27)
 
-Step 1 drops these lines; this step is how they come back. Still tracked as
-**TODO.txt "Later Issues" #16** for the *flavor* families. The
-**quest-advancing** subset is now restored — not via SCEN, but by a generated
+Step 1 drops these lines; this step is how they come back. The
+**quest-advancing** subset is restored not via SCEN but by a generated
 driver quest. See
 [**The NPC-to-NPC conversation scheduler**](#the-npc-to-npc-conversation-scheduler)
 below, which is the implemented design and supersedes the SCEN sketch that
 used to sit here.
 
-**Still deferred (the flavor families):** synthesize `SCEN` records for the
-~240 dropped `*NQDResponses` / `*RumorResponses` chatter families, using the
-surviving `TCLT` chains (1,753 of 2,881 core INFOs) as phase structure. Cost is
-high — vanilla scenes bind 2–7 quest **alias** actors each (1,706 SCEN records)
-whereas Oblivion picks the pair at runtime from proximity + AI packages, so
-this needs invented actor pairing plus aliases, phases/actions and per-scene
-conditions. Every partial version is worse than absence — which is exactly how
-these lines came to be labelled `SE` and `FGD02Insults` in the player's menu.
-Do not ship a half-version of it.
+**The flavor families** (`*NQDResponses`, `*RumorResponses`, rumors, goodbyes) are
+synthesized `SCEN` records: the Story Manager's Actor Dialogue event picks the pair,
+which is what Oblivion's scheduler did from proximity. Design and limits:
+[tes5_import_ambient_conversations.md](tes5_import_ambient_conversations.md). Plugins with masters and the
+Fallout games do not get them.
 
 The driver below does **not** generalize to these: it works precisely because
 quest-advancing chains name both actors with `GetIsID`, which the flavor
@@ -854,6 +858,21 @@ Diagnostic that settled it: the console `say <topic>` on a selected actor
 prints every condition it evaluates, and `getav variable03/07/08/09` on the
 speaker shows a live claim token being renewed.
 
+### A refused line is asked again
+<a id="a-refused-line-is-asked-again"></a>
+
+**Code:** `conversations.py` (`_chain_body`), `TES4Polyfill.SayLineUntilBegun`.
+
+Skyrim refuses a `Say` while the speaker is still talking; Oblivion's scheduler waited for the pair to be free. The driver
+used to go on after a refusal and latch `_done<N>` whatever happened, so one refused last line lost its result script for
+good. Measured 2026-12-22 (full main quest, `ambush_a_baurus_warns`; the same stop on 12-19): Baurus was still muttering
+from the fight ("Heh, I'd better cut down on the ale"), so his opener and his "She's dead. I'm sorry, sire", which sets
+CharacterGen 27, were both refused. Only the Emperor's "Captain Renault?" played, and the escape stopped at 26.
+
+Each line is now asked until it begins (`SAY_REASKS`, 8 more times), and the chain latches only when its last line began;
+otherwise the next poll whose gate still holds plays it again, as the scheduler would. A middle line that never begins is
+still passed over. This is the retry that was dropped above for want of an observed refusal.
+
 ### The selection rules (and why each exists)
 
 Restored only when ALL hold:
@@ -862,7 +881,7 @@ Restored only when ALL hold:
 |---|---|
 | Head is a `HELLO` INFO whose **every** target-side `GetIsID` names a non-player actor | That is the scheduler's signature. |
 | The identity is **positive** (`== 1`, operator `==`) | `GetIsID(x)[Target] == 0` is an *exclusion* on a player greeting, not an address. |
-| The chain's TCLT closure carries a quest-advancing result (`setstage`/`startquest`/`stopquest`/`set X.y to`) | Pure flavor stays dropped per "better absent than wrong". |
+| The chain's TCLT closure carries a quest-advancing result (`setstage`/`startquest`/`stopquest`/`set X.y to`) | Pure flavor belongs to the ambient scenes: [tes5_import_ambient_conversations.md](tes5_import_ambient_conversations.md). |
 | Exactly one subject identity, and both actors have a **unique** placed ref | The driver needs concrete `Actor` properties. |
 | Every non-identity head condition compiles to a poll gate | See below. |
 
@@ -959,7 +978,7 @@ Target end state after Steps 1–2:
 | Pure NPC-to-NPC topics emitted | 242 | 0 (dropped) ✅ |
 | Script-driven Type-1 topics kept | 293 | 293, unlisted ✅ |
 | Dangling TCLT after the drop | — | 0 ✅ |
-| SCEN records | 0 | 0 (flavor families still deferred) |
+| SCEN records | 0 | 407, the flavor families |
 | Quest-advancing chains restored | 0 | 15, via the driver quest ✅ |
 
 Ground truth is in-game: the fix is confirmed when NPCs stop quipping
@@ -1348,6 +1367,23 @@ optional reference aliases per topic:
 
 Any other `StartConversation` target still takes the `Say` path.
 
+<a id="a-spent-greeting-gives-way"></a>**A spent greeting gives way (2026-12-24).** **Code:**
+`TES4_ForceGreetDone.Fragment_Hold`, `TES4Polyfill.FillPoolSlot`. A greeting's package does not end with its conversation:
+the actor stays on it until something re-evaluates them, and that can take long while they speak. At Zelara's grave (Nehrim
+MQ16) Arantheal greets the player, says two lines (35 s) and calls `StartConversation` again. He still held the slot of the
+first greeting, so the call only re-evaluated him; the old package ended, its OnEnd emptied the slot, and he stood mute at
+MQ16 11 (every run). The package now marks itself spent at the first one-second check after its conversation, and a second
+`StartConversation` from a spent one empties that slot and takes another. A greeting still on its way is left alone, as a
+script may call `StartConversation` in every pass of its poll.
+
+<a id="an-ending-line-comes-first"></a>**An ending line comes first (2026-12-24).** **Code:** `TES4Polyfill.ForceGreet`. The
+same scene times its second talk by hand: 10.3 s after a line of 9.67 s whose result sets the stage the talk's greeting
+asks for. Skyrim starts a line 0.15 to 0.31 s after the call and runs its result 0.4 to 0.7 s after its sound, so the
+margin of 0.6 s is gone at normal speed as well; the line before it (24.3 s, timer 24.5) ends late too and takes half a
+second more. When the talk won, it cut the line, the stage was still 10, and he said a
+common greeting ("FÃ¼r die Freiheit der Menschen!") instead of the scene's; MQ16 12 never came. A `StartConversation` now
+waits, at most 3 s, for a line of the same actor that has less than 2 s to go.
+
 ### Speak-as INFOs silently lost their quest-inherited conditions (fixed 2026-08-25)
 
 A speak-as INFO whose owning QUST carries conditions runs its inherited
@@ -1417,6 +1453,36 @@ not degraded -- get the traceback before theorising.
   files from, so the speaker would be as silent as the marker it replaces.
 - **Order matters:** it appends REFRs to `by_type`, so it must run BEFORE the
   CELL/WRLD builders place them — like the leveled-actor shells.
+
+### Speak-as lines get no speaker gate
+<a id="speak-as-lines-get-no-speaker-gate"></a>
+
+**Code:** `tes5_import/dialogue/groups.py` (`_build_injected_ctdas`)
+
+A speak-as line is spoken by a TACT, which has no faction, class or actor base. The importer already
+strips the authored identity conditions of such a line; it must not add its own either. Three added
+gates name who speaks: the plugin-origin faction, the topic's GetIsID chain and the sibling chain.
+All three skip a speak-as INFO; the quest, unlock and state gates stay. Nehrim's god Arkt says six
+lines in the Stormwend vault: the first authors `GetIsID` and played, while the other five author
+nothing, got the added gates and were silent, with no subtitle (run n72).
+
+### A script speaking as another from its own reference
+<a id="a-script-speaking-as-another-from-its-own-reference"></a>
+
+**Code:** `tes5_import/dialogue/speak_as.py` (`_self_sites`, `self_scene_props`),
+`tes5_import/base/object_scripts.py` (`_plan_self_speakers`), `script_convert/commands.py` (`say`).
+
+A receiver-less `Say <topic> <flag> <NPC>` in an object script (Nehrim's MQ02TriggerSaranthaSCN: the
+shadow world's trigger zone says Sarantha's "Willkommen, Schattengeborener") has no emitter EditorID,
+so it was a plain `Self.Say(topic)` on a voiceless trigger: no line, no subtitle (run n48). Nehrim has
+40 such scripts, Fallout 3 11, Oblivion and New Vegas none.
+
+Every placed reference whose base runs the script is an emitter, keyed `ref<authored FormID>`
+(stable: authored data). Each gets its own speaker TACT, clone and scene, as a named emitter does.
+The script names the scene `TES4Scene_self_<voice>_<topic>`, one name for all its references, so
+the binding is per reference: the reference re-declares its base's script in its own VMAD with that
+property set to its own scene, which is how vanilla gives placements their own property values
+(3,779 of Skyrim.esm's 4,383 scripted placements re-declare a base script).
 
 ## <a id="adopting-a-masters-synthesized-records"></a>Adopting a master's synthesized records
 
@@ -1489,6 +1555,7 @@ builders can bind it by name.
 | `TES4Infamy` | float | `GetPCInfamy` |
 | `TES4GoldFenced` | float | `GetAmountSoldStolen` / `ModAmountSoldStolen` |
 | `TES4ControlsDisabled` | short | `GetPlayerControlsDisabled` |
+| `TES4InCharGen` | short | `GetInCharGen` (Fallout) |
 
 **`TES4GoldFenced`** tracks the GOLD VALUE of stolen goods fenced — the Thieves
 Guild INFOs literally print "Amount fenced: %.0f gold". Skyrim keeps the
@@ -1505,6 +1572,10 @@ permanently true, so a script polling the state gets both halves of its own
 sequencing wrong. The converter owns both writers, so the state is shadowed:
 `Game.DisablePlayerControls()` and `Game.EnablePlayerControls()` each also
 write this global, and the read returns it.
+
+<a id="in-chargen"></a>**`TES4InCharGen`**: Skyrim has `Game.SetInChargen` but no read. New Vegas's DLCs set the
+mode around their ending slides, and Old World Blues' stealth suits stay silent while it is on. Fallout's
+`SetInCharGen` writes this global; Oblivion never reads the mode, so its setter stays a note.
 
 ### The crime factions (formerly TES4CyrodiilCrimeFaction)
 
@@ -1629,6 +1700,22 @@ converted line carries one of those or the plugin-origin gate
 ([origin faction](tes5_import_actors.md#origin-faction)). All 42 vanilla creature
 voice types clear it too.
 
+### The voice types of a Fallout dependent
+
+**Code:** `tes5_import/base/voice_types_falloutnv.py`, `template_voices.converted_voice`
+
+FO3/FNV author their voice types (VTYP), and a line names the voices that may say it with
+GetIsVoiceType. Only a plugin without masters had them bound. In a dependent one no source
+voice type had a converted id, so every actor fell back to a race voice
+(`TES4MaleImperial`, `TES4FemaleImperial`) and every GetIsVoiceType kept the source id,
+which names nothing: the line could never be said. Conditions naming no record, before
+the fix: The Pitt 14,966, TTW's Fallout 3 10,231, Anchorage 2,505, Honest Hearts 898, Dead
+Money 624. A Tenpenny Tower resident talked to said nothing at all.
+
+A dependent now finds each master's VTYP by EditorID and writes its own that no master
+wrote. The records of a master's export keep that master's numbering inside, so a
+master's actor is read from its converted NPC_ (VTCK) and never from the export field.
+
 Two sources, in order:
 
 1. **The fixed Oblivion set** (`CUSTOM_VTYP_EDIDS`), emitted first so its
@@ -1750,6 +1837,15 @@ unchanged). `is_authored_top_level` puts such a topic in the plan's `listed` set
 targets): never gated, never unreachable, always a top-level branch. Measured on Fallout3.esm: 0 FormIDs
 moved, 0 records added, 13 unlock globals gone, 677 DLBRs changed. In game (fo3 r3): Walter's menu now lists
 the Megaton topics ("What do you do around here?" ...), which it did not before.
+
+**A master's topic is judged by its flag too** (`_unreachable_topics`, 2026-12-28). A plugin that gives lines to a topic its
+master has but never wrote (it has no lines there) writes the topic itself. Such a topic counted as the master's and was
+listed: TTW's `Fallout3.esm` re-adds the engine's reaction topics, and a resident of Tenpenny Tower offered "PLAYER LOCKED
+OBJECT", "PLAYER PICKPOCKET", "PLAYER SWING MELEE WEAPON" and "PLAYER Z KEY OBJECT". In a Fallout plugin the flag decides
+whoever owns the topic; Oblivion has no flag, so there a master's topic is still left alone.
+
+**Open:** a topic that is only a greeting's choice still gets a top-level branch (`bark_choice_targets`), so it is listed whenever
+its own conditions pass and not only under that greeting: 379 topics of `FalloutNV.esm`, about 540 of TTW's `Fallout3.esm`.
 
 ### <a id="a-line-unlocks-at-its-start"></a>Unlocks stay in OnEnd (moving them to OnBegin was reverted)
 
@@ -1934,7 +2030,12 @@ Now the call says `TES4Greeting_<Quest>`: the GREETING topic of the quest owning
 the calling script's own quest when it owns some, else the highest-priority one (`GreetingIndex.quest_for`).
 That topic exists only after Phase 5, so the property holds the quest's own FormID until
 `patch_scripted_greetings` rebinds it in the written records. The speaker's lines take `IsInDialogueWithPlayer
-== 1 OR TES4ScriptedGreeting == 1`, and `SayGreeting` holds that global at 1 for half a second around its Say.
+== 1 OR TES4ScriptedGreeting == 1`, and `SayGreeting` holds that global at 1 around its Say. An actor's greeting
+first waits until the speaker is free, then is asked again (`SAY_REASKS`) until it begins (`_AwaitLineStart`, shared
+with `SayLine`); the global is 1 only while a line is asked. TES4's Say cut in on the line the actor was speaking;
+Skyrim drops the new one. Nehrim MQ01Tate (2026-12-19, run n40): TateScript's stage-35 `Say Greeting` ("Die
+Verstaerkung ist da!") landed on Tate's combat grunt "Argh!" and was lost in 2 of 2 runs; a talking activator
+keeps the single Say with the half-second hold.
 FO3 callers: MQ05 x3 (intercoms, all MQ05), MS01QuestScript x8 (the Megaton kids, MS01 / MS01Fin /
 DialogueBigtown, MS01 its own); import: 4 rebinds, +1 GLOB, 84 INFOs gated, 0 FormIDs moved. FNV: 25 rebinds,
 placed refs in CELL groups included (Lucky 38 elevator ACHRs). Limit: only the plugin's own lines are indexed (a
@@ -2056,6 +2157,11 @@ Dropping the conversation ones too was a real regression: it left greetings with
 a line but no selectable response (FGC01Rats -- Arvena asks what happened but the
 player cannot answer).
 
+A plugin's new line under a master's topic converts before its topics are grouped, so
+`set_unemitted_topics` names the plugin's own zero-INFO topics as well (The Pitt's and Point
+Lookout's five dead choices stopped Skyrim's load,
+[why](tes5_import_override.md#unresolvable-list-entry-loops)).
+
 Choices into a zero-INFO topic are dropped as well. Those topics are never
 emitted (`EMPTY_DIAL_FIDS`) and Oblivion never showed them either.
 
@@ -2107,6 +2213,11 @@ offered "Rumors" and nothing else. A target that already has a top-level branch
 (Rumors, or a greeting-reached response promoted with its inherited timing gate)
 is in the menu anyway, so the TCLT did nothing but hide the other topics. A
 target whose branch is Normal keeps the TCLT, because that is its only way in.
+
+Not in Fallout (2026-12-27): `MenuTopicManager::LoadNextTopicList` (FalloutNV.exe 0x83ec30) clears the list and fills it
+from the line's choices alone, so its greetings keep every one. Dropped, the Top-level choices went and the others stayed:
+Sunny Smiles's first greeting (00104E7E) has ten choices, nine of them Top-level, and offered "Goodbye." and nothing
+else, so "Back in the Saddle" could not begin.
 
 ## <a id="bark-pass"></a>The bark pass: one topic per quest and subtype
 
@@ -2198,6 +2309,22 @@ notes `TES4_firstSay` (the global still 0) before moving the global, and the res
 part and its End part) runs only when it is set (`script_convert/pipeline.py` `_first_say_only`). A
 line that is part of a polled conversation (it has a sequence gate) is left as it was.
 
+### A late quest's Say Once mark is lost with the process
+<a id="a-late-quests-say-once-mark-is-lost"></a>
+
+**Code:** `unlocks._said_late_reveals`, `script_convert/pipeline.py` `_said_once_lines`, `converter._said_once_gate`. 2026-12-27.
+
+Skyrim saves an INFO's said-once mark (`TESTopicInfo` +0x3A, 1.6.1170), but on a load in a fresh process it reaches only
+INFOs already in memory: a quest that starts with the game has its lines loaded, any other quest's are read when the quest
+starts, after the save's marks were handed out. Measured with one save: Sunny's five spoken lines in New Vegas's VCG02
+(not start-enabled) read 0 after launching the game and loading, and 1 after loading the same save again in that session;
+her spoken 0010A1E4 in VFreeformGoodsprings (start-enabled) read 1 both times. In play she repeated "Now, see those
+sarsaparilla bottles" at stage 40 instead of "Okay, you're on. Go give 'em hell."
+
+So such a line without choices gets a global as well, `TES4SaidOnce_Late_<info>`: its Begin fragment sets it to 2 and the
+condition `global < 2` retires the line. The engine's flag stays. Say-once lines in late quests (choices or not):
+FNV 150, FO3 468, Oblivion 678, Nehrim 179, Morrowind_ob 217.
+
 ## <a id="fallout-prompts"></a>FO3/FNV prompts: the player's line is the INFO's RNAM
 
 **Code:** `falloutnv._emit_info_deltas` (export), `converter._info_prompt` (import).
@@ -2210,6 +2337,18 @@ leaves a topic's FULL at its EditorID when its responses carry prompts, so
 EditorIDs (Michael Masters's greeting in Warrington Station offered
 `WarringtonGreetingChoiceGood`). Skyrim's INFO has the same field, written
 after the conditions and before the speaker, so the prompt converts as is.
+
+## <a id="fallout-directions"></a>Directions to the voice actor are not shown
+
+**Code:** `base/directions_falloutnv.py`, called by `base/text_reader.py` (`parse_export_directory`). 2026-12-28.
+
+New Vegas writes notes to the voice actor inside a line, in braces: "{slight threat}I'm getting real tired of talking." The game
+takes them out of a response and of a prompt (`BSStringT::RemoveCurlyContent`, FalloutNV.exe 0x0083D8B0, called by the
+dialogue response and `menutopic.cpp`), nested ones and a stray closing brace too. The subtitles showed them: 5,634 lines of
+`FalloutNV.esm`, 1,592 of Dead Money, 599 of Honest Hearts, 850 of Old World Blues, 763 of Lonesome Road, 1,390 of `YUPTTW.esm`,
+and 1 of Fallout 3. They are taken out as the export is read, a master's as well, so an edit that only changes a note is no
+edit. A line of nothing but a note ("{Grunt.}", 347 of them) is one space: its sound still plays. A topic whose whole name is
+a note ("{Speech >= 65}") keeps it; its lines carry their own prompt.
 
 ## <a id="fallout-follow-ups"></a>FO3/FNV Follow Up lines continue unasked
 
@@ -2236,6 +2375,67 @@ leading lines was wrong (nv-18): Doc's farewell then outranked his earlier psych
 stage 80, since a Blocking topic beats the greeting the original order would pick. The fork's wider
 layout (greetings with choices also Blocking, resume topics for a chain left mid-line) is not
 ported; it reworks Oblivion's greetings too, which pass today.
+
+### <a id="a-lead-topic-never-outranks-a-higher-quest"></a>A lead topic never outranks a higher quest
+
+**Code:** `follow_ups_falloutnv._outranking`. 2026-12-27.
+
+A Blocking topic is asked before every Hello, whatever the quests' priorities. So the lead topic of VCG02 (priority 75)
+silenced Sunny's greetings of VCG03 (80): with both ingredients in hand she said VCG02's "Everything all right?" instead
+of "Let me see what you got", and the quest could not go on. A quest with a greeting by a speaker of a lead quest and a
+higher priority therefore gets a lead topic as well, and the priorities decide between the two. Census: FNV 1 quest
+(VCG03) of 197 with greetings, 15 of them lead quests; FO3 none (it has no Follow Ups on greetings).
+
+### <a id="a-scripted-greeting-that-leads-on"></a>A scripted greeting that leads on opens by activation
+
+**Code:** `follow_ups_falloutnv.leading_speakers`, `force_greets._lead_package`, `TES4_ForceGreetDone.Fragment_Activate`.
+2026-12-27.
+
+`StartConversation Player` opens the Hello pool, and a Hello line cannot continue. New Vegas's Sunny Smiles, called by
+VCG03SCRIPT once the player has made Healing Powder, has "Hey, that's not bad!" there, which follows up by itself: her
+ForceGreet step (procedure 11) ran for about 0.08 s, once a second, and no menu opened, so VCG03 never showed objective 40.
+Activating her said the line: the engine asks every quest's Blocking lead topic first. One lead topic for the package
+would not do, as the calling script's quest (VCG03) is not the one that owns the line (VCG02).
+
+A speaker with a GREETING line that has Follow Ups therefore takes another package from the same slot: travel to within
+the same distance of the player, then `Activate(player, True)` in its OnEnd (default processing only, so no OnActivate block runs).
+The slot stays held until the talk is open (`ForceGreet` hands no second one to a speaker who holds one), and `ForceGreet`
+fills none when the talk opened after it was called. From the activation until the first line begins the speaker is in
+dialogue while `PlayerIsInDialogue` still says no, so the polls run: a request in that window waits to see whether the
+talk is opening (dropped) or closing (served). Emptying it before the activation was wrong: VCG01DocMitchellCouchTriggerSCRIPT asks for the talk every 2 s until the psych test has begun;
+a request traced at 0.1 s after the activation filled the slot 0.5 s later, stayed pending through the whole test,
+and Doc greeted once more as its menu closed ("Here. These are yours"), in place of the `SayTo` at VCG01 95 that sets 98
+(1 of 2 full runs). The source ignores the request, since he is talking to the player already.
+Ruled out: a ForceGreet with no topic (procedure -1, it never starts), the crafting menu, distance and line of sight.
+
+### <a id="a-polls-request-loses-to-the-talk"></a>A poll's request loses to the talk that opened meanwhile
+
+**Code:** `commands._force_greet`, `TES4Polyfill.PolledGreet`. 2026-12-28.
+
+A GameMode block never runs while a menu is open, so its `StartConversation` never reaches a talk in progress. Ours
+tests that at the top of the poll, and Papyrus takes time: the couch script passed the test, Doc's first line began,
+and its request then looked like one a line's own script makes in the middle of a talk. Those are kept until the menu
+closes, so Doc greeted once more after the psych test (1 of 5 untraced runs; none of 14 traced ones, whose tracing
+moves the request; every run once the request is held back until the line has begun). A poll's request is now its own
+function, dropped when its speaker is already talking to the player. The shared scripts' functions keep their
+parameters: a script compiled for four fails with "Incorrect number of arguments" against one that takes five, and
+the newest game's copy serves every installed plugin.
+
+### <a id="shared-lines-load-after-their-source"></a>A shared line's topic id comes after its source's topic
+
+**Code:** `writer.derive_formid(above=)`, `groups._source_floor`, `follow_ups_falloutnv.plan_follow_ups` / `lead_topic`
+
+A shared INFO (DNAM) holds no words: the engine turns DNAM into a pointer when the INFO initializes
+(`TESTopicInfo::InitItem`, 1.6.1170 0x3eaab0), and drops it for good when the source is not loaded yet. The lines of a
+quest that starts with the game all load before any initializes. Any other quest loads its lines when it starts
+(0x3d3310): its topics sorted by FormID, each loaded and initialized before the next (0x3e6e70). So a copy whose topic
+id is lower than its source's topic id is mute, and in a force greet the Dialogue Menu stays open on it, empty.
+
+Found in New Vegas's "Back in the Saddle" (VCG02): Sunny's talk after the bottles opened on `GREETING_..._Lead`
+(2B3F0B) before the greeting it copies (9759B1). Read in the running game: 2,634 of 2,645 copies linked, the other 11
+all VCG02's. With the topic after its source she speaks and both answers show. Such topics now rehash until their id is
+higher; a quest that starts with the game keeps every id. Ruled out first, each on the same save: "Nice shot" still
+being said, the Blocking branch, the answers' branch, the runtime DLL, and the copy's choices.
 
 ## <a id="fallout-package-topics"></a>FO3/FNV package topics count as script-spoken
 

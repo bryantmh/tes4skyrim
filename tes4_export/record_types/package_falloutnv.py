@@ -30,7 +30,7 @@ _FORMID_FIELDS = {'INAM': 'Idle', 'TNAM': 'Topic', 'SCRO': ''}
 
 
 def emit_package_deltas(lines: list, rec: Record) -> None:
-    """PKDT's Fallout Behavior Flags, a Dialogue package's PKDD topic / type and PLD2 trigger location, the sections."""
+    """PKDT's Fallout Behavior Flags, a Dialogue's PKDD and PLD2, a Patrol's PKPT, the sections."""
     pkdt = get_subrecord(rec, 'PKDT')
     if pkdt and len(pkdt.data) >= 8:
         lines.append(f'PKDT.Behavior={struct.unpack_from("<H", pkdt.data, 6)[0]}')
@@ -44,6 +44,9 @@ def emit_package_deltas(lines: list, rec: Record) -> None:
         ltype, value, radius = struct.unpack_from('<iIi', pld2.data, 0)
         shown = get_formid_str(value) if ltype in _REFERENCE_LOCATIONS else str(value)
         lines += [f'PLD2.Type={ltype}', f'PLD2.Location={shown}', f'PLD2.Radius={radius}']
+    pkpt = get_subrecord(rec, 'PKPT')
+    if pkpt and pkpt.data:
+        lines.append(f'PKPT.Repeatable={pkpt.data[0]}')
     _emit_use_weapon(lines, rec)
     _emit_sections(lines, rec)
 

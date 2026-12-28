@@ -1,0 +1,136 @@
+# Redguard's three shopkeepers trade through Skyrim's barter menu: Gerrick (general goods, RGGERRICKS), Falicia (the
+# Mage's Guild's potions, RGMGUILD) and J'ffer (books, RGJFFERS). Each keeps Cyrus's own line for it and their own
+# answer; the menu opens when the answer ends. The second `talk` takes an open conversation as it is; when the engine
+# dropped it as it opened (3% at test speed), Cyrus presses use again. The talk of each ware stands beside the shop.
+
+case gerrick_barter
+run
+coc RGGERRICKS
+wait 120
+talk RGGERRICK
+shot gerrick_greets -- how the talk opens: Redguard's own words, never Oblivion's
+talk RGGERRICK
+ask "I'd like to make a purchase."
+hear 600 RGGERRICK What do you need
+wait 90
+shot gerrick_shop -- what Gerrick's shop offers Cyrus
+close BarterMenu
+run
+player.AddItem "gold_001" 100
+ask "The shovel over there -- how much?"
+hear 600 RGGERRICK A sturdy shovel
+ask "I'll Take it."
+until 600 player.GetItemCount RGItem43Shovel == 1
+bye
+end
+
+# Gerrick's parrot is a prop that talks: the same dialogue menu as any person's, and his crate is a container.
+case gerrick_parrot
+run
+coc RGGERRICKS
+wait 120
+place -205 10 0 270
+activate 0131814F
+shot parrot_topics -- the parrot's topics, in Skyrim's dialogue menu
+ask "I'm searching for a young lady."
+hear 900 0131814F I know your sister's name
+ask "Her dealings, I fear, were shady"
+hear 900 0131814F And rumors of her game
+ask "Make yourself clear"
+hear 900 0131814F I only rhyme
+ask "I'm confused here, I fear"
+hear 900 0131814F Bout half the time
+ask "Give us a break there, matey"
+hear 900 0131814F Whee whoooo
+# The parrot recites its half of the limerick, Cyrus his, and the last verse is the answer (Redguard's order).
+ask "I'm searching for a young lady."
+ask "Her dealings, I fear, were shady"
+ask "Make yourself clear"
+ask "I'm confused here, I fear"
+ask "Give us a break there, matey"
+hear 900 0131814F Pretty sister had her schemes
+hear 900 0131814F Buried there the gold still gleams
+bye
+activate 0136A51E
+wait 5
+shot crate_open -- the shop's crate opened
+close ContainerMenu
+end
+
+case falicia_barter
+run
+coc RGMGUILD
+wait 120
+talk RGFALICIA
+talk RGFALICIA
+ask "What's for sale?"
+hear 600 RGFALICIA Magical potions
+wait 90
+shot falicia_shop -- what the Mage's Guild offers Cyrus
+close BarterMenu
+run
+player.AddItem "gold_001" 100
+ask "What potions do you have?"
+hear 600 RGFALICIA potions of ironskin
+ask "I'm going to need a potion of ironskin."
+hear 600 RGFALICIA Gold please
+ask "Not right now."
+bye
+end
+
+case jffer_barter
+run
+coc RGJFFERS
+wait 120
+talk RGJFFER
+talk RGJFFER
+ask "I'd like to buy a book."
+hear 600 RGJFFER wisdom and folly
+wait 90
+shot jffer_shop -- what J'ffer's shop offers Cyrus
+close BarterMenu
+run
+player.AddItem "gold_001" 100
+ask "Is flora of Hammerfell worth buying?"
+hear 600 RGJFFER The authoritative work
+ask "I'll have to think about it."
+hear 600 RGJFFER As you wish
+bye
+end
+
+# Krisandra the silversmith (RGSILVER1) sold nothing in Redguard; ours sells metal, silver, iron armor and chainmail. Her
+# first answer is said once, her usual one after it.
+case krisandra_barter
+run
+coc RGSILVER1
+wait 120
+talk RGKRISAND
+shot krisandra_greets -- how the talk opens: Redguard's own words, never Oblivion's
+talk RGKRISAND
+ask "What do you have for sale?"
+hear 600 RGKRISAND the old smith left behind
+wait 420
+shot krisandra_shop -- what the silversmith offers Cyrus
+close BarterMenu
+ask "What do you have for sale?"
+hear 600 RGKRISAND Take your time
+close BarterMenu
+bye
+end
+
+# Urik, in the Smuggler's Den, buys what is stolen.
+case urik_fence
+run
+coc RGSMDEN
+wait 120
+talk RGURIK
+ask "I've come by some goods. No questions asked?"
+hear 600 RGURIK the right place
+wait 420
+shot urik_fence -- what the fence offers Cyrus
+close BarterMenu
+ask "I've come by some goods. No questions asked?"
+hear 600 RGURIK Back again
+close BarterMenu
+bye
+end

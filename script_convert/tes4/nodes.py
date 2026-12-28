@@ -205,9 +205,10 @@ class If(Stmt):
 
 @dataclass
 class While(Stmt):
-    """OBSE `while <cond> ... loop`."""
+    """OBSE `while <cond> ... loop`; `steps` are the assignments inside the condition, taken before each test."""
     cond: Expr = None
     body: list = field(default_factory=list)
+    steps: list = field(default_factory=list)
 
 
 @dataclass
@@ -323,7 +324,7 @@ def walk_stmts(body) -> Iterator[Stmt]:
     """
     for st in body or ():
         yield st
-        for attr in ('body', 'orelse'):
+        for attr in ('steps', 'body', 'orelse'):
             yield from walk_stmts(getattr(st, attr, None))
         for entry in getattr(st, 'elifs', None) or ():
             yield from walk_stmts(entry[1])

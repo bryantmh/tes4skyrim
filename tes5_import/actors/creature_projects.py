@@ -12,20 +12,35 @@ from ..base.artifact_schema import read_artifact
 from ..base.text_reader import get_int, get_str
 
 
+#: Beside a plugin's records: {folder: {NIFZ set: meshes-relative body}} for its own parts on a master's rig.
+BODIES_NAME = 'creature_bodies.json'
+
+
+def _add_rider_bodies(projects: dict, record_dirs: list) -> None:
+    """Overlays each plugin's `BODIES_NAME` on `projects`, in order.
+
+    See: docs/commentary/asset_convert_creature.md#rider-bodies
+    """
+    for folder_dir, plugin in record_dirs:
+        path = os.path.join(folder_dir, BODIES_NAME)
+        for folder, bodies in (read_artifact(path, plugin) if os.path.exists(path) else {}).items():
+            proj = projects.get(folder)
+            if proj is not None:
+                projects[folder] = {**proj, 'body_map': {**(proj.get('body_map') or {}), **bodies}}
+
+
 def _usable(proj) -> bool:
     """True when the project merged at least one body NIF."""
     return bool(proj.get('bodies') or proj.get('body_map'))
 
 
-def load_projects(export_dir: str) -> tuple:
-    """`(projects, owner_slot)`: this plugin's creature projects with its
-    MASTERS' merged in underneath, and the master slot each INHERITED folder
-    came from (own folders are absent from `owner_slot`).
+def load_projects(export_dir: str, own_bodies: bool = True) -> tuple:
+    """`(projects, owner_slot)`: this plugin's creature projects over its
+    masters', and the master slot of each INHERITED folder.
 
-    Own projects win on conflict, EXCEPT an own project that ships no body
-    mesh, which never shadows a master's usable one.  The master's generated
-    behavior project, skeleton and body NIFs are loaded by path at runtime, so
-    pointing this plugin's RACE chain at them is correct.
+    An own project wins unless it ships no body mesh.  A master's files load by
+    path at runtime, so this plugin's races may point at them.  `own_bodies`
+    False leaves out the bodies this plugin built on a master's rig.
 
     See: docs/commentary/tes5_import_mod_merge.md#master-export-resolution
     """
@@ -61,6 +76,8 @@ def load_projects(export_dir: str) -> tuple:
         if folder in merged and not _usable(proj):
             continue
         merged[folder] = proj
+    _add_rider_bodies(merged, [(master_dir(export_dir, name), name) for name in names]
+                      + ([(export_dir, os.path.basename(os.path.normpath(export_dir)))] if own_bodies else []))
     return merged, owner_slot
 
 
@@ -77,7 +94,8 @@ def bodies_of(rec, proj):
     The creature pipeline merged each CREA's NIFZ part set into ONE whole-animal
     NIF and ships the exact set->file mapping as ``body_map``, so dog / wolf /
     skeletal-hound (one folder) each point at the right mesh without re-deriving
-    names here.  Falls back to the folder's first merged NIF.
+    names here.  Falls back to the folder's first merged NIF.  One built on a
+    master's rig is a path from `meshes`; the rest are names in `body_dir`.
     """
     nifz = [(get_str(rec, f'NIFZ[{i}]') or '').lower()
             for i in range(get_int(rec, 'NIFZCount', 0))]

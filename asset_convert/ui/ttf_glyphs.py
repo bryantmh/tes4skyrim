@@ -13,7 +13,13 @@ here; the only conversions are the em scale and the Y flip.
 See: docs/commentary/morrowind_runtime.md#dynamic-text
 """
 
+import functools
+from pathlib import Path
+
 from asset_convert.ui.swf import FONT_EM
+
+#: OpenMW's default interface font, vendored.
+MYSTIC_CARDS = Path(__file__).parents[2] / 'external' / 'openmw' / 'files' / 'data' / 'fonts' / 'MysticCards.ttf'
 
 #: The first printable code; the codes below it are controls with no outline.
 FIRST_CODE = 32
@@ -136,3 +142,9 @@ def load(path):
             round(hhea.ascent * scale),
             round(abs(hhea.descent) * scale),
             round(hhea.lineGap * scale))
+
+
+@functools.lru_cache(maxsize=None)
+def mystic_cards() -> tuple:
+    """`(glyphs, ascent, descent, leading)` of the vendored face, read once."""
+    return load(MYSTIC_CARDS)

@@ -21,6 +21,8 @@
 namespace tesruntime {
 
 // TESForm layout the plugins read.
+constexpr std::size_t kFormFlags = 0x10;
+constexpr std::uint32_t kFormFlagScripted = 1u << 22;
 constexpr std::size_t kFormID = 0x14;
 constexpr std::size_t kFormType = 0x1a;
 constexpr std::uint8_t kFormTypeWeapon = 0x29;
@@ -39,6 +41,10 @@ constexpr int kActorValueHealth = 0x18;
 constexpr std::size_t kVtAsNode = 3;
 constexpr std::size_t kVtAsGeometry = 9;
 constexpr std::size_t kWorldTranslate = 0xa0;
+
+// An NiRefObject's count: held, it outlives whatever else lets go of it; the last release deletes it.
+void HoldObject(void* object);
+void ReleaseObject(void* object);
 
 // A NiNode's children array and their count (+0x118/+0x122 on SE/AE, +0x140/+0x14a on VR).
 void** NodeChildren(void* node);
@@ -76,6 +82,12 @@ struct FixedString {
     FixedString& operator=(const FixedString&) = delete;
 };
 
+// SE and VR have no string table while SKSE loads plugins, and making a string there crashes the load. Between
+// these two calls -- the start of the load and the Papyrus VM's arrival -- a FixedString holds null and waits.
+// See: docs/commentary/morrowind_runtime.md#strings-at-load
+void DeferFixedStrings();
+void MakeDeferredFixedStrings();
+
 struct EngineApi {
     FixedStringCtorFn fixedStringCtor = nullptr;
     FixedStringDtorFn fixedStringDtor = nullptr;
@@ -103,6 +115,9 @@ bool PluginLoaded(const std::string& file);
 // plugin that is not loaded is never asked about.
 void* FormFromFile(std::uint32_t local, const std::string& file);
 
+// The same for a sidecar's "File.esm:LLLLLL".
+void* FormFromRef(const std::string& ref);
+
 // Plays SNDR `sound` from `source`: the playback instance, 0 when it did not
 // start. Main thread.
 std::int32_t PlaySoundForm(void* sound, void* source);
@@ -120,6 +135,10 @@ float SecondsSince(long long* last, float cap);
 // A NiAVObject's hidden bit (flags at +0xf4 on SE/AE, +0x10c on VR's larger NiAVObject).
 bool NodeHidden(void* node);
 void SetNodeHidden(void* node, bool hidden);
+
+// A BSGeometry's shader property, and where that keeps its material.
+void* GeometryEffect(void* geometry);
+constexpr std::size_t kShaderMaterial = 0x78;
 
 // Every *.<suffix> sidecar under SidecarDir(), then (DEPRECATED) each one
 // only an old runtime's folder holds, parsed (unreadable ones are logged and
@@ -142,6 +161,9 @@ void RunOnMainThread(TaskDelegate* task);
 // time a menu's movie may be read or written: an AddTask task can run on a job
 // thread while the menus are drawn. False, and `fn` dropped, without one.
 bool PostToUiTask(std::function<void()> fn);
+
+// Whether virtual key `vk` is down while this game's window has the keyboard: the key state is the whole desktop's.
+bool GameKeyDown(int vk);
 
 // Runs `fn` on the game's main thread every `ms` milliseconds, paused or not,
 // through g_api.task (main_tick.h). False, and nothing started, without a task

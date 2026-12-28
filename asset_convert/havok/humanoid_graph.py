@@ -381,18 +381,20 @@ class HumanoidGraph:
     def add_transition(self, holder, event: str, to_state: int,
                        condition: str = None, priority: int = 0,
                        flags: str = None, first: bool = False,
-                       wildcard: bool = False) -> None:
+                       wildcard: bool = False, effect: str = None) -> None:
         """Add `on event -> to_state [if condition]` to a state or machine.
 
         `holder` is a stateInfo (its `transitions`) or, with `wildcard`, a
         state machine (its `wildcardTransitions`). A conditioned transition
         placed `first` with a higher `priority` beats the vanilla one on the
-        same event.
+        same event. It blends as the first transition there does, unless
+        `effect` names a transition effect.
         """
         flags = flags or ('0' if condition else 'FLAG_DISABLE_CONDITION')
         self._record_transition(holder, wildcard, event, to_state,
                                 {'condition': condition, 'priority': priority,
-                                 'flags': flags_value(flags), 'first': first})
+                                 'flags': flags_value(flags), 'first': first,
+                                 **({'effect': self.refspec(effect)} if effect else {})})
         param = 'wildcardTransitions' if wildcard else 'transitions'
         array = self.obj(param_text(holder, param))
         t = self._template_transition(array, holder if wildcard else self.machine_of(holder))
@@ -412,6 +414,8 @@ class HumanoidGraph:
         _sub(t, 'condition').text = (self.expression_condition(condition)
                                      if condition else 'null')
         _sub(t, 'flags').text = flags
+        if effect:
+            _sub(t, 'transition').text = effect
         arr = _sub(array, 'transitions')
         arr.insert(0, t) if first else arr.append(t)
         self._bump(arr)
@@ -513,16 +517,6 @@ class HumanoidGraph:
             done.append(name)
         return done
 
-    def conditions_of_events(self, events) -> set:
-        """The condition refs of every transition on one of `events`."""
-        ids = {str(self.events.index(e)) for e in events if e in self.events}
-        out = set()
-        for arr in self.of_class(_TRANS_ARRAY_CLASS):
-            for t in _sub(arr, 'transitions').findall('hkobject'):
-                if param_text(t, 'eventId') in ids:
-                    out.add(param_text(t, 'condition'))
-        return out
-
     def gate_transitions(self, event: str, condition: str) -> int:
         """Give every unconditioned transition on `event` the condition.
         Returns the number gated.
@@ -544,28 +538,21 @@ class HumanoidGraph:
                 n += 1
         return n
 
-    def widen_type_conditions(self, old_type: int, new_type: int,
-                              skip_events=()) -> int:
-        """Make every `== old` / `!= old` hand-type test also cover `new`.
-        In the conditions of transitions on `skip_events` only the `!= old`
-        tests are widened, so those transitions exclude `new` as they
-        exclude `old`. Returns the number of conditions rewritten.
+    def widen_type_conditions(self, old_type: int, new_type: int) -> int:
+        """Make every `== old` / `!= old` hand-type test also cover `new`; the number of conditions rewritten.
         See: docs/commentary/tes_runtime_guns.md#bash-and-reload-events
         """
-        self._record({'op': 'widen', 'old': old_type, 'new': new_type, 'skip': list(skip_events)})
+        self._record({'op': 'widen', 'old': old_type, 'new': new_type})
         n = 0
-        skip = self.conditions_of_events(skip_events)
         for el in self.of_class('hkbExpressionCondition'):
-            equal = '#' + el.get('name', '').lstrip('#') not in skip
             p = _sub(el, 'expression')
             expr = p.text or ''
             new = re.sub(rf'\((i(?:Right|Left)HandType) != {old_type}\)',
                          rf'((\1 != {old_type}) && (\1 != {new_type}))', expr)
-            if equal:
-                new = re.sub(rf'\((i(?:Right|Left)HandType) == {old_type}\)',
-                             rf'((\1 == {old_type}) || (\1 == {new_type}))', new)
-                new = re.sub(rf'^(i(?:Right|Left)HandType) == {old_type}$',
-                             rf'(\1 == {old_type}) || (\1 == {new_type})', new)
+            new = re.sub(rf'\((i(?:Right|Left)HandType) == {old_type}\)',
+                         rf'((\1 == {old_type}) || (\1 == {new_type}))', new)
+            new = re.sub(rf'^(i(?:Right|Left)HandType) == {old_type}$',
+                         rf'(\1 == {old_type}) || (\1 == {new_type})', new)
             if new != expr:
                 p.text = new
                 n += 1

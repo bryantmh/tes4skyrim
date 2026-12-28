@@ -1,0 +1,6 @@
+[
+ {"key": "greet_pirate1", "who": "PIRATE1", "text": "What do you want, stranger? Nobody comes out here for the scenery."},
+ {"key": "greet_pirate2", "who": "PIRATE2", "text": "Yeah, what is it? I've got my eye on you, you know."},
+ {"key": "greet_pirate3", "who": "PIRATE3", "text": "Well? If you have business here, it's with Basil, not with me."},
+ {"key": "greet_pirate4", "who": "PIRATE4", "text": "What is it, mate? You look lost to me."}
+]

@@ -16,10 +16,10 @@ import struct
 from pathlib import Path
 
 from asset_convert.sources import source_registry
-from asset_convert.ui.swf import (Swf, Tag, define_bits_lossless2, define_shape3_bitmap_rects, define_sprite,
+from asset_convert.ui.swf import (Swf, Tag, define_shape3_bitmap_rects, define_sprite,
                                   pack_rect, place_object2)
 from asset_convert.ui.menu_art_fallout import tinted
-from asset_convert.ui.ui_menus import premultiplied_argb, to_image
+from asset_convert.ui.ui_menus import picture_tag, to_image
 from core.chargen_source import exported_plugins
 from tools.generators.gen_fallout_karma_swf import read_textures
 from tools.generators.gen_morrowind_menu_swf import (ALIGN_LEFT, ALIGN_RIGHT, CHAR_FONT, STAGE_H, STAGE_W, TAG_END,
@@ -77,7 +77,7 @@ def _picture(bitmap: int, image, rect: tuple) -> list:
     """Bitmap and shape of `image` drawn at `rect`'s size, the shape's origin at its top left."""
     _, _, w, h = rect
     art = image.convert('RGBA').resize((w, h))
-    return [define_bits_lossless2(bitmap, w, h, premultiplied_argb(art)),
+    return [picture_tag(bitmap, art),
             define_shape3_bitmap_rects(bitmap + 1, [(bitmap, 0, 0, w, h)])]
 
 

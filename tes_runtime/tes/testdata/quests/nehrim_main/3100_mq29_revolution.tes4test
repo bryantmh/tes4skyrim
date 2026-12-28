@@ -1,0 +1,36 @@
+# MQ29 "Die Revolution": a citizen brings word of the rising (10), and Ostian fights (20).
+case mq29_rising
+approach MQ29StadtbewohnerRef
+talk MQ29StadtbewohnerRef
+bye if open
+until 300 GetStageDone MQ29 10
+console player.moveto MQ28Tuer01
+activate MQ28Tuer01
+until 300 player.GetInCell OstianLager02 == 0
+console player.moveto MQ29Rebellenfuehrer
+until 600 GetStageDone MQ29 20
+end
+
+# The temple lord Janus and his guards fall (49); at the temple Kim speaks (50, 60), Arantheal comes (70, 80).
+case mq29_janus
+console player.moveto MQ29JanusRef
+wait 30
+console MQ29Palastwache01.kill
+console MQ29Palastwache02.kill
+console MQ29Palastwache03.kill
+console MQ29Palastwache04.kill
+console MQ29Palastwache05.kill
+console MQ29Palastwache06.kill
+console MQ29Palastwache08.kill
+console MQ29JanusRef.kill
+until 1800 GetStageDone MQ29 49
+console player.moveto MQ29KimMarker01
+until 6000 GetStageDone MQ29 50
+talk KimFermaleRef
+bye if open
+until 300 GetStageDone MQ29 60
+until 1800 GetStageDone MQ29 70
+bye if open
+until 900 GetStageDone MQ29 80
+until 900 GetStageDone MQ30 10
+end

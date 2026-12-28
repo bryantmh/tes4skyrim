@@ -16,6 +16,7 @@ Three separate callable steps:
       Convert sound files from extracted BSA into XWM and move into output_dir/<source_name>/sound/tes4/.
       Assumes prepare_sources has already been run."""
 import os
+import shutil
 import tempfile
 from pathlib import Path
 
@@ -27,13 +28,12 @@ from asset_convert.game_paths import (active_borrowed, ascii_dest, namespace_for
 from asset_convert.sources import base_plugins, source_files, source_registry, stage_stamp
 from asset_convert.nif import grass_profile
 from asset_convert.nif import morroblivion_textures
-from asset_convert.character import hair_pipeline
+from asset_convert.character import hair_layers, hair_pipeline, head_parts
 from asset_convert.texture import landscape_normals
 from asset_convert.collision import mesh_scan_fragments
 from asset_convert.nif import magic_art, nif_batch
 from asset_convert.nif.shaders import master_texture_roots
 from asset_convert.speedtree import spt_converter
-from asset_convert.speedtree.spt_engine_geom import engine_available
 from asset_convert.texture import texture_prune
 from asset_convert.character.morrowind_armor import assemble_armor
 from asset_convert.character import wearable_plan
@@ -44,6 +44,7 @@ from asset_convert.collision import resting_items_plan
 from asset_convert.nif import door_plan
 from asset_convert.nif import fixture_plan
 from asset_convert.nif import furniture_travel
+from asset_convert.nif.moved_twin_meshes import twin_mesh_roots, write_master_twins
 from asset_convert.hybrid_build import build_borrowed
 from asset_convert.sources.hybrid_assets import MOD_NAME, is_hybrid
 from asset_convert.texture.texture_repair import copy_repaired
@@ -183,6 +184,8 @@ def _mesh_plan(rec_dirs: list) -> dict:
     plan[fixture_plan.ANIMATED_KEY] = set().union(
         *map(fixture_plan.build_animated_models, rec_dirs))
     plan[fixture_plan.MOVED_KEY] = set().union(*map(fixture_plan.build_moved_models, rec_dirs))
+    plan[fixture_plan.SHARED_MOVED_KEY] = set().union(
+        *(fixture_plan.build_shared_moved_models(d, twin_mesh_roots(d)) for d in rec_dirs))
     print(f"  Placed fixture plan: {len(plan[fixture_plan.FIXTURE_KEY])} scenery models,"
           f" {len(plan[fixture_plan.MOVED_KEY])} script-moved")
     travels = {}
@@ -287,15 +290,17 @@ def convert_meshes(source_file, extract_dir='export', output_dir='output',
         if parallax:
             _write_parallax_notice(plugin_dir)
         _persist_mesh_manifests(stats['mesh_conversion'], asset_dir, bool(mesh_subdirs) or not shared)
+    if source_files.is_dir(mesh_src) and not textures_only:
+        _split_magic_art(rec_dir, mesh_src, mesh_dst, stats)
     if mesh_subdirs:
         return stats
+    if not textures_only:
+        stats['master_twins'] = write_master_twins(rec_dir, mesh_dst, plan)
     stats['borrowed'] = build_borrowed(rec_dir, output_dir, plugin_dir, plan, parallax, textures_only)
     if not textures_only:
         _profile_hair_and_grass(
             rec_dir, plugin_dir, stats, skip_hair or not source_files.is_dir(mesh_src),
             _master_meshes(rec_dir, output_dir, extract_dir))
-    if source_files.is_dir(mesh_src) and not textures_only:
-        _split_magic_art(rec_dir, mesh_src, mesh_dst, stats)
     _textures_and_stamp(shared, stamp, (asset_dir, rec_dir, plugin_dir, output_dir, ns), stats)
     return stats
 
@@ -394,6 +399,7 @@ def _profile_hair_and_grass(rec_dir, plugin_dir, stats, skip_hair,
     print("  Hair and grass...")
     if not skip_hair:
         stats['hair'] = hair_pipeline.run(rec_dir, plugin_dir / 'meshes')
+        stats['head_parts'] = head_parts.run(rec_dir, plugin_dir / 'meshes')
     processed, modified, missing = grass_profile.run(
         rec_dir, plugin_dir / 'meshes', master_meshes,
         plugin_dir.parent / MOD_NAME / 'meshes' if is_hybrid(rec_dir) else None)
@@ -404,7 +410,7 @@ def _profile_hair_and_grass(rec_dir, plugin_dir, stats, skip_hair,
 
 
 def _split_magic_art(rec_dir, mesh_src, mesh_dst, stats):
-    """Derive the per-phase magic-effect meshes beside the converted tree."""
+    """Derive the per-phase meshes of every magic effect this run converted, a scoped run included."""
     stats['magic_art'] = magic_art.split_effect_meshes(rec_dir, mesh_src, mesh_dst)
     print(f"  Magic effect phase meshes: {stats['magic_art']['written']} written "
           f"from {stats['magic_art']['sources']} models "
@@ -416,7 +422,8 @@ def _copy_and_fix_textures(asset_dir, plugin_dir, ns, stats, rec_dir):
 
     Uncompressed formats Skyrim cannot read become BGRA, truncated mip chains
     keep their whole levels, DXT1 landscape normals gain a real alpha mask,
-    and a diffuse whose alpha became a `_p` height map drops to DXT1. Only the
+    a diffuse whose alpha became a `_p` height map drops to DXT1, and hair gets
+    its strand layer. Only the
     namespace's ROOT plugin writes the shared `default_n.dds`. Every pass runs
     AFTER the copy, so a re-copy cannot resurrect the originals and re-running
     is a no-op.
@@ -430,6 +437,7 @@ def _copy_and_fix_textures(asset_dir, plugin_dir, ns, stats, rec_dir):
     stats['textures_copied'] = len(jobs)
     print(f"  Textures: {len(jobs)} files -> {tex_dst}")
     copy_repaired(jobs, tex_dst, stats)
+    stats['hair_layers'] = hair_layers.run(tex_src, tex_dst)
     if owns_namespace(rec_dir):
         landscape_normals.write_default_normal(tex_dst.parent)
 
@@ -441,13 +449,15 @@ def _master_tree_dirs(extract_dir, rec_dirs: list, own_trees: Path) -> list:
     return [d for d in dict.fromkeys(dirs) if source_files.is_dir(d) and d != own_trees]
 
 
-def convert_speedtrees(source_file, extract_dir='export', output_dir='output',
-                       use_engine=True):
+#: Folder of an older version's cached tree geometry, beside a mod's `trees/`; deleted when its trees convert.
+OLD_TREE_DUMPS = 'spt_engine_dumps'
+
+
+def convert_speedtrees(source_file, extract_dir='export', output_dir='output'):
     """Convert the mod's SpeedTree `.spt` files into NIFs under `<output>/meshes/<ns>/speedtrees`.
 
     The TREE records of every exported member of the mod together pick the NIFs, so any member writes the
-    same set, and the stage is skipped while its stamp is current. `use_engine` (ON by default) takes
-    branches from Oblivion's own SpeedTree code, falling back per tree to the Python generator.
+    same set, and the stage is skipped while its stamp is current.
     See: docs/commentary/asset_convert_stage_stamps.md#speedtrees-one-set-per-mod
     """
     extract_dir, output_dir = Path(extract_dir), Path(output_dir)
@@ -460,17 +470,17 @@ def convert_speedtrees(source_file, extract_dir='export', output_dir='output',
         return spt_stats
     rec_dir = record_dir(extract_dir, source_name)
     ns = activate_namespace(rec_dir)
-    engine = engine_available() if use_engine else False
-    stamp = _chain_stamp('speedtrees:' + ns, spt_src.parent, {'engine': engine}, ('trees', 'textures'))
+    stamp = _chain_stamp('speedtrees:' + ns, spt_src.parent, {}, ('trees', 'textures'))
     if not _claim_shared(plugin_dir, stamp):
         print("  The mod's converted SpeedTrees are current: skipped")
         return spt_stats
+    shutil.rmtree(spt_src.parent / OLD_TREE_DUMPS, ignore_errors=True)
     rec_dirs = [record_dir(extract_dir, m) for m in _exported_members(extract_dir, source_name)]
     spt_stats['spt_conversion'] = counts = spt_converter.convert_spt_directory(
         spt_src, plugin_dir / 'meshes' / ns / 'speedtrees', export_dir=rec_dir,
         master_tree_dirs=_master_tree_dirs(extract_dir, rec_dirs, spt_src),
-        use_engine=use_engine,
-        manifest=spt_converter.merge_tree_manifests(map(spt_converter.load_tree_manifest, rec_dirs)))
+        manifest=spt_converter.merge_tree_manifests(map(spt_converter.load_tree_manifest, rec_dirs)),
+        scan_dir=spt_src.parent)
     if counts['fail'] == 0:
         stage_stamp.record(plugin_dir, *stamp)
     return spt_stats
@@ -521,4 +531,3 @@ if __name__ == '__main__':
                     extract_dir=args.extract_dir, output_dir=args.output_dir)
     else:
         parser.print_help()
-

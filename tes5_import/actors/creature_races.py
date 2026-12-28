@@ -29,30 +29,33 @@ to a generated one (creature_body_parts).
 """
 
 from asset_convert.havok.behavior_vocabulary import movement_type_names
+import math
 import os
 import struct
 
 from ..base.master_export import records_of, values_of
 from ..base.owned_records import FALLOUT_VTYP_BY_SOURCE
-from ..base.writer import (pack_record, pack_subrecord, pack_string_subrecord,
+from ..base.tes5_reader import decompress, subrecords
+from ..base.writer import (RECORD_HEADER_SIZE, pack_record, pack_subrecord, pack_string_subrecord,
                      pack_formid_subrecord, pack_obnd)
 from ..base.text_reader import get_float, get_formid, get_int, get_str
 from ..overrides.adoption import generated_formid
 from ..record_types.bodypart_falloutnv import record_formid
 from ..record_types.equipment import HAND_CAST_POWER_TYPES, attack_spell, weapon_anim_type
+from ..record_types.world_falloutnv import is_fallout_source
+from ..record_types.world_morrowind import is_tes3_source
+from .attack_score import WEAPON_AND_SHIELD
+from .combat_style import actor_combat_style, no_magic_style
 from .creature_dissolve import dissolve_abilities
 from .creature_dissolve import reset as reset_dissolve_abilities
+from .creature_levels import outsize_pool, reset as reset_level_abilities
 from .creature_projects import (bodies_of, folder_of,
                                 folders_built_by_master, load_projects)
 from .creature_speakers import talking_creatures
 from .creature_unarmed import build_unarmed_abilities, race_unarmed_damage
 from .creature_unarmed import reset as reset_unarmed_abilities
+from .spell_budget import affords_a_spell
 from .vanilla_creature_swap import BY_FOLDER, START_HEALTH, VANILLA_SWAP
-
-# GMST fNPCHealthLevelBonus (Skyrim.esm) — health the engine grants per level
-# above 1. Defined here rather than imported from record_types.actors because
-# actors.py imports this module, and a module-level import back would cycle.
-TES5_HEALTH_LEVEL_BONUS = 5
 
 # ---------------------------------------------------------------------------
 # Vanilla template constants (Skyrim.esm DogRace chain, byte-verified)
@@ -143,6 +146,8 @@ _VNAM_HAND_TO_HAND = 1 << 0
 _VNAM_SPELL = 1 << 9
 _VNAM_SHIELD = 1 << 10
 _VNAM_TORCH = 1 << 11
+#: The weapon classes with a reach or range of their own: every blade, axe, mace and bow, not a staff.
+_VNAM_WEAPON_REACH = 0xFE
 
 
 # EQUP equip slots (Skyrim.esm EQUP dump).  A race lists the slots it can fill;
@@ -247,6 +252,18 @@ _PARTS_KEY = 'PNAM.BodyPartData'
 _RACE_BODY_PARTS = {}
 
 
+def creature_combat_style(rec: dict, writer, fallback: int = 0) -> int:
+    """A CREA's converted style, `fallback` without one; a spell knower that can never cast gets its no-magic copy.
+
+    It cannot when its rig has no cast animation or its magicka pays for no spell.
+    See: docs/commentary/tes5_import_actors.md#castless-rig
+    """
+    style, proj = actor_combat_style(rec) or fallback, _project_of(rec)[1]
+    if proj and _knows_castable_spell(rec) and not (proj.get('has_cast') and affords_a_spell(rec)):
+        return no_magic_style(writer, style)
+    return style
+
+
 def creature_project(folder: str):
     """The converted creature project for a model folder, or None."""
     return _PROJECTS.get(folder)
@@ -320,86 +337,16 @@ def get_creature_race(fid_low24: int):
     return entry[0] if entry else None
 
 
-# A generated creature RACE is SHARED by every CREA that maps to the same mesh
-# folder + body set (`made[key]` in build_creature_races), so it cannot carry any
-# one creature's health. It therefore uses the same flat base every vanilla
-# playable race uses, and each creature's whole pool lives in its own
-# per-record ACBS.HealthOffset. An earlier version wrote the first creature's
-# pool into the shared race and left the offset at 0, which gave every other
-# creature sharing that race the wrong health (measured: 345 Nehrim actors, e.g.
-# all three StartCelleTroll variants at 15 HP instead of 450).
+#: Starting Health of every generated RACE: many creatures share one, so each pool rides its own ACBS.HealthOffset.
 CREATURE_RACE_BASE_HEALTH = 50.0
 
 
-def creature_race_health(rec: dict) -> float:
-    """Starting Health for a CREA's generated RACE — a flat shared base.
-
-    See CREATURE_RACE_BASE_HEALTH: the race is shared, so per-creature health
-    must not go here. `creature_health_offset` carries it instead.
-    """
-    return CREATURE_RACE_BASE_HEALTH
-
-
-def _start_health(rec: dict) -> float:
+def start_health(rec: dict) -> float:
     """The starting health of the race a CREA wears: a vanilla race's own, else the generated base."""
     entry = _CREA_RACE_MAP.get(get_formid(rec, 'FormID') & 0x00FFFFFF)
+    if entry and entry[1]:
+        return float(outsize_pool(rec)) or CREATURE_RACE_BASE_HEALTH
     return START_HEALTH.get(entry[0], CREATURE_RACE_BASE_HEALTH) if entry else CREATURE_RACE_BASE_HEALTH
-
-
-def creature_health_offset(rec: dict) -> int:
-    """ACBS.HealthOffset for a CREA — carries the creature's whole TES4 pool.
-
-    Solved so the engine's own sum,
-        RACE.StartingHealth + HealthOffset + (Level-1)*fNPCHealthLevelBonus,
-    lands exactly on TES4 DATA.Health. This is per-record, so creatures sharing a
-    generated race still each get their own health.
-
-    A TES4 pool of 0 is pinned dead: those are intentional corpse props (52 in
-    Nehrim, 45 in Oblivion) that ship dead in Oblivion too, including the
-    PC-Level-Mult ones whose runtime level term would otherwise revive them.
-    """
-    health = get_int(rec, 'DATA.Health', 50)
-    if health <= 0:
-        return -32768
-    base = _start_health(rec)
-    if get_int(rec, 'ACBS.Flags') & 0x80:
-        # PC Level Mult: the level term is a runtime multiplier, not authored.
-        return max(-32768, min(int(health - base), 32767))
-    level_term = (creature_capped_level(rec) - 1) * TES5_HEALTH_LEVEL_BONUS
-    return max(-32768, min(int(health - base - level_term), 32767))
-
-
-def creature_capped_level(rec: dict) -> int:
-    """ACBS.Level for a CREA, lowered when its level term is unrepresentable.
-
-    The engine's per-level bonus is what makes a very high level unusable: at
-    level 32,767 the term is 163,830, which no int16 offset can cancel. Such a
-    level is meaningless in Skyrim anyway (vanilla's highest NPC is level 100),
-    so it is reduced to the highest value whose term the offset CAN cancel,
-    keeping the resulting health pool exactly faithful.
-    """
-    level = max(1, min(get_int(rec, 'ACBS.Level', 1), 65535))
-    if get_int(rec, 'ACBS.Flags') & 0x80:
-        return 1000
-    health = get_int(rec, 'DATA.Health', 50)
-    surplus = health - _start_health(rec)
-    # Lower bound: the offset must be able to cancel the level term.
-    max_level = int((surplus + 32768) // TES5_HEALTH_LEVEL_BONUS) + 1
-    level = max(1, min(level, max_level))
-    if surplus > 32767:
-        # Too much health for the int16 offset alone (Nehrim ships 15 such
-        # creatures, up to 65,200 HP). RAISE the level so its per-level bonus —
-        # the engine's own mechanism — absorbs the surplus, exactly as
-        # _health_and_level does for NPCs. Rounded up so the remainder still
-        # fits, and capped at the U16 field.
-        need = surplus - 32767
-        level = max(level, min(65535, -(-need // TES5_HEALTH_LEVEL_BONUS) + 1))
-    # ACBS.Level is a U16 struct field. CREATURE_RACE_BASE_HEALTH is a float
-    # (it is packed as <f into RACE DATA), so surplus — and every level derived
-    # from it above — is a float too, which struct.pack rejects with "required
-    # argument is not an integer". Only creatures needing the raise-level branch
-    # (health surplus > 32767) ever hit it, which is why it went unnoticed.
-    return int(level)
 
 
 #: fid_low24 -> the converted weapon's TES5 AnimationType (build_creature_races' own item index, before outfits').
@@ -497,39 +444,71 @@ def _item_vnam_bits(fid: int, depth: int = 0, path=()) -> int:
     return bits
 
 
+def _carried_arms(rec: dict) -> int:
+    """VNAM bits of every weapon and shield a CREA's inventory can yield."""
+    bits = 0
+    for i in range(get_int(rec, 'ItemCount')):
+        bits |= _item_vnam_bits(get_formid(rec, f'Item[{i}].FormID') or 0)
+    return bits
+
+
+def _wields_arms(rec: dict) -> bool:
+    """Whether the source engine lets a CREA use what it carries.
+
+    TES3 and TES4 ask its Weapon & Shield flag; Fallout has none, so its rig decides: a gun or bow clip.
+    See: docs/commentary/tes5_import_actors.md#pack-animal-arms
+    """
+    if not is_fallout_source():
+        return bool(get_int(rec, 'ACBS.Flags') & WEAPON_AND_SHIELD)
+    proj = _project_of(rec)[1]
+    return proj is None or bool(proj.get('has_gun') or proj.get('has_bow'))
+
+
+def _knows_castable_spell(rec: dict) -> bool:
+    """Whether a CREA's list holds a Spell, Power or Lesser Power, itself or through a leveled list."""
+    return any(_spell_effect_ranges(get_formid(rec, f'Spell[{i}]') or 0)
+               for i in range(get_int(rec, 'SpellCount')))
+
+
 def _creature_equip_flags(recs: list) -> int:
-    """VNAM 'Equipment Flags' for a generated race: the union over every CREA
-    sharing it of the weapon classes they carry, plus hand-to-hand always, plus
-    Spell only when one of them knows a castable spell, Power or Lesser Power.
+    """The equipment flags `recs` need: hand-to-hand always, the weapon classes they wield, Shield
+    when one carries a shield at all, Spell when one knows a castable spell.
 
     See: docs/commentary/tes5_import_actors.md#caster-race-needs-a-castable-spell
+    See: docs/commentary/tes5_import_actors.md#loot-shield
     """
     bits = _VNAM_HAND_TO_HAND
     for rec in recs:
-        if any(_spell_effect_ranges(get_formid(rec, f'Spell[{i}]') or 0)
-               for i in range(get_int(rec, 'SpellCount'))):
+        if _knows_castable_spell(rec):
             bits |= _VNAM_SPELL
-        for i in range(get_int(rec, 'ItemCount')):
-            try:
-                fid = int(rec.get(f'Item[{i}].FormID', ''), 16)
-            except (ValueError, TypeError):
-                continue
-            bits |= _item_vnam_bits(fid)
-    # A creature that can hold a shield can hold a torch on the same node.
+        bits |= _carried_arms(rec) & (~0 if _wields_arms(rec) else _VNAM_SHIELD)
     if bits & _VNAM_SHIELD:
         bits |= _VNAM_TORCH
     return _VNAM_BASE | bits
 
 
-# TES4 CREA ACBS.Flags locomotion bits -> TES5 RACE DATA.Flags
-# (wbDefinitionsTES4 CREA ACBS: 0x10 Swims, 0x20 Flies, 0x40 Walks;
-# wbRACE_DATAFlags01: 0x40 Swims, 0x80 Flies, 0x100 Walks, 0x800 No Combat
-# In Water). The AI keeps an actor where its race says it can go: vanilla
-# SlaughterfishRace = 0x00100040 (Swims, no Walks), WolfRace 0x00108948
-# (Swims|Walks|NoCombatInWater), HorkerRace 0x00100148 (Swims|Walks, fights
-# in water). The DogRace template carried Swims|Walks|NoCombatInWater for
-# EVERY creature, so slaughterfish walked out of the water and bounced
-# around on land (2026-08-23).
+def _rig_equip_flags(race_recs: dict) -> dict:
+    """Creature folder -> the VNAM every race on its behavior project carries: the union over all of them.
+
+    See: docs/commentary/tes5_import_actors.md#one-attack-table-per-project
+    """
+    out = {}
+    for (folder, _bodies), recs in race_recs.items():
+        out[folder] = out.get(folder, 0) | _creature_equip_flags(recs)
+    return out
+
+
+def _equip_slots(flags: int) -> list:
+    """The equip slots a race lists: both hands for a wielder or a caster, the right hand alone for fists.
+
+    See: docs/commentary/tes5_import_actors.md#one-attack-table-per-project
+    """
+    if _race_is_armed(flags):
+        return [_QNAM_UNARMED, _QNAM_LEFT_HAND, _QNAM_VOICE, _QNAM_POTION]
+    return [_QNAM_UNARMED, _QNAM_LEFT_HAND] if flags & _VNAM_SPELL else [_QNAM_UNARMED]
+
+
+#: TES4 CREA ACBS locomotion bits, then RACE DATA's. See: docs/commentary/tes5_import_actors.md#race-locomotion-flags
 _TES4_CREA_SWIMS, _TES4_CREA_FLIES, _TES4_CREA_WALKS = 0x10, 0x20, 0x40
 _RACE_SWIMS, _RACE_FLIES, _RACE_WALKS = 0x40, 0x80, 0x100
 _RACE_NO_COMBAT_IN_WATER = 0x800
@@ -538,6 +517,8 @@ _RACE_ALLOW_PC_DIALOGUE = 0x200000
 _TES4_CREA_BIPED = 0x01
 #: RACE DATA Immobile: the race of a creature that cannot move at all, as vanilla dunMiddenEmptyRace.
 _RACE_IMMOBILE = 0x200
+#: FO3/FNV CREA ACBS Immobile: a turret or a computer's eye.
+_CREA_IMMOBILE = 0x00800000
 #: RACE DATA Can't Open Doors, which the DogRace template carries.
 _RACE_CANT_OPEN_DOORS = 0x00100000
 #: FO3/FNV CREA ACBS Can't Open Doors; TES3 and TES4 creatures have no such bit, so theirs all open doors.
@@ -545,39 +526,57 @@ _CREA_CANT_OPEN_DOORS = 0x00400000
 
 
 def _race_locomotion_flags(recs: list) -> int:
-    """Swims/Flies/Walks union over the creatures sharing the race (one race
-    per mesh folder), plus NoCombatInWater for pure walkers. A biped walks; a
-    race none of whose creatures can swim, fly or walk is Immobile."""
+    """Swims/Walks union over the creatures sharing the race (one race per mesh
+    folder), plus NoCombatInWater for non-swimmers. A biped walks, and so does
+    a flier, whose clips hover. With none of those bits a TES3 race is Immobile,
+    a FO3/FNV one only when flagged so, and a TES4 one walks.
+    See: docs/commentary/tes5_import_actors.md#race-locomotion-flags
+    """
     t4 = 0
     for r in recs:
         t4 |= get_int(r, 'ACBS.Flags')
     bits = 0
     if t4 & _TES4_CREA_SWIMS:
         bits |= _RACE_SWIMS
-    if t4 & _TES4_CREA_FLIES:
-        bits |= _RACE_FLIES
-    if t4 & (_TES4_CREA_WALKS | _TES4_CREA_BIPED):
+    if t4 & (_TES4_CREA_WALKS | _TES4_CREA_FLIES | _TES4_CREA_BIPED):
         bits |= _RACE_WALKS
-    if not bits:
+    if not bits and (is_tes3_source() or (is_fallout_source() and t4 & _CREA_IMMOBILE)):
         return _RACE_IMMOBILE | _RACE_NO_COMBAT_IN_WATER
+    bits = bits or _RACE_WALKS
     if not (bits & _RACE_SWIMS):
         bits |= _RACE_NO_COMBAT_IN_WATER
     return bits
 
 
+#: `fCombatAttackStationaryAttackDistance`: the engine adds an attack's travel to its reach only past this.
+_CREDITED_TRAVEL = 5.0
+#: Scaled reach under which a small creature stops outside its own reach, and the one it settles inside.
+_SMALL_REACH, _SETTLED_REACH = 36.0, 48.0
+
+
 def _attack_reach(rec: dict) -> int:
-    """The creature's authored TES4 attack reach, 64 when unset."""
-    return get_int(rec, 'RNAM.AttackReach', 64) or 64
+    """The creature's authored TES4 attack reach, 64 when unset; more for a small one that would stop short of it.
+
+    See: docs/commentary/tes5_import_actors.md#small-creature-reach
+    """
+    reach = get_int(rec, 'RNAM.AttackReach', 64) or 64
+    scale = get_float(rec, 'BNAM.BaseScale', 1.0)
+    armed = _wields_arms(rec) and _carried_arms(rec) & _VNAM_WEAPON_REACH
+    if is_fallout_source() or not 0.0 < scale < 1.0 or reach * scale >= _SMALL_REACH or armed:
+        return reach
+    travel = (_project_of(rec)[1] or {}).get('bite_travel')
+    if travel is None or travel * scale > _CREDITED_TRAVEL:
+        return reach
+    return math.ceil(_SETTLED_REACH / scale)
 
 
 def _race_data(rec: dict, race_recs: list = None, reach: int = None,
-               talks: bool = False) -> bytes:
+               talks: bool = False, health: float = CREATURE_RACE_BASE_HEALTH) -> bytes:
     """The 164-byte RACE DATA: DogRace template with CREA stat patches.
 
-    Starting Health is the flat CREATURE_RACE_BASE_HEALTH, NOT this creature's
-    pool: the race is shared by every CREA with the same mesh folder and body
-    set, so per-creature health belongs in ACBS.HealthOffset instead (see
-    creature_health_offset).  Unarmed reach is `reach`, else `rec`'s own.
+    Starting Health is the flat `health`, NOT this creature's pool: the race is
+    shared, so per-creature health belongs in ACBS.HealthOffset instead (see
+    creature_levels).  Unarmed reach is `reach`, else `rec`'s own.
     Allow PC Dialogue is set only when `talks`.
     See: docs/commentary/tes5_import_actors.md#creature-talk-prompt
     """
@@ -592,7 +591,7 @@ def _race_data(rec: dict, race_recs: list = None, reach: int = None,
     if talks:
         flags |= _RACE_ALLOW_PC_DIALOGUE
     struct.pack_into('<I', data, 32, flags)
-    struct.pack_into('<f', data, 36, float(creature_race_health(rec)))
+    struct.pack_into('<f', data, 36, health)
     # Starting Magicka is 0 for the same shared-race reason as health: the
     # actor's whole TES4 SpellPoints pool ships as ACBS.MagickaOffset (see
     # actors._crea_acbs) — the founding record's pool here would double it
@@ -754,10 +753,11 @@ def _race_body_subs(proj: dict) -> bytes:
 
 def _build_race(writer, rec, folder: str, bodies: list, proj: dict,
                 race_fid: int, skin_fid: int, edid: str, full: str,
-                vnam_flags: int = None, race_recs: list = None,
-                reach: int = None, talks: bool = False) -> None:
+                rig_flags: int, equip_flags: int, race_recs: list = None,
+                reach: int = None, talks: bool = False,
+                health: float = CREATURE_RACE_BASE_HEALTH) -> None:
     subs = _race_head_subs(rec, folder, proj, skin_fid, edid, full,
-                           _race_data(rec, race_recs, reach, talks),
+                           _race_data(rec, race_recs, reach, talks, health),
                            dissolve_abilities(writer, folder, proj))
     from ..record_types.actor_common import resolve_actor_voice
     subs += pack_subrecord('VTCK', struct.pack(
@@ -779,32 +779,8 @@ def _build_race(writer, rec, folder: str, bodies: list, proj: dict,
     # for exactly this reason, so a single BODY slot is all that's needed.
     for slot in range(32):
         subs += pack_subrecord('NAME', b'BODY\x00' if slot == 2 else b'\x00')
-    if vnam_flags is None:
-        vnam_flags = _VNAM_BASE | _VNAM_HAND_TO_HAND | _VNAM_SPELL
-    subs += pack_subrecord('VNAM', struct.pack('<I', vnam_flags))
-    # Equip slots. An unarmed race needs only the right hand (DogRace); a race
-    # that may hold a weapon needs somewhere to put it, and the off-hand too
-    # for a shield/torch/dual wield — an armed creature whose race named only
-    # RightHand still could not equip, because the slot list gates the equip
-    # alongside VNAM. Weapon-using vanilla creature races (DraugrRace,
-    # SkeletonRace) name RightHand+LeftHand+Voice+Potion, so armed converted
-    # creatures get the same four.
-    armed = vnam_flags & ~(_VNAM_BASE | _VNAM_HAND_TO_HAND | _VNAM_SPELL)
-    if armed:
-        slots = [_QNAM_UNARMED, _QNAM_LEFT_HAND, _QNAM_VOICE, _QNAM_POTION]
-    elif vnam_flags & _VNAM_SPELL:
-        # A caster needs a HAND slot to equip the spell into — this is the
-        # gate, not VNAM: every vanilla caster race lists LeftHand (0x13F43)
-        # (AtronachFlameRace LeftHand+Potion, HagravenRace Left+Right+Potion,
-        # SprigganRace/ChaurusRace/WispRace Left+Right) while the non-caster
-        # WolfRace lists RightHand only. Without it the engine never equips
-        # the spell (live scamp 2026-08-23: 100 magicka, in combat,
-        # HasEquippedSpell 0 in both hands), bWantCast* is never raised and
-        # the whole cast handshake is moot.
-        slots = [_QNAM_UNARMED, _QNAM_LEFT_HAND]
-    else:
-        slots = [_QNAM_UNARMED]
-    for slot in slots:
+    subs += pack_subrecord('VNAM', struct.pack('<I', rig_flags))
+    for slot in _equip_slots(equip_flags):
         subs += pack_formid_subrecord('QNAM', slot)
     subs += pack_formid_subrecord('UNES', _QNAM_UNARMED)
 
@@ -842,15 +818,11 @@ def _build_skin(writer, folder: str, bodies: list, race_fid: int,
                 extra_races: list = ()) -> None:
     """Single BODY-slot ARMA (the merged whole-animal NIF) + its skin ARMO.
 
-    Vanilla creatures use ONE ARMA on slot BODY (0x4); the creature pipeline
-    merges every Oblivion body part into one <creature>.nif so a single ARMA
-    covers the whole animal (see merge_creature_body / DogRace census).
-    `extra_races` (the reach variants sharing this skin) are the ARMA's
+    Vanilla creatures use ONE ARMA on slot BODY (0x4), as DogRace does.
+    `bodies` is keyed on names the CREA authors. `extra_races` (the reach variants sharing this skin) are the ARMA's
     Additional Races, so the engine fits the body on them too."""
     body = bodies[0]
-    # `bodies` are the source CREA's TES4 NIFZ model paths (authored), not
-    # our merged output name, so this key survives changes to mesh merging.
-    stem = os.path.splitext(body)[0]
+    stem = os.path.splitext(body.split('\\')[-1])[0]
     arma_edid = f'TES4{edid_base}{stem}AA'
     arma_fid = generated_formid(writer, 'ARMA', arma_edid, 'CREA_ARMA',
                                 (folder, tuple(bodies)))
@@ -859,7 +831,7 @@ def _build_skin(writer, folder: str, bodies: list, race_fid: int,
     subs += pack_subrecord('BOD2', struct.pack('<II', 0x4, 2))
     subs += pack_formid_subrecord('RNAM', race_fid)
     subs += pack_subrecord('DNAM', _ARMA_DNAM)
-    subs += pack_string_subrecord('MOD2', f'{body_dir}\\{body}')
+    subs += pack_string_subrecord('MOD2', body if '\\' in body else f'{body_dir}\\{body}')
     for extra in extra_races:
         subs += pack_formid_subrecord('MODL', extra)
     writer.add_record('ARMA', pack_record('ARMA', arma_fid, 0, subs))
@@ -917,60 +889,93 @@ def _race_is_armed(vnam: int) -> bool:
 
 
 def _race_shape(rec: dict) -> tuple:
-    """(attack reach, authored body part data source FormID or 0): what splits a race."""
-    return _attack_reach(rec), int(get_str(rec, _PARTS_KEY, '0'), 16)
+    """What splits a race: (attack reach, body part data source FormID or 0, unused arms, outsize health pool or 0)."""
+    return (_attack_reach(rec), int(get_str(rec, _PARTS_KEY, '0'), 16),
+            not _wields_arms(rec) and bool(_carried_arms(rec)), outsize_pool(rec))
 
 
 def _variant_suffix(shape: tuple, founder: tuple) -> str:
-    """The EDID suffix of a variant race: Reach<r> and/or Parts<source BPTD>; '' for the founder."""
+    """A variant race's EDID suffix: Reach<r>, Parts<BPTD>, Bare or Armed, Health<pool>; '' for the founder."""
     reach = f'Reach{shape[0]}' if shape[0] != founder[0] else ''
-    return reach + (f'Parts{shape[1]:08X}' if shape[1] != founder[1] else '')
+    parts = f'Parts{shape[1]:08X}' if shape[1] != founder[1] else ''
+    arms = ('Bare' if shape[2] else 'Armed') if shape[2] != founder[2] else ''
+    return reach + parts + arms + (f'Health{shape[3]}' if shape[3] else '')
 
 
 def _variant_race(writer, edid: str, key, shape: tuple, founder: tuple) -> int:
-    """A variant race's FormID; a reach-only variant keeps its (key, reach) id."""
+    """A variant race's FormID; a reach-only variant keeps its (key, reach) id, a body part one its (key, shape)."""
     edid += _variant_suffix(shape, founder)
-    if shape[1] == founder[1]:
+    if shape[3]:
+        return generated_formid(writer, 'RACE', edid, 'CREA_RACE_HEALTH', (key, shape))
+    if shape[1:] == founder[1:]:
         return generated_formid(writer, 'RACE', edid, 'CREA_RACE_REACH', (key, shape[0]))
-    return generated_formid(writer, 'RACE', edid, 'CREA_RACE_PARTS', (key, shape))
+    if shape[2] == founder[2]:
+        return generated_formid(writer, 'RACE', edid, 'CREA_RACE_PARTS', (key, shape[:2]))
+    return generated_formid(writer, 'RACE', edid, 'CREA_RACE_ARMS', (key, shape[:3]))
+
+
+def _masters_serve(index, name: str, needed: dict) -> bool:
+    """Whether each race `name` + suffix is a master's with the slots `needed` lists, or none is a master's."""
+    found = {suffix: index.find_by_edid(b'RACE', name + suffix) for suffix in needed}
+    return not found[''] or all(fid and set(needed[suffix]) <= race_slots(index.record(fid))
+                                for suffix, fid in found.items())
+
+
+def race_slots(record: bytes) -> set:
+    """The equip slots (QNAM) a packed RACE record lists."""
+    flags = struct.unpack_from('<I', record, 8)[0]
+    return {struct.unpack('<I', data)[0]
+            for sig, data in subrecords(decompress(record[RECORD_HEADER_SIZE:], flags)) if sig == b'QNAM'}
+
+
+def _chain_name(writer, edid_base: str, needed: dict) -> str:
+    """The name a race chain is built under: `edid_base`, with `Own` added while a master's chain
+    of that name lacks a variant race or an equip slot this plugin's creatures need.
+
+    See: docs/commentary/tes5_import_actors.md#own-race-chain
+    """
+    adoption = getattr(writer, 'adoption', None)
+    while adoption is not None and not _masters_serve(adoption.master_index, f'TES4{edid_base}Race', needed):
+        edid_base += 'Own'
+    return edid_base
 
 
 def _build_race_chain(writer, rec, folder: str, bodies: list, proj: dict,
-                      key, race_recs: dict, talkers: set) -> tuple:
+                      key, race_recs: dict, talkers: set, rig_flags: int) -> tuple:
     """Emit the RACE + skin ARMA/ARMO pair for one (folder, bodies) key.
 
-    The race takes the founding record's shape (attack reach, authored body
-    part data); every other shape among the CREA sharing it gets a variant
-    race, identical but for that, sharing the skin.  FormIDs derive from
-    authored data, never walk order.  Every race allows PC dialogue when
-    any sharing CREA is in `talkers`.  Returns
-    ``(race FormID, {shape: variant race FormID}, VNAM equipment flags)``.
+    The race takes the founding record's shape (`_race_shape`) less its outsize health; every other
+    shape among the CREA sharing it gets a variant race, sharing the skin.
+    FormIDs derive from authored data, never walk order.  Every race allows
+    PC dialogue when any sharing CREA is in `talkers`.  Returns
+    ``(race FormID, {shape: variant race FormID}, equipment flags in use)``.
     See: docs/commentary/tes5_import_actors.md#reach-variant-races
     """
     edid = get_str(rec, 'EditorID') or folder
-    edid_base = ''.join(c for c in edid if c.isalnum()) or folder
-    race_fid = generated_formid(writer, 'RACE', f'TES4{edid_base}Race',
-                                'CREA_RACE', key)
-    skin_fid = generated_formid(writer, 'ARMO', f'TES4Skin{edid_base}',
-                                'CREA_SKIN', key)
     full = get_str(rec, 'FULL') or edid
     recs = race_recs.get(key, [rec])
-    vnam = _creature_equip_flags(recs)
-    founder = _race_shape(rec)
-    variants = {s: _variant_race(writer, f'TES4{edid_base}Race', key, s, founder)
-                for s in sorted({_race_shape(x) for x in recs} - {founder})}
+    in_use = _creature_equip_flags(recs)
+    bare = in_use & (_VNAM_BASE | _VNAM_HAND_TO_HAND | _VNAM_SPELL | _VNAM_SHIELD | _VNAM_TORCH)
+    founder = _race_shape(rec)[:3] + (0,)
+    shapes = sorted({_race_shape(x) for x in recs} | {founder})
+    edid_base = _chain_name(writer, ''.join(c for c in edid if c.isalnum()) or folder,
+                            {_variant_suffix(s, founder): _equip_slots(bare if s[2] else in_use) for s in shapes})
+    race_fid = generated_formid(writer, 'RACE', f'TES4{edid_base}Race', 'CREA_RACE', key)
+    skin_fid = generated_formid(writer, 'ARMO', f'TES4Skin{edid_base}', 'CREA_SKIN', key)
+    variants = {s: _variant_race(writer, f'TES4{edid_base}Race', key, s, founder) for s in shapes if s != founder}
     parts = {_race_shape(x)[1]: record_formid(x, _PARTS_KEY) for x in recs}
     talks = any(get_formid(x, 'FormID') in talkers for x in recs)
     for shape, fid in [(founder, race_fid)] + sorted(variants.items()):
         _build_race(writer, rec, folder, bodies, proj, fid, skin_fid,
                     f'TES4{edid_base}Race{_variant_suffix(shape, founder)}', full,
-                    vnam_flags=vnam, race_recs=recs,
-                    reach=shape[0] if shape != founder else None, talks=talks)
+                    rig_flags, bare if shape[2] else in_use, race_recs=recs,
+                    reach=shape[0] if shape != founder else None, talks=talks,
+                    health=float(shape[3]) or CREATURE_RACE_BASE_HEALTH)
         _RACE_BODY_PARTS[fid] = (folder, parts[shape[1]])
     build_unarmed_abilities(writer, key, recs, f'TES4{edid_base}')
     _build_skin(writer, folder, bodies, race_fid, skin_fid,
                 edid_base, proj['body_dir'], list(variants.values()))
-    return race_fid, variants, vnam
+    return race_fid, variants, in_use
 
 
 def _index_crea_folders(by_type: dict) -> None:
@@ -1011,6 +1016,7 @@ def _reset_tables(out_root: str = None) -> None:
     _RACE_BODY_PARTS.clear()
     _CREA_ARMA_FOLDER.clear()
     reset_unarmed_abilities()
+    reset_level_abilities()
     reset_dissolve_abilities(out_root)
 
 
@@ -1054,7 +1060,7 @@ def _build_all_races(writer, by_type: dict, race_recs: dict, talkers: set,
 
     Returns {(folder, bodies): (race FormID, reach variants, VNAM flags)}.
     """
-    made = {}
+    made, rig_flags = {}, _rig_equip_flags(race_recs)
     for rec in by_type.get('CREA', []):
         folder, proj = _project_of(rec)
         if proj is None:
@@ -1075,7 +1081,7 @@ def _build_all_races(writer, by_type: dict, race_recs: dict, talkers: set,
         if key not in made:
             made[key] = _build_race_chain(writer, race_recs[key][0], folder,
                                           bodies, proj, key, race_recs,
-                                          talkers)
+                                          talkers, rig_flags[folder])
         race_fid, variants, _vnam = made[key]
         _CREA_RACE_MAP[fid] = (variants.get(_race_shape(rec), race_fid),
                                folder)

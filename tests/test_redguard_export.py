@@ -1,6 +1,10 @@
 """Redguard export rules that turn authored data into Skyrim records."""
 
+from asset_convert.nif.nif_converter_morrowind import root_flag_extras
+from asset_convert.nif.nifcore import NifFormat
+from asset_convert.nif.trigger_volume import LAYER_ACTOR_ZONE, LIVING_ONLY_EXTRA, stops_the_living_nif, twin_path, write_living_only_twin
 from tes4_export.export_redguard import RedguardExport, adding_light
+from tes4_export.redguard_nif import living_only, nif_bytes
 from tes4_export.redguard_pathgrid import neighbor_routes
 from tes5_import.actors.leveled_actors import template_npc
 from tes5_import.record_types.actor_common import convert_FACT
@@ -80,3 +84,22 @@ def test_a_kind_with_factions_keeps_its_own():
     snam = b'SNAM' + (8).to_bytes(2, 'little') + (0xDEF).to_bytes(4, 'little') + bytes(4)
     assert snam in own and b'SNAM' not in plain
     assert _template_flags(plain) & 4 and not _template_flags(own) & 4
+
+
+def test_spikes_stop_the_living_alone(tmp_path):
+    """A mesh noted `living_only` gets a twin on Skyrim's actor layer, which corpses and arrows pass; itself it stays solid."""
+    note = NifFormat.NiNode()
+    note.add_extra_data(living_only())
+    assert root_flag_extras(note) == [LIVING_ONLY_EXTRA]
+    assert stops_the_living_nif(nif_bytes([], extra=living_only())) and not stops_the_living_nif(nif_bytes([]))
+    data = NifFormat.Data(version=0x14020007, user_version=12, user_version_2=83)
+    root, held = NifFormat.NiNode(), NifFormat.bhkCollisionObject()
+    held.target, held.body = root, NifFormat.bhkRigidBody()
+    held.body.shape, held.body.havok_col_filter.layer = NifFormat.bhkBoxShape(), 1
+    root.collision_object, data.roots = held, [root]
+    write_living_only_twin(data, str(tmp_path / 'spike.nif'))
+    twin = NifFormat.Data()
+    with open(twin_path(str(tmp_path / 'spike.nif')), 'rb') as file:
+        twin.read(file)
+    [body] = [b for b in twin.blocks if isinstance(b, NifFormat.bhkRigidBody)]
+    assert body.havok_col_filter.layer == LAYER_ACTOR_ZONE and held.body.havok_col_filter.layer == 1

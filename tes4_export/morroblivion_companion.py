@@ -22,7 +22,8 @@ from core.plugin_masters import masters_from_export_header
 from output_layout import assets_for, record_dir
 from tes5_import.base.text_reader import parse_export_file
 
-from .export_morrowind import morroblivion_exports, write_export, write_header
+from .export_morrowind import write_export, write_header
+from .morroblivion import morroblivion_exports
 from .morroblivion import archive_path
 from .morroblivion_ground import MorroblivionGround, read_pairs
 from .morroblivion_hybrid import FURNITURE_MARKER, MANIFEST_NAME, find_under, owner_roots

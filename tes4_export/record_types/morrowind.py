@@ -495,7 +495,9 @@ def export_TOOL(rec: Tes3Record, ctx) -> list:
 
     Skyrim has no repair or probe items and the importer has no dispatch for
     these signatures; every one leads with weight then value.
-    `MorrowindTool` keeps the source signature.
+    `MorrowindTool` keeps the source signature; a probe, which the importer
+    writes as a weapon, and a repair hammer also keep their quality and uses.
+    See: docs/commentary/morrowind_runtime.md#traps
     """
     lines = []
     emit_common(lines, rec)
@@ -505,6 +507,12 @@ def export_TOOL(rec: Tes3Record, ctx) -> list:
     data = unpack(rec, sig, '<fi')
     if data:
         emit_value_weight(lines, data[1], data[0])
+    probe = unpack(rec, sig, '<fifi') if rec.type == 'PROB' else None
+    if probe:
+        lines.extend([f'MorrowindQuality={probe[2]}', f'MorrowindUses={probe[3]}'])
+    hammer = unpack(rec, sig, '<fiif') if rec.type == 'REPA' else None
+    if hammer:
+        lines.extend([f'MorrowindQuality={hammer[3]}', f'MorrowindUses={hammer[2]}'])
     return lines
 
 

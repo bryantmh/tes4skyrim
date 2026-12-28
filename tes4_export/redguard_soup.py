@@ -125,6 +125,16 @@ class Program:
     label: str = ''
 
 
+def tests_own(body: list, function: int) -> bool:
+    """Whether an if in `body` tests `function` of the script's own actor."""
+    for st in body:
+        if isinstance(st, IfStmt) and (tests_own(st.body, function) or any(
+                isinstance(v, FnValue) and v.function == function and v.target in (None, 'Me')
+                for lhs, _, rhs, _ in st.conditions for v in (lhs, rhs))):
+            return True
+    return False
+
+
 def old_table(fid: int) -> int:
     """The current id of a function compiled against SOUP386.DEF's older table (HIDEOUT.RGM's)."""
     for limit, shift in ((128, 0), (148, 1), (244, 2), (316, 3)):
@@ -285,11 +295,12 @@ class _Walker:
             return CallStmt(at, value.function, value.args, kind if kind in (TASK, MULTITASK) else FUNCTION, target)
         return OtherStmt(at, 'object task')
 
-    def _script_rv(self, at: int, _kind: int) -> OtherStmt:
-        """A byte and a 4-byte block."""
+    def _script_rv(self, at: int, _kind: int) -> IfStmt:
+        """A byte and a jump, taken when the raised Flask of Lillandril caught a shot (IFLASK, its one use)."""
         self._u8()
-        self._block(self.p + 4, [])
-        return OtherStmt(at, 'scriptrv')
+        body = []
+        self._block(self.p + 4, body)
+        return IfStmt(at, [(Other('scriptrv'), 0, Num(1), 0)], body)
 
     def _if(self, at: int, _kind: int) -> IfStmt:
         """Conditions until a zero conjunction, then the block's end address and the block."""

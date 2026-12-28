@@ -180,6 +180,19 @@ def _write_caches(assets, bounds):
         ce._serialize({k: soup for k in bounds}))
 
 
+def test_mesh_rebuilt_without_collision_loses_its_soup(tmp_path):
+    """Folding drops the old collision of a rebuilt mesh that has none, and keeps every other."""
+    meshes = tmp_path / 'meshes'
+    meshes.mkdir()
+    for name in ('bush.nif', 'oak.nif'):
+        (meshes / name).write_bytes(b'')
+    box = (0, 0, 0, 1, 1, 1)
+    _write_caches(tmp_path, {'bush.nif': box, 'oak.nif': box})
+    cache = tmp_path / 'collision_cache.bin'
+    ce.fold_mesh_entries(str(meshes), str(cache), str(tmp_path / 'mesh_bounds_cache.json'), {'bush.nif': box}, {})
+    assert set(ce._deserialize(cache.read_bytes())) == {'oak.nif'}
+
+
 def test_scoped_rebuild_reaches_a_current_cache(tmp_path, monkeypatch):
     """A current cache still takes a later mesh run's fragments (the HELD bit)."""
     meshes = tmp_path / 'meshes'

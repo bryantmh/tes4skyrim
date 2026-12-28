@@ -1,7 +1,6 @@
-// OpenMW's AttributeToolTip, SkillToolTip, FactionToolTip and LevelToolTip,
-// in a box beside the pointer: a stat's icon, name and what it does, a skill
-// adding its governing attribute and how far it is toward its next point; a
-// faction's rank and what the next one asks; the level's progress and the
+// OpenMW's AttributeToolTip, FactionToolTip and LevelToolTip, in a box beside
+// the pointer: an attribute's icon, name, what it does and the skills it
+// governs; a faction's rank and what the next one asks; the level's progress and the
 // attribute multipliers earned. The stats window and the level-up dialog each
 // carry the movie's Tip* pieces (gen_morrowind_stats_swf.py), and each owns
 // one of these over its own menu.
@@ -34,21 +33,19 @@ std::string SkyrimSkillName(int av);
 // Reads skyrim_skills.txt (`av=name|description`); once, at install.
 void LoadSkyrimSkills(const std::string& path);
 
+// What faction `def` (null when the plugin has none) asks of a member at 0-based `rank` for the next, as HTML;
+// "" at the last one.
+std::string FactionTip(const FactionDef* def, int rank);
+
 class StatTip {
 public:
     explicit StatTip(CustomMenu& menu) : mMenu(menu) {}
 
-    // The pointer is over `attribute` (TES3 index) or Skyrim skill `av`
-    // (actor value; -1 for either: over none) at stage pixels x, y.
+    // The pointer is over `attribute` (TES3 index; -1 for none) at stage pixels x, y.
     void HoverAttribute(int attribute, double x, double y);
-    void HoverSkill(int av, double x, double y);
-    // ... or over custom skill `skill` (custom_skills.h; -1 for none).
-    void HoverCustomSkill(int skill, double x, double y);
 
-    // The pointer is over the list's `row` showing faction `def` (null when
-    // the plugin has none) at 0-based `rank`; over the level row; or, -1 or
-    // false, off it.
-    void HoverFaction(int row, const FactionDef* def, int rank, double x, double y);
+    // The pointer is over the page's `row`, whose box says `html`; over the level row; or, -1 or false, off it.
+    void HoverText(int row, const std::string& html, double x, double y);
     void HoverLevel(bool over, double x, double y);
 
     // Hides every piece; the owner calls it whenever its menu opens.
@@ -62,10 +59,9 @@ private:
     // Shows `key`'s box, filled by `fill` when it is not the one shown.
     template <typename Fill>
     void Hover(int key, double x, double y, Fill fill);
+    // Hides the pieces the next box may not have.
+    void HideExtras();
     void FillAttribute(int attribute);
-    void FillSkill(int av);
-    void FillCustomSkill(int index);
-    void FillFaction(const FactionDef* def, int rank);
     void FillLevel();
     void SetText(const std::string& html);
     void Place(double textHeight);
@@ -73,11 +69,9 @@ private:
 
     CustomMenu& mMenu;
     int mShown = -1;
-    // The icon sprite shown ("" for none), and the progress: -1 none, 0..99 a
-    // bar, 100 maxed; the level's bar sits above the text, a skill's below.
+    // The icon sprite shown ("" for none), and the level's progress above the text: -1 none, else 0..99.
     std::string mIcon;
     int mProgress = -1;
-    bool mProgressFirst = false;
     double mX = 0;
     double mY = 0;
     bool mDirty = false;

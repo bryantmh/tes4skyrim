@@ -70,7 +70,6 @@ from __future__ import annotations
 
 import functools
 import json
-import os
 import re
 import subprocess
 import sys
@@ -79,6 +78,7 @@ import urllib.request
 from pathlib import Path
 
 from asset_convert.sources import source_registry
+from core import json_files
 from core.gui.config import GLOBAL_ACTIONS, STEPS
 from output_layout import DATA_ROOT
 
@@ -91,7 +91,7 @@ EXPORT_DIR   = DATA_ROOT / "export"
 #: See: docs/commentary/version_upgrade_planning.md#saved-table
 TABLE_FILE   = DATA_ROOT / ".release_steps.json"
 #: Bumped when `steps_from_tag_message` reads checklists differently, so a table it saved is fetched again.
-TABLE_PARSER = 2
+TABLE_PARSER = 3
 #: {"<from>..<to>": [step labels]}: development stamps' commit ranges, each worked out once.
 COMMIT_STEPS_FILE = DATA_ROOT / ".commit_steps.json"
 
@@ -364,14 +364,8 @@ def version_key(tag: str) -> tuple[int, int] | None:
 # ---------------------------------------------------------------------------
 
 def _load_state() -> dict:
-    try:
-        with open(STATE_FILE, encoding="utf-8") as fh:
-            state = json.load(fh)
-    except (OSError, ValueError):
-        return {}
-    if not isinstance(state, dict):
-        return {}
-    return _lift_global_steps(state)
+    """The conversion records, with the global steps lifted (`_lift_global_steps`)."""
+    return _lift_global_steps(_raw_state())
 
 
 #: (file stamp, parsed state) of the last read-only state read.
@@ -403,9 +397,7 @@ def _lift_global_steps(state: dict) -> dict:
     shared key anyway, and rewriting the file here would mean a plain status
     query mutates the user's state.
     """
-    steps = state.get("steps")
-    if not isinstance(steps, dict):
-        return state
+    steps = state["steps"]
     for key in GLOBAL_STEPS:
         best = None
         for plugin, entry in steps.items():
@@ -430,40 +422,31 @@ def _lift_global_steps(state: dict) -> dict:
 
 
 def _save_state(state: dict) -> None:
-    tmp = STATE_FILE.with_suffix(".tmp")
+    """Write the conversion records; a failed write only costs re-running steps, so it never raises."""
     try:
-        with open(tmp, "w", encoding="utf-8") as fh:
-            json.dump(state, fh, indent=2, sort_keys=True)
-        os.replace(tmp, STATE_FILE)
-    except OSError:
-        # Losing the record costs an over-broad re-run suggestion, never
-        # correctness -- never let it take the conversion down with it.
-        try:
-            os.unlink(tmp)
-        except OSError:
-            pass
+        json_files.write_object(STATE_FILE, state, sort_keys=True)
+    except OSError as exc:
+        print(f"Note: could not save the conversion records ({exc}).")
 
 
 def _raw_state() -> dict:
-    """The state file as written (not `_load_state`, which lifts global steps in memory); {} when unreadable."""
-    try:
-        with open(STATE_FILE, encoding="utf-8") as fh:
-            state = json.load(fh)
-    except (OSError, ValueError):
-        return {}
-    return state if isinstance(state, dict) else {}
+    """The records as written (not `_load_state`, which lifts global steps in memory), less any part of the wrong
+    shape; {} when unreadable."""
+    state = json_files.read_object(STATE_FILE)
+    for section, kind in (("steps", dict), ("sources", str)):
+        rows = state.get(section, {})
+        state[section] = {k: v for k, v in rows.items() if isinstance(v, kind)} if isinstance(rows, dict) else {}
+    return state
 
 
 def forget_step(step_key: str, plugins) -> int:
     """Drop `step_key`'s record for each of `plugins`, so the step reads as owed; how many records it dropped."""
-    state = _raw_state()
-    steps = state.get("steps")
-    if not isinstance(steps, dict):
-        return 0
     keys = {(group_key(p) if step_key in GROUP_STEPS else None) or _plugin_key(p) for p in plugins}
-    dropped = sum(1 for k in keys if isinstance(steps.get(k), dict) and steps[k].pop(step_key, None) is not None)
-    if dropped:
-        _save_state(state)
+    with json_files.locked(STATE_FILE):
+        state = _raw_state()
+        dropped = sum(1 for k in keys if state["steps"].get(k, {}).pop(step_key, None) is not None)
+        if dropped:
+            _save_state(state)
     return dropped
 
 
@@ -472,51 +455,36 @@ def forget_plugin(plugin: str) -> bool:
 
     Only this plugin's two entries change.
     """
-    state = _raw_state()
     key = _plugin_key(plugin)
-    found = [section.pop(key) for section in (state.get("steps"), state.get("sources"))
-             if isinstance(section, dict) and key in section]
-    if found:
-        _save_state(state)
+    with json_files.locked(STATE_FILE):
+        state = _raw_state()
+        found = [state[section].pop(key) for section in ("steps", "sources") if key in state[section]]
+        if found:
+            _save_state(state)
     return bool(found)
 
 
 def record_step_run(step_key: str, plugin: str | None,
                     version: str | None = None,
                     data_path: str | None = None) -> None:
-    """Note that *step_key* completed for *plugin* at the current version.
+    """Record that `step_key` SUCCEEDED for `plugin` at `version`; a failed step must stay owed.
 
-    Called on a step's SUCCESS only.  A failed step must stay stale, or the
-    next upgrade check would report clean and the user would ship half-built
-    output.
-
-    `data_path` is the TES4 data directory the plugin was converted FROM.
-    Plugins do not share one: Nehrim and Morrowind_ob live in their own
-    installs, so re-running a converted plugin means restoring its own source
-    directory, not assuming whichever one is currently configured.
-
-    A step in `GLOBAL_STEPS` is recorded ONCE, under the shared key, because it
-    produces one artifact for the whole load order rather than per-plugin
-    output.  Stamping it onto whichever plugins were in that run left every
-    other plugin looking like it had never run the step, so it was selected
-    again forever.
+    `data_path` is the Data folder the plugin was converted from (plugins do not share one). A step in
+    `GLOBAL_STEPS` makes one artifact for the whole load order: it is recorded once, under the shared key, with no
+    source folder.
     """
     version = current_version() if version is None else version
-    state = _load_state()
-    steps = state.setdefault("steps", {})
     if step_key in GLOBAL_STEPS:
         key = GLOBAL_PLUGIN_KEY
     else:
         key = group_key(plugin) if step_key in GROUP_STEPS else None
         key = key or _plugin_key(plugin)
-    entry = steps.setdefault(key, {})
-    entry[step_key] = version
-    # Never record a source directory against the shared key: it belongs to no
-    # plugin, and `source_path_for` would then hand one plugin's install to
-    # another.
-    if data_path and key != GLOBAL_PLUGIN_KEY:
-        state.setdefault("sources", {})[_plugin_key(plugin)] = data_path
-    _save_state(state)
+    with json_files.locked(STATE_FILE):
+        state = _load_state()
+        state["steps"].setdefault(key, {})[step_key] = version
+        if data_path and key != GLOBAL_PLUGIN_KEY:
+            state["sources"][_plugin_key(plugin)] = data_path
+        _save_state(state)
 
 
 def source_path_for(plugin: str | None) -> str | None:
@@ -629,10 +597,11 @@ def _get_json(url: str, timeout: int):
 #: One checklist line of a tag message: `[x] 3. Meshes`, or a global `[x] Create LOD`.
 _STEP_LINE = re.compile(r"^\s*\[[xX ]\]\s*(.+?)\s*$")
 
-# Proves the tag was cut by the release workflow and its checklist is therefore
-# authoritative -- including when the checklist is empty.  Must stay in step
-# with release_notes.build_notes; a test asserts they agree.
-_CHECKLIST_HEADING = "Steps to re-run in the GUI:"
+#: Opens every checklist release_notes.py writes; a body without it was cut by hand and says nothing.
+CHECKLIST_HEADING = "Steps to re-run in the GUI:"
+
+#: A checklist label only some plugins owe: `5. Import (for Nehrim.esm, Redguard.esm)`.
+_SCOPED = re.compile(r"(.*?) \(for (.+)\)")
 
 
 #: A checklist entry's step number, which a renumbering changes; the name after it does not.
@@ -640,6 +609,20 @@ _STEP_NUMBER = re.compile(r"^\d+\.\s*")
 
 #: Names older releases' checklists used for steps renamed since (core/gui/config.py's history).
 _FORMER_NAMES = {"patch skyrim": "body slot patch", "convert ui": "convert oblivion ui"}
+
+
+def scoped_label(label: str, plugins) -> str:
+    """The checklist label of a step only `plugins` owe.
+
+    See: docs/commentary/version_upgrade_planning.md#scoped-steps
+    """
+    return f"{label} (for {', '.join(sorted(plugins))})"
+
+
+def split_label(label: str) -> tuple[str, frozenset]:
+    """(step label, the plugins that owe it; empty for every plugin) of a checklist label."""
+    m = _SCOPED.fullmatch(label)
+    return (m[1], frozenset(m[2].split(", "))) if m else (label, frozenset())
 
 
 def _step_name(label: str) -> str:
@@ -652,31 +635,24 @@ def steps_from_tag_message(message: str) -> list[str]:
 
     See: docs/commentary/version_upgrade_planning.md#checklists-match-by-name
     """
-    names = {_step_name(m.group(1)) for line in message.splitlines() if (m := _STEP_LINE.match(line))}
-    names |= {_FORMER_NAMES[n] for n in names if n in _FORMER_NAMES}
-    return [label for _key, label in STEP_KEYS if _step_name(label) in names]
+    ticked = {}
+    for line in message.splitlines():
+        if m := _STEP_LINE.match(line):
+            label, only = split_label(m.group(1))
+            name = _step_name(label)
+            ticked[_FORMER_NAMES.get(name, name)] = only
+    return [scoped_label(label, only) if (only := ticked[name]) else label
+            for _key, label in STEP_KEYS if (name := _step_name(label)) in ticked]
 
 
 def steps_table(timeout: int = 8, refresh: bool = False
                 ) -> tuple[dict[str, list[str]], bool]:
-    """({version: [step labels]}, reachable), read from the git TAGS.
+    """({version: [checklist labels]}, GitHub was reachable), read from the release bodies.
 
-    NETWORK CALL -- never invoke this on the UI thread.
-
-    No file is involved, published or committed.  Each release's annotated tag
-    message already carries its "Steps to re-run in the GUI" checklist, so the
-    tags ARE the table: nothing to write at release time, nothing that can go
-    stale against them, and no commit on master -- which is what lets a
-    PR-merge release work at all.
-
-    `reachable` answers "was GITHUB reachable", NOT "did we get a table".  An
-    HTTP error response is a REACHABLE server, which is a hole in our data
-    rather than a problem with the user's connection; reporting that as offline
-    told users with working internet to go and fix their connection.  Only a
-    transport failure -- DNS, TLS, refused, timeout -- is genuinely offline.
-
-    Either way an empty table makes the caller select every step; the flag only
-    decides which explanation the user is given.
+    NETWORK CALL -- never on the UI thread. An HTTP error is a reachable server; only a transport failure is offline.
+    A release with an empty checklist is in the table and owes nothing; one with none is absent, and a missing
+    release makes the caller select every step.
+    See: docs/commentary/version_upgrade_planning.md#saved-table
     """
     if _TABLE[0] is not None and not refresh:
         return _TABLE[0]
@@ -697,11 +673,7 @@ def steps_table(timeout: int = 8, refresh: bool = False
             if not version_key(name) or name != _base_tag(name):
                 continue
             body = str(rel.get("body") or "")
-            # An empty checklist is a REAL entry, not a missing one: a docs-only
-            # release genuinely owes nothing.  Dropping it would leave a hole,
-            # and a hole selects all twelve steps forever.  Only a body with no
-            # checklist at all (a release cut by hand) is absent.
-            if _CHECKLIST_HEADING in body:
+            if CHECKLIST_HEADING in body:
                 table[name] = steps_from_tag_message(body)
     except urllib.error.HTTPError:
         reachable = True          # the server answered; we just have no data
@@ -719,18 +691,15 @@ def steps_table(timeout: int = 8, refresh: bool = False
 
 def _saved_table() -> dict | None:
     """The saved table if this parser wrote it and it lists this build's release (releases never change), else None."""
-    try:
-        saved = json.loads(TABLE_FILE.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return None
-    table = saved.get("table") if isinstance(saved, dict) and saved.get("parser") == TABLE_PARSER else None
+    saved = json_files.read_object(TABLE_FILE)
+    table = saved.get("table") if saved.get("parser") == TABLE_PARSER else None
     return table if isinstance(table, dict) and _base_tag(current_version()) in table else None
 
 
 def _save_table(table: dict) -> None:
     """Keep the table for the next start (a failed write only costs a fetch)."""
     try:
-        TABLE_FILE.write_text(json.dumps({"parser": TABLE_PARSER, "table": table}, indent=1), encoding="utf-8")
+        json_files.write_object(TABLE_FILE, {"parser": TABLE_PARSER, "table": table}, indent=1)
     except OSError:
         pass
 
@@ -795,7 +764,7 @@ def label_to_key(label: str) -> str | None:
 @functools.cache
 def _commit_answers() -> dict:
     """COMMIT_STEPS_FILE's saved answers, read once per run."""
-    return _read_json(COMMIT_STEPS_FILE)
+    return json_files.read_object(COMMIT_STEPS_FILE)
 
 
 def _remember(key: str, work):
@@ -806,21 +775,12 @@ def _remember(key: str, work):
         if value is None:
             return None
         saved[key] = value
-        COMMIT_STEPS_FILE.write_text(json.dumps(saved, indent=1), encoding="utf-8")
+        json_files.write_object(COMMIT_STEPS_FILE, saved, indent=1)
     return saved[key]
 
 
-def _read_json(path: Path) -> dict:
-    """`path`'s JSON object; {} when it is missing or unreadable."""
-    try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return {}
-    return data if isinstance(data, dict) else {}
-
-
 @functools.cache
-def commit_steps(from_version: str, to_version: str) -> list[str] | None:
+def commit_steps(from_version: str, to_version: str, plugin: str | None = None) -> list[str] | None:
     """Steps owed from development build `from_version`, judged as run at the first release holding its commit
     (its uncommitted edits shipped there); nothing when no release holds it yet; None without git history.
 
@@ -833,18 +793,19 @@ def commit_steps(from_version: str, to_version: str) -> list[str] | None:
         first = _remember(f"first:{sha}", lambda: notes.first_release_containing(sha))
     except (subprocess.CalledProcessError, OSError):
         return None
-    return steps_between(first, to_version) if first else []
+    return steps_between(first, to_version, plugin) if first else []
 
 
-def steps_between(from_version: str, to_version: str) -> list[str] | None:
+def steps_between(from_version: str, to_version: str, plugin: str | None = None) -> list[str] | None:
     """Step labels owed by upgrading from_version -> to_version: a development stamp's by `commit_steps`,
-    else the union of every release table entry in (from, to].
+    else the union of every release table entry in (from, to]. A step scoped to other plugins than `plugin` is not
+    owed; without a `plugin`, every scoped step is.
 
     None means unknown (no table, or a release in the range missing from it); callers re-run everything.
     NETWORK CALL -- never on the UI thread.
     See: docs/commentary/version_upgrade_planning.md#development-builds
     """
-    exact = commit_steps(from_version, to_version) if BUILD_STAMP.fullmatch(from_version) else None
+    exact = commit_steps(from_version, to_version, plugin) if BUILD_STAMP.fullmatch(from_version) else None
     if exact is not None:
         return exact
     lo, hi = version_key(from_version), version_key(to_version)
@@ -861,8 +822,9 @@ def steps_between(from_version: str, to_version: str) -> list[str] | None:
         return None
 
     owed: set[str] = set()
-    for version in in_range:
-        owed.update(table[version])
+    for label, only in (split_label(entry) for version in in_range for entry in table[version]):
+        if not only or plugin is None or plugin.lower() in {name.lower() for name in only}:
+            owed.add(label)
 
     order = [label for _key, label in STEP_KEYS]
     return [label for label in order if label in owed]
@@ -929,7 +891,7 @@ def upgrade_plan(plugin: str | None) -> dict:
             # Never run (or an unparseable stamp): owed regardless of the table.
             keys.append(key)
             continue
-        labels = steps_between(at, current)
+        labels = steps_between(at, current, plugin)
         if labels is None:
             # The range for THIS step could not be resolved.  Unknown fails
             # toward re-running, never toward skipping.

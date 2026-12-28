@@ -163,7 +163,7 @@ its shared core), never a counter.
      taken from UESP (`People` in RgActors.cs). That race is not in the game's data.
      Generic kinds and creatures become vanilla templates (`Kinds`): guards, thugs,
      pirates, goblins, ogres, trolls, skeletons, zombies, rats, golems.
-   - **The gremlin form.** It becomes Dragonborn's Riekling race.
+   - **The gremlin form.** A race of its own with Redguard's body ([the gremlin](../commentary/tes4_export_redguard.md#gremlin)).
    - **Camera shots.** Redguard places the camera by script (`showObj`, `showCyrus`).
      TamrielMerge drives a free camera through its own SKSE plugin (`TMNative`), which
      has 1.7.104 addresses only. The fallback is to turn the player's view toward the
@@ -190,7 +190,7 @@ its shared core), never a counter.
 | SOUP386.DEF flag | GLOB `RGFlag<name>` with its starting value; FLST `RGFlags` by index | `GlobalFor` (RgDialogue.cs) |
 | Actor local variable tested by dialogue | GLOB `RGVar<actor><n>` | `GlobalFor` |
 | Conversation | DIAL/INFO (see [dialogue](#dialogue)) | RgDialogue.cs |
-| Cyrus's log (AddLog) | QUST `RGCyrusLog`: one stage + log entry + objective per tag | `LogStage` |
+| Cyrus's log (AddLog) | 13 QUSTs `RGQuest*` (redguard_quests.json): a stage + log entry per tag | `QuestLog` |
 | MAIN.SFX effect | SOUN + WAV; FLST `RGSounds` | RgRtx.cs `RgSfx` |
 
 Coordinates: Redguard is x east, y down, z north, at about Skyrim's scale (Cyrus
@@ -263,7 +263,7 @@ A `.WLD` is 256 x 256 squares of 256 units, 16 x 16 Skyrim cells.
 | `SayNpc` lines | the INFO's responses (text in sentence case, `Pretty`); voice file per [voices](#sound) |
 | a later `SayPlayer` line | a choice whose topic text is Cyrus's line |
 | conditions | `GetGlobalValue RGFlag…` / `RGVar…` CTDA; `GetIsID` the speaker; `HaveItem(n)` → `GetItemCount` on the player; another object's `isDead()` → `GetDead` on its reference |
-| `Set`, `Give`, `Attack`, `Log` | result script text: `set RGFlagX to n`, `player.additem` / `removeitem`, `StartCombat player`, `SetStage RGCyrusLog <stage>` |
+| `Set`, `Give`, `Attack`, `Log` | result script text: `set RGFlagX to n`, `player.additem` / `removeitem`, `StartCombat player`, `SetStage RGQuest<name> <stage>` |
 | `ToMenu` back to the main menu | nothing (top-level topics stay); `Bye` → the Goodbye flag |
 
 Speakers that are not people (the caverns' door the goblins answer through) keep
@@ -342,12 +342,10 @@ considering TamrielMerge's hand-built `TMRgOpening`.
   voice instead of dropping it; TamrielMerge left his dialogue lines silent.
 - **Effects:** `RgSfx`. Keep loop flags; stereo effect 3 is averaged to mono, as
   TamrielMerge found.
-- **Music:** CD-audio tracks 2-7 of the play disc. Decoding is trivial (raw 44.1 kHz
-  stereo PCM). Which track plays where is still to be found; check SOUP functions and
-  MENU.INI before inventing a music type mapping.
-- **Movies:** the ten Smacker story movies (MENU.INI `movie_name[n]`) need Bink for
-  Skyrim, through RAD's free encoder, which we do not ship. A later phase; until then
-  `QueueMovie` does nothing and is counted.
+- **Music:** done (2026-12-26). WORLD.INI gives each map its CD track; in everyday places it takes turns with
+  Skyrim's music ([its doc](../commentary/tes4_export_redguard.md#music)).
+- **Movies:** done (2026-12-25). The eleven Smacker movies are made into Bink by our own
+  encoder in the sounds stage ([its doc](../commentary/asset_convert_redguard_movies.md)).
 
 ## <a id="not-ported"></a>What we do not port
 
@@ -364,9 +362,8 @@ behavior:
 | `TMRgOpening` | try START.RGM's own scripts first |
 
 <a id="reference-retired"></a>**TamrielMerge as a reference (decided 2026-12-15).**
-The only piece of it still to port is `RgMovies` (QueueMovie's ten story movies and the
-intro, from the CD's Smacker files to `.bik` with their lines drawn on). After that,
-stop consulting it for this project: Redguard's own data, UESP and in-game tests are
+Nothing of it is still to port: the movies, the last piece, have their own converter.
+Do not consult it for this project: Redguard's own data, UESP and in-game tests are
 the sources. Its design decisions have proven wrong as often as right (log stages
 numbered by first use, scripts polling every frame and calling one shared quest for
 every flag, line-ups that never released the player, ropes needing a precomputed
@@ -463,7 +460,6 @@ have.
 - **`fxart\`:** does the Glide build's art (`TEXBSI.###`, its own ROBs) carry better
   textures than `3dart\`'s software banks? TamrielMerge reads only `3dart\`. Compare a
   few images before Phase 2 picks one.
-- **Music:** where Redguard chooses its CD tracks.
 - **Negative lights:** 760 of 1,441 active MPSL lights subtract light (TamrielMerge's
   count). Skyrim has no negative light. Measure whether dropping them changes interiors
   visibly before choosing.

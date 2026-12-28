@@ -36,7 +36,7 @@ from tes5_import.base.navmesh_pins import PARTS, build_pins, hand_edits_for, loa
 from tes5_import.base.text_reader import get_formid
 from tes5_import.navmesh import pool
 from tes5_import.navmesh.cache_audit import VERIFY_ENV_VAR
-from tes5_import.navmesh.edge_links import NavMeshView, extract_nvnm
+from tes5_import.navmesh.edge_links import LINK_TYPE_PORTAL, NavMeshView, extract_nvnm
 from tes5_import.navmesh.phase import build_navmeshes
 from tools.cellview import plugins
 from tools.navmesh.job_trace import load_records
@@ -49,7 +49,7 @@ OFFSET = 1
 _BUILT = {}
 
 #: Layout of a saved build; a change rebuilds every saved one.
-SAVE_FORMAT = 6
+SAVE_FORMAT = 7
 
 #: The command-line flag, and saved-build file suffix, of the build that keeps each cell's flood graph.
 FLOOD = '--flood'
@@ -75,17 +75,36 @@ class Ids:
         return 0x01000000 | (zlib.crc32(repr(key).encode()) & 0xFFFFFF)
 
 
-def _marks(view):
-    """(door points, ledges) of one built mesh: each Door Triangle's centroid, and each ledge link as
-    (upper tri, lower tri, drop)."""
-    centre = view.verts[view.tris[:, :3]].mean(axis=1)
-    doors = [tuple(float(c) for c in centre[ti]) for ti, _ref in view.door_triangles()]
-    pairs = {tuple(sorted(p)) for p in view.own_links()}
-    ledges = []
-    for a, b in sorted(pairs):
-        hi, lo = (a, b) if centre[a][2] >= centre[b][2] else (b, a)
-        ledges.append((hi, lo, float(centre[hi][2] - centre[lo][2])))
-    return doors, ledges
+def _doors(view):
+    """The centroid of each Door Triangle of one built mesh."""
+    return [tuple(float(c) for c in view.verts[view.tris[ti][:3]].mean(axis=0)) for ti, _ref in view.door_triangles()]
+
+
+def _sibling_links(view, bases):
+    """[(triangle, linked triangle)] of every ledge link into another mesh of the cell, the linked triangle numbered
+    from this mesh's first."""
+    out = []
+    for ti, t in enumerate(view.tris):
+        for slot in (k for k in range(3) if t[6] & (1 << k)):
+            typ, fid, other = view.links[t[3 + slot]]
+            if typ != LINK_TYPE_PORTAL and fid != view.fid and fid in bases:
+                out.append((ti, bases[fid] + int(other) - bases[view.fid]))
+    return out
+
+
+def _ledges(views):
+    """Per mesh of one cell, its ledge links as (upper tri, lower tri, drop), numbered in the cell's joined triangles.
+    See: docs/commentary/tes5_import_navmesh.md#patching-a-navmesh-into-a-built-esm"""
+    centre = [c for v in views for c in v.verts[v.tris[:, :3]].mean(axis=1)]
+    starts = [sum(len(v.tris) for v in views[:i]) for i in range(len(views))]
+    bases = {v.fid: start for v, start in zip(views, starts)}
+    out, seen = [], set()
+    for view, base in zip(views, starts):
+        pairs = {tuple(sorted((base + a, base + b))) for a, b in view.own_links() + _sibling_links(view, bases)} - seen
+        seen |= pairs
+        tops = [(a, b) if centre[a][2] >= centre[b][2] else (b, a) for a, b in sorted(pairs)]
+        out.append([(hi, lo, float(centre[hi][2] - centre[lo][2])) for hi, lo in tops])
+    return out
 
 
 def _navms(cache):
@@ -106,9 +125,10 @@ def _by_cell(cache, by_type):
         name = names.get(meta.get('cell_fid')) if blob is not None else None
         if name:
             view = NavMeshView(meta['fid'], blob)
-            out.setdefault(name, []).append((view.verts, view.tris[:, :3].copy()) + _marks(view)
-                                            + (meta.get('flood'),))
-    return out
+            out.setdefault(name, []).append((view, meta.get('flood')))
+    return {name: [(v.verts, v.tris[:, :3].copy(), _doors(v), ledges, flood)
+                   for (v, flood), ledges in zip(built, _ledges([v for v, _flood in built]))]
+            for name, built in out.items()}
 
 
 def _records(plugin, flood):
@@ -314,14 +334,13 @@ def cell_entries(plugin, grid_of, cell_fid, interior, flood=False):
 
 def cell_mesh(plugin, cell_fid, grid_of, interior):
     """`(verts, tris, door points, ledges)` of every mesh the build made for one cell (export FormID text),
-    joined; a ledge is (upper tri, lower tri, drop)."""
+    joined; a ledge is (upper tri, lower tri, drop) in the joined numbering."""
     verts, tris, doors, ledges = [], [], [], []
     for v, t, d, lk, _flood in cell_entries(plugin, grid_of, cell_fid, interior):
-        base = len(tris)
         tris += [tuple(int(i) + len(verts) for i in row) for row in t]
         verts += [tuple(float(c) for c in p) for p in v]
         doors += d
-        ledges += [(hi + base, lo + base, drop) for hi, lo, drop in lk]
+        ledges += lk
     return verts, tris, doors, ledges
 
 

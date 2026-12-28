@@ -11,7 +11,9 @@ See: docs/commentary/asset_convert_nif.md#nif-log-capture
 
 import argparse
 import collections as _collections
+import gc
 import logging as _logging
+import multiprocessing
 import os
 import queue
 import threading
@@ -21,14 +23,16 @@ from asset_convert.collision.collision_original import morroblivion_roots
 from asset_convert.collision.mesh_scan_fragments import set_fragment_dir
 from asset_convert.nif.fixture_plan import FIXTURE_KEY
 from asset_convert.nif.nif_converter import convert_nif
-from asset_convert.game_paths import ascii_dest, borrowed_roots, current_namespace, set_namespace
+from asset_convert.game_paths import ascii_dest, borrowed_roots, current_namespace, namespace_for, set_namespace
 from asset_convert.sources import source_files
 from asset_convert.sources.source_files import largest_first
 from asset_convert.nif.shaders import (default_normal_texture, SPEC_STRENGTH,
                                        master_texture_roots)
+from core.collision_options import TWO_SIDED_ENV_VAR, default_for_plugin, env_for
 from core.process_job import join_pool_job
 from core.spawn_guard import init_once_pool
 from core.worker_budget import MemoryGate, memory_batches, worker_count
+from output_layout import DATA_ROOT
 
 #: Path segments (case-insensitive) whose NIFs batch conversion never touches.
 SKIP_PATHS = frozenset({
@@ -66,13 +70,11 @@ class _NifLogCapture(_logging.Handler):
 def nif_log_capture_init(namespace: str = None, scan_dir: str = None) -> None:
     """Install silent NIF log capture and the parent's asset namespace.
 
-    Called as a multiprocessing.Pool initializer (once per worker) and
-    directly before single-worker processing. The worker joins the parent's
-    containment job first, so it cannot outlive a parent that dies without
-    cleanup; that is a no-op off Windows.
-
-    A worker is a fresh interpreter, so without `namespace` it rewrites every
-    texture path under the default.  `scan_dir` receives its scan records.
+    A Pool initializer, also called directly before single-worker processing.
+    The worker joins the parent's containment job first, so it cannot outlive
+    it. Without `namespace` a fresh interpreter rewrites every texture path
+    under the default. `scan_dir` receives its scan records. What a worker
+    holds by then is kept for good, so it leaves the collector's scans.
     See: docs/commentary/asset_convert_texture.md#per-game-asset-namespace
     """
     join_pool_job()
@@ -87,6 +89,8 @@ def nif_log_capture_init(namespace: str = None, scan_dir: str = None) -> None:
     nif_log.setLevel(_logging.WARNING)
     nif_log.handlers = []
     nif_log.addHandler(_NifLogCapture())
+    if multiprocessing.parent_process() is not None:
+        gc.freeze()
 
 
 _WARN_CATEGORIES = {
@@ -262,7 +266,8 @@ def _run_batch(work_args, stats, skipped_list, mesh_path, workers,
 
 def batch_results(batch, size, scan_dir, worker=None):
     """Each `worker` result (default `_batch_worker`) of one batch, in finishing order: from a gated pool of
-    `size`, or serially when `size` is 1. A worker process that dies raises BrokenProcessPool.
+    `size`, or serially when `size` is 1. A worker process that dies raises BrokenProcessPool; whatever ends the
+    batch early cancels the tasks not yet started.
 
     See: docs/commentary/asset_convert_nif_core.md#dead-worker-hangs-pool
     """
@@ -276,7 +281,11 @@ def batch_results(batch, size, scan_dir, worker=None):
     finished = queue.Queue()
     with init_once_pool(size, nif_log_capture_init, (ns, scan_dir)) as pool:
         threading.Thread(target=_feed, args=(pool, worker, gate, finished), daemon=True).start()
-        yield from _collect(gate, finished)
+        try:
+            yield from _collect(gate, finished)
+        except BaseException:
+            pool.shutdown(cancel_futures=True)
+            raise
 
 
 def _feed(pool, worker, gate, finished) -> None:
@@ -447,7 +456,10 @@ def batch_convert(mesh_dir, output_dir, *, fix_textures=True,
 
 
 def _batch_worker(args):
-    """Convert one NIF in a pool worker; (status, path, payload)."""
+    """Convert one NIF in a pool worker; (status, path, payload). Its graph is freed before the next.
+
+    See: docs/commentary/performance.md#mesh-graphs-freed
+    """
     (nif_str, out_path, fix_textures, remap_skeleton, src_meshes_dir,
      wearable_plan, parallax, textures_only, tex_fallback) = args
     global worker_warn_log
@@ -463,18 +475,44 @@ def _batch_worker(args):
         return ('ok', nif_str, r)
     except Exception as e:
         return ('error', nif_str, str(e))
+    finally:
+        gc.collect()
 
 
-if __name__ == '__main__':
-    import argparse
+def _activate_plugin_namespace(src: str) -> None:
+    """Rewrite asset paths under the namespace of the plugin whose export holds `src`, as the pipeline does."""
+    for folder in Path(src).resolve().parents:
+        if (folder / '_HEADER.txt').is_file():
+            set_namespace(namespace_for(str(folder)))
+            return
+
+
+def _pin_two_sided_default(src: str) -> None:
+    """Build collision as the pipeline would for the export folder holding `src`, unless the toggle is set."""
+    export, path = DATA_ROOT / 'export', Path(src).resolve()
+    if TWO_SIDED_ENV_VAR not in os.environ and path.is_relative_to(export):
+        os.environ.update(env_for(default_for_plugin(path.relative_to(export).parts[0])))
+
+
+def activate_plugin(src: str) -> None:
+    """Convert as the pipeline would for the plugin whose export holds `src`."""
+    _activate_plugin_namespace(src)
+    _pin_two_sided_default(src)
+
+
+def main() -> None:
+    """Convert one NIF, or every NIF under a folder."""
     parser = argparse.ArgumentParser(description='Convert Oblivion NIFs to Skyrim format')
     parser.add_argument('src', help='Source NIF file or directory')
     parser.add_argument('dst', help='Destination NIF file or directory')
     parser.add_argument('--no-fix-textures', action='store_true')
     a = parser.parse_args()
-
+    activate_plugin(a.src)
     if source_files.is_dir(a.src):
         batch_convert(a.src, a.dst, fix_textures=not a.no_fix_textures)
     else:
-        r = convert_nif(a.src, a.dst, fix_textures=not a.no_fix_textures)
-        print(r)
+        print(convert_nif(a.src, a.dst, fix_textures=not a.no_fix_textures))
+
+
+if __name__ == '__main__':
+    main()

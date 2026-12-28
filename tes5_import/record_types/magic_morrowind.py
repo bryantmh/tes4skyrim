@@ -21,9 +21,10 @@ import struct
 from ..base.conditions import FUNC_GET_FACTION_RANK, build_ctda
 from ..base.owned_records import (FACTION_HIDDEN, FALL_DAMAGE_ENTRY, adopt_or_write,
                                   hidden_perk, multiply_entry, owner_row)
+from ..base.text_reader import get_int
 from ..base.writer import pack_record, pack_string_subrecord, pack_subrecord
-from .magic import (A_ABSORB, A_BOUND_WEAPON, A_CALM, A_CLOAK,
-                    A_COMMAND_SUMMONED, A_CURE_DISEASE, A_CURE_PARALYSIS,
+from .magic import (AV_ABSORB_CHANCE, AV_AGGRESSION, AV_CONFIDENCE, A_ABSORB, A_BOUND_WEAPON, A_CALM,
+                    A_CURE_DISEASE, A_CURE_PARALYSIS,
                     A_CURE_POISON, A_DEMORALIZE, A_DETECT_LIFE, A_DISPEL,
                     A_FRENZY, A_LIGHT, A_LOCK, A_OPEN, A_PARALYSIS,
                     A_PEAK_VALUE_MODIFIER, A_RALLY, A_SCRIPT, A_SOUL_TRAP,
@@ -31,18 +32,17 @@ from .magic import (A_ABSORB, A_BOUND_WEAPON, A_CALM, A_CLOAK,
                     A_VALUE_MODIFIER, AV_CARRY_WEIGHT,
                     AV_DAMAGE_RESIST,
                     AV_DETECT_LIFE_RANGE, AV_HEALTH,
-                    AV_INVISIBILITY, AV_JUMPING_BONUS, AV_MAGICKA, AV_MAGICKA_RATE,
+                    AV_INVISIBILITY, AV_JUMPING_BONUS, AV_MAGICKA, AV_MAGICKA_RATE_MULT,
                     AV_MELEE_DAMAGE, AV_NIGHT_EYE, AV_NONE, AV_PARALYSIS,
                     AV_POISON_RESIST, AV_RESIST_DISEASE, AV_RESIST_FIRE,
                     AV_RESIST_FROST, AV_RESIST_MAGIC, AV_RESIST_SHOCK,
                     AV_STAMINA, AV_WATER_BREATHING,
                     AV_WATER_WALKING, DERIVE_AV)
+from .magic_shield import SHIELD_RESISTS
 
 #: Actor values Skyrim has but the Oblivion tables never needed.
-AV_ABSORB_CHANCE = 83
 AV_BLINDNESS = 84
 AV_MOVEMENT_NOISE = 92
-AV_REFLECT_DAMAGE = 163
 
 #: An effect Skyrim has no mechanism for; inert until the runtime carries it.
 NATIVE_NONE = 'runtime'
@@ -67,12 +67,10 @@ MW_FLAG_TO_TES4 = (
 MW_EFFECT_ARCHETYPES = {
     0: (A_PEAK_VALUE_MODIFIER, AV_WATER_BREATHING),
     2: (A_PEAK_VALUE_MODIFIER, AV_WATER_WALKING),
-    3: (A_VALUE_MODIFIER, AV_DAMAGE_RESIST),      # Shield
-    4: (A_CLOAK, AV_NONE),                        # FireShield
-    5: (A_CLOAK, AV_NONE),                        # LightningShield
-    6: (A_CLOAK, AV_NONE),                        # FrostShield
-    7: (A_VALUE_MODIFIER, AV_CARRY_WEIGHT),       # Burden
-    8: (A_VALUE_MODIFIER, AV_CARRY_WEIGHT),       # Feather
+    3: (A_PEAK_VALUE_MODIFIER, AV_DAMAGE_RESIST),      # Shield
+    **{index: (A_PEAK_VALUE_MODIFIER, value) for index, value in SHIELD_RESISTS.items()},
+    7: (A_PEAK_VALUE_MODIFIER, AV_CARRY_WEIGHT),       # Burden
+    8: (A_PEAK_VALUE_MODIFIER, AV_CARRY_WEIGHT),       # Feather
     9: (A_PEAK_VALUE_MODIFIER, AV_JUMPING_BONUS),
     12: (A_LOCK, AV_NONE),
     13: (A_OPEN, AV_NONE),
@@ -99,33 +97,29 @@ MW_EFFECT_ARCHETYPES = {
     34: (A_PEAK_VALUE_MODIFIER, AV_RESIST_DISEASE),
     35: (A_PEAK_VALUE_MODIFIER, AV_POISON_RESIST),
     36: (A_PEAK_VALUE_MODIFIER, AV_DAMAGE_RESIST),
-    37: (A_VALUE_MODIFIER, NATIVE_NONE),          # DisintegrateWeapon
-    38: (A_VALUE_MODIFIER, NATIVE_NONE),          # DisintegrateArmor
     39: (A_PEAK_VALUE_MODIFIER, AV_INVISIBILITY),
     40: (A_PEAK_VALUE_MODIFIER, AV_INVISIBILITY),  # Chameleon
     41: (A_LIGHT, AV_NONE),
     43: (A_PEAK_VALUE_MODIFIER, AV_NIGHT_EYE),
-    44: (A_CALM, AV_NONE),                        # Charm
+    44: (A_CALM, AV_AGGRESSION),                        # Charm
     45: (A_PARALYSIS, AV_PARALYSIS),
     46: (A_PEAK_VALUE_MODIFIER, AV_MAGICKA),      # Silence
     47: (A_PEAK_VALUE_MODIFIER, AV_BLINDNESS),
     48: (A_PEAK_VALUE_MODIFIER, AV_MOVEMENT_NOISE),  # Sound
-    49: (A_CALM, AV_NONE),
-    50: (A_CALM, AV_NONE),
-    51: (A_FRENZY, AV_NONE),
-    52: (A_FRENZY, AV_NONE),
-    53: (A_DEMORALIZE, AV_NONE),
-    54: (A_DEMORALIZE, AV_NONE),
-    55: (A_RALLY, AV_NONE),
-    56: (A_RALLY, AV_NONE),
+    49: (A_CALM, AV_AGGRESSION),
+    50: (A_CALM, AV_AGGRESSION),
+    51: (A_FRENZY, AV_AGGRESSION),
+    52: (A_FRENZY, AV_AGGRESSION),
+    53: (A_DEMORALIZE, AV_CONFIDENCE),
+    54: (A_DEMORALIZE, AV_CONFIDENCE),
+    55: (A_RALLY, AV_CONFIDENCE),
+    56: (A_RALLY, AV_CONFIDENCE),
     57: (A_DISPEL, AV_NONE),
     58: (A_SOUL_TRAP, AV_NONE),
     59: (A_TELEKINESIS, AV_NONE),
     64: (A_DETECT_LIFE, AV_DETECT_LIFE_RANGE),
-    65: (A_VALUE_MODIFIER, NATIVE_NONE),          # DetectEnchantment
-    66: (A_VALUE_MODIFIER, NATIVE_NONE),          # DetectKey
     67: (A_PEAK_VALUE_MODIFIER, AV_ABSORB_CHANCE),
-    68: (A_PEAK_VALUE_MODIFIER, AV_REFLECT_DAMAGE),
+    68: (A_PEAK_VALUE_MODIFIER, AV_RESIST_MAGIC),
     69: (A_CURE_DISEASE, AV_NONE),
     70: (A_CURE_DISEASE, AV_NONE),
     71: (A_CURE_DISEASE, AV_NONE),
@@ -158,15 +152,14 @@ MW_EFFECT_ARCHETYPES = {
     98: (A_PEAK_VALUE_MODIFIER, AV_DAMAGE_RESIST),
     99: (A_SCRIPT, AV_NONE),
     100: (A_DISPEL, AV_NONE),                     # RemoveCurse
-    101: (A_TURN_UNDEAD, AV_NONE),
+    101: (A_TURN_UNDEAD, AV_CONFIDENCE),
     117: (A_PEAK_VALUE_MODIFIER, AV_MELEE_DAMAGE),
-    118: (A_COMMAND_SUMMONED, AV_NONE),           # CommandCreatures
-    119: (A_COMMAND_SUMMONED, AV_NONE),           # CommandHumanoids
-    126: (A_VALUE_MODIFIER, NATIVE_NONE),         # ExtraSpell
-    132: (A_PEAK_VALUE_MODIFIER, AV_HEALTH),      # Corpus
-    133: (A_PEAK_VALUE_MODIFIER, AV_HEALTH),      # Vampirism
+    118: (A_SCRIPT, AV_NONE),           # CommandCreatures
+    119: (A_SCRIPT, AV_NONE),           # CommandHumanoids
+    132: (A_SCRIPT, AV_NONE),      # Corpus
+    133: (A_SCRIPT, AV_NONE),      # Vampirism
     135: (A_VALUE_MODIFIER, AV_HEALTH),           # SunDamage
-    136: (A_PEAK_VALUE_MODIFIER, AV_MAGICKA_RATE),  # StuntedMagicka
+    136: (A_PEAK_VALUE_MODIFIER, AV_MAGICKA_RATE_MULT),  # StuntedMagicka
 }
 
 #: Summon indices, whose Assoc. Item is the creature the engine conjures.
@@ -187,12 +180,21 @@ MW_SWIFT_SWIM, MW_LEVITATE, MW_SLOW_FALL, MW_SANCTUARY = 1, 10, 11, 42
 #: Cure Common/Blight/Corprus Disease, Remove Curse: Skyrim's cure takes every disease; the runtime purges by class.
 MW_CURES = (69, 70, 71, 100)
 
+#: Disintegrate Weapon and Armor and ExtraSpell, which act on what the target has on; Detect Enchantment and Key.
+MW_WEAR_EFFECTS, MW_DETECTS = (37, 38, 126), (65, 66)
+
 #: Every NATIVE_NONE effect MorrowindRuntime carries: add one via morrowind_runtime.md#adding-a-runtime-effect.
-MW_RUNTIME_EFFECTS = frozenset(MW_TELEPORTS + MW_CURES
+MW_RUNTIME_EFFECTS = frozenset(MW_TELEPORTS + MW_CURES + MW_WEAR_EFFECTS + MW_DETECTS
                                + (MW_SWIFT_SWIM, MW_LEVITATE, MW_SLOW_FALL, MW_SANCTUARY))
+
+#: The runtime-carried effects read off the active-effect list: Skyrim never lists one of 0 seconds.
+MW_LASTING_EFFECTS = MW_RUNTIME_EFFECTS - frozenset(MW_TELEPORTS + MW_CURES)
 
 #: Jump: kept on JumpingBonus, and listed for MorrowindRuntime, which raises the jump height by it.
 MW_JUMP = 9
+
+#: The converter's own jump effect (EditorID, runtime index): its magnitude is the jump height in percent.
+JUMP_HEIGHT_EFFECT, JUMP_HEIGHT_INDEX = 'TESJumpHeight', 1000
 
 #: Drain and Fortify Skill on Acrobatics (TES3 skill 20, TES4 actor value 26): listed for the jump height too.
 MW_ACROBATICS_EFFECTS = (21, 83)
@@ -369,6 +371,13 @@ def mw_needs_runtime(index: int) -> bool:
     """Whether this effect has no Skyrim mechanism and awaits the runtime."""
     entry = MW_EFFECT_ARCHETYPES.get(index)
     return index in MW_ATTRIBUTE_EFFECTS or (bool(entry) and entry[1] == NATIVE_NONE)
+
+
+def mw_duration(rec: dict, i: int, cast: int) -> int:
+    """Effect slot `i`'s seconds: at least 1, as Morrowind gives it, for a cast (`cast` not 0) the runtime watches."""
+    seconds = get_int(rec, f'Effect[{i}].Duration')
+    index = get_int(rec, f'Effect[{i}].MorrowindIndex', -1)
+    return max(seconds, 1) if cast and index in MW_LASTING_EFFECTS else seconds
 
 
 def mw_tes4_flags(mw_flags: int) -> int:

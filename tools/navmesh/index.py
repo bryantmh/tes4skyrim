@@ -28,7 +28,7 @@ from tes5_import.navmesh.lattice.build import build_lattice
 from tes5_import.navmesh.from_pgrd import (
     cell_graph, collect_doors, load_door_centroids,
 )
-from tes5_import.base.text_reader import get_formid, get_int, parse_export_file
+from tes5_import.base.text_reader import get_float, get_formid, get_int, parse_export_file
 from tes5_import.navmesh.pool import navmesh_land_at, with_water
 from tes5_import.navmesh.world import open_water_z
 from tes5_import.record_types.items import load_furniture_models
@@ -100,6 +100,8 @@ class CellCtx(object):
         self.nodes, self.edges = nodes or [], edges or []
         self.doors = collect_doors(self.refrs, index.door_fids)
         self.land = index.land_for(rec, land) if self.exterior else None
+        if self.exterior:
+            self.refrs = self.refrs + index.persistent_refs(rec)
 
     @property
     def has_pathgrid(self):
@@ -211,6 +213,23 @@ class NavIndex(object):
         self._acti = None
         self._land_at = None
         self._worlds = None
+        self._persistent = None
+
+    def persistent_refs(self, rec):
+        """The worldspace's persistent refs placed in exterior cell `rec`'s square; the persistent cell files them.
+
+        See: docs/commentary/tes5_import_navmesh.md#persistent-refs-cut-nothing
+        """
+        if self._persistent is None:
+            self._persistent = {}
+            for cell in self.cells:
+                if cell.get('ParentWRLD') and get_int(cell, 'RecordFlags') & _PERSISTENT_FLAG:
+                    for ref in self.of_cell(cell['FormID'])[0]:
+                        square = (cell['ParentWRLD'], *(int(get_float(ref, k) // 4096) for k in ('PosX', 'PosY')))
+                        self._persistent.setdefault(square, []).append(ref)
+        if get_int(rec, 'RecordFlags') & _PERSISTENT_FLAG:
+            return []
+        return self._persistent.get((rec.get('ParentWRLD'), get_int(rec, 'XCLC.X'), get_int(rec, 'XCLC.Y')), [])
 
     def water_z(self, rec):
         """Exterior cell `rec`'s open water height as the import builds it (pool.with_water), or None."""

@@ -21,6 +21,8 @@ _V4_2_2_0 = 0x04020200
 
 #: Block types that are a bare NiNode with no extra fields (nif.xml 0.9/0.10).
 _LEGACY_NINODE_BLOCKS = ('NiCollisionSwitch',)
+#: Draw-order helpers with no fields at all (OpenMW `nif/node.hpp`, NiAccumulator::read).
+_EMPTY_BLOCKS = ('NiAlphaAccumulator', 'NiClusterAccumulator')
 
 #: BSVER at which bhkRigidBody's Body Flags narrows from uint to ushort.
 _BSVER_BODY_FLAGS_USHORT = 76
@@ -215,15 +217,20 @@ def _fix_morrowind_uv_sets(ns):
 
 
 def _add_legacy_block_types(ns):
-    """Declare the pre-Oblivion NiNode-alias blocks nif.xml 0.7.1.1 lacks.
+    """Declare the pre-Oblivion blocks nif.xml 0.7.1.1 lacks: NiNode aliases, empty ones, the flipbook node.
 
     See: docs/commentary/asset_convert_nif.md#legacy-block-types
     """
-    for name in _LEGACY_NINODE_BLOCKS:
+    parents = dict.fromkeys(_LEGACY_NINODE_BLOCKS, ns.NiNode) | dict.fromkeys(_EMPTY_BLOCKS, ns.NiObject)
+    for name, parent in parents.items():
         if not hasattr(ns, name):
-            cls = type(name, (ns.NiNode,), {'_attrs': []})
+            cls = type(name, (parent,), {'_attrs': []})
             finish_struct(cls)
             setattr(ns, name, cls)
+    flipbook = type('NiFltAnimationNode', (ns.NiSwitchNode,),
+                    {'_attrs': [_make_attr(ns, {'name': 'Duration', 'type': 'float'})]})
+    finish_struct(flipbook)
+    ns.NiFltAnimationNode = flipbook
 
 
 def apply(ns):

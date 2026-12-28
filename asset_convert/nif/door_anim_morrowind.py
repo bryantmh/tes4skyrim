@@ -204,6 +204,19 @@ def keyframe_moved_body(data) -> bool:
     return True
 
 
+def keyframe_every_body(data) -> None:
+    """Make each static body of the mesh keyframed, on whichever node it hangs."""
+    for root in data.roots:
+        for block in root.tree() if root else ():
+            collision = getattr(block, 'collision_object', None)
+            if collision is not None and getattr(collision.body, 'motion_system', 4) != 4:
+                _keyframe_body(collision.body)
+                collision.flags = ANIMATED_COLLISION_FLAGS
+        for extra in root.extra_data_list if root else ():
+            if isinstance(extra, NifFormat.BSXFlags):
+                extra.integer_data |= 0x01
+
+
 def _panel_bounds(node):
     """XY bounds of the geometry under `node`, in that node's own space."""
     lo, hi = [1e30, 1e30], [-1e30, -1e30]

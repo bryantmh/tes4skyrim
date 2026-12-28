@@ -107,9 +107,7 @@ def combat_stance_pair(gb):
 def root_generator(gb, behavior_sm, live_track, modifiers):
     """The RootModifierGenerator wrapping the whole behavior machine.
 
-    `modifiers` are the optional per-feature EEMs in declaration order; the
-    EquipDispatch one must run alongside the combat pair, since it turns the
-    engine's weaponDraw/weaponSheathe into the per-weapon-class equip event.
+    `modifiers` are the optional per-feature EEMs in declaration order.
     """
     sampler = speed_sampler(gb)
     stop, start = combat_stance_pair(gb)

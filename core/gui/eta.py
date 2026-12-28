@@ -8,7 +8,6 @@ See: docs/commentary/core_gui.md#run-estimates
 
 import ctypes
 import functools
-import json
 import mmap
 import os
 import re
@@ -19,18 +18,24 @@ from ctypes import wintypes
 from pathlib import Path
 
 import version as version_info
+from asset_convert.audio.audio_converter import voices_current
 from asset_convert.sources import source_files, source_registry
 from asset_convert.sources.bsa_extract import get_bsa_files, read_bsa_directory
 from asset_convert.sources.bsa_extract_morrowind import is_morrowind_bsa, read_index
 from convert_cli import PACKED_OUTPUT_STEPS
+from core import json_files
+from core.gui import path_room
+from core.release_assets import download_allowed
 from core.gui.config import EXPORT_DIR, load_config
 from core.gui.eta_fit import CACHED, MODEL
+from core.morrowind_options import MORROWIND_SOURCE_KEY, SOURCE_HYBRID, VANILLA_MASTERS
 from core.phase_info import PHASE_INFO
 from core.plugin_masters import get_masters_from_binary
+from core.redguard_options import REDGUARD_NAME
 from core.worldspace_names import converted_worldspace_edid
-from output_layout import DATA_ROOT
-from tes4_export.export_morrowind import MORROWIND_SOURCE_KEY, SOURCE_HYBRID, VANILLA_MASTERS
+from output_layout import DATA_ROOT, configured_output
 from tes4_export.morrowind_grass import GRASS_MODEL_PREFIX
+from tes4_export.morrowind_patch import PATCH_NAME
 from tools.navmesh import navmesh_cache
 
 #: Header sizes: a TES3 record, and the TES4/FNV record/group header (HEDR follows it).
@@ -50,13 +55,18 @@ WORN = "worn"
 #: The records entry counting a Morrowind plugin's exterior references.
 REFS = "refs"
 #: Record types counted (not only sized), as records entries "count:<type>".
-COUNTED = frozenset((b"LAND", b"HAIR", b"WEAP"))
+COUNTED = frozenset((b"LAND", b"HAIR", b"WEAP", b"NPC_"))
 #: A Morrowind reference inside a cell body: FRMR, then its base object's id (NAME).
 REF_BASE = re.compile(rb"FRMR\x04\x00\x00\x00.{4}NAME.{4}([^\x00]*)", re.DOTALL)
 #: A static whose model sits under this folder is groundcover (`morrowind_grass.is_grass_model`).
 GRASS_PREFIX = GRASS_MODEL_PREFIX.encode("latin-1")
 #: The content entry counting a Morrowind plugin's creature models in its own assets: one split creature each.
 OWN_CREATURES = "own_creatures"
+#: The content entry holding `path_room.longest`'s answer: the characters its longest paths take in export and output.
+PATH_CHARS = "path_chars"
+#: `content` of the two that convert without a plugin file of their own; their longest paths are measured.
+WITHOUT_FILE = {REDGUARD_NAME: {"format": "redguard", PATH_CHARS: (108, 122)},
+                PATCH_NAME: {"format": "mwpatch", PATH_CHARS: (143, 208)}}
 #: The assets entry holding [creature folders, bytes of the largest one].
 LARGEST_CREATURE = "largest_creature"
 #: Seconds one creature folder takes per MB, the median of the six largest in Nehrim, FalloutNV and Elsweyr.
@@ -138,31 +148,30 @@ def _tes4_records(fh, size: int, header: int) -> Counter:
 
     Walks into every group, since pathgrids sit inside the cell groups.
     """
-    out, pos, top_end, label, world = Counter(), 0, 0, "", ""
+    out, seen, outdoors = Counter(), Counter(), Counter()
+    pos, top_end, last, label, world, unpack = 0, 0, size - header, "", "", struct.Struct("<4sI").unpack_from
     with mmap.mmap(fh.fileno(), 0, access=mmap.ACCESS_READ) as mm:
-        while pos + header <= size:
-            sig, length = mm[pos:pos + 4], struct.unpack_from("<I", mm, pos + 4)[0]
-            top = pos >= top_end
+        while pos <= last:
+            sig, length = unpack(mm, pos)
+            if pos >= top_end:
+                group = sig == b"GRUP"
+                label = (mm[pos + 8:pos + 12] if group else sig).decode("latin-1")
+                out[label] += length if group else header + length
+                top_end = pos + length if group else top_end
+                tally = outdoors if label == "WRLD" else seen
             if sig == b"GRUP":
-                if top:
-                    label = mm[pos + 8:pos + 12].decode("latin-1")
-                    out[label] += length
-                    top_end = pos + length
                 pos += header
                 continue
-            if top:
-                label = sig.decode("latin-1")
-                out[label] += header + length
-            if sig in COUNTED:
-                out["count:" + sig.decode("latin-1")] += 1
-            out[PATHGRIDS] += sig == b"PGRD"
-            out[OUTDOOR_PATHGRIDS] += sig == b"PGRD" and label == "WRLD"
+            tally[sig] += 1
             if sig == b"WRLD":
+                out.update({world: outdoors.pop(b"REFR", 0)})
                 world = WORLD_REFS + _world_edid(mm, pos + header).lower()
-            elif sig == b"REFR" and label == "WRLD":
-                out[world] += 1
-            out[EXTERIOR_CELLS] += sig == b"CELL" and label == "WRLD"
             pos += header + length
+    out.update({world: outdoors.pop(b"REFR", 0)})
+    out.pop("", None)
+    out[EXTERIOR_CELLS], out[OUTDOOR_PATHGRIDS] = outdoors[b"CELL"], outdoors[b"PGRD"]
+    out[PATHGRIDS] = seen[b"PGRD"] + outdoors[b"PGRD"]
+    out.update({"count:" + sig.decode("latin-1"): n for sig in COUNTED if (n := seen[sig] + outdoors[sig])})
     return out
 
 
@@ -219,12 +228,9 @@ def _archive_entries(bsa) -> list:
 
 def _mod_entries(root: Path) -> list:
     """[(path under `root`, stored bytes)] for every file an added mod's asset root holds, unpacked or read in place."""
-    out = []
-    for sub in ("meshes", "textures", "sound", "music", "trees"):
-        found = source_files.files_under(root / sub)
-        out += [(f"{sub}\\{rel}", os.path.getsize(src) if isinstance(src, str) else src.size)
-                for rel, src in found.items()]
-    return out
+    found = source_files.own_files(root, ("meshes", "textures", "sound", "music", "trees"))
+    return [(f"{sub}\\{rel}", os.path.getsize(src) if isinstance(src, str) else src.size)
+            for sub, files in found.items() for rel, src in files.items()]
 
 
 def asset_key(rel: str) -> str:
@@ -298,11 +304,13 @@ def all_masters(plugin: str) -> list:
 
 def content(plugin: str) -> dict:
     """{'format', 'records', 'assets', 'master_mb', 'vanilla', 'grass', 'grass_refs', OWN_CREATURES} for `plugin`, or
-    {} when its file cannot be found. 'grass' holds its grass static ids; 'grass_refs' counts its exterior references
+    {} when its file cannot be found (Redguard and the Morroblivion patch have none: only their format). 'grass' holds its grass static ids; 'grass_refs' counts its exterior references
     to a grass static of its own or a master's; OWN_CREATURES counts its creature models that its own assets ship.
 
     Read again only when the plugin file changes.
     """
+    if plugin in WITHOUT_FILE:
+        return WITHOUT_FILE[plugin]
     path = plugin_path(plugin)
     if path is None:
         return {}
@@ -312,12 +320,17 @@ def content(plugin: str) -> dict:
 
 @functools.lru_cache(maxsize=256)
 def _content(plugin: str, path: str, _mtime: int, _size: int) -> dict:
-    """`content` for one version of the plugin file."""
+    """`content` for one version of the plugin file; one whose records cannot be walked counts by its size."""
     bases, grass, creatures, masters = Counter(), set(), set(), all_masters(plugin)
     entries = asset_entries(plugin, source_registry.directory_for(EXPORT_DIR, plugin))
-    found = {"format": plugin_format(path), "records": dict(records(path, bases, grass, creatures)),
+    try:
+        counted = dict(records(path, bases, grass, creatures))
+    except (struct.error, ValueError, IndexError):
+        counted = {"GRUP": _size}
+    found = {"format": plugin_format(path), "records": counted,
              "assets": assets(entries), "master_mb": sum(os.path.getsize(p) for p in map(plugin_path, masters) if p) / 1e6,
              "vanilla": plugin.lower() in VANILLA_MASTERS, "grass": frozenset(grass),
+             PATH_CHARS: path_room.longest(source_registry.asset_root(EXPORT_DIR, plugin).name, [rel for rel, _s in entries], masters),
              OWN_CREATURES: len(creatures.intersection(asset_key(rel) for rel, _size in entries))}
     if bases:
         grass = grass.union(*(content(m).get("grass", ()) for m in masters))
@@ -333,11 +346,21 @@ def hybrid_mode() -> bool:
     return str(load_config().get(MORROWIND_SOURCE_KEY, "")).strip().lower() == SOURCE_HYBRID
 
 
+def navmesh_offer(plugin: str):
+    """`navmesh_cache.upcoming_download` while the user allows downloads, else None."""
+    return navmesh_cache.upcoming_download(plugin) if download_allowed(load_config()) else None
+
+
 def warm_steps(plugin: str) -> set:
-    """Steps whose caches are in place: those that ran before, Import only while its navmesh cache matches the code."""
+    """Steps whose caches are in place: those that ran before, Import only while its navmesh cache matches the code,
+    or a download will bring it, Sounds only while its voice lines are of the current version."""
     ran = set(version_info.steps_run_at(plugin))
     if "import_" in ran and not navmesh_cache.cache_matches_tag(plugin, navmesh_cache.source_tag(plugin)):
         ran.discard("import_")
+    if (navmesh_offer(plugin) or (0, False))[1]:
+        ran.add("import_")
+    if "sounds" in ran and not voices_current(configured_output(load_config().get("outputDir", "")), plugin, EXPORT_DIR):
+        ran.discard("sounds")
     return ran
 
 
@@ -347,8 +370,16 @@ def plugin_plan(plugin: str, steps, workers: int) -> dict:
     found = content(plugin)
     if not found:
         return {}
-    warm, hybrid = warm_steps(plugin), hybrid_mode()
-    return {step: substep_seconds(step, found, step in warm, workers, hybrid=hybrid) for step in steps}
+    warm, hybrid, offer = warm_steps(plugin), hybrid_mode(), navmesh_offer(plugin) if "import_" in steps else None
+    plan = {step: substep_seconds(step, found, step in warm, workers, hybrid=hybrid, plugin=plugin) for step in steps}
+    if offer:
+        plan["import_"].insert(0, (NAVMESH_DOWNLOAD, download_seconds(offer[0])))
+    return plan
+
+
+def is_cached(plugin: str, step: str, name: str) -> bool:
+    """Whether `plugin` runs a sub-step from its cache, which is timed and learned apart from a cold one."""
+    return (step, name) in CACHED and step in warm_steps(plugin)
 
 
 def plugin_estimate(plugin: str, steps, workers: int) -> dict:
@@ -380,6 +411,7 @@ PACK_SECONDS, PACK_SECONDS_PER_FILE = 2.0, 0.00009
 PACKING_STEPS = frozenset(PHASE_INFO[step][1] for step in PACKED_OUTPUT_STEPS)
 
 #: step -> its sub-steps in run order: (name, regex of the log line it starts at; None: the step's own start).
+NAVMESH_DOWNLOAD = "Downloading the navmesh cache"
 SUBSTEPS = {
     "export": (("Exporting records", None),
                ("Matching Morroblivion models", r"^  Creatures: \d+ of|^  Hybrid: matching Morroblivion"),
@@ -396,14 +428,18 @@ SUBSTEPS = {
     "creatures": (("Splitting creatures", None),
                   ("Converting creatures", r"^  Converting \d+ creatures"),
                   ("Gun animations", r"^  Retargeting \d+ \S+ gun clips")),
-    "import_": (("Loading masters", None),
+    "import_": ((NAVMESH_DOWNLOAD, None),
+                ("Loading masters", r"^  Navmesh cache: (installed|downloaded|download failed)"),
                 ("Reading the export", r"^Reading exports from:"),
                 ("Converting records", r"^Converting records\.\.\."),
                 ("Generating navmeshes", r"^  Generating \d+ navmeshes"),
                 ("Writing the plugin", r"^  Phase: navmesh generation|^  Converting \d+ LAND records"),
-                ("Morroblivion companion", r"Morroblivion Hybrid\.esp\] Importing")),
+                ("Morroblivion companion", r"Morroblivion Hybrid\.esp\] Importing"),
+                ("Painting face skins", r"^  Painting \d+ face skins"),
+                ("Baking faces", r"^  Baking \d+ faces")),
     "sounds": (("Voices", None), ("Sounds", r"^  \[Non-voice sounds\]"), ("Music", r"\] Converting music to xWMA")),
     "scripts": (("Translating scripts", None), ("Compiling", r"\] Compiling \d+ Papyrus scripts")),
+    "remaster": (("Redrawing items", None),),
 }
 
 
@@ -411,6 +447,10 @@ def _counts(found: dict) -> dict:
     """{asset kind: files} and {asset kind: MB} from `content`."""
     items = [(k, v) for k, v in found.get("assets", {}).items() if k != LARGEST_CREATURE]
     return {k: n for k, (n, _b) in items}, {k: b / 1e6 for k, (_n, b) in items}
+
+
+#: Different face skins `n` NPCs wear: FACE_SKINS * n ** FACE_SKINS_POWER (42 for 76, 93 for 1,737, 91 for 3,816).
+FACE_SKINS, FACE_SKINS_POWER = 14.0, 0.24
 
 
 def measures(found: dict, hybrid: bool = False) -> dict:
@@ -430,6 +470,7 @@ def measures(found: dict, hybrid: bool = False) -> dict:
             "grass_refs": grass, "grass_cells": rec.get(EXTERIOR_CELLS, 0) if grass else 0, "hybrid_plain_refs": hyb * plain,
             "hybrid": hyb, "hybrid_load_mb": hyb * (mb + masters), "hybrid_textured": hyb * (1 - vanilla) * bool(count.get("dds")),
             "vanilla_lands": vanilla * rec.get("count:LAND", 0), "vanilla_mb": vanilla * mb,
+            "npcs": rec.get("count:NPC_", 0), "face_skins": FACE_SKINS * rec.get("count:NPC_", 0) ** FACE_SKINS_POWER,
             "worn": rec.get(WORN, 0), "hair": rec.get("count:HAIR", 0),
             "guns": rec.get("count:WEAP", 0) if found.get("format") == "fnv" else 0,
             "nif": count.get("nif", 0) + count.get("creature_nif", 0), "nif_mb": size.get("nif", 0) + size.get("creature_nif", 0),
@@ -459,12 +500,22 @@ def physical_cores() -> int:
 REF_WORKERS, REF_PHYSICAL, REF_LOGICAL, REF_BENCH = 29, 16, 32, 0.071
 #: Throughput a hyperthread adds beyond the physical cores (fitted to 4-29 worker runs, 4.4% mean error).
 HYPERTHREAD = 0.5
-#: Learned per-computer correction of each sub-step's estimate: {"step/sub-step": actual / predicted}.
+#: What this computer learned. See: docs/commentary/core_gui.md#learned-times
 CORRECTIONS_FILE = DATA_ROOT / "logs" / "step_speed.json"
 #: Weight of the newest run in a learned correction.
 LEARN_WEIGHT = 0.5
 #: Sub-steps shorter than this (seconds, estimated and actual) teach the learned correction nothing.
 LEARN_MIN = 3.0
+#: The most a correction may stretch or shrink an estimate: of any plugin's sub-step, and of one plugin's own.
+GLOBAL_LIMIT, PLUGIN_LIMIT = 2.5, 10.0
+#: Seconds each load-order action takes on the profiling machine until it has run here; every one the window runs.
+ACTION_SECONDS = {"package_runtime_dll": 20.0, "modify_body_meshes": 10.0, "package_start_mod": 10.0, "convert_ui": 1.0,
+                  "package_enderal_start": 20.0, "package_enderal_nehrim": 20.0,
+                  "make_master": 1.0, "journal": 1.0}
+#: Seconds a step takes that finds nothing of its kind in the plugin, or cannot open it and ends at once.
+IDLE_SECONDS = 1.0
+#: Every download's name in the learned file, and the speed assumed until one has run here (then this connection's own).
+DOWNLOAD_STEP, DOWNLOAD_SUBSTEP, INTERNET, DOWNLOAD_MB_A_SECOND = "download", "Downloading", "internet", 10.0
 
 
 def throughput(workers: int, physical: int, logical: int) -> float:
@@ -494,9 +545,10 @@ def reference_seconds(step: str, name: str, m: dict, fmt: str, warm: bool):
     return seconds, coef[1]
 
 
-def substep_seconds(step: str, found: dict, warm: bool, workers: int, machine=None, hybrid: bool = False) -> list:
-    """[(sub-step, seconds)] for `step` of a plugin with content `found` on `machine` (this one by default); sub-steps
-    the plugin never runs are left out."""
+def substep_seconds(step: str, found: dict, warm: bool, workers: int, machine=None, hybrid: bool = False,
+                    plugin: str = "") -> list:
+    """[(sub-step, seconds)] for `step` of `plugin`, whose content is `found`, on `machine` (this one by default);
+    sub-steps the plugin never runs are left out."""
     speed, physical, logical = machine or this_machine()
     m, learned = measures(found, hybrid), corrections()
     cores, ref = throughput(workers, physical, logical), throughput(REF_WORKERS, REF_PHYSICAL, REF_LOGICAL)
@@ -507,7 +559,8 @@ def substep_seconds(step: str, found: dict, warm: bool, workers: int, machine=No
             continue
         seconds, hist = timed
         scale = _stretch(hist, cores) / _stretch(hist, ref) if hist else 1.0
-        out.append((name, speed * seconds * scale * learned.get(f"{step}/{name}", 1.0)))
+        key = learned_key(step, name, warm and (step, name) in CACHED)
+        out.append((name, speed * seconds * scale * factor(key, plugin, learned)))
     return out
 
 
@@ -520,7 +573,7 @@ def pack_seconds(plugin: str) -> float:
     if not found:
         return 0.0
     seconds = PACK_SECONDS + PACK_SECONDS_PER_FILE * measures(found)["archive_files"]
-    return this_machine()[0] * seconds * corrections().get(f"{PACK_STEP}/{PACK_SUBSTEP}", 1.0)
+    return this_machine()[0] * seconds * factor(learned_key(PACK_STEP, PACK_SUBSTEP), plugin, corrections())
 
 
 def lod_plan(worlds, plugins) -> list:
@@ -530,7 +583,7 @@ def lod_plan(worlds, plugins) -> list:
     """
     refs = sum(_lod_refs(content(p), worlds) for p in plugins)
     seconds = this_machine()[0] * (LOD_SECONDS + refs * LOD_SECONDS_PER_REF)
-    return [(LOD_SUBSTEP, seconds * corrections().get(f"{LOD_STEP}/{LOD_SUBSTEP}", 1.0))] if refs else []
+    return [(LOD_SUBSTEP, seconds * factor(learned_key(LOD_STEP, LOD_SUBSTEP), "", corrections()))]
 
 
 def _lod_refs(found: dict, worlds) -> int:
@@ -547,25 +600,65 @@ def step_seconds(step: str, found: dict, warm: bool, workers: int, machine=None,
 
 
 def corrections() -> dict:
-    """The learned {"step/sub-step": factor}; {} before any run or when unreadable."""
-    try:
-        return json.loads(CORRECTIONS_FILE.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return {}
+    """What CORRECTIONS_FILE holds, by `learned_key`; {} before any run or when unreadable."""
+    return {k: v for k, v in json_files.read_object(CORRECTIONS_FILE).items() if isinstance(v, (int, float)) and v > 0}
 
 
-def learn(step: str, name: str, predicted: float, actual: float) -> None:
-    """Move one sub-step's correction toward what this run measured (`predicted` already includes the old one)."""
-    if predicted <= 0 or actual <= 0 or max(predicted, actual) < LEARN_MIN:
-        return
-    data, key = corrections(), f"{step}/{name}"
-    ratio = min(5.0, max(0.2, actual / predicted))
-    data[key] = data.get(key, 1.0) * ratio ** LEARN_WEIGHT
+def learned_key(step: str, name: str, cached: bool = False) -> str:
+    """A sub-step's key in `corrections`; a run from its cache has one of its own."""
+    return f"{step}/{name}" + (" (cached)" if cached else "")
+
+
+def factor(key: str, plugin: str, learned: dict) -> float:
+    """The learned correction for `plugin`'s sub-step `key`: its own, else the one all plugins taught."""
+    own = learned.get(f"{plugin}|{key}")
+    if own is not None:
+        return min(PLUGIN_LIMIT, max(1 / PLUGIN_LIMIT, own))
+    return min(GLOBAL_LIMIT, max(1 / GLOBAL_LIMIT, learned.get(key, 1.0)))
+
+
+def _save_learned(changes: dict) -> None:
+    """Add `changes` to the learned file; a failed write only costs the lesson."""
     try:
         CORRECTIONS_FILE.parent.mkdir(parents=True, exist_ok=True)
-        CORRECTIONS_FILE.write_text(json.dumps(data, indent=1), encoding="utf-8")
+        json_files.write_object(CORRECTIONS_FILE, {**corrections(), **changes}, indent=1)
     except OSError:
         pass
+
+
+def learn(step: str, name: str, predicted: float, actual: float, plugin: str = "", cached: bool = False) -> None:
+    """Teach a sub-step's corrections what this run measured (`predicted` already includes the one in use): the
+    plugin's own takes its first run whole, and every later one, as the shared one always does, halfway.
+
+    See: docs/commentary/core_gui.md#learned-times
+    """
+    if predicted <= 0 or actual <= 0 or max(predicted, actual) < LEARN_MIN:
+        return
+    learned, key, own = corrections(), learned_key(step, name, cached), f"{plugin}|{learned_key(step, name, cached)}"
+    measured = factor(key, plugin, learned) * actual / predicted
+    halfway = lambda old: old ** (1 - LEARN_WEIGHT) * measured ** LEARN_WEIGHT
+    changes = {key: halfway(factor(key, "", learned))}
+    if plugin:
+        changes[own] = halfway(learned[own]) if own in learned else measured
+    _save_learned(changes)
+
+
+def action_seconds(key: str) -> float:
+    """Seconds a load-order action takes: its last run's here, else the profiled ones."""
+    return corrections().get(f"action/{key}") or this_machine()[0] * ACTION_SECONDS[key]
+
+
+def download_seconds(size: int) -> float:
+    """Seconds `size` bytes take at the speed of this connection's downloads so far.
+
+    See: docs/commentary/core_gui.md#download-times
+    """
+    return size / 1e6 / DOWNLOAD_MB_A_SECOND * factor(learned_key(DOWNLOAD_STEP, DOWNLOAD_SUBSTEP), INTERNET, corrections())
+
+
+def learn_action(key: str, seconds: float) -> None:
+    """Remember how long a load-order action took."""
+    _save_learned({f"action/{key}": max(1.0, seconds)})
 
 
 def main() -> int:

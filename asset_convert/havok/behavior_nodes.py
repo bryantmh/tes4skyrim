@@ -96,9 +96,35 @@ F_GLOBAL = ('FLAG_IS_LOCAL_WILDCARD|FLAG_IS_GLOBAL_WILDCARD|'
             'FLAG_DISABLE_CONDITION')
 
 
+def timed_triggers(gb, timed, *end_events):
+    """A clip trigger array: `(time, event)` pairs, then each of `end_events` at the clip's end."""
+    items = [TRIGGER_TMPL.format(time=t, event_id=gb.eid[e], rel='false')
+             for t, e in timed]
+    items += [TRIGGER_TMPL.format(time=0.0, event_id=gb.eid[e], rel='true')
+              for e in end_events]
+    ta = gb.add('hkbClipTriggerArray')
+    ta.param_raw('triggers', '\n'.join(items), numelements=len(items))
+    return ta.ref
+
+
 # ---------------------------------------------------------------------------
 # The builder
 # ---------------------------------------------------------------------------
+
+def weighted_switch(gb, name, default_ref, overlay_ref, weight_ref, binding_ref='null'):
+    """BSBoneSwitchGenerator: `default_ref` with `overlay_ref` on the bones `weight_ref` weighs (or `binding_ref` binds)."""
+    child = gb.add('BSBoneSwitchGeneratorBoneData')
+    child.param('variableBindingSet', binding_ref)
+    child.param('pGenerator', overlay_ref)
+    child.param('spBoneWeight', weight_ref)
+    sw = gb.add('BSBoneSwitchGenerator')
+    sw.param('variableBindingSet', 'null')
+    sw.param('userData', 1)
+    sw.param('name', name)
+    sw.param('pDefaultGenerator', default_ref)
+    sw.param_array('ChildrenA', [child.ref])
+    return sw
+
 
 class GraphBuilder:
     """Adds behavior-graph nodes to one packfile, resolving names to indices.
@@ -159,6 +185,21 @@ class GraphBuilder:
         edm.param('activeByDefault', active_by_default)
         return edm
 
+    def timer(self, name, seconds, event):
+        """An hkbTimerModifier raising `event` after `seconds` of being active."""
+        timer = self.pf.add('hkbTimerModifier')
+        timer.param('variableBindingSet', 'null')
+        timer.param('userData', 0)
+        timer.param('name', name)
+        timer.param('enable', True)
+        timer.param('alarmTimeSeconds', f'{seconds:.6f}')
+        timer.param_raw('alarmEvent', (
+            '<hkobject>\n'
+            f'\t<hkparam name="id">{self.eid[event]}</hkparam>\n'
+            '\t<hkparam name="payload">null</hkparam>\n'
+            '</hkobject>'))
+        return timer
+
     def bone_index_array(self, indices):
         """An hkbBoneIndexArray over `indices`."""
         arr = self.pf.add('hkbBoneIndexArray')
@@ -205,6 +246,17 @@ class GraphBuilder:
         clip.param('mode', 'MODE_LOOPING' if looping else 'MODE_SINGLE_PLAY')
         clip.param('flags', 0)
         return clip
+
+    def manual_selector(self, name, generators, var):
+        """An hkbManualSelectorGenerator over `generators`, indexed by variable `var`."""
+        msg = self.pf.add('hkbManualSelectorGenerator')
+        msg.param('variableBindingSet', self.binding_set([('selectedGeneratorIndex', var)]).ref)
+        msg.param('userData', 0)
+        msg.param('name', name)
+        msg.param_array('generators', generators)
+        msg.param('selectedGeneratorIndex', 0)
+        msg.param('currentGeneratorIndex', 0)
+        return msg
 
     def _effect_ref(self, to_state, root):
         """Nested: `blend_fx`.  Root: the motion-flagged blend into or out of an action.

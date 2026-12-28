@@ -8,13 +8,17 @@ and `judge` requests through the bridge console.
 
 See: docs/commentary/headless_testing.md#tes4-quest-cases
 """
+import glob
+import math
 import os
 import re
 import struct
 import time
 
+from core.plugin_masters import REDGUARD_SOURCE
 from tes5_import.base.tes5_reader import masters, subrecords, walk, zstr
 from tools.live.game_bridge import Bridge, BridgeError
+from tools.live.look import sight
 from tools.live.quest_debug import parse_sqv
 
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -22,20 +26,40 @@ REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 VANILLA_MASTERS = ('skyrim.esm', 'update.esm', 'dawnguard.esm', 'hearthfires.esm', 'dragonborn.esm')
 #: The TES4 header flag that makes a plugin light: it takes no full load index.
 LIGHT_FLAG = 0x200
+#: The runtime's own plugin, which ships inside its mod's folder; no case numbers its records.
+RUNTIME_PLUGIN = os.path.join('TESRuntime', 'LegacyRuntime.esp')
 #: The TES4 header flag that loads a plugin among the masters, before every plain plugin.
 MASTER_FLAG = 0x1
 #: Steps whose argument is a single reference the runner acts on.
-TARGET_STEPS = ('talk', 'activate', 'take', 'approach', 'defend', 'follow')
+TARGET_STEPS = ('talk', 'activate', 'take', 'equip', 'approach', 'defend', 'follow')
+#: Steps with several arguments: which of them are references.
+REF_ARGUMENTS = {'punch': (1,), 'strike': (1,), 'cover': (0, 1), 'board': (0,), 'ride': (1,)}
+#: The object whose position a `press` control waits for (`Forward@009D4A5D.x>-20`).
+PRESS_REF = re.compile(r'(?<=[@!])([0-9A-Fa-f]{8})(?=\.[xyz][<>])')
 COMPARE = re.compile(r'^(.*?)\s*(==|!=|>=|<=|>|<)\s*(-?\d+(?:\.\d+)?)\s*$')
-QUEST_VAR = re.compile(r'^([A-Za-z_]\w*)\.([A-Za-z_]\w*)$')
+QUEST_VAR = re.compile(r'^([A-Za-z_]\w*|[0-9A-Fa-f]{8})\.([A-Za-z_]\w*)$')
 TARGETED = re.compile(r'^([A-Za-z_]\w*|[0-9A-Fa-f]{8})\.(.+)$')
 #: A `run` line that runs only while its condition holds: `when <condition>: <console line>`.
 GUARDED = re.compile(r'^when\s+(.+?):\s+(.+)$', re.I)
 #: Seconds a console line refused as E_LOADING (a loading screen or a game-freezing PlayBink) is offered again.
-LOADING_RETRY_SECONDS = 150
-NUMBER = re.compile(r'(?:>>|=)\s*(-?\d+(?:\.\d+)?)')
+LOADING_RETRY_SECONDS = 600
+NUMBER = re.compile(r'(?:>>|=|:|Gold is)\s*(-?\d+(?:\.\d+)?)')
 #: A console token: a name or FormID, or `#<token>`, which goes to the game as written (a Skyrim FormID).
 TOKEN = re.compile(r'#?\w+')
+#: A resolved `player.moveto <FormID>` with no offset of its own.
+MOVE_ONTO = re.compile(r'^player\.moveto ([0-9A-F]{8})$', re.I)
+#: A resolved `player.moveto <target> aside <caster>`.
+MOVE_ASIDE = re.compile(r'^player\.moveto ([0-9A-F]{8}) aside ([0-9A-F]{8})$', re.I)
+#: A resolved `player.cast <spell> <target> <hand>`.
+CAST_AT = re.compile(r'^player\.cast [0-9A-F]{8} ([0-9A-F]{8})\b', re.I)
+#: A resolved `player.sight <ref> [<units above its origin>]`.
+SIGHT_AT = re.compile(r'^player\.sight ([0-9A-F]{8})(?: (-?\d+(?:\.\d+)?))?$', re.I)
+#: How far off the caster's line the player steps.
+ASIDE = 120.0
+#: How far in front of an actor the player lands: the runner's `kTalkStandOff`.
+STAND_OFF = 80.0
+#: The player's reference.
+PLAYER = 0x14
 HEX_ID = re.compile(r'^[0-9A-Fa-f]{8}$')
 POINT = re.compile(r'^-?\d+(?:\.\d+)?\s+-?\d+(?:\.\d+)?\s+-?\d+(?:\.\d+)?$')
 #: The prefix a converted record carries when its TES4 EditorID is taken in Skyrim.esm (MQ00 -> TES4MQ00).
@@ -48,6 +72,8 @@ GAME_ENCODING = 'cp1252'
 CONSOLE_WORDS = frozenset(('player', 'x', 'y', 'z'))
 #: Console commands that find their cell or worldspace by EditorID, so their arguments are never swapped.
 BY_NAME_COMMANDS = frozenset(('coc', 'cow'))
+#: What an export writes before the hex id of a Skyrim.esm form.
+SKYRIM_FORM = 'Skyrim:'
 #: How `sqv` prints a Papyrus bool.
 BOOLS = {'true': 1.0, 'false': 0.0}
 
@@ -64,13 +90,16 @@ class Names:
         self.tes4_slots = []
         #: Runtime FormID -> EditorID, made on first use.
         self.by_id = None
+        #: Every placed actor's runtime FormID, made on first use.
+        self.actor_refs = None
 
     def from_tes4(self, hex_id: str) -> int:
         """The runtime FormID of a TES4 FormID of the plugin under test (the last
-        converted one loaded); a converted record keeps its low 24 bits."""
+        converted one loaded); a converted record keeps its low 24 bits, and the
+        player is the same reference in every game."""
         fid = int(hex_id, 16)
-        if not self.tes4_slots:
-            return 0
+        if not self.tes4_slots or fid == PLAYER:
+            return fid if fid == PLAYER else 0
         return (self.tes4_slots[min(fid >> 24, len(self.tes4_slots) - 1)] << 24) | (fid & 0xFFFFFF)
 
     def runtime(self, name: str) -> int:
@@ -87,12 +116,21 @@ class Names:
             self.by_id = {fid: name for name, fid in self.ids.items()}
         return self.by_id.get(int(hex_id, 16), hex_id)
 
+    def actors(self) -> set:
+        """The runtime FormID of every placed actor."""
+        if self.actor_refs is None:
+            self.actor_refs = {ref for refs in self.placed.values() for ref in refs}
+        return self.actor_refs
+
     def target(self, name: str) -> str:
         """The hex runtime FormID of the reference a step acts on: a placed
-        reference's EditorID or TES4 FormID, or a base whose single placement it is.
+        reference's EditorID or TES4 FormID, or a base whose single placement it is;
+        `Skyrim:<hex>`, as an export writes one, is a Skyrim.esm form.
 
         Raises SystemExit naming the problem, before the game is launched.
         """
+        if name.startswith(SKYRIM_FORM):
+            return '%08X' % int(name[len(SKYRIM_FORM):], 16)
         fid = self.from_tes4(name) if HEX_ID.match(name) else self.runtime(name)
         refs = self.placed.get(fid)
         if refs is not None:
@@ -123,21 +161,23 @@ def converted_esm(name: str) -> str:
 
 
 def header_flags(name: str) -> int:
-    """The TES4 header flags of converted plugin `name` (0 when it was not converted here)."""
-    path = converted_esm(name)
-    if not path:
+    """The TES4 header flags of plugin `name`, from whichever output folder ships it (0 when none does)."""
+    paths = glob.glob(os.path.join(REPO, 'output', '*', glob.escape(name)))
+    if not paths:
         return 0
-    with open(path, 'rb') as f:
+    with open(paths[0], 'rb') as f:
         return struct.unpack('<I', f.read(12)[8:12])[0]
 
 
 def index_plugin(names: Names, path: str, order: list) -> None:
-    """Adds one converted plugin's EditorIDs, quests and actor placements."""
+    """Adds one converted plugin's EditorIDs, quests and actor placements. Redguard's cases number its records from 00,
+    masters or not."""
     with open(path, 'rb') as f:
         raw = f.read()
     owners = masters(raw) + [os.path.basename(path).lower()]
     slots = {i: order.index(owner) for i, owner in enumerate(owners) if owner in order}
-    names.tes4_slots = [order.index(o) for o in owners if o not in VANILLA_MASTERS and o in order]
+    numbered = owners[-1:] if owners[-1] == f'{REDGUARD_SOURCE}.esm'.lower() else owners
+    names.tes4_slots = [order.index(o) for o in numbered if o not in VANILLA_MASTERS and o in order]
 
     def runtime(fid: int) -> int:
         """`fid` from this file, as the running load order numbers it."""
@@ -160,9 +200,11 @@ def index_plugin(names: Names, path: str, order: list) -> None:
 
 
 def build_names(plugins_txt: str) -> Names:
-    """The name index for every converted plugin the instance loads."""
+    """The name index for the runtime's plugin and every converted one the instance loads."""
     names = Names()
     order = load_order(plugins_txt)
+    if os.path.basename(RUNTIME_PLUGIN).lower() in order:
+        index_plugin(names, os.path.join(REPO, 'output', RUNTIME_PLUGIN), order)
     for name in order:
         path = converted_esm(name)
         if path:
@@ -193,20 +235,40 @@ def check_inside_cases(lines: list, path: str) -> None:
         inside = word != 'end'
 
 
+def look_line(word: str, rest: str, names: Names) -> str:
+    """A `shot`/`clip` step with the reference after `look` as a runtime FormID (its `-- shows` text kept)."""
+    head, sep, shows = rest.partition(' -- ')
+    words = head.split()
+    at = words.index('look') + 1
+    words[at] = names.target(words[at].strip('"'))
+    return '%s %s%s%s\n' % (word, ' '.join(words), sep, shows)
+
+
 def prepared_line(line: str, names: Names) -> str:
     """One case-file line with the reference it names as a runtime FormID: a
-    `talk`/`activate`/`take` target, a `walk` target that is not `x y z`, and
-    a `hear` speaker that is not `any`."""
+    `talk`/`activate`/`take` target, a `walk` target that is not `x y z`, a
+    `punch`/`strike` target, `cover`'s pillar and foe, a `board` or `ride` object, a `rest` bed, and a `hear` speaker that is not `any`."""
     word, _, rest = line.strip().partition(' ')
     word, rest = word.lower(), rest.strip()
-    if word == 'follow' and len(rest.split()) == 2:
-        target, gap = rest.split()
+    if word == 'follow' and len(rest.split()) > 1:
+        target, gap = rest.split(None, 1)
         return 'follow %s %s\n' % (names.target(target.strip('"')), gap)
+    if word in ('shot', 'clip') and 'look' in rest.partition(' -- ')[0].split()[:-1]:
+        return look_line(word, rest, names)
     if word in TARGET_STEPS and rest:
         return '%s %s\n' % (word, names.target(rest.strip('"')))
+    if word == 'bye' and rest.lower().startswith('if not '):
+        return 'bye if not %s\n' % names.target(rest[7:].strip().strip('"'))
+    if word == 'press':
+        return 'press %s\n' % PRESS_REF.sub(lambda ref: names.target(ref.group(1)), rest)
     if word == 'walk' and rest and not POINT.match(rest):
         return 'walk %s\n' % names.target(rest.strip('"'))
     parts = rest.split(None, 2)
+    if word in REF_ARGUMENTS and len(parts) > 1:
+        return '%s %s\n' % (word, ' '.join(names.target(part.strip('"')) if at in REF_ARGUMENTS[word] else part
+                                           for at, part in enumerate(parts)))
+    if word == 'rest' and len(parts) == 3 and parts[1] != '-':
+        return 'rest %s\n' % ' '.join([parts[0], names.target(parts[1]), parts[2]])
     if word == 'hear' and len(parts) >= 2 and parts[1].lower() != 'any':
         return 'hear %s\n' % ' '.join([parts[0], names.target(parts[1])] + parts[2:])
     return line
@@ -236,6 +298,78 @@ def resolved(text: str, names: Names) -> tuple:
     return ref, (function + ' ' + TOKEN.sub(swap, args)).strip()
 
 
+def resolved_line(text: str, names: Names) -> str:
+    """One console line with its names resolved, as `<FormID>.<command>` when it acts on a reference."""
+    try:
+        ref, command = resolved(text, names)
+    except SystemExit:
+        return text
+    return command if ref is None else '%s.%s' % (ref, command)
+
+
+def ground_spot(bridge: Bridge, ref: int, axes: str = 'xy') -> tuple:
+    """The position of a reference in the running game, on `axes`."""
+    return tuple(float(NUMBER.search(bridge.console('GetPos %s' % axis, ref=ref)).group(1)) for axis in axes)
+
+
+def aim_cast(bridge: Bridge, command: str, names: Names) -> None:
+    """Turns the player to the actor a `player.cast <spell> <actor>` goes at, up or down as well.
+
+    See: docs/commentary/headless_testing.md#a-cast-is-aimed
+    """
+    cast = CAST_AT.match(command)
+    target = int(cast.group(1), 16) if cast else PLAYER
+    if target == PLAYER or target not in names.actors():
+        return
+    (tx, ty, tz), (px, py, pz) = (ground_spot(bridge, ref, 'xyz') for ref in (target, PLAYER))
+    away = math.hypot(tx - px, ty - py)
+    bridge.console('player.setangle z %.1f' % (math.degrees(math.atan2(tx - px, ty - py)) % 360))
+    bridge.console('player.setangle x %.1f' % math.degrees(math.atan2(pz - tz, away)))
+
+
+def step_aside(bridge: Bridge, target: int, caster: int) -> str:
+    """The `moveto` that puts the player beside `target`, off the line `caster` fires along, on the player's own side.
+
+    See: docs/commentary/headless_testing.md#stepping-out-of-the-line-of-fire
+    """
+    (tx, ty), (cx, cy), (px, py) = (ground_spot(bridge, ref) for ref in (target, caster, PLAYER))
+    reach = math.hypot(tx - cx, ty - cy) or 1.0
+    across = ((cy - ty) / reach, (tx - cx) / reach)
+    side = ASIDE if (px - tx) * across[0] + (py - ty) * across[1] >= 0 else -ASIDE
+    return 'player.moveto %08X %.0f %.0f 0' % (target, across[0] * side, across[1] * side)
+
+
+def clear_landing(bridge: Bridge, command: str, names: Names) -> str:
+    """`command`, a `player.moveto` onto an actor made to land in front of it, never inside it (`aside`: beside it).
+
+    See: docs/commentary/headless_testing.md#never-land-inside-an-actor
+    """
+    aside = MOVE_ASIDE.match(command)
+    if aside:
+        return step_aside(bridge, *(int(ref, 16) for ref in aside.groups()))
+    onto = MOVE_ONTO.match(command)
+    if not onto or int(onto.group(1), 16) not in names.actors():
+        return command
+    heading = NUMBER.search(bridge.console('GetAngle z', ref=int(onto.group(1), 16)))
+    angle = math.radians(float(heading.group(1))) if heading else 0.0
+    return '%s %.0f %.0f 0' % (command, math.sin(angle) * STAND_OFF, math.cos(angle) * STAND_OFF)
+
+
+def past_loading(ask):
+    """`ask()`'s answer, asked again each second while the game refuses it as E_LOADING (a load or a movie).
+
+    See: docs/commentary/headless_testing.md#a-movie-is-not-a-hang
+    """
+    give_up = time.time() + LOADING_RETRY_SECONDS
+    while True:
+        try:
+            return ask()
+        except BridgeError as error:
+            if error.code != 'E_LOADING' or time.time() > give_up:
+                raise
+            time.sleep(1.0)
+
+
 def console(bridge: Bridge, text: str, names: Names) -> tuple:
     """(ok, output) of one console line, names resolved; not ok when the
     engine rejected the command or the bridge failed. A line the game could not
@@ -243,18 +377,21 @@ def console(bridge: Bridge, text: str, names: Names) -> tuple:
     LOADING_RETRY_SECONDS.
     See: docs/commentary/headless_testing.md#a-movie-is-not-a-hang
     """
-    give_up = time.time() + LOADING_RETRY_SECONDS
-    while True:
-        try:
-            ref, command = resolved(text, names)
-            output = bridge.console(command, ref=None if ref is None else int(ref, 16))
-            return not Bridge.is_unknown_command(output.splitlines()), output.strip()
-        except BridgeError as error:
-            if error.code != 'E_LOADING' or time.time() > give_up:
-                return False, 'ERROR %s' % error
-            time.sleep(1.0)
-        except SystemExit as error:
-            return False, 'ERROR %s' % error
+    def send():
+        """The engine's output for the resolved line."""
+        ref, command = resolved(text, names)
+        sighted = SIGHT_AT.match(command)
+        if sighted:
+            return sight(bridge, int(sighted.group(1), 16), float(sighted.group(2) or 0))
+        command = clear_landing(bridge, command, names)
+        aim_cast(bridge, command, names)
+        return bridge.console(command, ref=None if ref is None else int(ref, 16))
+
+    try:
+        output = past_loading(send)
+    except (BridgeError, SystemExit) as error:
+        return False, 'ERROR %s' % error
+    return not Bridge.is_unknown_command(output.splitlines()), output.strip()
 
 
 def run_line(bridge: Bridge, line: str, names: Names) -> tuple:
@@ -342,6 +479,12 @@ def answer(bridge: Bridge, request: dict, names: Names) -> str:
     return verdict
 
 
+#: What Papyrus says when a script kills the player under god mode.
+PLAYER_KILLED = '(00000014): is invulnerable and cannot be killed'
+#: The condition that counts those kills in the running case.
+GAME_OVER = re.compile(r'^GameOver\s*==\s*0$', re.I)
+
+
 class PapyrusLog:
     """The Papyrus log's error lines, read as they arrive."""
 
@@ -349,6 +492,16 @@ class PapyrusLog:
         """Starts at the log's current end."""
         self.path = path
         self.offset = os.path.getsize(path) if os.path.exists(path) else 0
+
+    def game_overs(self) -> int:
+        """How often a script has killed the player, whom god mode keeps alive, since the last case's errors were read.
+
+        See: docs/commentary/headless_testing.md#a-scripted-game-over
+        """
+        seen = self.offset
+        kills = sum(PLAYER_KILLED in line for line in self.new_errors())
+        self.offset = seen
+        return kills
 
     def new_errors(self) -> list:
         """The error lines written since the last call."""

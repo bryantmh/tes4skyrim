@@ -6,36 +6,38 @@
 
 # MQ01TateScript: within 1600 of the player Tate adds the FindPlayer package and force-greets ("Bleibt zurueck!
 # Niemand darf das Tor passieren!", greeting INFO 0000E888, which adds the topic "Was ist passiert?").
-case gate_tate_stops_player
-walk WachsoldatTateRef
+# MQ01PorimScript moves Porim to PorimMinenMarker (~1,840 from Tate) at Tate stage 5 and has him call "He, Ihr da!"
+# (MQ01Porim01) once the player is within 750; his Find package (MQ01PorimAIPackageMineWallGreeting, target the player)
+# walks him up and greets (INFO 00194B4E "Seid Ihr grade von da oben gekommen?"). The player waits at the gate: an
+# `approach` put the player inside both ranges in one tick and the greeting cut the call (run n39). Porim cannot be
+# activated before MQ01Porim 5, so the player does not use `talk`. His greeting offers "Zeigt mir den Weg."
+# (MQ01PorimTopic02, also a choice under "Arbeit"), which sets MQ01Porim 5; he leads the way.
+# One case with Tate's talk: Porim calls within a second of stage 5, before a checkpoint between them is saved.
+case gate_porim_calls_out
+approach WachsoldatTateRef
 hear 3600 WachsoldatTate Niemand darf das Tor
 ask "Was ist passiert?"
 hear 300 WachsoldatTate Magier! Die Bastarde
-bye
-expect GetStageDone MQ01Tate 5
-expect GetStageDone MQ01Porim 1
-end
-
-# MQ01PorimScript moves Porim to PorimMinenMarker at Tate stage 5 and has him call "He, Ihr da!" (MQ01Porim01) once the
-# player is within 750; his package then greets (INFO 00194B4E "Seid Ihr grade von da oben gekommen?"). Porim cannot be
-# activated before MQ01Porim 5, so the player does not use `talk`. "Arbeit" and "Zeigt mir den Weg." (MQ01PorimTopic01/02)
-# set MQ01Porim 5 and he leads the way.
-case gate_porim_calls_out
-walk MQ01PorimRef
+until 600 GetStageDone MQ01Tate 5
+until 600 GetStageDone MQ01Porim 1
 hear 1800 MQ01PorimRef Ihr da
 hear 1800 MQ01PorimRef Seid Ihr
-ask "Arbeit"
 ask "Zeigt mir den Weg."
 hear 300 MQ01PorimRef folgt mir
 bye
-expect GetStageDone MQ01Porim 5
+until 600 GetStageDone MQ01Porim 5
 end
 
-# Porim walks to Merre in SchattenrufMinePart07 (package MQ01PorimAIPackageMineMerre; its OnPackageDone sets MQ01Porim 7).
-# The player follows on foot to the mine door (00001BC2, CDoor00 in the Nehrim world) and goes in.
+# Porim leads the way to Merre in SchattenrufMinePart07: MQ01PorimAIPackageMineMerre is an Escort of the player (TES4
+# type 2) to marker 0000E896, so he waits for the player to keep up; its OnPackageDone sets MQ01Porim 7. The player
+# follows him through the mine door (00001BC2) and in.
 case gate_follow_porim_to_merre
-walk 00001BC2
+follow MQ01PorimRef
+until 9000 MQ01PorimRef.GetInCell SchattenrufMinePart07 == 1
+follow
 activate 00001BC2
-until 600 player.GetInCell SchattenrufMinePart07
-until 3600 GetStageDone MQ01Porim 7
+until 600 player.GetInCell SchattenrufMinePart07 == 1
+follow MQ01PorimRef
+until 9000 GetStageDone MQ01Porim 7
+follow
 end

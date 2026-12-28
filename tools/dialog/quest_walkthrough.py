@@ -151,28 +151,32 @@ def _parse_vmad_scripts(data: bytes, pos: int, count_fmt: str):
         props = {}
         for _ in range(nprops):
             pname, pos = _wstring(data, pos)
-            ptype = data[pos]
-            pos += 2  # type + status
-            if ptype == 1:      # object: unused u16, alias i16, formid u32
-                fid = struct.unpack_from('<I', data, pos + 4)[0]
-                props[pname.lower()] = ('obj', fid)
-                pos += 8
-            elif ptype == 2:
-                sval, pos = _wstring(data, pos)
-                props[pname.lower()] = ('str', sval)
-            elif ptype == 3:
-                props[pname.lower()] = ('int', struct.unpack_from('<i', data, pos)[0])
-                pos += 4
-            elif ptype == 4:
-                props[pname.lower()] = ('float', struct.unpack_from('<f', data, pos)[0])
-                pos += 4
-            elif ptype == 5:
-                props[pname.lower()] = ('bool', data[pos])
-                pos += 1
-            else:
-                raise ValueError(f'unsupported VMAD prop type {ptype}')
+            props[pname.lower()], pos = _vmad_value(data, pos + 2, data[pos])
         scripts.append((name, props))
     return scripts, pos
+
+
+#: VMAD property type -> (kind, struct format of one value); 2 (string) and the arrays 11-15 are read apart.
+VMAD_SCALARS = {1: ('obj', '<4xI'), 3: ('int', '<i'), 4: ('float', '<f'), 5: ('bool', '<B')}
+
+
+def _vmad_value(data: bytes, pos: int, ptype: int):
+    """One VMAD property value of type `ptype` at `pos` -> ((kind, value), pos after it); an array's is a list."""
+    if ptype == 2:
+        text, pos = _wstring(data, pos)
+        return ('str', text), pos
+    if ptype in VMAD_SCALARS:
+        kind, fmt = VMAD_SCALARS[ptype]
+        return (kind, struct.unpack_from(fmt, data, pos)[0]), pos + struct.calcsize(fmt)
+    if 11 <= ptype <= 15:
+        count = struct.unpack_from('<I', data, pos)[0]
+        pos += 4
+        items = []
+        for _ in range(count):
+            (_kind, value), pos = _vmad_value(data, pos, ptype - 10)
+            items.append(value)
+        return (VMAD_SCALARS.get(ptype - 10, ('str',))[0] + '[]', items), pos
+    raise ValueError(f'unsupported VMAD prop type {ptype}')
 
 
 def parse_qust_alias_scripts(tail: bytes):

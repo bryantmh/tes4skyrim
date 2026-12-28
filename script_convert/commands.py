@@ -19,32 +19,37 @@ argument text -- so those are properties of the CALL and live on it.
 from script_convert import resolve_name as _resolve_name
 from script_convert.constants import (
     ANIM_GROUP_EVENTS, ATTRIBUTE_STUB_VALUE, AV_ARGUMENT_NAMES, CASTABLE, CONV_WALK_VAR,
-    FORCE_FLEE_QUEST, FORCE_GREET_QUEST, PLACED_REF_SIGS, PRIMARY_STATS, TES4_ASSAULT_BOUNTY,
+    FORCE_FLEE_QUEST, FORCE_GREET_QUEST, PLACED_REF_SIGS, PRIMARY_STATS, TES4_ASSAULT_BOUNTY, TOUCH_CAST_QUEST,
     SPLIT_SKILLS, TES4_MISC_STAT_NAMES, TES4_MURDER_BOUNTY,
     TES4_STEAL_BOUNTY, is_generated_script_type,
     record_type_to_papyrus, safe_property_name, papyrus_script_name
 )
 from script_convert.command_rows import (
     ACTOR, COMMAND_ROWS, GMST_TO_ACTOR_VALUE, ACTOR_VALUE_FUNCTIONS,
-    ACTOR_VALUE_READ_FUNCTIONS, Cmd, param_types
+    ACTOR_VALUE_READ_FUNCTIONS, SELF_EMITTER, Cmd, param_types
 )
 from script_convert.context_setup import add_topic_call
 from script_convert.symbols import RESTRAINED, SCRIPTED_USES, owned_formlist
 from script_convert.emit.commands import emit_row
 from script_convert.commands_falloutnv import FALLOUT_HANDLERS
+from script_convert.game_loads_falloutnv import LOAD_HANDLERS
+from script_convert.commands_nvse import NVSE_HANDLERS
 from script_convert.message_menus import PAGE_OPTIONS, parse_button_box, resolve_pipe_box
-from script_convert.poll_motion import axis_key, rate_scale
+from script_convert.poll_motion import rate_scale
+from script_convert.spin_stops import move_key
 from script_convert.say_to_done import waits_on
 from script_convert.say_greeting import say_greeting
 from script_convert.emit import expr as _expr
 from script_convert.constants import ACTOR_SIGS, LAST_ACTIVATOR_VAR, SEQUENCE_OBJECT_SIGS, typed_already
-from script_convert.constants_falloutnv import FALLOUT_COMMAND_ALIASES, FALLOUT_UNMAPPED_ACTOR_VALUES
-from tes5_import.base.constants import mgef_family_keyword_name
+from script_convert.constants_falloutnv import (FALLOUT_COMMAND_ALIASES, FALLOUT_UNMAPPED_ACTOR_VALUES,
+                                                TIMES_ADDICTED)
+from tes5_import.base.constants import mgef_family_keyword_name, mgef_visuals_name
 from tes5_import.dialogue.say_topics import PLAYER_TOKENS
 from tes5_import.actors.confidence import (
     FACTION_EDID as CONFIDENCE_FACTION, FLEE_SPELL_EDID as CONFIDENCE_FLEE_SPELL,
     MARGIN_FACTION_EDID as FLEE_MARGIN_FACTION, SCALE_EDID as FLEE_HEALTH_SCALE)
 from tes5_import.dialogue.say_topics import flee_key
+from tes5_import.packages.touch_cast_calls import touch_cast_key
 from tes5_import.actors.disposition import (AGGRESSION_FACTION, DISPOSITION_FACTION,
                                             HOSTILE_FACTION)
 from script_convert.stat_access import (actor_subject, attribute_call, custom_skill_call, karma_call, kept_skill_call,
@@ -53,7 +58,7 @@ from script_convert.misc_stats import is_script_kept, misc_stat_global
 from tes5_import.base.owned_records import CHARGEN_REQUEST_GLOBAL
 
 #: TES4 command name (lowercase) -> handler `(ctx, call) -> str | None`.
-REGISTRY: dict = dict(FALLOUT_HANDLERS)
+REGISTRY: dict = {**FALLOUT_HANDLERS, **NVSE_HANDLERS, **LOAD_HANDLERS}
 
 
 def command(*names: str):
@@ -112,7 +117,8 @@ class Call:
         """
         text = self._conv.arg_expr(n, self.extends, default)
         want = param_types(self.name).get(n)
-        if want and self._conv.type_of(text) in CASTABLE.get(want, ()):
+        got = self._conv.type_of(text)
+        if want and (got in CASTABLE.get(want, ()) or want == 'Actor' and is_generated_script_type(got)):
             return self._conv._cast(text, want)
         return text
 
@@ -163,7 +169,7 @@ def stage(ctx, call) -> str:
 
 
 @command('startquest', 'stopquest', 'getquestrunning', 'completequest',
-         'isquestcompleted')
+         'isquestcompleted', 'getquestcompleted', 'getqc', 'getqr')
 def quest_state(ctx, call) -> str:
     """Quest lifecycle.
 
@@ -191,9 +197,10 @@ def quest_state(ctx, call) -> str:
     if call.name == 'startquest' and script != 'Quest':
         return f'{script}.TES4Start({prop} as {script})'
     papyrus = {'startquest': 'Start', 'stopquest': 'Stop',
-               'getquestrunning': 'IsRunning',
+               'getquestrunning': 'IsRunning', 'getqr': 'IsRunning',
                'completequest': 'CompleteQuest',
-               'isquestcompleted': 'IsCompleted'}[call.name]
+               'isquestcompleted': 'IsCompleted', 'getquestcompleted': 'IsCompleted',
+               'getqc': 'IsCompleted'}[call.name]
     return f'{prop}.{papyrus}()'
 
 
@@ -216,6 +223,14 @@ def reset_interior(ctx, call) -> str:
     return f'TES4Polyfill.ResetInterior({cell}, {movers})'
 
 
+def _held_as(ctx, name: str, kind: str, text: str = '') -> str:
+    """`text` (default `name`) as a `kind`: cast when it is the script's own Form variable, else a property of that type."""
+    if ctx.sc.var_types.get(name.lower()) == 'Form':
+        return f'({text or name} as {kind})'
+    ctx.sc.property_refs[name] = kind
+    return text or name
+
+
 @command('getglobalvalue', 'setglobalvalue')
 def global_value(ctx, call) -> str:
     """OBSE GetGlobalValue / SetGlobalValue -- reach a global by NAME.
@@ -228,10 +243,9 @@ def global_value(ctx, call) -> str:
     gname = call.source(0).strip()
     if not gname:
         return None
-    safe = safe_property_name(gname)
-    ctx.sc.property_refs[safe] = 'GlobalVariable'
+    safe = _held_as(ctx, safe_property_name(gname), 'GlobalVariable')
     if call.name == 'getglobalvalue':
-        return ctx._global_read(safe)
+        return ctx._global_read(safe) if safe in ctx.sc.property_refs else f'{safe}.GetValue()'
     return f'{safe}.SetValue({call.arg(1) if len(call) > 1 else 0})'
 
 
@@ -260,6 +274,9 @@ def pc_misc_stat(ctx, call) -> str:
     See: docs/commentary/morrowind_runtime.md#statistics-tab
     """
     src = call.source(0).strip()
+    if src.strip('"').lower() == 'times addicted':
+        ctx.sc.property_refs[TIMES_ADDICTED] = 'GlobalVariable'
+        return f'{TIMES_ADDICTED}.GetValueInt()'
     idx = int(src) if src.isdigit() else -1
     name = TES4_MISC_STAT_NAMES[idx] if 0 <= idx < len(TES4_MISC_STAT_NAMES) else ''
     if not is_script_kept(idx):
@@ -282,11 +299,16 @@ def udf_call(ctx, call) -> str:
     The property is typed as the callee script and keyed on its CANONICAL
     EditorID, so two spellings of one script never declare two properties.
     The calling reference is the function's `Self`; a quest script has none.
+    A variable in the name's place holds the one function the form lists do.
     See: docs/commentary/script_convert.md#udf-calling-reference
     """
     target = call.source(0).strip().rstrip(',')
     if not target:
         return None
+    if target.lower() in ctx.sc.local_vars:
+        target = ctx.xref.listed_function if ctx.xref else ''
+        if not target:
+            return ctx.note(f'{call.written()} - calls whichever function its variable holds')
     fid = ctx.xref.edid_to_formid.get(target.lower(), '') if ctx.xref else ''
     canon = ctx.xref.formid_to_edid.get(fid, target) if fid else target
     prop = safe_property_name(canon)
@@ -303,13 +325,20 @@ def udf_call(ctx, call) -> str:
 # Dialogue and topics
 # ---------------------------------------------------------------------------
 
+def _awaits(ctx, topic: str) -> bool:
+    """True when the script being converted waits for its line of `topic`: SayToDone, or a stage the line sets."""
+    lines = getattr(ctx.xref, 'awaited_lines', None) or {}
+    return (waits_on(ctx._tree.blocks if ctx._tree else (), topic)
+            or topic.lower() in lines.get((ctx.sc.edid or '').lower(), ()))
+
+
 @command('say', 'sayto', 'saycustom')
 def say(ctx, call) -> str:
     """Say / SayTo -- speak a topic.  SayTo names the TARGET first, the topic second.
 
     Say is on ObjectReference, so its receiver is never promoted to Actor. A
-    poll's Say of a topic its script waits on with SayToDone asks until the
-    line begins (SayUntilBegun). A speak-as site (`Say <topic> <flag> <NPC>
+    poll's Say of a line its script waits on (_awaits) asks until the line
+    begins (SayUntilBegun). A speak-as site (`Say <topic> <flag> <NPC>
     <flag>`) speaks through the importer's voiced TACT and its one-action
     scene. GREETING says the speaker's quest's greeting (say_greeting).
     See: docs/commentary/tes5_import_dialogue.md#speaker-activator-construction
@@ -323,12 +352,13 @@ def say(ctx, call) -> str:
         ctx._mark_topic_property(name)
 
     ref = ctx._resolve_objref_ref(call.ref, call.extends)
-    scene = ctx._say_speak_as(call.ref, parts, call.name)
+    emitter = call.ref or (SELF_EMITTER if call.extends == 'ObjectReference' else '')
+    scene = ctx._say_speak_as(emitter, parts, call.name)
     greeting = '' if scene or name.lower() != 'greeting' else say_greeting(ctx, call, ref)
     if greeting:
         return greeting
     if not scene:
-        if name and ctx._say_may_block() and waits_on(ctx._tree.blocks if ctx._tree else (), name):
+        if name and ctx._say_may_block() and _awaits(ctx, name):
             return f'TES4Polyfill.SayUntilBegun({ref}, {topic})'
         return f'{ref}.Say({topic})'
     if name and ctx.sc.var_types.get(name.lower()):
@@ -400,7 +430,8 @@ def _force_greet(ctx, ref: str, parts: list) -> str:
 
     Papyrus cannot open dialogue, so the actor joins a ForceGreet package that
     walks over and opens the topic; '' when the target is not the player or
-    the importer planned no pool for this topic.
+    the importer planned no pool for this topic. A poll's own request says so.
+    See: docs/commentary/tes5_import_dialogue.md#a-polls-request-loses-to-the-talk
     """
     if not parts or parts[0].strip().lower() not in PLAYER_TOKENS:
         return ''
@@ -410,7 +441,8 @@ def _force_greet(ctx, ref: str, parts: list) -> str:
     if not slot:
         return ''
     ctx.sc.property_refs[FORCE_GREET_QUEST] = 'Quest'
-    return (f'TES4Polyfill.ForceGreet({FORCE_GREET_QUEST}, {slot[0]}, '
+    greet = 'PolledGreet' if ctx._current_event == 'Event OnUpdate()' else 'ForceGreet'
+    return (f'TES4Polyfill.{greet}({FORCE_GREET_QUEST}, {slot[0]}, '
             f'{slot[1]}, {ref})')
 
 
@@ -561,30 +593,46 @@ def _needs_havok_release(ctx, call) -> bool:
 def set_pos(ctx, call) -> str:
     """SetPos / SetAngle -- one axis, written through the three-axis native.
 
-    The other two axes are read back from the reference.  The axis may be
-    followed by a comma (`SetPos Z, PlacePosZ`).  Inside a poll body the step
+    The other two axes are read back.  The axis may be followed by a
+    comma (`SetPos Z, PlacePosZ`).  Inside a poll body the step
     is a `GlideAxis` glide instead, since the native fades the 3D back in; a
     step taken from the object's own pose is a per-frame rate, which
-    `SpinAxis` hands to TESRuntime as a rate per second.
+    `SpinAxis` hands to TESRuntime as a rate per second.  A turn of the player
+    to a fixed angle keeps the native: a glide holds the position too.
 
-    See: docs/commentary/morrowind_runtime.md#move-and-rotate-are-rates
+    See: docs/commentary/script_convert.md#the-player-turns-without-a-glide
     """
     axis = call.source(0, 'X').strip().strip(',').upper()
     if axis not in ('X', 'Y', 'Z'):
         axis = 'X'
     value = call.arg(1, '0')
     ref = ctx._resolve_objref_ref(call.ref, call.extends)
-    if ctx.sc.glide_secs:
+    rate = _step_rate(ctx, call.name, call.args, call.ref, call.extends) if ctx.sc.glide_secs else ''
+    turns_player = call.name == 'setangle' and ref == 'Game.GetPlayer()' and not rate
+    if ctx.sc.glide_secs and not turns_player:
         slot = 'XYZ'.index(axis) + (3 if call.name == 'setangle' else 0)
         glide = (f'TES4_GlideRefs, TES4_GlideGoals, {ctx.sc.glide_secs})')
-        rate = _step_rate(ctx, call)
         if rate:
-            return f'TES4Polyfill.SpinAxis({ref}, {slot}, {value}, {rate}, {glide}'
+            return _spin(ctx, call, f'{ref}, {slot}, {value}, {rate}, ', glide)
         return f'TES4Polyfill.GlideAxis({ref}, {slot}, {value}, {glide}'
     verb = 'Position' if call.name == 'setpos' else 'Angle'
     coords = [value if a == axis else f'{ref}.Get{verb}{a}()'
               for a in ('X', 'Y', 'Z')]
     return f'{ref}.Set{verb}({", ".join(coords)})'
+
+
+@command('getangle')
+def get_angle(ctx, call):
+    """GetAngle in a poll that moves things: 0 to 360 as TES4 gives it; Skyrim's counts on past a full turn.
+
+    Declines elsewhere and for the player, so the command row converts it.
+    See: docs/commentary/script_convert.md#an-angle-stays-within-a-turn
+    """
+    axis = call.source(0, 'X').strip().strip(',').upper()
+    ref = ctx._resolve_objref_ref(call.ref, call.extends)
+    if not ctx.sc.glide_secs or axis not in ('X', 'Y', 'Z') or ref == 'Game.GetPlayer()':
+        return None
+    return f'TES4Polyfill.AxisOf({ref}, {3 + "XYZ".index(axis)})'
 
 
 @command('rotate')
@@ -603,21 +651,55 @@ def rotate(ctx, call):
         return None
     ref = ctx._resolve_objref_ref(call.ref, call.extends)
     rate = call.arg(1, '0')
-    value = f'{ref}.GetAngle{axis}() + ({rate}) * {ctx.sc.glide_secs}'
-    return (f'TES4Polyfill.SpinAxis({ref}, {3 + "XYZ".index(axis)}, {value}, {rate}, '
-            f'TES4_GlideRefs, TES4_GlideGoals, {ctx.sc.glide_secs})')
+    value = f'TES4Polyfill.AxisOf({ref}, {3 + "XYZ".index(axis)}) + ({rate}) * {ctx.sc.glide_secs}'
+    return _spin(ctx, call, f'{ref}, {3 + "XYZ".index(axis)}, {value}, {rate}, ',
+                 f'TES4_GlideRefs, TES4_GlideGoals, {ctx.sc.glide_secs})')
 
 
-def _step_rate(ctx, call) -> str:
-    """The rate per second of a SetPos/SetAngle that steps from its own axis read, else ''."""
-    if len(call.args) < 2:
+def _step_rate(ctx, name: str, args, ref, extends: str) -> str:
+    """The rate per second of a Rotate, or of a SetPos/SetAngle stepping from its own axis read, else ''."""
+    if len(args) < 2:
         return ''
-    key = axis_key(call.name, call.args[0], call.ref or '')
-    step = ctx.sc.relative_sets.get((call.args[1].line, key))
+    if name == 'rotate':
+        return _expr.emit(ctx, args[1], extends)
+    step = ctx.sc.relative_sets.get(move_key(name, args, ref))
     if not step:
         return ''
     sign = '-' if step[2] < 0 else ''
-    return f'{sign}({_expr.emit(ctx, step[1], call.extends)}){rate_scale(step[1])}'
+    return f'{sign}({_expr.emit(ctx, step[1], extends)}){rate_scale(step[1])}'
+
+
+def _spin(ctx, call, moved: str, glide: str) -> str:
+    """A SpinAxis, or the SpinFor that ends where one of the poll's own tests ends the move.
+
+    See: docs/commentary/script_convert.md#a-spin-ends-at-its-limit
+    """
+    spin = f'TES4Polyfill.SpinAxis({moved}{glide}'
+    lines = []
+    for stop in ctx.sc.spin_stops.get(move_key(call.name, call.args, call.ref), ()):
+        left = _spin_left(ctx, stop, call.extends)
+        if not left:
+            continue
+        until = f'TES4Polyfill.SpinFor({moved}{left}, {glide}'
+        if not (stop.others or lines):
+            return until
+        when = ' && '.join(f'({_expr.emit(ctx, other, call.extends)})' for other in stop.others) or 'True'
+        lines += [f'{"ElseIf" if lines else "If"} {when}', f'  {until}']
+    return '\n'.join([*lines, 'Else', f'  {spin}', 'EndIf']) if lines else spin
+
+
+def _spin_left(ctx, stop, extends: str) -> str:
+    """The SpinLeft call timing `stop`'s leading move to its limit, '' when that move is no spin."""
+    lead = stop.lead
+    target = getattr(lead.receiver, 'name', '')
+    rate = _step_rate(ctx, lead.called, lead.args, target, extends)
+    if not rate:
+        return ''
+    kind, axis, _name = move_key(lead.called, lead.args, target)[1]
+    ref = ctx._resolve_objref_ref(target, extends)
+    slot = 'XYZ'.index(axis) + (3 if kind == 'angle' else 0)
+    limit = _expr.emit(ctx, stop.limit, extends)
+    return f'TES4Polyfill.SpinLeft({ref}, {slot}, {rate}, {">" in stop.op}, {limit})'
 
 
 @command('positionworld')
@@ -746,12 +828,42 @@ def mod_disposition(ctx, call) -> str:
     return ctx._force_combat_call(ref, target)
 
 
+def _is_player(ref: str) -> bool:
+    """Is this converted expression the player?"""
+    return ref.lower() in ('player', 'playerref', 'game.getplayer()')
+
+
+def _end_players_glide(ctx, ref: str) -> str:
+    """The statement that ends a glide the poll gave the player, or '' for another actor or a still script."""
+    return f'{ref}.StopTranslation()\n  ' if _is_player(ref) and ctx.sc.moves_in_poll else ''
+
+
+def _hold_pushed_player(ctx, move: str, target: str) -> str:
+    """`move`, repeated until the player this script pushed over has stayed at `target` for a second.
+
+    See: docs/commentary/script_convert.md#a-pushed-player-is-placed-until-they-stay
+    """
+    if not ctx.sc.pushes_player:
+        return move
+    ctx.sc.held_moves += 1
+    held, tries = (f'TES4_{name}{ctx.sc.held_moves}' for name in ('Held', 'Tries'))
+    return '\n'.join([
+        move, f'Int {held} = 0', f'Int {tries} = 0', f'While {held} < 5 && {tries} < 40',
+        '  Utility.Wait(0.2)', f'  {held} += 1', f'  {tries} += 1',
+        f'  If Game.GetPlayer().GetDistance({target}) > 64', f'    {move}', f'    {held} = 0', '  EndIf', 'EndWhile'])
+
+
 @command('pushactoraway')
 def push_actor_away(ctx, call) -> str:
-    """PushActorAway -- the pushed target must be Actor-typed."""
+    """PushActorAway -- the pushed target must be Actor-typed; a player the script glides is let go first.
+
+    See: docs/commentary/script_convert.md#a-teleport-ends-the-glide
+    """
     ref = ctx._resolve_objref_ref(call.ref, call.extends)
     target = _as_actor(ctx, call.arg(0)) if len(call) else 'Game.GetPlayer()'
-    return f'{ref}.PushActorAway({target}, {call.arg(1, "1.0")})'
+    push = f'{ref}.PushActorAway({target}, {call.arg(1, "1.0")})'
+    ctx.sc.pushes_player = ctx.sc.pushes_player or _is_player(target)
+    return _end_players_glide(ctx, target) + push
 
 
 @command('setpcfactionmurder', 'setpcfactionattack', 'setpcfactionsteal')
@@ -822,23 +934,19 @@ def _as_actor(ctx, target: str) -> str:
 
 @command('pme', 'playmagiceffectvisuals', 'sme', 'stopmagiceffectvisuals')
 def magic_effect_visuals(ctx, call) -> str:
-    """pme / sme -- the argument is a magic EFFECT CODE, not a shader EditorID.
+    """pme / sme: play or stop a magic effect's model, which its Visual Effect record shows; never its shader.
 
-    The visuals Oblivion plays are the effect's EFSH, and EFSH records ARE
-    converted, so resolve code -> TES4 MGEF -> its shader and Play/Stop that,
-    exactly as pms/sms do for a directly-named shader.
+    See: docs/commentary/script_convert.md#magic-effect-visuals
     """
     code = call.source(0)
-    shader = (ctx.xref.get_mgef_shader_edid(code)
-              if (ctx.xref and code) else '')
-    if not shader:
-        return ctx.note(f'{call.written()} (no shader found for effect code)')
+    if not ctx.xref or code.strip('"').lower() not in ctx.xref.mgef_models:
+        return ctx.note(f'{call.written()} (the effect has no model to show)')
     ref = ctx._resolve_objref_ref(call.ref, call.extends)
-    safe = safe_property_name(shader)
-    ctx.sc.property_refs[safe] = 'EffectShader'
+    visuals = mgef_visuals_name(code)
+    ctx.sc.property_refs[visuals] = 'VisualEffect'
     if call.name in ('sme', 'stopmagiceffectvisuals'):
-        return f'{safe}.Stop({ref})'
-    return f'{safe}.Play({ref}, {call.arg(1, "-1.0")})'
+        return f'{visuals}.Stop({ref})'
+    return f'{visuals}.Play({ref}, {call.arg(1, "-1.0")})'
 
 
 def _is_mgef(xref, edid: str) -> bool:
@@ -1123,7 +1231,7 @@ def cast(ctx, call) -> str:
     """
     if not len(call):
         return None
-    raw = call.source(0).strip()
+    raw = call.source(0).strip().strip('"')
     spell = call.arg(0, 'None')
     # Only claim the Spell typing when the name is still free.  A variable that
     # already resolved to something wider -- a `ref` read out of another
@@ -1142,6 +1250,11 @@ def cast(ctx, call) -> str:
     # and the spell was never cast.
     source = ctx._resolve_objref_ref(call.ref, call.extends)
     target = call.arg(1) if len(call) > 1 else source
+    slot = ctx.touch_cast_slots.get(touch_cast_key(call.ref, raw, call.source(1))) if len(call) > 1 else None
+    if slot and (call.ref or call.extends == 'Actor'):
+        ctx.sc.property_refs[TOUCH_CAST_QUEST] = 'Quest'
+        return (f'TES4Polyfill.CastTouch({TOUCH_CAST_QUEST}, {slot[0]}, {slot[1]}, '
+                f'{_actor_arg(ctx, call)}, {spell}, {target})')
     return f'{spell}.Cast({source}, {target})'
 
 
@@ -1408,12 +1521,11 @@ def move_to(ctx, call) -> str:
     """MoveTo -- relocate a reference onto another one.
 
     MoveTo is declared on ObjectReference, and TES4 moves scenery with it as
-    readily as actors (SEHaskillSummonMarker is a STAT the summon spell
-    relocates), so the SUBJECT must not be promoted to Actor: an `Actor
-    Property` the VM refuses to bind on a STAT left the marker None and it
-    never moved. A non-player subject goes through the polyfill, which holds a
-    restrained actor again after the move.
-    See: docs/commentary/script_convert.md#setrestrained-is-restrained
+    readily as actors, so the SUBJECT must not be promoted to Actor: the VM
+    refuses to bind an `Actor Property` on a STAT. A non-player subject goes
+    through the polyfill, which holds a restrained actor again after the move.
+    A player the script glides is let go first.
+    See: docs/commentary/script_convert.md#a-teleport-ends-the-glide
     """
     parts = ctx.arg_srcs()
     target = call.arg(0, 'None') if parts else 'None'
@@ -1428,11 +1540,12 @@ def move_to(ctx, call) -> str:
     if parts and parts[0].strip().isidentifier() and target == parts[0].strip():
         ctx.sc.property_refs.setdefault(parts[0].strip(), 'ObjectReference')
     ref = ctx._resolve_objref_ref(call.ref, call.extends)
-    offsets = [p.strip() for p in parts[1:4]]
+    offsets = [call.arg(n) if p.strip().isidentifier() else p.strip() for n, p in enumerate(parts[1:4], 1)]
     if ref != 'Game.GetPlayer()':
         offsets += ['0'] * (3 - len(offsets))
         return f'TES4Polyfill.MoveTo({ref}, {target}, {", ".join(offsets)}, {owned_formlist(ctx, RESTRAINED)})'
-    return f'{ref}.MoveTo({target}, {", ".join(offsets)})' if offsets else f'{ref}.MoveTo({target})'
+    move = f'{ref}.MoveTo({", ".join([target, *offsets])})'
+    return _end_players_glide(ctx, ref) + (move if offsets else _hold_pushed_player(ctx, move, target))
 
 
 @command('placeatme')
@@ -1494,13 +1607,12 @@ def dispel(ctx, call) -> str:
     """
     if not len(call):
         return None
-    raw = call.source(0).strip()
+    raw = call.source(0).strip().strip('"')
     kind = _record_type(ctx, raw)
     if kind in ('ENCH', 'ALCH'):
         return ctx.note(f'Dispel {raw} names a {kind} record, which has no '
                         f'Skyrim Spell to dispel')
-    arg = call.arg(0)
-    ctx.sc.property_refs[raw] = 'Spell'
+    arg = _held_as(ctx, raw, 'Spell', call.arg(0))
     ref = ctx._resolve_self_ref(call.ref, call.extends, actor_func=True)
     return f'{ref}.DispelSpell({arg})'
 
@@ -1627,7 +1739,7 @@ def get_is_id(ctx, call) -> str:
     still works for actors since Actor extends ObjectReference -- and returns a
     Form, which compares against every base type.
     """
-    operand = call.source(0).strip()
+    operand = call.source(0).strip().strip('"\'')
     # A raw FormID operand (`GetIsID 7`) is a FORM here, never a number.
     edid = ctx._form_operand_edid(operand)
     arg = (_resolve_name.resolve(ctx, edid, call.extends) if edid
@@ -1772,7 +1884,8 @@ def _unmapped_actor_value(ctx, call, raw: str) -> str:
 
 def _set_aggression(ctx, call, subject: str, tier: str) -> str:
     """TES4Polyfill.SetAggression: the tier, the TES4 value, then the attack rule."""
-    return (f'TES4Polyfill.SetAggression({subject}, {tier}, ({call.arg(1)}) as Int, '
+    value = '5' if tier == '0' and call.source(1).strip(' ,').isdigit() and int(call.source(1).strip(' ,')) > 5 else call.arg(1)
+    return (f'TES4Polyfill.SetAggression({subject}, {tier}, ({value}) as Int, '
             f'{_disposition_factions(ctx)})')
 
 

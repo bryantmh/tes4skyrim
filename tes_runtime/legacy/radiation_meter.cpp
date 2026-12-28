@@ -8,7 +8,7 @@
 
 #include "custom_menu.h"
 #include "log.h"
-#include "paths.h"
+#include "menu_style.h"
 
 namespace tesruntime::mw {
 
@@ -40,16 +40,12 @@ CustomMenu& Menu() {
     return menu;
 }
 
-// Whether the movie is in Data\Interface (the runtime mod ships it loose), and the menu registered.
+// Whether the movie is shipped and the menu registered.
 bool Ready() {
     if (g_state) return g_state > 0;
-    const std::string plugins = PluginsDir();
-    const std::string tail = "SKSE\\Plugins\\";
-    const std::string data = plugins.size() > tail.size() ? plugins.substr(0, plugins.size() - tail.size()) : "";
-    const std::string movie = data + "Interface\\" + kMovie + ".swf";
-    const bool present = !data.empty() && GetFileAttributesA(movie.c_str()) != INVALID_FILE_ATTRIBUTES;
+    const bool present = MenuMovieShipped(kMovie);
     g_state = present && Menu().Install() ? 1 : -1;
-    Log("radiation: meter movie %s -- %s", movie.c_str(),
+    Log("radiation: meter movie %s -- %s", kMovie,
         g_state > 0 ? "installed" : present ? "menu NOT registered" : "absent, no meter");
     return g_state > 0;
 }

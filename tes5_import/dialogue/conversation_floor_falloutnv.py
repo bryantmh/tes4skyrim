@@ -7,7 +7,7 @@ See: docs/commentary/tes5_import_dialogue.md#conversation-floor-marker
 """
 import math
 
-from ..base.text_reader import get_float, get_formid, get_hex_bytes, get_str
+from ..base.text_reader import export_formid, get_float, get_formid, get_hex_bytes, get_str
 from ..record_types.navm_falloutnv import parse_triangles, parse_vertices
 
 #: The marker base both games ship.
@@ -88,7 +88,7 @@ class FloorMarkers:
         floor = min((closest_on_triangle(at, *tri) for tri in tris), key=lambda q: math.dist(at, q))
         fid = self._writer.derive_formid('CONV_FLOOR_REFR', pack)
         rec = {k: v for k, v in src.items() if k == 'Signature' or k.startswith('Parent')}
-        rec.update(FormID=f'{fid & 0x00FFFFFF:06X}', EditorID=f'{edid}Floor', RecordFlags=_PERSISTENT,
+        rec.update(FormID=export_formid(fid), EditorID=f'{edid}Floor', RecordFlags=_PERSISTENT,
                    NAME=self._base, PosX=repr(floor[0]), PosY=repr(floor[1]), PosZ=repr(floor[2]),
                    RotX='0.0', RotY='0.0', RotZ='0.0')
         self._refs.append(rec)

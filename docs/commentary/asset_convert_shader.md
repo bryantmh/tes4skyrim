@@ -195,6 +195,16 @@ every billboard shows its own quad edge. `alpha_prop` is always set by the time
 the particle path calls this (defaulted to additive), so blended systems all
 qualify.
 
+<a id="particle-fade-depth"></a>**A particle fades over at most its own largest radius**
+(emitter radius x the scale curve's peak), and never over more than 100. The fade
+hides the line where the picture cuts into a surface, and that happens only within
+the particle's own radius; a deeper fade erases small particles near anything
+solid. At a flat 100 the 1.4-unit drops of a severed limb's spray never showed
+beside the body or the floor (2026-12-26, seen in game with only that flag
+toggled). Vanilla agrees: of 1,175 particle systems, none with a radius under 50
+fades over 100 units, 239 of 288 under radius 3 do not fade at all, and 22 of 759
+fading systems use 100, all of radius 50 or more.
+
 **The test uses the AUTHORED emissive, never the shader's final value.** The
 shader ends up white in three different situations and only one of them is a
 flame: authored full white (**109** systems), a fallback because the source
@@ -480,8 +490,13 @@ counters are what tell the texture stage how much it had to synthesise.
 
 **Code:** `_make_refractive` in `asset_convert/nif/geometry_shader.py`
 
-TES4 marks a refraction surface with the material NAME `refractF` — Bethesda's
-own convention, authored, not a filename guess. Census of `export/Oblivion.esm`
+TES4 marks a refraction surface with the material NAME. Oblivion.exe
+(`0x7da537` to `0x7da5f1`) takes a name that starts with `refract`, splits it at the
+first space and compares the first word without case: `Refract` is refraction,
+`RefractF` is the fire kind; whatever follows the space (`refractF 01`) is ignored.
+Matching only a bare `refractF` missed 10 Oblivion meshes, 6 Nehrim and 3 Knights:
+among them the summoned Daedra's portal, Turn Undead and Reanimate, which showed
+black patches. Census of `export/Oblivion.esm`
 `meshes/oblivion`: **17** shapes carry a refraction diffuse and **all 17** are
 named `refractF`/`RefractF` (Oblivion gates, sigil stones, the siege crawler);
 Morroblivion's ancestor ghost and dwarven spectre use the same name.
@@ -569,6 +584,40 @@ every effect shape, so an unblended one, such as FO3's terminal screens
 and `VOverseerTerminal01:1`), drew as a see-through hole. Depth write now
 follows the alpha property.
 
+## <a id="creature-blend"></a>A creature's body is alpha-tested or opaque, never blended
+
+**Code:** `geometry_shader.settle_creature_blend`, `shaders.diffuse_coverage`,
+`parallax.alpha_coverage`
+
+Skyrim draws a lit shape whose alpha property blends in its transparent pass, and
+on an actor that pass comes out overbright: the mountain lion's head and paws, the
+storm atronach's rocks, the spider daedra's hair, a grummite's clothes and a
+horse's mane and tail all shone white next to the untouched rest of the body.
+Moving the lion's alpha property from its head to its body moved the glow with it,
+so the property is the cause, not the texture or the normals.
+
+Oblivion sets the blend bit freely on bodies. Vanilla Skyrim never does: over 3,391
+actor NIFs a default (type 0) body shape carries only a test (4844) or no alpha
+property; blending is left to hair (type 6), eyes (16) and face paint (5).
+
+So on a creature's mesh a lit shape with the SRC_ALPHA / INV_SRC_ALPHA blend becomes:
+
+| Source | Ours |
+|---|---|
+| a test with a threshold above 0 | the same test and threshold, blend off |
+| no effective test, solid diffuse alpha (flat, or DXT1 with no punch-through texel) | no alpha property |
+| no effective test, cut-out alpha (mask, 4-bit alpha, DXT1 punch-through) | test-only GREATER 128 |
+| smooth alpha, unreadable texture | as authored |
+| material or vertex alpha below 0.95, or an alpha controller | as authored |
+
+The census of every converted game's creatures separates on this without overlap.
+Shapes with a threshold above 0 are hair, fur, cloth, gore caps and bodies; the
+see-through ones (ghosts, wraith cloaks, will-o-the-wisp goo, robobrain domes) all
+have threshold 0 and smooth alpha or a faded material. The 4-bit case without a test
+is only hair: horse manes and tails (53% of the texels solid, 10% clear), beards and
+the Elsweyr pahmer's fur. Vanilla's own horse mane is a 4844 test. Statics are not
+touched: this applies only to `convert_nif(creature=True)`.
+
 ## <a id="blend-only-depth"></a>A lit shape blending a cut-out mask gets vanilla's plant cut
 
 **Code:** `geometry_shader.cut_mask_cards`, `shaders.is_cutout_mask`
@@ -620,6 +669,15 @@ Morrowind never shipped. The shared Morroblivion Hybrid Assets mod: 29 left,
 none a mask.
 
 ## The emissive color, and when `own_emit` is cleared
+<a id="fallout-emissive-multiplier"></a>**FO3/FNV multiply the emissive color.** Their `NiMaterialProperty` ends in a
+float Oblivion's lacks (nif.xml `Emit Multi`), and `BSShaderNoLighting::SetupGeometryConstants_MaterialColor` (FNV
+0x00bc6fe0) scales the color by it, always under HDR and for a color below 0.1 without it; a color that is still black
+becomes white. We dropped the float, so every Securitron had a black screen: Victor's face is authored as 0.05 x 30.
+It is not 1 on 4,657 lit shapes of 1,722 `FalloutNV.esm` meshes: Mr. House's screens, neon, monitors, glowing ghouls.
+It becomes `emissive_multiple` on both shader types. The white fallback of a black color takes no multiplier. A 0 turns
+a lit shape's glow off (`ghoulvariant.nif`), except where a `BSMaterialEmittanceMultController` animates it (the Atomic
+Wrangler's neon hand): that one keeps 1, since the animation itself is not converted.
+
 <a id="emissive-own-emit"></a>
 
 **Code:** `_set_emissive` in `asset_convert/nif/geometry_shader.py`

@@ -9,7 +9,7 @@ Constants, lookup tables, and dispatch maps for TES4→TES5 conversion.
 from .equivalents import DEFAULT_RACE, RACE_MAP
 
 #: Re-exported from `equivalents` so race lookups keep one import site.
-__all__ = ['DEFAULT_RACE', 'RACE_MAP', 'mgef_family_keyword_name']
+__all__ = ['DEFAULT_RACE', 'RACE_MAP', 'mgef_family_keyword_name', 'mgef_visuals_name']
 
 
 def mgef_family_keyword_name(effect_edid: str) -> str:
@@ -18,6 +18,11 @@ def mgef_family_keyword_name(effect_edid: str) -> str:
     See: docs/commentary/tes5_import_magic.md#effect-families
     """
     return 'TES4FX_' + effect_edid.strip().strip('"').lower()
+
+
+def mgef_visuals_name(effect_edid: str) -> str:
+    """EditorID and script property name of the RFCT a script plays for one MGEF's visuals."""
+    return 'TES4Visuals_' + effect_edid.strip().strip('"').lower()
 
 
 # Engine-owned globals, keyed by lowercase EditorID.  Skyrim ships these at the
@@ -75,8 +80,9 @@ BIPED_SLOT_EXTRA = {
 
 #: ARMA-only body coverage beyond the equip slot. See: docs/commentary/asset_convert_armor.md#biped-slot-conversion
 ARMA_BODY_COVERAGE_EXTRA = {
-    2: [4],      # Body (cuirass) → also 34-ForeArms
-    3: [4],      # Hands (gauntlets) → also 34-ForeArms
+    2: [4, 30],  # Body (cuirass): also both forearms, 34 left and 60 right
+    3: [4],      # Left hand (gauntlets): also the left forearm
+    29: [30],    # Right hand: also the right forearm
     7: [8],      # Feet (boots) → also 38-Calves
     19: [8],     # LowerBody (greaves) → also 38-Calves
     # Hair (helmet ARMA slot) → also 41-LongHair + 43-Ears.  LongHair hides
@@ -113,8 +119,8 @@ ENCH_CAST_TYPE_MAP = {
     3: 0,  # Apparel → Constant Effect
 }
 
-#: TES5 EFSH particle count per TES4 particle birth ratio; Bethesda's port of LifeDetected maps 1.0 to 300.
-EFSH_PARTICLES_PER_RATIO = 300.0
+#: Particles a TES4 birth ratio of 1.0 stands for. See: docs/commentary/tes5_import_magic.md#effect-shader-particles
+EFSH_PARTICLES_PER_RATIO = 78.0
 
 # Map marker type mapping (TES4 → TES5).
 # TES4 enum (wbDefinitionsTES4.pas): 0 None, 1 Camp, 2 Cave, 3 City,

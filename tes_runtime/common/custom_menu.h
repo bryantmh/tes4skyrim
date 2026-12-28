@@ -35,9 +35,11 @@ struct MenuInput {
     void (*typed)(std::uint32_t character) = nullptr;
     void (*wheel)(double x, double y, double delta) = nullptr;
     void (*cancel)() = nullptr;
+    bool (*pressed)(const char* event) = nullptr;    // any other menu control, by user event; true when taken
     void (*opened)() = nullptr;
     void (*closed)() = nullptr;
     void (*tick)() = nullptr;
+    void (*draw)() = nullptr;    // as the menu is about to be drawn, over everything beneath it
 };
 
 struct EngineMenu;
@@ -105,8 +107,10 @@ public:
     std::uint32_t OnScaleformEvent(EngineMenu* menu, char* data);
     std::uint32_t OnUserEvent(char* data);
     void OnFrame(EngineMenu* menu);
+    void OnDraw() { if (mInput.draw) mInput.draw(); }
 
 private:
+    bool LoadView(EngineMenu* menu);
     void* LiveView() const;
     void ApplyText(const char* variable, const char* text);
     bool MousePosition(double* x, double* y);
@@ -127,6 +131,11 @@ private:
     // created, reused across opens.
     EngineMenu* mLive = nullptr;
     EngineMenu* mKept = nullptr;
+    // Every movie loaded for it, by file, and the one it shows. Kept for the
+    // session: releasing a movie crashes inside its teardown.
+    // See: docs/commentary/morrowind_runtime.md#menu-variants
+    std::map<std::string, void*> mViews;
+    std::string mShown;
     // What the fields should say, kept so a menu created later still gets it.
     std::map<std::string, std::string> mPending;
     // Where the cursor last was, in stage pixels, for events that carry none.
@@ -137,6 +146,11 @@ private:
 // it later), false to let it post now. One per process, set before any Open.
 using MenuOpenGate = bool (*)(CustomMenu* menu);
 void SetMenuOpenGate(MenuOpenGate gate);
+
+// The file a menu's `movie` opens from, asked at every open; `movie` itself
+// without one. One per process, set before any Open.
+using MovieVariant = std::string (*)(const char* movie);
+void SetMovieVariant(MovieVariant variant);
 
 // Whether the engine's menu `name` is open. False before any Install, or
 // where MenuManager::IsMenuOpen does not resolve.
@@ -156,6 +170,13 @@ void MovieSetText(void* view, const char* path, const char* text);
 void MovieSetNumber(void* view, const char* path, double number);
 // A number variable of any movie; false when it is missing or not a number.
 bool MovieGetNumber(void* view, const char* path, double* out);
+// Plays any movie `seconds` on at once.
+void MovieAdvance(void* view, float seconds);
+// Whether a variable of any movie is true; false when it is missing or not a bool.
+bool MovieIsTrue(void* view, const char* path);
+// Puts a new, empty object or array at `path`, which may be an index of an array.
+enum class MovieObject { kObject, kArray };
+void MovieCreate(void* view, const char* path, MovieObject what);
 // Calls the ActionScript function at `path` with up to four numbers. With a
 // `result`, true only when the call answered a number; without, when it ran.
 bool MovieInvoke(void* view, const char* path, const double* args, std::size_t count,
@@ -164,6 +185,8 @@ bool MovieInvoke(void* view, const char* path, const double* args, std::size_t c
 // method needs that), up to four numbers; true when it ran.
 bool MovieInvokeMethod(void* view, const char* object, const char* method, const double* args,
                        std::size_t count);
+// The same with texts, which ActionScript reads as numbers where it wants one.
+bool MovieInvokeTexts(void* view, const char* object, const char* method, const char* const* args, std::size_t count);
 // Puts `handler` in place of the method `method` of the object at `object`, keeping the
 // movie's own as `keep` on the same object (MovieInvokeMethod calls it). True once it is
 // in place; false when the object has no such method. Safe to call again: a wrapped
@@ -180,5 +203,8 @@ std::uint32_t PausingMenuCount();
 // The ControlMap singleton slot, for a runtime that reads its bindings; null
 // before any Install.
 void** ControlMapSlot();
+
+// Whether a menu takes typed text now (SkyUI's search box, our own name field), so a letter is no hotkey.
+bool TextInputRaised();
 
 }  // namespace tesruntime

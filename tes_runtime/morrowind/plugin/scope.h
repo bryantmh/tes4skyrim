@@ -36,6 +36,8 @@ int AddLayer(const std::string& plugin);
 
 // The layer of that sidecar folder, or -1. Case-insensitive.
 int LayerIndex(const std::string& plugin);
+// The layer of the plugin file named `file` ("FalloutNV.esm"), or -1.
+int LayerOfFile(const std::string& file);
 const std::string& LayerName(int layer);
 std::size_t LayerCount();
 

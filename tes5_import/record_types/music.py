@@ -25,8 +25,12 @@ Vanilla census (Skyrim.esm, 258 MUST / 50 MUSC) drove the shape:
     identically.  We follow the majority form.
 """
 import json
+import os
 import struct
 
+from core.runtime_paths import SIDECAR_DIR
+
+from ..base.text_reader import get_formid, get_str, skyrim_form
 from ..base.writer import pack_record, pack_string_subrecord, pack_subrecord
 from output_layout import MUSIC_MANIFEST, ledger_file
 
@@ -93,6 +97,9 @@ CATEGORY_SPECS = {
 # to Explore: Oblivion's "default" music IS the exploration set.
 MUSIC_ENUM_CATEGORY = {0: 'explore', 1: 'public', 2: 'dungeon'}
 
+#: The folder of tracks that the plugin's own MUSC records list, so it makes no type of its own.
+NAMED_CATEGORY = 'named'
+
 # A source whose stem matches this becomes a Silent Track rather than a track
 # with an ANAM -- vanilla ships 5 such records (MUSTavernSILENCE and kin) and
 # they are how a script stops music without fighting the ducking system.
@@ -117,6 +124,16 @@ def musc_editor_id(plugin: str, category: str) -> str:
     return 'MUS%s%s' % (stem, category.capitalize())
 
 
+def build_listed_MUSC(rec: dict, writer) -> bytes:
+    """A bed MUSC playing the record's `Track[i]` list in order: Skyrim forms, and the plugin's own music files."""
+    tracks = []
+    while f'Track[{len(tracks)}]' in rec:
+        value = rec[f'Track[{len(tracks)}]']
+        tracks.append(skyrim_form(value) or writer.derive_formid('MUST', value.lower()))
+    spec = dict(CATEGORY_SPECS['explore'], flags=F_CYCLE_TRACKS | F_MAINTAIN_TRACK_ORDER)
+    return build_MUSC('explore', tracks, get_formid(rec, 'FormID'), '', spec, get_str(rec, 'EditorID'))
+
+
 def master_music_types(writer) -> dict:
     """{TES4 music enum: a master's category MUSC FormID}, later masters winning."""
     adoption = getattr(writer, 'adoption', None)
@@ -129,6 +146,29 @@ def master_music_types(writer) -> dict:
             if fid:
                 out[enum_val] = fid
     return out
+
+
+def battle_music(own: 'int | None', writer) -> 'int | None':
+    """The Battle MUSC of this plugin's lands: its own, else its nearest master's."""
+    adoption = getattr(writer, 'adoption', None)
+    if own or adoption is None:
+        return own
+    found = (adoption.master_index.find_by_edid(b'MUSC', musc_editor_id(name, 'battle'))
+             for name in reversed(writer.masters))
+    return next(filter(None, found), None)
+
+
+def write_battle_sidecar(battle: int, writer, output_path: str) -> None:
+    """Write `<plugin>.battlemusic.json`: the plugin and the music type its lands' fights play.
+
+    See: docs/commentary/tes_runtime_battle_music.md#lists
+    """
+    plugin = os.path.basename(output_path)
+    owner = [*writer.masters, plugin][min(battle >> 24, len(writer.masters))]
+    folder = os.path.join(os.path.dirname(output_path), SIDECAR_DIR)
+    os.makedirs(folder, exist_ok=True)
+    with open(os.path.join(folder, f'{os.path.splitext(plugin)[0]}.battlemusic.json'), 'w', encoding='utf-8') as out:
+        json.dump({'plugin': plugin, 'battle': f'{owner}:{battle & 0xFFFFFF:06X}'}, out, indent=1)
 
 
 def musc_cue_editor_id(plugin: str, source_rel: str) -> str:
@@ -380,6 +420,7 @@ def build_music_records(manifest: dict, writer, plugin: str) -> dict:
         cat = (t.get('category') or 'special').lower()
         by_cat.setdefault(cat, []).append((t['source_rel'], fid))
 
+    by_cat.pop(NAMED_CATEGORY, None)
     for cat, entries in sorted(by_cat.items()):
         entries.sort()
         spec = CATEGORY_SPECS.get(cat)

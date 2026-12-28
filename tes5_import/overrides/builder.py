@@ -42,15 +42,16 @@ silent.
 import struct
 
 from ..base.text_reader import get_float, get_formid, get_int
-from ..base.tes5_reader import subrecords
+from ..base.tes5_reader import FLAG_COMPRESSED, decompress, subrecords
 from ..dialogue.quest import quest_objectives, quest_targets
 from ..actors.combat_style import actor_combat_style
 from ..actors.outfits import split_inventory
+from ..base.item_entries import coed
+from ..record_types.spell_tomes import tome_items, without_tomes
 from ..packages.actor_wiring import CSTY_DEFAULT
 from .vmad_swap import SCRIPT_SWAP_KEY, SCRIPTED_TYPES, swap_vmad_script
 
-from ..base.writer import RECORD_HEADER_SIZE, encode_string
-_COMPRESSED_FLAG = 0x00040000
+from ..base.writer import RECORD_HEADER_SIZE, compress_body, encode_string
 
 # Export key -> the output subrecord it writes, for keys whose value is a
 # null-terminated string copied straight through. These cover the overwhelming
@@ -129,6 +130,9 @@ _IGNORED_CHANGES = frozenset({
     'SLSD[]',
     'SCVR[]',
     'ResultScript',         # INFO result script; re-emitted as a VMAD fragment
+    'ResultScriptEnd',
+    'Begin.SCDA', 'Begin.SCRO[]', 'End.SCDA', 'End.SCRO[]',
+    'LinkFrom[]',           # the lines that lead here; each of those holds the link
     'ParentDIAL',           # grouping metadata, not a field on the record
     'ParentCELL',
     'ParentWRLD',
@@ -179,18 +183,17 @@ _NPC_SKILL_KEYS = tuple(
 
 
 def split_subrecords(record: bytes) -> list:
-    """[(signature, payload), ...] in file order; [] if unparseable."""
+    """[(signature, payload), ...] in file order, inflated first; [] if unparseable."""
     if len(record) < RECORD_HEADER_SIZE:
         return []
-    if struct.unpack_from('<I', record, 8)[0] & _COMPRESSED_FLAG:
-        return []
+    body = decompress(record[RECORD_HEADER_SIZE:], struct.unpack_from('<I', record, 8)[0])
     out = []
-    off = RECORD_HEADER_SIZE
-    end = len(record)
+    off = 0
+    end = len(body)
     while off + 6 <= end:
-        sig = record[off:off + 4]
-        size = struct.unpack_from('<H', record, off + 4)[0]
-        payload = record[off + 6:off + 6 + size]
+        sig = body[off:off + 4]
+        size = struct.unpack_from('<H', body, off + 4)[0]
+        payload = body[off + 6:off + 6 + size]
         if len(payload) != size:
             return []
         out.append((sig, payload))
@@ -199,8 +202,10 @@ def split_subrecords(record: bytes) -> list:
 
 
 def join_subrecords(header: bytes, subs: list) -> bytes:
-    """Rebuild a record from its 24-byte header and subrecord list."""
+    """Rebuild a record from its 24-byte header and subrecord list, compressed if the header says so."""
     body = b''.join(sig + struct.pack('<H', len(p)) + p for sig, p in subs)
+    if struct.unpack_from('<I', header, 8)[0] & FLAG_COMPRESSED:
+        body = compress_body(body)
     return (header[:4] + struct.pack('<I', len(body))
             + header[8:RECORD_HEADER_SIZE] + body)
 
@@ -585,8 +590,11 @@ def generic_substitutions(plugin_rec: dict, master_rec: dict):
     """Subrecords that differ between the two exports' own conversions.
 
     Returns {sig: [payloads]} to substitute wholesale (the full run of that
-    signature, so repeated subrecords stay consistent), or None when the
+    signature, so repeated subrecords stay consistent) in the plugin's own
+    emission order, which new subrecords are appended in, or None when the
     record's converter cannot be run standalone.
+
+    See: docs/commentary/tes5_import_override.md#new-subrecords-keep-their-order
     """
     if plugin_rec.get('Signature') in _NO_GENERIC_CONVERT:
         return None
@@ -596,10 +604,8 @@ def generic_substitutions(plugin_rec: dict, master_rec: dict):
     m_subs = _converted_subrecords(master_rec)
     if m_subs is None:
         return None
-    # sorted: this dict's order can reach the emitted subrecord order, and
-    # set order over strings varies per process (see diff_records).
     out = {sig: p_subs.get(sig, [])
-           for sig in sorted(set(p_subs) | set(m_subs))
+           for sig in (*p_subs, *(sig for sig in m_subs if sig not in p_subs))
            if p_subs.get(sig) != m_subs.get(sig)}
     # A REFR that places a LEVELLED CREATURE becomes an ACHR aimed at a SHELL
     # NPC_ the MASTER's run minted (see leveled_actors) — an index a plugin run
@@ -733,17 +739,18 @@ def _rebuild_inventory(plugin_rec, master_rec, old_subs):
         carried = _read_export_items(plugin_rec)
         m_carried = _read_export_items(master_rec)
 
-    expected = {fid for fid, _ in m_carried}
+    expected = {item[0] for item in m_carried}
     extras = [payload for s, payload in old_subs
               if s == b'CNTO'
               and struct.unpack_from('<I', payload)[0] not in expected]
 
-    entries = [struct.pack('<Ii', fid, count) for fid, count in carried]
-    entries += extras
-    if not entries:
+    if not carried and not extras:
         return []
-    return ([(b'COCT', struct.pack('<I', len(entries)))]
-            + [(b'CNTO', p) for p in entries])
+    run = [(b'COCT', struct.pack('<I', len(carried) + len(extras)))]
+    for fid, count, *condition in carried:
+        run.append((b'CNTO', struct.pack('<Ii', fid, count)))
+        run += [(b'COED', coed(value)) for value in condition]
+    return run + [(b'CNTO', p) for p in extras]
 
 
 def _rebuild_spells(plugin_rec, master_rec, old_subs):
@@ -762,6 +769,17 @@ def _rebuild_spells(plugin_rec, master_rec, old_subs):
         return []
     return ([(b'SPCT', struct.pack('<I', len(entries)))]
             + [(b'SPLO', p) for p in entries])
+
+
+def _rebuild_tomes(plugin_rec, _master_rec, old_subs):
+    """The COCT+CNTO run with the tomes of the merchant's own spell list in place of the master's.
+
+    See: docs/commentary/tes5_import_actors.md#spell-tomes
+    """
+    run = without_tomes([entry for entry in old_subs if entry[0] != b'COCT'])
+    run += [(b'CNTO', struct.pack('<Ii', *item)) for item in tome_items(get_formid(plugin_rec, 'FormID'))]
+    count = sum(sig == b'CNTO' for sig, _payload in run)
+    return [(b'COCT', struct.pack('<I', count))] + run if run else []
 
 
 def _rebuild_packages(plugin_rec, master_rec, old_subs):
@@ -878,15 +896,16 @@ class _RunRebuild:
         self.span = span
 
 
-_RUN_INVENTORY = _RunRebuild((b'COCT', b'CNTO'), _rebuild_inventory,
+_RUN_INVENTORY = _RunRebuild((b'COCT', b'CNTO', b'COED'), _rebuild_inventory,
                              (('before', b'AIDT'), ('after', b'QNAM'),
                               ('after', b'SNAM'), ('after', b'DATA')))
 _RUN_SPELLS = _RunRebuild((b'SPCT', b'SPLO'), _rebuild_spells,
                           (('after', b'RNAM'),))
+_RUN_TOMES = _RunRebuild(_RUN_INVENTORY.family, _rebuild_tomes, _RUN_INVENTORY.anchors)
 _RUN_PACKAGES = _RunRebuild((b'PKID',), _rebuild_packages,
                             (('after', b'AIDT'),))
 
-_RUN_BARTER_GOLD = _RunRebuild((b'COCT', b'CNTO'), _rebuild_barter_gold, ())
+_RUN_BARTER_GOLD = _RunRebuild((b'COCT', b'CNTO', b'COED'), _rebuild_barter_gold, ())
 
 def _rebuild_ltex_grasses(plugin_rec, master_rec, old_subs):
     """New GNAM run for an authored Grass[] change on a land texture.
@@ -923,20 +942,20 @@ _RUN_QUST_TARGETS = _RunRebuild(
     (('after', b'CNAM'), ('after', b'DNAM')), _objective_run_span)
 
 _RUN_REBUILDERS = {
-    ('QUST', 'Target[]'): _RUN_QUST_TARGETS,
-    ('NPC_', 'Item[]'): _RUN_INVENTORY,
-    ('CREA', 'Item[]'): _RUN_INVENTORY,
-    ('CONT', 'Item[]'): _RUN_INVENTORY,
-    ('NPC_', 'Spell[]'): _RUN_SPELLS,
-    ('CREA', 'Spell[]'): _RUN_SPELLS,
-    ('NPC_', 'AIPackage[]'): _RUN_PACKAGES,
-    ('CREA', 'AIPackage[]'): _RUN_PACKAGES,
-    ('NPC_', 'ACBS.BarterGold'): _RUN_BARTER_GOLD,
-    ('CREA', 'ACBS.BarterGold'): _RUN_BARTER_GOLD,
-    ('LTEX', 'Grass[]'): _RUN_LTEX_GRASSES,
-    ('LTEX', 'GrassCount'): _RUN_LTEX_GRASSES,
-    ('LAND', 'Layer[]'): _RUN_LAND_LAYERS,
-    ('LAND', 'LayerCount'): _RUN_LAND_LAYERS,
+    ('QUST', 'Target[]'): (_RUN_QUST_TARGETS,),
+    ('NPC_', 'Item[]'): (_RUN_INVENTORY,),
+    ('CREA', 'Item[]'): (_RUN_INVENTORY,),
+    ('CONT', 'Item[]'): (_RUN_INVENTORY,),
+    ('NPC_', 'Spell[]'): (_RUN_SPELLS, _RUN_TOMES),
+    ('CREA', 'Spell[]'): (_RUN_SPELLS, _RUN_TOMES),
+    ('NPC_', 'AIPackage[]'): (_RUN_PACKAGES,),
+    ('CREA', 'AIPackage[]'): (_RUN_PACKAGES,),
+    ('NPC_', 'ACBS.BarterGold'): (_RUN_BARTER_GOLD,),
+    ('CREA', 'ACBS.BarterGold'): (_RUN_BARTER_GOLD,),
+    ('LTEX', 'Grass[]'): (_RUN_LTEX_GRASSES,),
+    ('LTEX', 'GrassCount'): (_RUN_LTEX_GRASSES,),
+    ('LAND', 'Layer[]'): (_RUN_LAND_LAYERS,),
+    ('LAND', 'LayerCount'): (_RUN_LAND_LAYERS,),
 }
 
 
@@ -945,7 +964,7 @@ def _run_families(sig_name: str) -> set:
 
     See: docs/commentary/tes5_import_override.md#run-families
     """
-    return {s for (sig, _key), run in _RUN_REBUILDERS.items()
+    return {s for (sig, _key), runs in _RUN_REBUILDERS.items() for run in runs
             if sig == sig_name and run.span is None for s in run.family}
 
 
@@ -1072,10 +1091,9 @@ def _classify_spec(key, sig_name, buckets, applied: set) -> bool:
     if patch is not None:
         buckets.patchers.append((patch[0], patch[1], key))
         return True
-    run = _RUN_REBUILDERS.get((sig_name, key))
-    if run is not None:
-        if run not in buckets.runs:
-            buckets.runs.append(run)
+    runs = _RUN_REBUILDERS.get((sig_name, key))
+    if runs is not None:
+        buckets.runs += [run for run in runs if run not in buckets.runs]
         applied.add(key)
         return True
     return False

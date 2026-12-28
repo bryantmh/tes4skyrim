@@ -18,6 +18,18 @@ export component InstallView {
             Box {
                 tint: Theme.surface-2;
                 VerticalLayout {
+                    if Ui.install-games.length > 0: VerticalLayout {
+                        HorizontalLayout {
+                            height: 56px;
+                            padding-left: 16px;
+                            padding-right: 14px;
+                            spacing: 12px;
+                            Text { text: "Install into"; color: Theme.fg; vertical-alignment: center; horizontal-stretch: 0; }
+                            VerticalLayout { alignment: center; horizontal-stretch: 0; Seg { options: Ui.install-games; current: Ui.install-game; selected(i) => { Ui.set-install-game(i); } } }
+                            Muted { text: "Each game keeps its own mods; a mod can be in both."; vertical-alignment: center; horizontal-stretch: 1; }
+                        }
+                        Divider { }
+                    }
                     HorizontalLayout {
                         height: 56px;
                         padding-left: 16px;
@@ -41,6 +53,17 @@ export component InstallView {
                         Text { text: Ui.manager-detail; font-size: 12.5px; color: Theme.muted; vertical-alignment: center; horizontal-stretch: 2; preferred-width: 0px; overflow: elide; }
                         VerticalLayout { alignment: center; Btn { text: Ui.folder-label; small: true; enabled: Ui.folder-enabled; clicked => { Ui.open-target(); } } }
                     }
+                }
+            }
+            if Ui.install-missing != "": Rectangle {
+                border-radius: Theme.r-md;
+                background: Theme.accent-soft;
+                HorizontalLayout {
+                    padding: 12px;
+                    padding-left: 16px;
+                    spacing: 12px;
+                    Text { text: Ui.install-missing; color: Theme.fg; font-size: 13.5px; wrap: word-wrap; vertical-alignment: center; horizontal-stretch: 1; }
+                    VerticalLayout { alignment: center; horizontal-stretch: 0; Btn { text: "Build"; kind: "primary"; small: true; enabled: !Ui.running; clicked => { Ui.build-missing(); } } }
                 }
             }
             HorizontalLayout {

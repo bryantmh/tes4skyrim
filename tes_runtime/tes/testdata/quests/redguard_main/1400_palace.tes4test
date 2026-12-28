@@ -1,0 +1,262 @@
+# "Raze the Palace!" and the ending (https://en.uesp.net/wiki/Redguard:Raze_the_Palace!): Saban wakes the Prince's soul
+# into a sword, the League attacks the palace, and Cyrus goes through it to Dram and Richton on the dirigible.
+
+case saban_soulgem
+approach 004C50BE
+talk RGSABAN
+ask "Tell her it was my pleasure."
+ask "What can you tell me about soulgems, Saban?"
+ask "Are you that powerful, Saban?"
+ask "Saban, I need your help with this soulgem."
+ask "This soul is Prince A'tor's. I have his body."
+# With Voa's ring in hand there is nothing more to ask about the stasis field.
+ask "Yes. It's at the temple."
+ask "Don't worry. I can sneak your mother past the guards."
+ask "No. I need you to get the League."
+ask "Yes, but we have to hurry. Go to the lighthouse and signal for them. Tell them it's revolution time."
+ask "On, on, flash."
+ask "Just kidding. I'll tell you on the way. Tell your mother the plan."
+until 6000 player.GetInWorldspace RGEXTPALAC == 1
+until 600 player.GetItemCount RGWeapon13SoulSword >= 1
+shot grounds -- the palace grounds, the battle begun
+# Richton and Dram in the courtyard: the player is held until they have gone.
+hear 3000 any take the dirigible
+wait 60
+end
+
+# "The door to the armory is just in front of you."
+case palace_armory
+defend
+equip RGWeapon13SoulSword
+approach 01E3480A
+activate 01E3480A
+until 900 player.GetInCell RGPALACE == 1
+wait 30
+end
+
+# Through the armory and down its stairs, the prison under it, and up to the kitchen, whose wheel turns the pot aside.
+case palace_wheel
+defend
+place -1440 -1760 -616
+wait 2
+press 20 Forward!z<-660
+place -910 -1120 -103
+wait 2
+activate 01DE47AB
+until 200 01DE47AB.GetAngle z < -80
+place -60 -640 -104
+wait 2
+activate 0153BF5C
+until 600 01463D31.GetAngle z != 0
+wait 60
+end
+
+# "Grab the bucket upstairs, fill it from one of the kegs, and put out the fire."
+case palace_fire
+defend
+place -544 -1440 151
+wait 2
+activate 01782852
+until 300 player.GetItemCount RGItem32Bucket >= 1
+activate 0185B8D8
+until 300 player.GetItemCount RGItem33BucketwithWater >= 1
+place 60 -640 -104
+wait 2
+activate 017BCBD7
+until 300 player.GetItemCount RGItem33BucketwithWater == 0
+shot fire -- the kitchen fire put out
+end
+
+# "Climb the chain in the chimney, and swing out into the ballroom's fireplace."
+case palace_chimney
+defend
+attempt
+place 200 -640 -72
+wait 2
+run
+player.setangle z 90
+wait 2
+press 5 Jump+Forward
+wait 5
+again 5 GetGlobalValue RGRopeHeld > 0
+press 200 Forward!z>180
+# Higher than the opening his head swings, or leaps, against its lintel.
+press 200 Back!z<210
+shot chain -- Cyrus on the chimney's chain
+run
+player.setangle z 0
+wait 20
+press 12 Pump+Jump@y>-610/150+Forward@y>-610/150!y>-420
+until 60 GetGlobalValue RGRopeHeld == 0
+wait 20
+expect player.GetPos z > 130
+expect player.GetPos y > -540
+end
+
+# "The silver key is on a pedestal in Richton's chambers."
+case palace_key
+defend
+place 2625 -256 151
+wait 2
+# Every door is locked. "Simply jump to the pulpit directly from either side balcony", over the rail and onto the pulpit,
+# 128 above the balcony: a potion's height.
+console player.additem RGJumpPotion 1
+equip RGJumpPotion
+# Clear of the post by the rail.
+run
+player.setangle z 90
+wait 1
+press 1 Forward!x>2612
+wait 1
+run
+player.setangle z 0
+wait 1
+press 4 Forward!y>470+Jump@y>-75
+wait 5
+shot pulpit -- Cyrus on the pulpit over the ballroom
+expect player.GetPos z > 250
+place 3392 1440 151
+wait 2
+activate 014A9A3A
+until 300 player.GetItemCount RGItem79SilverKey >= 1
+end
+
+# Down the ballroom's stairs to the throne room, whose lever raises the throne to the tower.
+case palace_throne
+defend
+place 2790 1100 151
+wait 2
+# Of all his keys, the palace's silver one is the first the door asks about.
+activate 013F22C4
+button 0
+until 300 013F22C4.GetAngle z != 180
+wait 20
+place 350 512 -104
+wait 2
+activate 01C03C71
+button 0
+until 300 01B462DD.GetAngle z != 0
+wait 30
+place -2304 1880 -82
+wait 2
+activate 01D7329A
+wait 60
+place -2144 -32 -104
+wait 2
+end
+
+# "Pull the lever by the throne: it rises to the top of the tower." Its door takes the silver key.
+case palace_tower
+defend
+place -2160 -90 -104
+wait 2
+run
+player.setangle z 225
+wait 2
+activate 015479AB
+until 1800 player.GetPos z > 2160
+wait 60
+shot throne -- the throne's floor risen to the top of the tower
+place -2450 130 2200
+wait 2
+activate 01D11BD1
+button 0
+until 900 player.GetInWorldspace RGEXTPALAC == 1
+wait 30
+end
+
+# "At the top is a lever, which lowers a lift in the courtyard."
+case palace_lever
+defend
+place 11000 15330 3699
+wait 2
+activate 01E57856
+until 1200 0186A532.GetPos z < 1600
+end
+
+# Back down by the throne and out of the ballroom's front door.
+case palace_down
+defend
+approach 01C811B5
+activate 01C811B5
+until 900 player.GetInCell RGPALACE == 1
+wait 30
+place -2160 -90 2181
+wait 2
+run
+player.setangle z 225
+wait 2
+activate 015479AB
+until 1800 player.GetPos z < -90
+wait 60
+end
+
+# The throne room's way round and the ballroom's front door, to the grounds before the palace.
+case palace_ballroom
+defend
+place 1152 1472 -104
+wait 2
+activate 01BC48FA
+until 900 player.GetInWorldspace RGEXTPALAC == 1
+wait 60
+end
+
+# Richton's men report to him in the courtyard; the gate behind takes the silver key.
+case palace_gate
+defend
+place 12320 18592 1328
+wait 2
+activate 014F413F
+button 0
+until 300 01EEFA16.GetAngle z != 0
+wait 60
+end
+
+# "Stand on the lift": it bears him up to the tower, where Dram waits.
+case palace_lift
+defend
+place 11436 18487 1363
+wait 2
+until 900 player.GetPos z > 2850
+wait 60
+shot lift -- the lift has borne Cyrus to the top of the tower
+end
+
+# Dram fights him on the tower.
+case palace_dram
+defend
+place 11900 18487 2937
+wait 2
+until 1800 0168A719.GetDead == 1
+end
+
+# The dirigible is moored off the tower, over two scaffolds that fall once Cyrus stands on its wing. Cyrus climbed onto
+# its deck, 209 over the wing: a Potion of Leaping takes him there.
+case palace_dirigible
+defend
+place 13200 18600 2930 0
+wait 3
+# The wing begins 70 past the scaffold's edge: a plain hop.
+press 5 Forward!y>18860+Jump@y>18740
+wait 3
+expect player.GetPos z > 2935
+until 60 GetGlobalValue RGFlagPIOnBlimp == 1
+shot wing -- Cyrus on the dirigible's wing, the scaffolds falling behind him
+steer 13450 18900 2963
+expect player.GetPos z > 2935
+console player.additem RGJumpPotion 1
+equip RGJumpPotion
+run
+player.setangle z 90
+wait 3
+press 20 Forward!x>13950+Jump@x>13560
+until 60 player.GetPos z > 3150 && player.GetPos x > 13780
+expect player.GetPos z > 3150
+end
+
+case palace_richton
+defend
+until 1800 GetGlobalValue RGFlagwongame == 1
+wait 60
+shot ending -- Richton is dead: the ending
+end

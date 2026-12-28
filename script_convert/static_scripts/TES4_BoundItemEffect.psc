@@ -81,21 +81,21 @@ Event OnEffectStart(Actor akTarget, Actor akCaster)
   displaced = new Armor[32]
   int slot = FirstBipedSlot
   While slot <= LastBipedSlot
-    displaced[slot - FirstBipedSlot] = akHolder.GetEquippedArmorInSlot(slot)
+    displaced[slot - FirstBipedSlot] = akTarget.GetEquippedArmorInSlot(slot)
     slot += 1
   EndWhile
-  displacedRight = akHolder.GetEquippedWeapon(false)
-  displacedLeft = akHolder.GetEquippedWeapon(true)
+  displacedRight = akTarget.GetEquippedWeapon(false)
+  displacedLeft = akTarget.GetEquippedWeapon(true)
 
   ; abSilent = true: no pickup sound and no "item added" HUD line, matching
   ; Oblivion's bound gear, which materialises with the spell's own effect.
-  akHolder.AddItem(BoundItem, 1, true)
+  akTarget.AddItem(BoundItem, 1, true)
   ; abPreventRemoval = true keeps the engine's own equip logic (and the actor's
   ; combat AI re-scoring its inventory) from swapping the conjured piece back
   ; out for ordinary gear while the effect is running.  It does not block the
   ; scripted UnequipItem in teardown — vanilla pairs the two the same way
   ; (Serana's Elder Scroll: EquipItem(..., true) then UnequipItem).
-  akHolder.EquipItem(BoundItem, true, true)
+  akTarget.EquipItem(BoundItem, true, true)
 EndEvent
 
 ; Fires as the actor begins dying — still alive, before the corpse is lootable.

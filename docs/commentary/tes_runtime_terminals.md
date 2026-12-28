@@ -149,8 +149,9 @@ puzzle; otherwise "A Science skill of N is required to hack this terminal." (`sH
 Science is the player's [custom skill](tes_runtime_custom_skills.md), read as its stat faction rank.
 
 **The puzzle.**
-- Words: `Data\Menus\FalloutDict.txt` (the export's `misc/menus/falloutdict.txt`, 4,709 unique
-  words), length min(12, 4 + 2 * level + (TERM FormID & 1)) (T:409); count from `iHackingMinWords`
+- Words: `Data\Menus\FalloutDict.txt` (4,709 unique words), read from the source game's archives, never from
+  an unpacked copy: while the import read a folder, every Fallout plugin shipped no words and a locked
+  terminal opened on its menu (12-28). Length min(12, 4 + 2 * level + (TERM FormID & 1)) (T:409); count from `iHackingMinWords`
   5 to `iHackingMaxWords` 20, fewer the further Science sits above the minimum (H:2986). Chosen
   so every word shares a letter position with the earlier ones, loosening as the search runs
   (H:1395); the password is a random pick of them.

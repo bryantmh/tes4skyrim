@@ -18,35 +18,66 @@ from pathlib import Path
 from asset_convert.sources.source_registry import asset_root, record_dir
 from asset_convert.sources.source_view import GENERATED
 from core.plugin_masters import REDGUARD_SOURCE
+from core.redguard_options import REDGUARD_NAME, SOURCE_KEY
 
 from .derived_formids import derive_unique
 from .export_morrowind import write_export, write_header
 from .record_types.common import escape_value
 from .redguard_library import RedguardLibrary
 from .redguard_media import open_redguard
-from .redguard_nif import TextureWriter, model_nif
+from .redguard_nif import TextureWriter, living_only, model_nif
+from .redguard_additions import export_additions
+from .redguard_armor import export_armor
+from .redguard_armory import export_armory
 from .redguard_actors import ACTOR_KIND, export_people, listed, person_doubles, scene_actors
+from .redguard_remarks import remarks
 from .redguard_weapons import load_table
+from .redguard_weather import export_climate
+from .redguard_bounce import make_bouncer
 from .redguard_attach import SCRIPTS_QUEST, attach_scripts
+from .redguard_chests import export_chests
+from .redguard_clutter import export_clutter
+from .redguard_containers import export_containers
+from .redguard_creatures import without_bodies
+from .redguard_crime import drop_old_law, export_crime
 from .redguard_dialogue import export_dialogue, write_dialogue
-from .redguard_doors import export_doors
+from .redguard_doors import export_doors, renew_references
+from .redguard_footing import footings, sunk, write_table
+from .redguard_grass import grassy_tiles, plant_grass, write_clear_grass
+from .redguard_her import HerLines
+from .redguard_merchants import export_merchants
+from .redguard_furniture import export_furniture
+from .redguard_guard_voices import greeting_lines, inn_lines, line_voices, shop_lines
+from .redguard_inn import export_inn
+from .redguard_items import export_reagents
+from .redguard_lighting import RELIT, burns, interior_lines, lit_static, place_flames, place_lights
+from .redguard_music import PlaceMusic
+from .redguard_oblivion import open_oblivion
+from .redguard_overhaul_plugin import OverhaulPlugin
 from .redguard_scene import to_skyrim_point
+from .redguard_scenery import export_scenery
+from .redguard_shelves import place_shelves
+from .redguard_shouts import export_shouts
+from .redguard_hideout import export_hideout
+from .redguard_stations import export_stations
 from .redguard_scripts import export_scripts, write_sources
+from .redguard_talkers import export_talkers
 from .redguard_script import title_case
+from .redguard_treble import load_treble
 from .redguard_movement import export_movement
 from .redguard_pathgrid import export_pathgrids
+from .redguard_trade import export_trade
+from .redguard_water import dry_model
 from .redguard_world import Site, export_world, ref_lines
 
-REDGUARD_NAME = 'Redguard.esm'
-#: conversion_config.json key: the Redguard install folder, or its install disc (.cue, .bin or DATA1.CAB).
-CONFIG_KEY = 'redguardSource'
+#: A FormID written in an id's key: its master byte, then the record's own six digits.
+FORM_ID = re.compile(r'\b[0-9A-F]{2}([0-9A-F]{6})\b')
 #: MPOB kind of a local light, which carries its own radius and signed color.
 LOCAL_LIGHT = 6
 #: Light colors round to this step, so lights share LIGH records.
 COLOR_STEP = 32
 #: A placed light's radius: this share of Redguard's range, clamped and rounded (Skyrim's are bright to the edge).
 RADIUS_SHARE, MIN_RADIUS, MAX_RADIUS, RADIUS_STEP = 2 / 3, 256, 1024, 64
-_OWN_INDEX = 0
 #: Farthest from the origin on x or y anything indoors is placed (Skyrim moves references past 30,000).
 INTERIOR_REACH = 28000
 #: Interiors move to the origin by whole multiples of this.
@@ -58,27 +89,35 @@ PARKED = 20000
 class RedguardExport:
     """The records of one export run, the models and lights already made, and FormID minting."""
 
-    def __init__(self, library: RedguardLibrary, assets: Path):
-        """Collect into `assets` (the `_generated` folder): `meshes/` and `textures/`."""
+    def __init__(self, library: RedguardLibrary, assets: Path, masters: list = (), oblivion: dict = None):
+        """Collect into `assets` (the `_generated` folder) for a plugin with `masters`; `oblivion`: its records' FormIDs."""
         self.library = library
         self.out = defaultdict(list)
         self.taken, self.derived = set(), {}
         self.meshes = assets / 'meshes'
         self.textures = TextureWriter(library, assets / 'textures')
-        self.statics, self.lights, self.mesh_paths = {}, {}, {}
+        self.statics, self.stat_meshes, self.lights, self.mesh_paths = {}, {}, {}, {}
         self.missing = set()
         self.table = load_table()
+        self.grassy = frozenset()
+        self.clothes, self.footings = {}, {}
+        self.terrain = frozenset()
+        self.masters, self.oblivion = list(masters), oblivion or {}
+        self.music = None
+        self.overhaul = OverhaulPlugin(self)
 
     def form_id(self, key: str) -> str:
-        """The FormID minted from an authored key."""
-        return derive_unique(key, _OWN_INDEX, self.taken, self.derived)
+        """The FormID minted from an authored key; own FormIDs in it count without their master byte."""
+        key = FORM_ID.sub(lambda m: f'00{m[1]}' if m[0] in self.taken else m[0], key)
+        return derive_unique(key, len(self.masters), self.taken, self.derived)
 
     def static_for(self, scene: str, palette: str, name: str):
         """The STAT FormID for a model drawn through `palette`, writing its NIF once; None if absent."""
         key = (palette.upper(), name.upper())
         if key not in self.statics:
             model = self.library.model(scene, name)
-            self.statics[key] = model and self.add_static(model, palette, name)
+            drawn = dry_model(model) if model and scene in self.terrain else model
+            self.statics[key] = drawn and self.add_static(drawn, palette, name)
             if model is None:
                 self.missing.add(name.upper())
         return self.statics[key]
@@ -95,9 +134,17 @@ class RedguardExport:
 
     def add_static(self, model, palette: str, name: str, collide: bool = True) -> str:
         """Write the model's NIF (with no collision unless `collide`) and its STAT record."""
+        if name.upper() in self.footings:
+            model = sunk(model, self.footings[name.upper()])
         rel = self.write_mesh(f'{palette.lower()}\\{name.lower()}.nif',
-                              model_nif(model, palette, self.textures, collide))
+                              model_nif(model, palette, self.textures, collide,
+                                        living_only() if name.upper() in self.table['pierces'] else None))
+        return self.static_record(palette, name, rel)
+
+    def static_record(self, palette: str, name: str, rel: str) -> str:
+        """Write the STAT of the mesh `rel`; its FormID."""
         form_id = self.form_id(f'stat:{palette}:{name}')
+        self.stat_meshes[form_id] = rel
         self.out['STAT'].append((form_id, [f'EditorID={editor_id("RG", palette, name)}',
                                            f'Model.MODL={escape_value(rel)}']))
         return form_id
@@ -158,20 +205,20 @@ def _rgb(text: str):
     return tuple(min(max(v, 0), 255) for v in values) if len(values) == 3 else None
 
 
-def cell_lines(scene: str, settings: dict) -> list:
-    """An interior cell's keys; its lighting from WORLD.INI's ambient, sun and fog colors."""
+def cell_lines(scene: str, settings: dict, music: str = None) -> list:
+    """An interior cell's keys: its `music` type, and its lighting from WORLD.INI's ambient, sun and fog colors."""
     lines = [f'EditorID=RG{scene}', f'FULL={escape_value(title_case(scene))}', 'DATA.Flags=1']
     for key, ini in (('Ambient', 'ambientrgb'), ('Directional', 'sunrgb'), ('Fog', 'fogrgb')):
         rgb = _rgb(settings.get(ini))
         if rgb:
             lines.extend(f'XCLL.{key}{c}={v}' for c, v in zip('RGB', rgb))
-    return lines
+    return lines + interior_lines(scene) + ([f'XCMO.Music={music}'] if music else [])
 
 
 def export_interior(run: RedguardExport, scene: str, settings: dict) -> Site:
     """One indoor scene: its cell, centered on the origin, and everything it places; the Site it went into."""
     form_id = run.form_id(f'cell:{scene}')
-    run.out['CELL'].append((form_id, cell_lines(scene, settings)))
+    run.out['CELL'].append((form_id, cell_lines(scene, settings, run.music.for_scene(scene, settings))))
     site = Site(lambda _p: form_id, interior_offset(run.library.scene(scene)), INTERIOR_REACH)
     place_scene(run, scene, site)
     return site
@@ -182,14 +229,25 @@ def place_scene(run: RedguardExport, scene: str, site: Site) -> None:
     data = run.library.scene(scene)
     palette = run.library.scene_palette(scene)
     bodies = body_models(run, scene)
+    lights = []
     for kind, placed in (('mpso', data.statics), ('mpob', data.objects)):
         for index, item in enumerate(placed):
-            _place_model(run, scene, palette, site, f'{scene}:{kind}:{index}', body_model(item, bodies))
+            model = without_bodies(run.table, body_model(item, bodies))
+            _place_model(run, scene, palette, site, f'{scene}:{kind}:{index}', model)
+            if kind == 'mpob':
+                make_bouncer(run, scene, f'{scene}:{kind}:{index}', model)
             if kind == 'mpob' and item.kind == LOCAL_LIGHT:
                 _, radius, *color = item.light
-                _place_light(run, site, f'{scene}:mpob-light:{index}', color, radius, item.position)
-    for index, (color, position, radius) in enumerate(data.lights):
-        _place_light(run, site, f'{scene}:mpsl:{index}', color, radius, position)
+                lights.append((f'{scene}:mpob-light:{index}', color, radius, item.position))
+    place_shelves(run, scene, palette, site)
+    lights += [(f'{scene}:mpsl:{index}', color, radius, position)
+               for index, (color, position, radius) in enumerate(data.lights)]
+    if scene in RELIT:
+        place_lights(run, scene, site, lights)
+        place_flames(run, scene, site)
+        return
+    for light in lights:
+        _place_light(run, site, *light)
 
 
 def body_models(run: RedguardExport, scene: str) -> dict:
@@ -209,7 +267,10 @@ def body_model(item, bodies: dict):
 def _place_model(run: RedguardExport, scene: str, palette: str, site: Site, key: str, item) -> None:
     """A placed static or object, as a reference to its model's STAT."""
     name = item.model.split('.')[0]
-    base = name and run.static_for(scene, palette, name)
+    if scene in RELIT and burns(run.library.scene(scene), item):
+        base = lit_static(run, scene, palette)
+    else:
+        base = name and run.static_for(scene, palette, name)
     if base:
         run.out['REFR'].append((run.form_id(key), ref_lines(base, site, item.position, item.rotation)))
 
@@ -231,36 +292,88 @@ def scenes_by_kind(library: RedguardLibrary) -> tuple:
     return {s: e[0].settings for s, e in by_scene.items() if s not in worlds}, worlds
 
 
+def _export_goods(run, people, dialogue, attach, voices: dict) -> None:
+    """The added items, the shops' stock, what there is to search, use and sleep in, and the talk of it (`voices`)."""
+    export_additions(run)
+    export_reagents(run)
+    export_armory(run)
+    export_armor(run)
+    export_merchants(run, people, dialogue)
+    export_containers(run)
+    export_chests(run, attach, dialogue)
+    export_stations(run)
+    export_crime(run, dialogue, voices)
+    export_shouts(run, people)
+    export_inn(run, people, inn_lines(), voices)
+    export_trade(run, people, dialogue, shop_lines(), voices)
+    export_hideout(run, people, greeting_lines(), voices)
+    export_furniture(run)
+    export_clutter(run)
+
+
+def _export_speakers(run, sites: dict):
+    """The people, and the things that talk among them."""
+    people = export_people(run, sites)
+    export_talkers(run, people, sites)
+    return people
+
+
+def _write_run(run, island: Site, scripts, out_dir: str) -> dict:
+    """Write the run's records, scripts and header to `out_dir`, and the overhaul's plugin below it; the record counts."""
+    renew_references(run)
+    export_scenery(run, island)
+    counts = write_export(run.out, out_dir)
+    write_sources(scripts, out_dir)
+    run.overhaul.write(out_dir, REDGUARD_NAME)
+    write_header(out_dir, run.masters, sum(counts.values()), 'The Elder Scrolls Adventures: Redguard', 1, REDGUARD_SOURCE)
+    return counts
+
+
+def _open_run(files, config: dict, export_dir: str, assets: Path) -> RedguardExport:
+    """A new export run over `files`, with its music read from the play disc."""
+    run = RedguardExport(RedguardLibrary(files, load_treble(config, record_dir(export_dir, REDGUARD_NAME))),
+                         assets, *open_oblivion(config, export_dir))
+    run.music = PlaceMusic(run, config[SOURCE_KEY], assets)
+    return run
+
+
 def run_redguard_export(export_dir: str, config: dict) -> bool:
-    """Export Redguard from `config[CONFIG_KEY]`; False (with the reason printed) on failure."""
-    source = config.get(CONFIG_KEY)
+    """Export Redguard from `config[SOURCE_KEY]`; False (with the reason printed) on failure."""
+    source = config.get(SOURCE_KEY)
     if not source or not Path(source).exists():
-        print(f'[{REDGUARD_NAME}] ERROR: set "{CONFIG_KEY}" in conversion_config.json to the Redguard '
+        print(f'[{REDGUARD_NAME}] ERROR: set "{SOURCE_KEY}" in conversion_config.json to the Redguard '
               f'install folder or install disc (.cue); got {source!r}')
         return False
     assets = asset_root(export_dir, REDGUARD_NAME) / GENERATED
     shutil.rmtree(assets, ignore_errors=True)
     with open_redguard(source) as files:
-        run = RedguardExport(RedguardLibrary(files), assets)
+        run = _open_run(files, config, export_dir, assets)
         interiors, worlds = scenes_by_kind(run.library)
-        run.table['doubles'] = person_doubles(run.table, [scene_actors(run.library.files.read(f'maps/{s}.RGM'),
+        drop_old_law(run.library, [*interiors, *worlds])
+        run.table['doubles'] |= person_doubles(run.table, [scene_actors(run.library.files.read(f'maps/{s}.RGM'),
                                                                     run.library.scene(s).sections)
                                                        for s in [*interiors, *worlds]])
         sites = {scene: export_interior(run, scene, settings) for scene, settings in interiors.items()}
+        grounds = write_clear_grass(assets)
+        run.grassy = grassy_tiles(grounds)
+        run.terrain = frozenset(worlds)
         for scene, entry in worlds.items():
-            sites[scene] = export_world(run, scene, entry)
+            sites[scene] = export_world(run, scene, entry, export_climate(run, scene))
+            run.footings.update(footings(run.library, scene, sites[scene].land))
             place_scene(run, scene, sites[scene])
+        plant_grass(run, grounds)
+        write_table(assets, run.footings)
         export_doors(run, sites)
         export_movement(run, sites, run.form_id(f'qust:{SCRIPTS_QUEST}'))
-        people = export_people(run, sites)
+        people = _export_speakers(run, sites)
         dialogue = export_dialogue(run, people, sites)
         scripts = export_scripts(run, people, dialogue, sites)
-        attach_scripts(scripts)
+        attach = attach_scripts(scripts)
+        _export_goods(run, people, dialogue, attach,
+                      line_voices(run.library, config, record_dir(export_dir, REDGUARD_NAME)))
         export_pathgrids(run, sites)
-        write_dialogue(dialogue)
-    out_dir = str(record_dir(export_dir, REDGUARD_NAME))
-    counts = write_export(run.out, out_dir)
-    write_sources(scripts, out_dir)
-    write_header(out_dir, [], sum(counts.values()), 'The Elder Scrolls Adventures: Redguard', 1, REDGUARD_SOURCE)
+        out = record_dir(export_dir, REDGUARD_NAME)
+        write_dialogue(dialogue, HerLines(run, people.nouns, config, out), remarks(run, people, scripts.items), out)
+    counts = _write_run(run, sites['ISLAND'], scripts, str(out))
     print(f'[{REDGUARD_NAME}] Exported {counts}; models missing: {sorted(run.missing) or "none"}')
     return True

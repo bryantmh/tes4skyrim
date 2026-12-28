@@ -31,6 +31,7 @@ from ..base.writer import pack_subrecord
 from ..dialogue.morrowind_placements import first_placements, script_named_ids
 from core.plugin_masters import is_tes3_export
 from .common import get_float, get_formid, get_int
+from .world_falloutnv import is_fallout_source
 
 #: REFR record flag: the ref is not settled by Havok when its cell loads.
 REFR_DONT_HAVOK_SETTLE = 0x20000000
@@ -215,12 +216,12 @@ def is_tes3_source() -> bool:
     return bool(_IS_TES3_SOURCE)
 
 
-def tes3_refr_flags(flags: int) -> int:
-    """REFR record `flags`, plus Don't Havok Settle for a Morrowind source.
+def resting_refr_flags(flags: int) -> int:
+    """REFR record `flags`, plus Don't Havok Settle for a game whose items rest as placed: Morrowind, FO3 and FNV.
 
     See: docs/commentary/tes5_import_world.md#tes3-dont-havok-settle
     """
-    return flags | REFR_DONT_HAVOK_SETTLE if is_tes3_source() else flags
+    return flags | REFR_DONT_HAVOK_SETTLE if is_tes3_source() or is_fallout_source() else flags
 
 
 def actor_placement_z(z: float) -> float:

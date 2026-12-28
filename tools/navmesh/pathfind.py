@@ -50,34 +50,43 @@ DOOR_HOP_COST = 0.0
 class World(object):
     """Every navmesh of a built ESM, by FormID, exterior grid and interior cell."""
 
-    def __init__(self, esm):
-        """Read every NAVM and every interior cell's EditorID and FULL name from `esm`."""
+    def __init__(self, esm, worldspace=None):
+        """Read every NAVM and interior cell name from `esm`; of the exteriors only those of `worldspace` (EditorID)."""
         with open(esm, 'rb') as fh:
             data = fh.read()
         self.navs, self.by_grid, self.by_cell, self.cell_names = {}, defaultdict(list), defaultdict(list), {}
+        self.cells_named = defaultdict(list)
         self.xtel, self.door_tri, self.tri_door, self.interior_of = {}, {}, {}, {}
-        for rec, stack in walk(data, b'NAVM', b'CELL', b'REFR'):
+        world_names = {}
+        for rec, stack in walk(data, b'WRLD', b'NAVM', b'CELL', b'REFR'):
             subs = rec.sub_map()
+            if rec.sig == b'WRLD':
+                world_names[rec.form_id] = subs.get(b'EDID', b'').split(b'\0')[0].decode('cp1252', 'replace').lower()
+                continue
             if rec.sig == b'CELL':
                 for name in (subs.get(b'EDID'), subs.get(b'FULL')):
                     if name and not stack.worldspace:
-                        self.cell_names[name.split(b'\0')[0].decode('cp1252', 'replace').lower()] = rec.form_id
+                        low = name.split(b'\0')[0].decode('cp1252', 'replace').lower()
+                        self.cell_names[low] = rec.form_id
+                        self.cells_named[low].append(rec.form_id)
                 continue
             if rec.sig == b'REFR':
                 if b'XTEL' in subs:
                     self.xtel[rec.form_id] = struct.unpack_from('<I', subs[b'XTEL'], 0)[0]
                 continue
+            elsewhere = worldspace and stack.worldspace and world_names.get(stack.worldspace) != worldspace.lower()
             if subs.get(b'NVNM'):
-                self.add_nav(Nav(rec.form_id, subs[b'NVNM']), stack.cell)
+                self.add_nav(Nav(rec.form_id, subs[b'NVNM']), stack.cell, not elsewhere)
         names = {fid: name for name, fid in self.cell_names.items()}
         for fid, cell in list(self.interior_of.items()):
             self.interior_of[fid] = names.get(cell)
 
-    def add_nav(self, nav, cell):
-        """Index one navmesh by grid or interior cell, and its door triangles by door reference."""
+    def add_nav(self, nav, cell, on_grid=True):
+        """Index one navmesh by grid (when `on_grid`) or interior cell, and its door triangles by door reference."""
         self.navs[nav.fid] = nav
         if nav.view.exterior:
-            self.by_grid[nav.view.grid].append(nav)
+            if on_grid:
+                self.by_grid[nav.view.grid].append(nav)
         else:
             self.by_cell[cell].append(nav)
             self.interior_of[nav.fid] = cell
@@ -86,7 +95,9 @@ class World(object):
             self.tri_door[(nav.fid, ti)] = ref
 
     def meshes_at(self, x, y, interior=None):
-        """The interior's navmeshes, else the exterior grid square's."""
+        """The interior's navmeshes (its name or FormID), else the exterior grid square's."""
+        if isinstance(interior, int):
+            return self.by_cell.get(interior, [])
         if interior:
             return self.by_cell.get(self.cell_names.get(interior.lower()), [])
         return self.by_grid.get((int(x // CELL), int(y // CELL)), [])
@@ -223,13 +234,32 @@ def inset(a, b, by, pull_a, pull_b):
     return a + d * (by * pull_a / n), b - d * (by * pull_b / n)
 
 
-def portals(world, chain, start, goal, radius):
-    """`[(left, right)]` gates for the funnel: the start, each crossed edge kept clear of its ends, the goal.
+def clearance(radius):
+    """How far the engine's smoother (CK 0x28c3aaa) keeps a path from the corridor's corners."""
+    return (radius + 5.0) / 1.01
 
-    The engine's smoother casts rays (radius + 5) / 1.01 wide (CK 0x28c3aaa), so its path keeps that far
-    from the corridor's corners.
+
+def pinches(world, chain, radius):
+    """`[(point, width)]` of each crossed edge walled at both ends and too narrow for the body.
+
+    The game answers a request across one with a partial path, or none, and warps the actor past in the end.
+    See: docs/commentary/tes5_import_navmesh.md#a-pinch-gives-no-path
     """
-    clear = (radius + 5.0) / 1.01
+    out = []
+    for (fid, ti), slot in chain:
+        if slot == DOOR:
+            continue
+        tri, border = world.navs[fid].t[ti], border_verts(world, fid)
+        a, b = edge(world, fid, ti, slot)
+        width = float(np.linalg.norm((b - a)[:2]))
+        if width < 2 * clearance(radius) and {int(tri[slot]), int(tri[(slot + 1) % 3])} <= set(border):
+            out.append(((a + b) / 2.0, width))
+    return out
+
+
+def portals(world, chain, start, goal, radius):
+    """`[(left, right)]` gates for the funnel: the start, each crossed edge kept clear of its ends, the goal."""
+    clear = clearance(radius)
     out = [(start, start)]
     for (fid, ti), slot in chain:
         tri = world.navs[fid].t[ti]
@@ -334,20 +364,22 @@ def plan(world, a, b, interior=None, radius=DEFAULT_RADIUS):
     out = [(funnel(portals(world, part, p, q, radius)), place) for p, part, q, place in legs(world, chain, a, b)]
     if not chain:
         out = [([np.array(a, float), np.array(b, float)], interior)]
-    return out, meshes, 'ok'
+    tight = pinches(world, chain, radius)
+    return out, meshes, 'ok' + ''.join(', pinch %.0f wide at %.0f %.0f %.0f' % ((w,) + tuple(p)) for p, w in tight)
 
 
 def main():
     """CLI: one path between two points of a built plugin."""
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('--plugin', required=True)
-    ap.add_argument('--interior', help="the interior cell's name (exteriors need none)")
+    ap.add_argument('--interior', help="the interior cell's name")
+    ap.add_argument('--world', help='the exterior worldspace EditorID; without it, grids of every worldspace mix')
     ap.add_argument('--from', dest='a', required=True)
     ap.add_argument('--to', dest='b', required=True)
     ap.add_argument('--esm', help='a built ESM to read instead of the plugin output (a baseline copy)')
     a = ap.parse_args()
     export = master_export_dir('export', a.plugin)
-    world = World(a.esm or str(plugin_esm('output', a.plugin, export_root(export))))
+    world = World(a.esm or str(plugin_esm('output', a.plugin, export_root(export))), a.world)
     route, meshes, why = plan(world, [float(v) for v in a.a.split(',')], [float(v) for v in a.b.split(',')],
                               a.interior)
     print(why, 'via navmeshes', ' '.join('%08X' % f for f in meshes or ()))

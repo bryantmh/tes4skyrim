@@ -380,7 +380,7 @@ class TestLandscapeNormals:
 
     def test_ensure_ltex_normals_writes_only_missing(self, tmp_path):
         """A land texture whose normal any plugin ships is left alone; one
-        shipping none gets a flat normal under this plugin's tree."""
+        shipping none gets a flat normal under this plugin's tree, an optional mod's own notwithstanding."""
         set_namespace('tes4')
         export = tmp_path / 'export'
         export.mkdir()
@@ -392,6 +392,9 @@ class TestLandscapeNormals:
         master = out / 'Master.esm' / 'textures' / 'tes4'
         master.mkdir(parents=True)
         (master / 'tx_has_n.dds').write_bytes(b'DDS ')
+        optional = out / landscape_normals.REDGUARD_OVERHAUL / 'textures' / 'tes4'
+        optional.mkdir(parents=True)
+        (optional / 'tx_none_n.dds').write_bytes(b'DDS ')
         mine = out / 'Plugin.esp' / 'textures'
         checked, written = landscape_normals.ensure_ltex_normals(
             export, mine, out)

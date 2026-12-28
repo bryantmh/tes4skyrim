@@ -25,6 +25,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import sys
 import urllib.error
 import urllib.request
@@ -47,7 +48,7 @@ EMBED_COLOR = 0x2EA043
 def truncate(body: str, budget: int = BODY_BUDGET) -> str:
     """Trim `body` to `budget` characters on a LINE boundary.
 
-    Cutting mid-line would split a commit hash or a `[x]` checkbox and read as
+    Cutting mid-line would split a commit hash and read as
     corruption rather than as omission; cutting on a newline leaves every line
     shown intact and obviously incomplete.
     """
@@ -84,14 +85,19 @@ def strip_title_line(notes: str, tag: str) -> str:
     return "\n".join(lines)
 
 
+def strip_comments(notes: str) -> str:
+    """`notes` without their HTML comments: the checklist only the app reads, which GitHub does not show either."""
+    return re.sub(r"<!--.*?-->", "", notes, flags=re.S)
+
+
 def build_payload(notes: str, tag: str, repo: str | None) -> dict:
     """Discord webhook JSON for one release.
 
     The notes go in a code fence: release_notes.py emits plain text aligned
-    with two-space indents, and Discord's markdown would eat that layout --
-    `[x]` becomes an empty link, and the indented commit lines reflow.
+    with two-space indents, and Discord's markdown would reflow the
+    indented commit lines.
     """
-    body = truncate(strip_title_line(notes, tag).strip())
+    body = truncate(strip_comments(strip_title_line(notes, tag)).strip())
     embed = {
         "title": f"Release {tag}",
         "description": "```\n" + body + "\n```",

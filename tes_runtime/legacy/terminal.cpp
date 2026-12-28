@@ -621,7 +621,8 @@ void OnOpened() {
     if (g_mode != Mode::Terminal) {
         ClearTerminalLayer();
         const unsigned letterMs = 1000u / static_cast<unsigned>(g_s.term->settings->rate);
-        if (StartHack(Screen(), g_s.term->hackLength, g_level, science, g_mode == Mode::Locked, letterMs)) return;
+        const bool locked = g_mode == Mode::Locked && !PerkHeld("computerwhiz");
+        if (StartHack(Screen(), g_s.term->hackLength, g_level, science, locked, letterMs)) return;
     }
     OpenTerminal();
 }

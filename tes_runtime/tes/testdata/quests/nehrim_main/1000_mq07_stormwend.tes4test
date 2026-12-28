@@ -1,0 +1,187 @@
+# MQ07 "Stormwend": Merzul sends the player and Kim to the silver plate in the ruins of Stormwend (Arktwend), by way
+# of the plunderers' ship Bessy at Wellenfels. Stages are TES4 numbers: 4 from MQ06 70; 5 Merzul's "Wie kommen wir
+# nach Stormwend?" (Kim enabled at MQ07KimStartMarker, MQ07Script); 10 Kim's greeting "Ah, da seid Ihr"; 15 the
+# player within 1400 of MQ07TriggerWellenfelsSchiff 001CE127 (controls off); 20 Kim's "Siehst du das Schiff" (controls
+# on); 25 the player within 2000 of MaatChristianRef; 30 the mate's "Wann wird das sein?"; 35 Kim's "Na toll"; 40 the
+# innkeeper's "Kapitaen der Bessy" (enables Blei and two bandits in the hut); 45 the player within 100 of
+# MQ07TriggerWellenfelsHuetteAct 001D0AEC; 50 both bandits dead (MQ07BanditScript); 55 Blei's "Ihr seid ja noch
+# betrunken!"; 60 Blei within 300 of MQ07BessYKapitaenMarker with the player within 500; 65 the mate's greeting;
+# 70 the lower deck's ladder (MQ07LeiterBessyScript locks it); 75 half a day later; 80 the mate's MQ07Chris01;
+# 85 Blei's greeting in Arktwend.
+
+# A line flagged Goodbye in the source ends its talk by itself: no `bye` after it, and a greeting that is one
+# is clicked (`activate`), never `talk`ed, since no menu stays open.
+
+# Merzul is in his seat in the Sanktum tower (MerzulSanktumRef, AUSanktumTurmEnklave). His MQ07 4 greeting offers
+# "Was machen wir stattdessen?", whose answer offers "Wie kommen wir nach Stormwend?" (sets 5).
+case mq07_merzul
+console player.moveto MerzulSanktumRef
+talk ErzmagisterMerzulSanktum
+hear 300 MerzulSanktumRef Willkommen. Wie mir berichtet
+ask "Was machen wir stattdessen?"
+ask "Wie kommen wir nach Stormwend?"
+bye
+until 600 GetStageDone MQ07 5
+end
+
+# Kim waits at MQ07KimStartMarker in AUArkanesSanktumHalle; her greeting "Ah, da seid Ihr" sets 10.
+case mq07_kim_joins
+console player.moveto MQ07KimStartMarker
+wait 60
+approach KimFermaleRef
+wait 30
+activate KimFermaleRef
+hear 300 KimFermaleRef Ah, da seid Ihr
+until 600 GetStageDone MQ07 10
+end
+
+# The long way east to Wellenfels is fast travel for a player, which brings the follower along: moveto of the player
+# to the tavern door 001CE0B6 (4,400 from the dock trigger) and then of Kim stands in for it (Oblivion's
+# mq04_cloud_ruler). The player walks to the dock trigger (15, controls off); Kim's greeting sets 20.
+case mq07_wellenfels_dock
+console player.moveto 001CE0B6
+wait 120
+console KimFermaleRef.moveto 001CE0B6
+console KimMaleRef.moveto 001CE0B6
+wait 60
+walk 001CE127
+until 900 GetStageDone MQ07 15
+hear 1800 KimFermaleRef Siehst du das Schiff
+until 900 GetStageDone MQ07 20
+end
+
+# The mate stands by the Bessy (MaatChristianRef). Walking up to him sets 25; his greeting offers "Wir moechten nach
+# Stormwend.", its answer "Wann wird das sein?" (sets 30). Kim's greeting "Na toll" then sets 35.
+case mq07_mate
+walk MaatChristianRef
+until 900 GetStageDone MQ07 25
+talk MaatChristianRef
+ask "Wir möchten nach Stormwend."
+ask "Wann wird das sein?"
+until 600 GetStageDone MQ07 30
+hear 1800 KimFermaleRef Na toll
+until 600 GetStageDone MQ07 35
+end
+
+# The innkeeper (001CE023, WellenfelsTaverne) knows the captain: "Kapitaen der Bessy" sets 40.
+case mq07_innkeeper
+console player.moveto 001CE023
+talk 001CE023
+ask "Kapitän der Bessy"
+bye
+until 600 GetStageDone MQ07 40
+end
+
+# The bandits' hut (door 001CE0B1): stepping up to the trigger 001D0AEC sets 45 and the bandits attack; with both dead
+# MQ07BanditScript sets 50. The marker counts only within 100, where a walk to it can end 125 away (n82). Blei's greeting offers "Ihr seid ja noch betrunken!" (55).
+case mq07_captain
+console player.moveto 001CE0B1
+activate 001CE0B1
+until 600 player.GetInCell WellenfelsBanditenhtte
+console player.moveto 001D0AEC
+until 900 GetStageDone MQ07 45
+defend
+until 3600 GetStageDone MQ07 50
+talk KaeptnBleiRef
+ask "Ihr seid ja noch betrunken!"
+until 600 GetStageDone MQ07 55
+end
+
+# Blei walks to MQ07BessYKapitaenMarker by the ship; the player waits there (within 500) for 60. The mate's greeting
+# "Ah ja, hab ihrs also doch geschafft" sets 65.
+case mq07_to_the_ship
+console player.moveto MQ07BessYKapitaenMarker
+until 3600 GetStageDone MQ07 60
+approach MaatChristianRef
+wait 30
+activate MaatChristianRef
+hear 300 MaatChristianRef hab ihrs also doch geschafft
+until 600 GetStageDone MQ07 65
+end
+
+# Aboard (door 001D3EF0 to the deck MQ07Bessy, then 001D3E54 to MQ07BessyUnterdeck): the ladder's script sets 70 and
+# locks it; the player sleeps in a cabin bed (001D3EB0), and half a day of game time later it sets 75 and wakes them. The mate's MQ07Chris01 sets 80; Blei's
+# greeting in Arktwend sets 85.
+case mq07_voyage
+console player.moveto 001D3EF0
+activate 001D3EF0
+until 600 player.GetInCell MQ07Bessy
+console player.moveto 001D3E54
+activate 001D3E54
+until 600 player.GetInCell MQ07BessyUnterdeck
+until 600 GetStageDone MQ07 70
+console player.moveto 001D3EB0
+rest 13 001D3EB0 GetStageDone MQ07 75 == 1
+until 900 GetStageDone MQ07 75
+until 900 GetStageDone MQ07 80
+end
+
+# The ladder is unlocked at 75. Blei walks to his marker ashore in Arktwend (001D6283, package condition stage 80);
+# the player leaves by the deck's Arktwend door MQ07BessyDoorArktwend and hears his greeting "So, meine Lieben"
+# (Goodbye, sets 85).
+case mq07_arktwend
+console player.moveto 001D3E7B
+activate 001D3E7B
+until 600 player.GetInCell MQ07Bessy
+console player.moveto MQ07BessyDoorArktwend
+activate MQ07BessyDoorArktwend
+until 900 player.GetInCell MQ07Bessy == 0
+walk KaeptnBleiRef
+wait 30
+activate KaeptnBleiRef
+hear 600 KaeptnBleiRef Das ist also Arktwend
+until 600 GetStageDone MQ07 85
+end
+
+# From the landing west to the ruins with Kim following: the trigger zones on the way set 90 to 103 (which of them
+# depends on the way taken) and the ladder StormwendRuinenEingangRef leads down into the tower vault.
+# The ladder's own point is the foot of its shaft, 270 under the floor: the walk goes to its authored landing at the top.
+# The player within 500 of MQ07TriggzonePlayer01Arktwend sets 104 and Arkt's voice speaks six lines, which starts at the
+# ladder's foot: they are heard here, as a save among them loses what was said before it.
+case mq07_to_stormwend
+walk -40364 190262 358
+until 600 GetStageDone MQ07 95
+activate StormwendRuinenEingangRef
+until 900 player.GetInCell StormwendTurmgewoelbe
+until 900 GetStageDone MQ07 104
+hear 900 any Willkommen in meinem Reich
+hear 3600 any Aber schreitet fort
+wait 3
+shot arkt -- Arkt's last line in the Stormwend vault, a moment after it begins
+end
+
+# The vault's first room: 12 seconds after Arkt's last line, with the player within 700 of MQ07AraLook, 106 is set and Kim's greeting "Schau
+# doch!" (Goodbye) frees the silver plate; the stage 107 it sets does not exist in MQ07.
+# The walk ends outside those 700: a greeting that comes due while the walk still drives the player is dropped.
+case mq07_arkt_voice
+walk -4000 -1900 6800
+approach MQ07AraLook
+until 5400 GetStageDone MQ07 106
+hear 1800 KimFermaleRef Das muss diese Silberplatte sein
+until 900 MQ07SilberPlatteEnablerRef.GetDisabled
+end
+
+# The plate (001D3DD6, within 120) sets 110, calls Arantheal and takes the controls; his greeting starts the talk that
+# ends with 115.
+case mq07_silver_plate
+approach 001D3DD6
+activate 001D3DD6
+until 600 GetStageDone MQ07 110
+hear 1800 NarathzulAranthealRef Ich kenne Euch nicht
+ask "Barateons Krieg ist vorbei."
+ask "Er herrscht nun über Nehrim."
+ask "Es war Merzul. Er will euch befreien."
+until 900 GetStageDone MQ07 115
+# Arkt and Arantheal quarrel for close to three minutes (MQ07DialogScript, 120 to 130); then Arkt's greeting sets 135
+# and MQ08 10. MQ08Script answers with MQ07 140 and MQ08 20 and puts the player before the burning Sanktum.
+# One case: the scene holds the player from the plate on, and the game refuses a checkpoint save there.
+until 600 GetStageDone MQ07 120
+# Arkt's own first words fall while the talk with the player still sounds, so the first reply is what is listened for.
+hear 3600 NarathzulAranthealRef Oh, Arkt
+until 9000 GetStageDone MQ07 130
+# Arkt's greeting sets 135 as it begins and 140 follows its end. Its four voice files last 48.6 s of REAL time (1460
+# ticks), and the last line of the quarrel can still sound when it opens, which costs the first subtitle.
+until 900 GetStageDone MQ07 135
+until 3000 GetStageDone MQ07 140
+until 900 GetStageDone MQ08 20
+end

@@ -92,6 +92,7 @@ BLOCK_FILTER_PARAM = {
 BLOCK_TYPE_GUARDS = {'onalarm': 'aeCombatState != 0',
                      'onstartcombat': 'aeCombatState == 1',
                      'ontriggeractor': 'akActionRef as Actor',
+                     'ondrop': 'akOldContainer && (akNewContainer || Self.GetParentCell())',
                      **FALLOUT_COMBAT_STATE_GUARDS}
 
 

@@ -60,6 +60,7 @@ HEIGHT_SLOT = 3
 
 _DDS_MAGIC = b'DDS '
 _DDPF_FOURCC = 0x4
+_DDPF_ALPHAPIXELS = 0x1
 _FOURCC_DXT1 = b'DXT1'
 _FOURCC_DXT3 = b'DXT3'
 _FOURCC_DXT5 = b'DXT5'
@@ -90,6 +91,9 @@ _MAX_EDGE_RATIO = 0.70 # share at the extremes; high means a soft-edged mask
 # in game.  Counting levels rather than testing the FourCC keeps it honest — a
 # DXT5 alpha that happens to be a 5-step staircase is just as unusable.
 _MIN_LEVELS = 64
+
+#: Mean of a flat alpha channel from which it draws solid (every flat one measured on Nehrim was 255).
+_SOLID_ALPHA = 250
 
 
 # --------------------------------------------------------------------------
@@ -218,6 +222,30 @@ def classify_alpha(data: bytes) -> AlphaInfo:
         # a coarse mask is still reported as the mask it is.
         return AlphaInfo('quantised', fmt, **s)
     return AlphaInfo('height', fmt, **s)
+
+
+def _has_clear_texel(data: bytes, offset: int) -> bool:
+    """Whether a DXT1 top mip uses punch-through: index 3 in a block whose color 0 is not above color 1."""
+    mip = data[offset:offset + _first_mip_bytes(data, 8)]
+    blocks = np.frombuffer(mip, '<u2', len(mip) // 8 * 4).reshape(-1, 4)
+    punched = blocks[blocks[:, 0] <= blocks[:, 1], 2:]
+    return bool((punched & (punched >> 1) & 0x5555).any())
+
+
+def alpha_coverage(data: bytes) -> str:
+    """What drawing with this diffuse's alpha shows: 'opaque', 'cutout' or 'soft' (see-through, or unreadable).
+
+    See: docs/commentary/asset_convert_shader.md#creature-blend
+    """
+    info = classify_alpha(data)
+    if info.kind in ('binary', 'bimodal', 'quantised'):
+        return 'cutout'
+    if info.kind == 'empty':
+        return 'opaque' if info.mean >= _SOLID_ALPHA else 'soft'
+    if info.fmt in ('dxt1', 'bc1'):
+        return 'cutout' if _has_clear_texel(data, 148 if info.fmt == 'bc1' else 128) else 'opaque'
+    has_alpha = struct.unpack_from('<I', data, 80)[0] & _DDPF_ALPHAPIXELS if len(data) >= 128 else True
+    return 'soft' if info.fmt != 'uncompressed' or has_alpha else 'opaque'
 
 
 def decode_alpha_plane(data: bytes) -> 'tuple[int, int, bytearray] | None':

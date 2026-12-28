@@ -8,6 +8,7 @@ import numpy as np
 import pytest
 
 from asset_convert.havok import creature_split_morrowind as split
+from asset_convert.havok.behavior_clips import cast_with_a_swing
 from asset_convert.havok.creature_pipeline import _creature_folders
 from asset_convert.nif.nifcore import NifFormat
 
@@ -190,3 +191,68 @@ def test_scoped_creature_split_leaves_other_sources_untouched(tmp_path):
     assert split.split_creatures(tmp_path, meshes, out, workers=1, names=['wanted']) == 1
     assert (out / 'wanted' / 'idle.kf').is_file()
     assert not (out / 'other').exists()
+
+
+def test_a_rig_without_a_cast_clip_casts_with_its_first_plain_attack():
+    """The cast is the first swing that is no power attack; an authored cast clip is left alone."""
+    clips = {'cast': {}, 'attacks': ['r/attackpower.kf', 'r/attackleft.kf', 'r/attackright.kf']}
+    cast_with_a_swing(clips)
+    assert clips['cast'] == {'Target': 'r/attackleft.kf'} and clips['cast_at_start']
+    authored = {'cast': {'Self': 'r/castself.kf'}, 'attacks': ['r/attackleft.kf']}
+    cast_with_a_swing(authored)
+    assert authored['cast'] == {'Self': 'r/castself.kf'} and 'cast_at_start' not in authored
+
+
+def _wrapped_triangle(bone, x):
+    """A one-triangle shape at `x` under `bone`, inside a node named as Morrowind's exporter names every one."""
+    wrap, shape = NifFormat.NiNode(), NifFormat.NiTriShape()
+    wrap.name, shape.name = b'__NDL_MultiMtl_Node', b'part'
+    wrap.translation.x = x
+    data = shape.data = NifFormat.NiTriShapeData()
+    data.num_vertices, data.has_vertices = 3, True
+    data.vertices.update_size()
+    data.set_triangles([(0, 1, 2)])
+    wrap.add_child(shape)
+    bone.add_child(wrap)
+    return shape
+
+
+def test_a_rigid_part_binds_past_nodes_that_share_a_name():
+    """Two parts in same-named wrappers go to their own bones, the wrapper's offset baked in."""
+    root, data = NifFormat.NiNode(), NifFormat.Data()
+    shapes = []
+    for name, x in ((b'left', 5.0), (b'right', 7.0)):
+        bone = NifFormat.NiNode()
+        bone.name = name
+        root.add_child(bone)
+        shapes.append(_wrapped_triangle(bone, x))
+    data.roots = [root]
+    assert split._skin_rigid_parts(data) == 2
+    assert [s.skin_instance.bones[0].name for s in shapes] == [b'left', b'right']
+    assert [s.data.vertices[0].x for s in shapes] == [5.0, 7.0]
+
+
+def _gated_emitter(root, keys, flags=0):
+    """A particle system under a node whose NiVisController holds `keys` ((time, shown) pairs)."""
+    node, ctrl, block = NifFormat.NiNode(), NifFormat.NiVisController(), NifFormat.NiAutoNormalParticles()
+    node.flags = flags
+    data = ctrl.data = NifFormat.NiVisData()
+    data.num_keys = len(keys)
+    data.keys.update_size()
+    for row, (time, shown) in zip(data.keys, keys):
+        row.time, row.value = time, int(shown)
+    node.add_controller(ctrl)
+    node.add_child(block)
+    root.add_child(node)
+    return block
+
+
+def test_an_emitter_off_through_idle_rests_hidden():
+    """An attack's puff rests; one shown during Idle burns on; without an Idle group the hidden bit decides."""
+    root, data = NifFormat.NiNode(), NifFormat.Data()
+    data.roots = [root]
+    puff = _gated_emitter(root, [(0.0, False), (5.0, True), (6.0, False)])
+    jet = _gated_emitter(root, [(0.0, False), (1.5, True), (3.0, False)], flags=1)
+    assert split._rest_emitters(data, {'start': 1.0, 'stop': 2.0}) == 1
+    assert (puff.flags & 1, jet.flags & 1) == (1, 0)
+    assert split._rest_emitters(data, {}) == 1 and jet.flags & 1

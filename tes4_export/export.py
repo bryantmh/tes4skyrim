@@ -97,7 +97,7 @@ from .record_types.world import (
     export_ROAD,
     export_WRLD,
 )
-from . import export_falloutnv
+from . import export_falloutnv, nvse_events_falloutnv
 from .tes4_reader import (
     Record,
     _read_record,
@@ -266,6 +266,7 @@ def export_file(all_records: list, output_dir: str, type_filter: set = None,
     else:
         refs = _export_per_type_serial(by_type, output_dir, _source_header_size(source_path))
     asset_refs.write(output_dir, refs)
+    nvse_events_falloutnv.rewrite(output_dir, by_type)
     print(f"  Asset paths named: {len(refs)}")
 
     t_end = time.time()

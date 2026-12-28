@@ -47,15 +47,20 @@ def _export(sig, flags, **extra):
 
 
 class _Index:
-    """A converted master holding one record."""
+    """A converted master holding one record and the nesting of its cells."""
 
     def __init__(self, record):
-        """Keep the record `record()` answers with."""
+        """Keep the record `record()` answers with; no cell is known yet."""
         self._record = record
+        self.paths = {}
 
     def record(self, fid):
         """The record at `fid`, or b''."""
         return self._record if fid == FID else b''
+
+    def group_path(self, fid):
+        """The nesting of a cell the test placed, or ()."""
+        return self.paths.get(fid, ())
 
 
 def _ctx(monkeypatch, base, master_rec):
@@ -150,7 +155,7 @@ def test_other_header_bits_are_not_taken(monkeypatch, bit):
     (PERSISTENT, DISABLED | DISTANT),
 ])
 def test_a_persistence_change_is_left_as_before(monkeypatch, master, plugin):
-    """An override that also flips Persistent takes none of the author's flags."""
+    """With no master cell to move to, a Persistent flip takes no author flag."""
     ov, _base_bytes, ctx = _build(monkeypatch, master, plugin)
     assert ov.status == 'unchanged'
     assert (ctx.stats['emitted'], ctx.stats['unchanged']) == (0, 1)
@@ -164,6 +169,41 @@ def test_a_persistence_change_with_another_edit_keeps_master_flags(monkeypatch):
     assert _flags(ov.record_bytes) == PERSISTENT
     assert ov.record_bytes == _base(flags=PERSISTENT, full=b'New\x00')
     assert ov.record_bytes != base
+
+
+#: Nestings of an interior cell, a worldspace's persistent cell and one of its grid cells.
+INTERIOR = ((0, b'CELL'), (2, struct.pack('<I', 1)), (3, struct.pack('<I', 2)))
+WORLD = ((0, b'WRLD'), (1, struct.pack('<I', 0x0100003C)))
+GRID = WORLD + ((4, bytes(4)), (5, bytes(4)))
+
+
+@pytest.mark.parametrize('master, plugin, cell, nesting, kind', [
+    (0, PERSISTENT, 0x0100AAAA, INTERIOR, 8),
+    (PERSISTENT, 0, 0x0100AAAA, INTERIOR, 9),
+    (0, PERSISTENT | DISABLED, 0x01023777, WORLD, 8),
+    (PERSISTENT, DISTANT, 0x01007DAD, GRID, 9),
+])
+def test_a_persistence_change_moves_the_record(monkeypatch, master, plugin,
+                                               cell, nesting, kind):
+    """It ships the author's flags in the other group of the cell the PLUGIN names."""
+    base = _base(flags=master)
+    ctx = _ctx(monkeypatch, base, _export('REFR', master))
+    ctx.master_index.paths[cell] = nesting
+    ov = ctx.build(_export('REFR', plugin, ParentCELL='%08X' % cell), 'REFR')
+    label = struct.pack('<I', cell)
+    assert (ov.status, _flags(ov.record_bytes)) == ('emitted', plugin)
+    assert ov.path == nesting + ((6, label), (kind, label))
+    assert ov.record_bytes[12:] == base[12:]
+
+
+@pytest.mark.parametrize('base_flags, plugin', [
+    (0, DISABLED), (PERSISTENT, PERSISTENT)])
+def test_a_record_already_in_its_group_stays_there(monkeypatch, base_flags,
+                                                   plugin):
+    """No move without a flip, nor when the master's run forced Persistent itself."""
+    ctx = _ctx(monkeypatch, _base(flags=base_flags), _export('REFR', 0))
+    ctx.master_index.paths[0x0100AAAA] = INTERIOR
+    assert ctx.build(_export('REFR', plugin), 'REFR').path == ()
 
 
 def test_disable_with_another_edit_ships_both(monkeypatch):

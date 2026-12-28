@@ -3,6 +3,7 @@ Tests for script_convert/ — TES4 script → Papyrus conversion.
 """
 
 import os
+import re
 import struct
 from pathlib import Path
 
@@ -13,6 +14,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
 
 from script_convert.cross_ref import CrossRefGraph
 from script_convert.resolve import resolve_property_formid
+from script_convert.commands_falloutnv import sign_after_race
 from script_convert.converter import ScriptConverter
 from script_convert.message_menus import build_message_plan
 from script_convert.blocks import BLOCK_MAP, block_filter_guard
@@ -601,7 +603,7 @@ class TestFalloutActorValueNames:
 
     @pytest.mark.parametrize('name, skyrim', [
         ('Repair', 'Smithing'), ('Speech', 'Speechcraft'), ('Barter', 'Speechcraft'),
-        ('Lockpick', 'Lockpicking'), ('Medicine', 'Restoration'), ('Unarmed', 'OneHanded')])
+        ('Lockpick', 'Lockpicking'), ('Unarmed', 'OneHanded')])
     def test_renamed_skill_reads_skyrim_name(self, converter, name, skyrim):
         """Each renamed skill reads the Skyrim value its condition reads."""
         result = conv_expr(converter, f'player.getav {name} >= 50', 'Quest')
@@ -644,6 +646,21 @@ class TestFalloutActorValueNames:
         assert conv_line(converter, line, 'Quest').strip() == (
             'TES4_Chargen.AskAttributes(TES4ChargenRequest)')
 
+    @pytest.mark.parametrize('line, kind', [('SetTagSkills 3 1', 1), ('ShowTraitMenu', 2)])
+    def test_tag_skills_and_traits_ask_for_the_shared_menus(self, converter, monkeypatch, line, kind):
+        """Tag skills ask for the class and traits for the birthsign, as every other game's opening does."""
+        monkeypatch.setattr(ScriptConverter, 'fallout_source', True)
+        assert conv_line(converter, line, 'Quest').strip() == f'TES4_Chargen.AskOnce(TES4ChargenRequest, {kind})'
+
+    def test_race_menu_asks_for_the_sign_only_without_a_trait_menu(self, converter, monkeypatch):
+        """Fallout 3, which has no trait menu, asks for the birthsign after its race menu; other games do not."""
+        assert conv_line(converter, 'ShowRaceMenu', 'Quest').strip() == 'Game.ShowRaceMenu()'
+        plain = {'SCPT': [{'SCTX': 'SetTagSkills 3'}], 'QUST': [{'Stage[0].Log[0].ResultScript': 'ShowRaceMenu'}]}
+        assert sign_after_race({**plain, 'INFO': [{'ResultScriptEnd': 'ShowTraitMenu'}]}) == {}
+        monkeypatch.setattr(converter, 'chargen_menus', sign_after_race(plain))
+        assert conv_lines(converter, 'ShowRaceMenu', 'Quest') == (
+            'Game.ShowRaceMenu()\nTES4_Chargen.AskOnce(TES4ChargenRequest, 2)')
+
     def test_unmapped_read_is_inert(self, converter):
         """Dehydration is no Skyrim actor value: the comparison folds, even against a negative."""
         assert conv_expr(converter, 'player.getav Dehydration >= -250', 'Quest') == 'false'
@@ -655,7 +672,7 @@ class TestFalloutActorValueNames:
 
     @pytest.mark.parametrize('name, skill', [
         ('Science', 'Science'), ('Explosives', 'Explosives'), ('Guns', 'Guns'), ('SmallGuns', 'Guns'),
-        ('BigGuns', 'Guns'), ('EnergyWeapons', 'Guns')])
+        ('BigGuns', 'Guns'), ('EnergyWeapons', 'EnergyWeapons'), ('Medicine', 'Medicine')])
     def test_custom_skill_reads_its_stat_faction(self, converter, name, skill):
         """Science, Explosives and the gun skills are every actor's stat faction rank, the player's too.
 
@@ -724,6 +741,8 @@ End
         assert 'Event OnUpdate()' in result
         assert 'RegisterForSingleUpdate' in result
         assert 'Event OnCellAttach()' in result
+        moved_in = result.split('Event OnAttachedToCell()', 1)[1].split('EndEvent', 1)[0]
+        assert 'RegisterForSingleUpdate' in moved_in
         assert 'If (TES4Polyfill.SafeGameModeGate(Self)' in result
         assert 'If (Is3DLoaded())' not in result
         assert 'UnregisterForUpdate()' not in result
@@ -743,10 +762,6 @@ End
         The OnInit start MUST stay GATED.  An UNCONDITIONAL OnInit register is
         what once made every scripted object in the game tick at load and
         flooded the engine — that must not come back.
-
-        The gate is currently `Is3DLoaded()` (ScriptConverter._GAMEMODE_GATE).
-        See test_self_enable_deadlock_is_a_known_open_regression below for the
-        cost of that choice and why the cell-attachment form was reverted.
         """
         source = """ScriptName UpdateScript
 
@@ -803,6 +818,7 @@ End
                         encoding='utf-8', errors='replace')
         body = polyfill.split('Bool Function SafeGameModeGate', 1)[1] \
                        .split('EndFunction', 1)[0]
+        assert 'Is3DLoaded() && WithPlayer(' in body, 'the street keeps its 3D while the player is indoors'
         assert 'IsAttached()' in body, \
             'SafeGameModeGate fell back to a 3D-only test — see the ' \
             'self-disable deadlock (Nehrim MQ00, controls never re-enabled)'
@@ -1745,6 +1761,24 @@ class TestInertOperandInAChain:
 
 class TestRawFormIdOperands:
 
+    def test_getisid_quoted_operand_binds_the_base_record(self):
+        """`GetIsId "Reman"` names the NPC_ base, quoted or not.  The quoted spelling
+        typed a property keyed `"Reman"`, so `Reman` kept the type of the NPC's
+        actor script, bound to his placed ref, and never equalled a base object
+        (Nehrim MQ05SpellScript: stage 10 never set)."""
+        x = CrossRefGraph()
+        for fid, edid, rtype in (('001BD522', 'Reman', 'NPC_'), ('001BCBB0', 'RemanRef', 'ACHR'),
+                                 ('001BCC00', 'MQ05RemanScript', 'SCPT')):
+            x.formid_to_edid[fid] = edid
+            x.edid_to_formid[edid.lower()] = fid
+            x.record_type[fid] = rtype
+        x.record_scri['001BD522'] = '001BCC00'
+        x.script_formid_to_edid['001BCC00'] = 'MQ05RemanScript'
+        x.record_base['001BCBB0'] = '001BD522'
+        conv = ScriptConverter(x)
+        conv.convert_fragment('if ( GetIsId "Reman" == 1 )\n  return\nendif', 'ActiveMagicEffect')
+        assert {k: v for k, v in conv.sc.property_refs.items() if 'eman' in k} == {'Reman': 'ActorBase'}
+
     def test_getisid_resolves_a_short_raw_formid(self):
         """`GetIsID 7` names the Player NPC_ at 0x00000007.  A number in a FORM
         slot is never a literal, so the 6-digit floor the bare-identifier path
@@ -2154,22 +2188,11 @@ class TestQuestObjectiveCompletion:
 
 @pytest.fixture
 def xref_magic():
-    """CrossRefGraph stocked with MGEF/EFSH/SPEL/PACK records the new
+    """CrossRefGraph stocked with MGEF/SPEL/PACK records the new
     handlers resolve through.  DRHE is the one MGEF record, so SEFF is an
     effect code with no record and TestScriptSpell has no MGEF effect."""
     x = CrossRefGraph()
-    # EFSH records (converted, so bindable as EffectShader properties)
-    for fid, edid in [('0014A0A2', 'effectSoulTrap'),
-                      ('0018B576', 'effectEnchantConjuration'),
-                      ('0018B57B', 'effectEnchantMysticism')]:
-        x.formid_to_edid[fid] = edid
-        x.edid_to_formid[edid.lower()] = fid
-        x.record_type[fid] = 'EFSH'
-    # MGEF codes: STRP has its own shader; DSPL only the enchant shader;
-    # BABO (bound boots) falls back to its school's (conjuration) glow.
-    x.mgef_shaders['strp'] = ('0014A0A2', '0018B57B', 4)
-    x.mgef_shaders['dspl'] = ('00000000', '0018B57B', 4)
-    x.mgef_shaders['babo'] = ('00000000', '00000000', 1)
+    x.mgef_models.add('strp')
     x.formid_to_edid['00001234'] = 'DRHE'
     x.edid_to_formid['drhe'] = '00001234'
     x.record_type['00001234'] = 'MGEF'
@@ -2183,37 +2206,33 @@ def xref_magic():
 
 
 class TestMagicEffectVisuals:
-    def test_pme_own_shader(self, xref_magic):
+    """pme plays the effect's model through its Visual Effect record; its shader is pms's business."""
+
+    def test_pme_plays_the_effects_visuals(self, xref_magic):
+        """No duration means until sme, as -1 does in Papyrus."""
         conv = ScriptConverter(xref_magic)
         result = conv_line(conv, 'pme STRP', 'ObjectReference')
-        assert 'effectSoulTrap.Play(Self, -1.0)' in result
-        assert conv._property_refs['effectSoulTrap'] == 'EffectShader'
+        assert 'TES4Visuals_strp.Play(Self, -1.0)' in result
+        assert conv._property_refs['TES4Visuals_strp'] == 'VisualEffect'
 
     def test_pme_duration_and_ref(self, xref_magic):
+        """The reference and the seconds are kept."""
         conv = ScriptConverter(xref_magic)
         conv._property_refs['SomeRef'] = 'ObjectReference'
         result = conv_line(conv, 'SomeRef.pme STRP 5', 'ObjectReference')
-        assert 'effectSoulTrap.Play(SomeRef, 5)' in result
-
-    def test_pme_enchant_fallback(self, xref_magic):
-        conv = ScriptConverter(xref_magic)
-        result = conv_line(conv, 'pme DSPL', 'ObjectReference')
-        assert 'effectEnchantMysticism.Play(Self, -1.0)' in result
-
-    def test_pme_school_fallback(self, xref_magic):
-        conv = ScriptConverter(xref_magic)
-        result = conv_line(conv, 'pme BABO', 'ObjectReference')
-        assert 'effectEnchantConjuration.Play(Self, -1.0)' in result
+        assert 'TES4Visuals_strp.Play(SomeRef, 5)' in result
 
     def test_sme_stops(self, xref_magic):
+        """sme takes the same visuals away."""
         conv = ScriptConverter(xref_magic)
         result = conv_line(conv, 'sme STRP', 'ObjectReference')
-        assert 'effectSoulTrap.Stop(Self)' in result
+        assert 'TES4Visuals_strp.Stop(Self)' in result
 
-    def test_pme_unknown_code_is_ne_not_todo(self, xref_magic):
+    def test_pme_of_an_effect_without_a_model_is_a_note(self, xref_magic):
+        """An effect with no model shows nothing in Oblivion either."""
         conv = ScriptConverter(xref_magic)
         result = conv_line(conv, 'pme XXXX', 'ObjectReference')
-        assert ';TODO' not in result
+        assert ';TODO' not in result and '.Play(' not in result
 
 
 class TestIsSpellTarget:
@@ -2313,6 +2332,12 @@ class TestOnAlarmBlock:
         assert 'If aeCombatState != 0' in text
         assert 'No Papyrus equivalent for OnAlarm' not in text
 
+    def test_ondrop_ignores_an_item_given_or_destroyed(self, converter):
+        """MQ05BriefScript: AddItem and RemoveItem change the container too, but neither is a drop."""
+        src = 'scn B\nshort state\nbegin OnDrop\nif state == 0\nset state to 1\nendif\nend\n'
+        out = converter.convert_standalone('B', src, 'ObjectReference', 'B')
+        assert 'If akOldContainer && (akNewContainer || Self.GetParentCell())' in out
+
     def test_onstartcombat_gets_state_guard(self, converter):
         source = ('scriptname TestSC\n'
                   'begin onStartCombat\n'
@@ -2393,6 +2418,33 @@ class TestLastActivator:
         source = 'scn Plain\nBegin GameMode\n Activate\nEnd\n'
         out = converter.convert_standalone('Plain', source, 'ObjectReference', 'Plain')
         assert 'TES4_LastActivator' not in out
+
+
+class TestItemPickedUpOnce:
+    """An item's OnActivate that lets the click through must not pick the item up a second time."""
+
+    SOURCE = 'scn Stone\nBegin OnActivate Player\n sms Glow\n Activate\nEnd\n'
+
+    def _convert(self, converter, source, picked_up=True):
+        """The converted script of an item (or of something else)."""
+        converter.sc.picked_up = picked_up
+        return converter.convert_standalone('Stone', source, 'ObjectReference', 'Stone')
+
+    def test_passthrough_leaves_the_pick_up_to_the_engine(self, converter):
+        """Treomar's stones: the engine's own activation is the only one."""
+        out = self._convert(converter, self.SOURCE)
+        assert '(akActionRef, true)' not in out
+        assert 'Event OnActivate(' in out
+
+    def test_anything_else_keeps_its_activate(self, converter):
+        """A door or an actor converts as before."""
+        assert 'Activate(akActionRef, true)' in self._convert(converter, self.SOURCE, picked_up=False)
+
+    def test_a_blocked_item_keeps_its_activate(self, converter):
+        """A conditional `Activate` is the only pick-up once the default is blocked."""
+        source = 'scn Stone\nshort x\nBegin OnActivate\n if x == 1\n  Activate\n endif\nEnd\n'
+        out = self._convert(converter, source)
+        assert 'BlockActivation(true)' in out and 'Activate(akActionRef, true)' in out
 
 
 class TestObseBlockAndCallFixes:
@@ -3069,6 +3121,15 @@ class TestSayTimerConversion:
         # nothing else Says the line
         assert result.count('.Say(') == 0
 
+    def test_quoted_topic_and_spell_register_bare(self, converter):
+        """A quoted EditorID is filed without its quotes, or the importer cannot bind it."""
+        converter._property_refs['AraRef'] = 'Actor'
+        conv_line(converter, 'AraRef.SayTo ArktRef "MQ07AraTalk" 1', 'ObjectReference')
+        conv_line(converter, 'AraRef.Cast "MQ07AraBolt" ArktRef', 'ObjectReference')
+        refs = converter.get_property_refs()
+        assert (refs.get('MQ07AraTalk'), refs.get('MQ07AraBolt')) == ('Topic', 'Spell')
+        assert not [name for name in refs if '"' in name]
+
     def test_speak_as_waits_for_its_line_only_in_a_poll(self, converter):
         """A speak-as Say picks its INFO at the call only if the caller waits.
 
@@ -3109,9 +3170,13 @@ class TestSayTimerConversion:
             converter._property_refs['GaiusRef'] = 'Actor'
             result = conv_lines(converter,
                 'GaiusRef.StartConversation Player SE01GaiusForceGreet', 'Quest')
+            converter._current_event = 'Event OnUpdate()'
+            polled = conv_lines(converter,
+                'GaiusRef.StartConversation Player SE01GaiusForceGreet', 'Quest')
         finally:
             ScriptConverter.force_greet_slots = saved
         assert 'TES4Polyfill.ForceGreet(TES4ForceGreets, 1, 1, GaiusRef)' in result
+        assert 'TES4Polyfill.PolledGreet(TES4ForceGreets, 1, 1, GaiusRef)' in polled
 
     def test_startconversation_on_a_talking_activator_is_the_player_activating_it(self, converter):
         """A TACT receiver opens its dialogue the Skyrim way: the player activates it.
@@ -3395,6 +3460,12 @@ class TestSayTimerConversion:
         qbody = quest.split('Event OnUpdate()', 1)[1]
         assert 'If TES4Polyfill.PlayerIsInDialogue()' in qbody
         assert 'If IsInDialogueWithPlayer()' not in qbody
+        obj = converter.convert_standalone('T', src.replace('sayto player', 'ArmandRef.sayto player'),
+                                           'ObjectReference', 'T')
+        assert 'If TES4Polyfill.PlayerIsInDialogue()' in obj.split('Event OnUpdate()', 1)[1]
+        greets = converter.convert_standalone('T', src.replace('sayto player SomeTopic', 'ArmandRef.StartConversation Player'),
+                                              'Quest', 'T')
+        assert 'If TES4Polyfill.PlayerIsInDialogue()' in greets.split('Event OnUpdate()', 1)[1]
         # A poll that never speaks is NOT gated: the gate on ~210 quest polls
         # starved the VM (End fragments 11-17s late -> repeats).
         silent = ('scn T\n\nshort x\n\nbegin gamemode\nset x to 1\nend\n')
@@ -3528,6 +3599,17 @@ class TestGameHourFractional:
         conv = ScriptConverter(xref)
         assert conv_expr(conv, 'MyFloatGlobal', 'ObjectReference') \
             == 'MyFloatGlobal.GetValue()'
+
+    def test_day_count_without_a_record_is_whole_days(self, converter):
+        """Nehrim.esm has no GameDaysPassed record; Oblivion.exe makes one that counts whole days."""
+        out = conv_expr(converter, 'GameDaysPassed + GameHour / 24', 'ObjectReference')
+        assert 'GameDaysPassed.GetValue() as Int' in out
+        assert 'GameHour.GetValue() as Int' not in out
+
+    def test_fallout_day_count_keeps_its_fraction(self, converter, monkeypatch):
+        """FO3/FNV declare GameDaysPassed float."""
+        monkeypatch.setattr(converter, 'fallout_source', True)
+        assert conv_expr(converter, 'GameDaysPassed', 'ObjectReference') == 'GameDaysPassed.GetValue()'
 
 
 class TestEnumActorValues:
@@ -4140,6 +4222,22 @@ class TestStartCombatIsForced:
         assert 'now - StoppedAt[i] < 1.0' in note and 'StoppedFoes[i] == akActor || akFoe == other' in note
         assert 'akActor != player && other != player' in note
         assert 'akActor.StopCombatAlarm()' in note and 'other.StopCombatAlarm()' in note
+
+    def test_a_raised_attacker_calms_down_once_its_targets_are_dead(self):
+        """Only an attacker the queue raised from 0, out of combat, all its targets dead, never the player's enemy.
+
+        See: docs/commentary/script_convert.md#a-forced-attacker-calms-down
+        """
+        src = open('script_convert/static_scripts/TES4_CombatQueue.psc', encoding='utf-8').read()
+        update = src[src.index('Event OnUpdate()'):src.index('EndEvent')]
+        assert update.index('GetActorValue("Aggression") < 1.0') < update.index('ForceCombatNow(')
+        settle = src[src.index('Bool Function SettleRaised('):]
+        settle = settle[:settle.index('EndFunction')]
+        assert 'owner.IsInCombat() || !FightOver(n)' in settle
+        assert settle.index('IsInCombat()') < settle.index('SetActorValue("Aggression", 0)') < settle.index('ClearSlot(n)')
+        over = src[src.index('Bool Function FightOver('):]
+        over = over[:over.index('EndFunction')]
+        assert '0x06E02D' in over and '!SlotTargets[i].IsDead()' in over and 'Return given' in over
 
     def test_equipitem_equips_only_a_carried_item(self, converter):
         """TES4 EquipItem goes through EquipOwned (no add), lock flag kept, NS variants silent.
@@ -5454,6 +5552,23 @@ class TestInfoFragmentSkipping:
         assert out.index('  While TES4_stepped <= 0 && TES4_waits < 40') < out.index('  If MQ.n == 3')
         assert 'Int TES4_stepped' in out
 
+    def test_a_line_of_several_responses_counts_once(self):
+        """Without a menu every response fires OnBegin; only the first may count, or the result runs once for each.
+
+        See: docs/commentary/script_convert.md#one-begin-per-response
+        """
+        from script_convert import pipeline
+        begin = ['Function Fragment_1(ObjectReference akSpeakerRef)', '  TES4_firstSay = own.GetValue() == 0',
+                 'EndFunction', '']
+        end = ['Function Fragment_0(ObjectReference akSpeakerRef)', '  Player.AddItem(Map, 1)', '  Done()',
+               'EndFunction', '']
+        out = pipeline._end_watch(begin, end, 95.0, 7)
+        again = out.index('  If TES4_pending > 0 && TES4_speaker == akSpeakerRef')
+        assert out[again + 1] == '    Return'
+        assert again < out.index('  TES4_pending += 1') < out.index('  TES4_firstSay = own.GetValue() == 0')
+        assert 'ObjectReference TES4_speaker' in out
+        assert not any('TES4_speaker' in line for line in pipeline._end_watch(begin, end, 95.0))
+
     def _emit(self, tmp_path, rec, say_topics=(), info_reveals=None,
               service_topics=None):
         from script_convert import pipeline
@@ -5756,6 +5871,22 @@ class TestQuestStartDoesNotClobberSeededWrites:
         assert split_choice_writes(['  Foo()', stage], tested) == ([], ['  Foo()', stage])
         other = '  TES4_MQ11Script.TES4SetStage(MQ11 as TES4_MQ11Script, 30)'
         assert split_choice_writes([other], tested) == ([], [other])
+
+    def test_a_said_line_moves_its_topics_global_at_begin(self):
+        """MQ11Conversation: Callisto's line sets storyvar 102, which Akarus's next line needs before hers is over.
+
+        See: docs/commentary/script_convert.md#a-said-lines-global-moves-at-begin
+        """
+        from script_convert.conversation_sequence import begin_tests, split_choice_writes
+        gate = struct.pack('<BxxxfHxxII', 0, 102.0, 74, 0x193BA9, 0).hex()
+        by_type = {'GLOB': [{'FormID': '00193BA9', 'EditorID': 'storyvar'}],
+                   'INFO': [{'FormID': '001D870E', 'ParentDIAL': '001D870C'},
+                            {'FormID': '001D870F', 'ParentDIAL': '001D870C', 'Condition[0].Raw': gate}]}
+        assert begin_tests(by_type, {}, {}, set()) == {}
+        tested = begin_tests(by_type, {}, {}, {'001D870C'})
+        assert tested == {0x1D870E: {'global:storyvar'}}
+        lines = ['  Storyvar.SetValue(102)', '  EP.SetValue(5)']
+        assert split_choice_writes(lines, tested[0x1D870E]) == (lines[:1], lines[1:])
 
     def test_a_begin_write_of_its_own_gate_waits_for_the_end(self):
         """Sarah (FO3 MQ01): the greeting, gated GetStage MQ01 < 60, sets 60 in its Begin script and offers three
@@ -6366,10 +6497,15 @@ class TestFalloutObjectiveCommands:
     """
 
     def test_set_displayed_defaults_the_flag_to_true(self, converter_with_quests):
-        """`SetObjectiveDisplayed Q 10` is Q.SetObjectiveDisplayed(10)."""
-        line = conv_line(converter_with_quests,
-                         'SetObjectiveDisplayed MQ01 10', 'Quest')
-        assert line == 'MQ01.SetObjectiveDisplayed(10)'
+        """`SetObjectiveDisplayed Q 10` is Q.SetObjectiveDisplayed(10), on a quest it starts first."""
+        lines = conv_lines(converter_with_quests, 'SetObjectiveDisplayed MQ01 10', 'Quest').splitlines()
+        assert lines[0] == 'If !MQ01.IsRunning() && !MQ01.IsCompleted()'
+        assert 'Start(' in lines[1] and lines[2:] == ['EndIf', 'MQ01.SetObjectiveDisplayed(10)']
+
+    def test_hiding_an_objective_starts_nothing(self, converter_with_quests):
+        """Only a shown objective enables its quest."""
+        assert conv_lines(converter_with_quests, 'SetObjectiveDisplayed MQ01 10 0', 'Quest') == (
+            'MQ01.SetObjectiveDisplayed(10, 0)')
 
     def test_set_completed_passes_an_explicit_zero(self, converter_with_quests):
         """The trailing 0 un-completes, as in the GECK."""
@@ -6570,6 +6706,14 @@ def test_sayto_with_a_comma_names_its_topic():
     assert scan_say_topics(by_type) == {'se11sheogorathfarewell1', 'hello'}
 
 
+def test_a_quoted_say_target_still_names_the_topic():
+    """Nehrim's Akarus: `SayTo "CalistoRef" MQ11Conversation 1`; the topic may be the quoted name too."""
+    from script_convert.pipeline import scan_say_topics
+    text = 'AkarusRef.SayTo "CalistoRef" MQ11Conversation 1\nSay "MQ23Talk" 2'
+    by_type = {'DIAL': [{'EditorID': 'MQ11Conversation'}, {'EditorID': 'MQ23Talk'}], 'SCPT': [{'SCTX': text}]}
+    assert scan_say_topics(by_type) == {'mq11conversation', 'mq23talk'}
+
+
 def test_a_ref_tested_against_a_marker_is_not_promoted_to_actor(converter):
     """SEObeliskNewSCRIPT: `myActivator` holds the SEObeliskTurnOn marker too, so it stays an ObjectReference.
 
@@ -6643,21 +6787,132 @@ class TestGameModeStepsAreRates:
         out = converter.convert_standalone('G', src, 'ObjectReference', 'G')
         assert '/ TES4_SecondsPassed, TES4_GlideRefs' in out
 
+    def test_a_player_turned_to_a_fixed_angle_does_not_glide(self, converter):
+        """A glide would hold the player's position too, through the script's own MoveTo.
+
+        See docs/commentary/script_convert.md#the-player-turns-without-a-glide.
+        """
+        src = 'scn K\nbegin GameMode\nPlayer.SetAngle, Z 0\nPlayer.SetPos Z 50\nend\n'
+        out = converter.convert_standalone('K', src, 'ObjectReference', 'K')
+        assert 'Game.GetPlayer().SetAngle(Game.GetPlayer().GetAngleX(), Game.GetPlayer().GetAngleY(), 0)' in out
+        assert 'GlideAxis(Game.GetPlayer(), 2, 50,' in out
+
+    def test_a_moving_poll_reads_an_angle_within_one_turn(self, converter):
+        """Skyrim's GetAngleZ counts on past 360; a script that moves nothing keeps the native read."""
+        src = 'scn T\nfloat a\nbegin GameMode\nset a to Well.GetAngle, Z\nWell.Rotate Z 10\nend\n'
+        out = converter.convert_standalone('T', src, 'ObjectReference', 'T')
+        assert 'a = TES4Polyfill.AxisOf(Well, 5)' in out
+        still = converter.convert_standalone('T', src.replace('Well.Rotate Z 10\n', ''), 'ObjectReference', 'T')
+        assert 'a = Well.GetAngleZ()' in still
+
+    def test_a_view_kept_in_a_range_has_no_end(self, converter):
+        """A cutscene pushes the player's view back into a range of angles: no test there ends a move."""
+        src = """scn V
+short look
+float a
+begin GameMode
+set a to Player.GetAngle, Z
+if ( look == 1 ) && ( a > 10 ) && ( a < 20 )
+set a to a - 1
+Player.SetAngle Z a
+set look to 0
+endif
+end
+"""
+        assert 'SpinFor' not in converter.convert_standalone('V', src, 'ObjectReference', 'V')
+
     def test_rotate_in_gamemode_spins_at_its_rate(self, converter):
         """TES4 `Rotate z 10` is ten degrees a SECOND, handed over as that rate."""
         src = 'scn R\nbegin GameMode\nRotate z, -20\nend\n'
         out = converter.convert_standalone('R', src, 'ObjectReference', 'R')
-        assert ('TES4Polyfill.SpinAxis(Self, 5, Self.GetAngleZ() + (-20) * '
+        assert ('TES4Polyfill.SpinAxis(Self, 5, TES4Polyfill.AxisOf(Self, 5) + (-20) * '
                 'TES4_SecondsPassed, -20,') in out
 
-    def test_absolute_glide_hands_its_target_to_tesruntime(self):
-        """GlideAxis sends a non-actor's target to TESRuntime's tick when it can."""
+    def test_absolute_glide_hands_its_target_to_the_runtime(self):
+        """GlideAxis sends a non-actor's target to the runtime's tick when it can."""
         src = open('script_convert/static_scripts/TES4Polyfill.psc',
                    encoding='utf-8').read()
         body = src[src.index('Function GlideAxis('):]
         body = body[:body.index('EndFunction')]
         assert 'akRef.SendModEvent("TES4Track", aiAxis as String, afValue)' in body
-        assert '!(akRef as Actor)' in body
+        assert 'If RuntimeMoves(akRef)' in body
+
+    def test_the_polyfill_asks_for_the_runtime_by_its_own_name(self):
+        """The plugin name the scripts look up is the one the DLL registers, or its moves are never used."""
+        polyfill = open('script_convert/static_scripts/TES4Polyfill.psc', encoding='utf-8').read()
+        plugin = open('tes_runtime/legacy/plugin.cpp', encoding='utf-8').read()
+        name, least = re.search(r'!\(akRef as Actor\) && SKSE\.GetPluginVersion\("(\w+)"\) >= (\d+)', polyfill).groups()
+        assert '"%s",' % name in plugin
+        assert int(re.search(r'kPluginVersion = (\d+);', plugin).group(1)) >= int(least)
+
+
+class TestMovingRefTestedAlongItsPath:
+    """A moving poll's `GetDistance <= R` asks about the path since the last pass, not one sample.
+
+    See docs/commentary/script_convert.md#a-moving-ref-is-tested-along-its-path.
+    """
+
+    RIDE = ('scn G\nfloat t\nshort x\nbegin GameMode\nset t to t + GetSecondsPassed\n'
+            'set x to t * 119\nSetPos X x\nif GetDistance MarkerRef <= 100\n'
+            'set stage to 7\nendif\nend\n')
+
+    def test_moving_poll_distance_test_is_swept(self, converter):
+        """The gondola's marker test becomes SweptDistance over site 0, with its memo allocated."""
+        out = converter.convert_standalone('G', self.RIDE, 'ObjectReference', 'G')
+        assert 'TES4Polyfill.SweptDistance(Self, MarkerRef, TES4_Sweeps, 0, 0, TES4_SweepPass) <= 100' in out
+        assert 'TES4_SweepPass += 1' in out
+        assert 'Float[] TES4_Sweeps' in out
+        assert 'TES4_Sweeps = new Float[80]' in out
+
+    def test_second_test_of_one_ref_shares_its_position(self, converter):
+        """A second marker test of the same moved ref reads the first site's position (share 0)."""
+        src = self.RIDE.replace('endif\nend', 'endif\nif GetDistance OtherRef <= 100\nset stage to 8\nendif\nend')
+        out = converter.convert_standalone('G', src, 'ObjectReference', 'G')
+        assert 'TES4Polyfill.SweptDistance(Self, OtherRef, TES4_Sweeps, 1, 0, TES4_SweepPass) <= 100' in out
+
+    def test_still_poll_keeps_plain_distance(self, converter):
+        """Without SetPos/SetAngle in the poll nothing glides, so the plain test stays."""
+        src = self.RIDE.replace('SetPos X x\n', '')
+        out = converter.convert_standalone('G', src, 'ObjectReference', 'G')
+        assert 'SweptDistance' not in out and 'TES4_Sweeps' not in out
+
+    def test_far_test_is_not_swept(self, converter):
+        """`> R` asks whether it is away NOW; a path that passed close does not answer that."""
+        src = self.RIDE.replace('<= 100', '> 100')
+        out = converter.convert_standalone('G', src, 'ObjectReference', 'G')
+        assert 'SweptDistance' not in out
+
+    @pytest.mark.parametrize('rtype, radius, swept', [('REFR', 80, True), ('REFR', 300, False), ('ACHR', 80, False)])
+    def test_an_actor_running_through_a_small_circle_is_swept(self, converter, rtype, radius, swept):
+        """Nehrim's creature burns in a beam 160 wide, less than it runs between two passes."""
+        converter.xref.edid_to_formid['beamref'] = '001DD1E4'
+        converter.xref.record_type['001DD1E4'] = rtype
+        src = 'scn C@begin GameMode@if GetDistance BeamRef < %d@kill@endif@end@'.replace('@', '\n') % radius
+        assert ('SweptDistance(Self, BeamRef' in converter.convert_standalone('C', src, 'Actor', 'C')) is swept
+
+
+class TestOwnFarDistance:
+    """A script's own `GetDistance X > R` is false while its reference stands in a cell that is not loaded.
+
+    See: docs/commentary/script_convert.md#own-distance-after-a-door
+    """
+
+    FLEE = 'scn N\nshort flucht\nbegin GameMode\nif %s\nset flucht to -1\nendif\nend\n'
+
+    def _convert(self, converter, test):
+        """The script whose one GameMode test is `test`."""
+        return converter.convert_standalone('N', self.FLEE % test, 'Actor', 'N')
+
+    def test_own_far_test_asks_whether_the_cell_is_loaded(self, converter):
+        """Narel's escape test goes through OwnDistance."""
+        out = self._convert(converter, 'GetDistance Player > 3500')
+        assert 'TES4Polyfill.OwnDistance(Self, ' in out and ') > 3500' in out
+
+    def test_near_and_foreign_tests_stay_plain(self, converter):
+        """`< R` is false at any far distance already, and another reference's distance is not the script's own."""
+        for test in ('GetDistance Player < 1000', 'OtherRef.GetDistance Player > 3500'):
+            assert 'OwnDistance' not in self._convert(converter, test)
+
 
 def _shared_pack_export(tmp_path):
     """Export side of a two-plugin `Pack` mod: Base.esm and its dependent Empty.esp."""

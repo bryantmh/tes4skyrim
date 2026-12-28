@@ -4,7 +4,7 @@ import struct
 from shapely.geometry import Polygon
 
 from tools.navmesh.authored import in_scope
-from tools.navmesh.pin_region import densify, old_edges
+from tools.navmesh.pin_region import densify, old_edges, ring_of
 
 
 def _header(world, cell_or_grid):
@@ -34,3 +34,10 @@ def test_an_outline_edge_along_an_existing_edge_gets_no_new_points():
     pts = list(poly.exterior.coords)[:-1]
     assert not [p for p in pts if p[1] == 0 and 0 < p[0] < 200]
     assert [p for p in pts if p[0] == 200 and 0 < p[1] < 200]
+
+
+def test_a_ring_never_takes_a_vertex_of_another_storey():
+    """A balcony corner right above the hole's corner stays the balcony's: the ring gets a new point there."""
+    verts = [(0.0, 0.0, 300.0), (100.0, 0.0, 0.0), (100.0, 100.0, 0.0)]
+    ring = ring_of(verts, [], Polygon([(0, 0), (100, 0), (100, 100)]), set(), lambda x, y: 0.0)
+    assert {(x, y): k for k, x, y in ring} == {(0, 0): None, (100, 0): 1, (100, 100): 2}

@@ -35,7 +35,7 @@ This is a full data-conversion pipeline. It takes an `.esm`/`.esp` (plus its BSA
 
 ### Which games
 
-Four source games are supported: **Morrowind**, **Oblivion**, **Fallout 3** and **Fallout: New Vegas**. Total conversions such as **Nehrim** and **Arktwend** are also supported. **Redguard** (1998) is **experimental**: it converts from its installed folder or its install disc as `Redguard.esm`, and Cyrus's quest is tested through the opening, N'Gasta's amulet and the palace into the catacombs, but expect it to break past that.
+Four source games are supported: **Morrowind**, **Oblivion**, **Fallout 3** and **Fallout: New Vegas**. Total conversions such as **Nehrim** and **Arktwend** are also supported. **Redguard** (1998) is **experimental**: it converts from its installed folder or its install disc as `Redguard.esm`, and its main quest is tested from the opening to the ending. The two side quests are untested.
 
 Morrowind is the odd one out and has [its own section](#morrowind) below.
 
@@ -86,8 +86,12 @@ Morrowind's character sheet, level-ups and attributes come along too; they can b
 Morroblivion mode needs a compatibility patch, which TESRACT builds for you from your Morrowind
 `Data Files` (convert `Morrowind_ob.esm` first). Changing the mode later offers to rebuild it.
 
-The optional **Quest markers** mod (under Shared mods) puts a compass marker on the NPC each
-Morrowind journal objective sends you to.
+Morrowind's quests have no compass markers, as in the original. To add them (Morrowind, Tribunal, Bloodmoon,
+Tamriel Rebuilt, Arktwend, Myar Aranath and Redguard), turn on **Generated Quest Markers** on the LegacyRuntime MCM page,
+or set `Enabled = 1` under `[QuestMarkers]` in `SKSE\Plugins\LegacyRuntime\LegacyRuntime.ini`.
+
+In Redguard, Cyrus says the lines you pick in his own recorded voice when your character is male, and people speak to a woman as
+a woman. The first press of skip ends Cyrus's line, the next one the answer. **Cyrus Speaks** on the same MCM page switches his voice.
 
 ---
 
@@ -111,12 +115,12 @@ An untested quest is not an unconverted one. Every quest in a game runs on the s
 | Tamriel Rebuilt | 37 / 1,322 (3%) | high | ✅ Great House Telvanni 31/41, Misc 6/723 |
 | Fallout 3 | 15 / 33 (45%) | medium | ✅ Main quest 14/14, Misc 1/19 |
 | Fallout: New Vegas | 2 / 123 (2%) | low | Main quest 2/10 |
-| Redguard (experimental) | 3 / 13 (23%) | low | Main quest 3/11 |
-| **All games** | **371 / 3,308 (11%)** | | |
+| Redguard (experimental) | 11 / 13 (85%) | medium | ✅ Main quest 11/11 |
+| **All games** | **379 / 3,308 (11%)** | | |
 <!-- quest-coverage:end -->
 
 **Known blockers:**
-- **Redguard:** in the catacombs, the lava room's first rope is just past the reach of a Skyrim running jump, and the step past the Great Hall's center door needs a climbing mod such as SkyParkour.
+- **Redguard:** Skyrim has no ledge climbing, so the catacombs need a Potion of Leaping, which Falicia sells for about 372 gold. Buy one before going in: a player who enters without one can get stuck there.
 - **Shivering Isles:** two quests still fail in every full playthrough. *The Lady of Paranoia* stops after the torture scene, because Herdir doesn't follow the player into Anya's cell for her line. *Ritual of Dementia* stops at the ambush in the chambers, because the quest has already moved past the stage the ambush needs by the time the player gets there.
 
 Details: [docs/audits/quest_test_coverage.md](docs/audits/quest_test_coverage.md).
@@ -142,7 +146,7 @@ Details: [docs/audits/quest_test_coverage.md](docs/audits/quest_test_coverage.md
    click **TESRACT-&lt;version&gt;.zip**, then unzip it somewhere like your Documents folder (not `Program Files`).
 5. **Double-click `TESRACT.exe`** in the unzipped folder.
 
-TESRACT opens on **Setup** while anything it needs is missing, and says what. It asks to download a free
+TESRACT opens on **Dependencies** while Skyrim, SKSE or the Address Library is missing, and says what. It asks to download a free
 Microsoft tool used for voice lines (xWMAEncode, which can't be bundled); say yes. Your conversions and
 settings live in the same folder (`export/`, `output/`, `conversion_config.json`), so keep it when you update.
 
@@ -150,13 +154,15 @@ You'll want a strong PC: it was tested with 32 GB of RAM, and converting Oblivio
 
 ### Converting
 
-TESRACT walks through five steps, down its left side:
+TESRACT walks through five steps, down its left side. **Dependencies**, below them, lists what it found on your PC
+(Skyrim, SKSE, the Creation Kit, your mod manager) and the folders it uses.
 
-1. **Setup** checks Skyrim, SKSE, the Address Library, the Creation Kit, xWMAEncode and your mod manager, and
-   picks the in-game menu look shared by every converted game.
+1. **Settings** shows the in-game menus every converted game shares and lets you pick their look and icons, whether a new
+   character picks a class and a birthsign, whose birthsigns, whether equipment wears out (Skyrim's too, if you like),
+   and more. All but the birthsigns can be changed while playing, under Mod Configuration > Legacy Runtime (needs SkyUI).
 2. **Choose** the game and plugins to convert. Your Oblivion install is found automatically; add Morrowind and
    Fallout installs with **Add a game**. For Redguard, pick its install folder (or the folder holding its
-   install disc image, `.cue`/`.bin`) with **Add a game**; it shows as its own game with one plugin,
+   install disc image, `.cue`/`.bin`; keep the play disc image beside it for the movies) with **Add a game**; it shows as its own game with one plugin,
    `Redguard.esm`. Out-of-date plugins start ticked, and the steps each one needs are picked
    for you (**Advanced** overrides them).
 3. **Convert** runs it, with a timeline of every step and the log.
@@ -171,16 +177,16 @@ TESRACT walks through five steps, down its left side:
    - **Masters**: flags big converted plugins as masters. A plugin that is not a master has every reference
      always loaded, and past about a million of them the game hangs on the main menu.
    - **Distant LOD**: the distant view of the converted worlds, one mod for every worldspace.
-   - Optional: **Oblivion UI** (message boxes and cursor in Oblivion's art, read from your Oblivion install)
-     and **Quest markers** (see [Morrowind](#morrowind)).
+   - Optional: **Oblivion UI** (message boxes and cursor in Oblivion's art, read from your Oblivion install), and
+     two mods for [Enderal](#playing-inside-enderal).
 5. **Install & play** installs every mod into Mod Organizer 2 or Vortex (hardlinked, so it costs no disk
    space on the same drive), or zips them into `output/Finished Mods/` for a manual install. Then start the
    game through SKSE (`skse64_loader.exe`, or your mod manager's SKSE button) and pick your world from the
    new-game menu.
 
 Each converted game or mod is a folder in `output/`; the shared mods are `TESRuntime`, `Body Slots Patch`,
-`TESGameSelect`, `Quest Journal Stage Text`, `AutoConvertLOD` (install it after the mods it covers),
-`Oblivion UI` and `Quest Markers`. The rest of `output/` is working space.
+`TESGameSelect`, `Quest Journal Stage Text`, `AutoConvertLOD` (install it after the mods it covers)
+and `Oblivion UI`. The rest of `output/` is working space.
 
 If you'd like to use modded source-game models or textures, copy your modded files (`meshes/`, `textures/`)
 into `export/<plugin name>/`: a file there wins over the game's own copy.
@@ -203,7 +209,7 @@ yet, the import says so.
 
 ### Updating
 
-When a newer release is out, the footer shows **Update available**: Setup downloads it and replaces the
+When a newer release is out, the footer shows **Update available**: Dependencies downloads it and replaces the
 program files, keeping everything you made. The plugin list then marks exactly the steps the new version
 changed, so only those run again.
 
@@ -221,6 +227,15 @@ traveling between the games within one save.
 Because it overrides `MQ101`, it conflicts with other alternate-start mods (Live Another Life, Skyrim Unbound,
 Alternate Perspective) — use one at a time. See [TESGameSelect/README.md](TESGameSelect/README.md) for how it
 works, configuring it, and rebuilding.
+
+#### Playing inside Enderal
+
+Converted games can also be played inside Enderal Special Edition, from the same output. **Choose** asks where you
+will play Nehrim (Enderal is recommended); for any other game, press **Change** beside "Plays in Skyrim". Your answer
+turns on the mods it needs, and **Install & play** has a Skyrim / Enderal switch showing what is left to install in
+each. Enderal has its own start mod, `EnderalGameSelect`, used in place of `TESGameSelect`. **Nehrim in Enderal** makes Nehrim use Enderal's
+leveling; its MCM page chooses between Nehrim's trainers and Enderal's training books. Both are new: starting,
+leveling and traveling are tested, a whole playthrough is not.
 
 Without the plugin, you can start a converted Oblivion game from the console instead:
 
@@ -303,9 +318,12 @@ python convert.py -f Oblivion.esm --scripts-only       # Transpile scripts → P
 python convert.py -f Oblivion.esm --pack-only          # Pack output assets into Skyrim BSAs
 python convert.py -f Oblivion.esm --pack-zip-only      # Zip plugin + BSAs → output/Finished Mods/
 python convert.py --modify-body-meshes                 # Build the body slot patch (takes no -f)
+python convert.py --modify-body-meshes --split-skyrim-gauntlets  # ... and make Skyrim's gauntlets a left and a right item
 python tools/release/create_lod.py --worldspaces TES4Tamriel   # Bake distant LOD (no --worldspaces: all)
 python tools/release/package_runtime_dll.py            # Build the TESRuntime mod folder
 python tools/release/package_start_mod.py              # Build the TESGameSelect starter mod folder
+python tools/release/make_enderal_select_esp.py        # Build Enderal's start mod (needs Enderal SE)
+python tools/release/make_enderal_nehrim_esp.py        # Build Nehrim in Enderal (needs Nehrim converted)
 ```
 
 ### Common options
@@ -385,6 +403,8 @@ TESConversion/
 ├── native/               # C++ extensions (navmesh, mesh geometry, SpeedTree, head fitting) and the TESRACT launcher
 ├── tes_runtime/          # The SKSE plugins (TESRuntime)
 ├── TESGameSelect/        # The start mod
+├── EnderalGameSelect/    # Enderal's start mod
+├── EnderalNehrim/        # Nehrim by Enderal's progression
 ├── external/             # Third-party binaries & vendored code (see License below)
 ├── tools/                # Release, analysis and test utilities
 ├── tests/                # Pytest suite
@@ -418,7 +438,8 @@ covered by this project's MIT license.
 | [Microsoft DirectX SDK (June 2010)](https://www.microsoft.com/en-us/download/details.aspx?id=6812) | `external/xwmaencode/xWMAEncode.exe`, xWMA voice compression | Microsoft — **not redistributed**; TESRACT downloads it from Microsoft on Setup (see [Quick start](#quick-start)) |
 | [Microsoft — mimalloc](https://github.com/microsoft/mimalloc) | Memory allocator compiled into the navmesh extension (`native/dist/_navgrow_native*.pyd`), so cells build on many threads without queueing on the process heap; vendored v2.1.7 sources in `external/mimalloc/` | **MIT** (© 2018-2021 Microsoft Corporation, Daan Leijen) — redistributed; license text in `external/mimalloc/LICENSE` |
 | [7-Zip](https://www.7-zip.org/) (Igor Pavlov) | `external/7zip/7z.exe` and `7z.dll` (26.02), reading mod archives (`.zip`, `.7z`, `.rar`) | **GNU LGPL**, with BSD-3/BSD-2 parts and the unRAR extraction-only restriction — redistributed; license text in `external/7zip/License.txt` |
-| [FFmpeg](https://ffmpeg.org/) | `external/ffmpeg/ffmpeg.exe`, decoding MP3/WAV voice and sound files | **LGPL v2.1 or later** — redistributed; license text in `external/ffmpeg/COPYING.LGPLv2.1`. See the LGPL note below |
+| [FFmpeg](https://ffmpeg.org/) | `external/ffmpeg/ffmpeg.exe`, decoding MP3/WAV voice and sound files and Redguard's movies; the Bink format tables in `native/src/bink/tables.h` | **LGPL v2.1 or later** — redistributed; license text in `external/ffmpeg/COPYING.LGPLv2.1`. See the LGPL note below |
+| [NASA, ESA, CSA, STScI](https://webbtelescope.org/) | "Cosmic Cliffs in the Carina Nebula" (James Webb Space Telescope), the sky behind the Unarmored perk tree | Free to use with this credit |
 | Oblivion banner font ([dafont](https://www.dafont.com/oblivion.font)) | Project banner | *Free for personal use only*, based on Bethesda's trademarked logo. **Not** bundled in this repo; the banner ships as pre-rendered vector outlines. |
 
 > **Note on GPL-3.0:** `external/pynifly_hkx/` (creature animation conversion,

@@ -10,6 +10,7 @@ See: docs/commentary/tes4_export_falloutnv.md#mesg-export
 """
 
 from ..base.conditions import convert_ctda_list
+from ..control_tokens import expand_control_tokens
 from .common import (get_formid, get_int, get_str, pack_record,
                      pack_string_subrecord, pack_subrecord,
                      pack_uint32_subrecord)
@@ -27,7 +28,7 @@ def convert_MESG(rec: dict) -> bytes:
     """
     edid = get_str(rec, 'EditorID')
     full = get_str(rec, 'FULL')
-    desc = get_str(rec, 'DESC') or full
+    desc = expand_control_tokens(get_str(rec, 'DESC')) or full
 
     subs = b''
     if edid:

@@ -38,11 +38,12 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 
 from core.subprocess_flags import POPEN_FLAGS
+from core.tool_paths import tool_temp
 from core.worker_budget import worker_count
 
 
-from output_layout import (LIPTEXT_SUFFIX, VOICEMAP_SUFFIX, asset_root as _asset_root, ledger_file,
-                           plugin_ledger_file, plugin_out_root, record_dir)
+from output_layout import (LIPTEXT_SUFFIX, RADIO_VOICE, VOICECOPIES_SUFFIX, VOICEMAP_SUFFIX,
+                           asset_root as _asset_root, ledger_file, plugin_ledger_file, plugin_out_root, record_dir)
 from asset_convert.game_paths import find_nocase, namespace_for
 from asset_convert import paths
 from asset_convert.sources import output_files, source_files
@@ -50,6 +51,7 @@ from asset_convert.audio.lip_convert import skyrim_lip
 from asset_convert.audio.lipgen import LipWorker, build_lipgen_pool
 from asset_convert.audio.voice_takes import authored_prefixes, take_rank
 from asset_convert.audio.xwma_loop import XwmaEncoder, encoder_pool
+from source_paths import find_game_path, load_config
 
 #: Assumed when a caller omits extract_dir; the source registry lives here.
 _DEFAULT_EXPORT = paths.EXPORT
@@ -75,6 +77,10 @@ VOICE_PROGRESS_EVERY = 500
 VOICE_OUTPUT_VERSION = 3
 #: After the plugin's name: the ledger file holding the VOICE_OUTPUT_VERSION its voice lines were made with.
 VOICE_VERSION_SUFFIX = '.voiceversion'
+#: The source race folder of the player character's own lines, and the output folder their .xwm files go in by name.
+PLAYER_VOICE = 'Player'
+#: File of an export naming what its recordings were made from; sounds made from anything else are made again.
+VOICE_SOURCE_NAME = 'voice_source.json'
 
 # ---------------------------------------------------------------------------
 # Tool detection + single-file conversion
@@ -132,13 +138,16 @@ def find_xwmaencode(search_dir: 'str | None' = None) -> 'str | None':
 
     Search order:
       1. Explicit search_dir (if provided)
-      2. external/xwmaencode/ under the project root
+      2. external/xwmaencode/ beside TESRACT.exe, external/ itself, that folder
+         inside app/, then beside TESRACT.exe (where people put it)
       3. System PATH
     """
     candidates = []
     if search_dir:
         candidates.append(Path(search_dir) / 'xWMAEncode.exe')
-    candidates.append(paths.XWMAENCODE)
+    beside = paths.XWMAENCODE.parents[2]
+    candidates += [paths.XWMAENCODE] + [folder / paths.XWMAENCODE.name for folder in (
+        beside / 'external', paths.EXTERNAL / 'xwmaencode', paths.EXTERNAL, beside)]
 
     for cand in candidates:
         if cand.is_file():
@@ -160,37 +169,19 @@ def find_xwmaencode(search_dir: 'str | None' = None) -> 'str | None':
 
 
 def find_lipgenerator(search_dir: 'str | None' = None) -> 'str | None':
-    """Return the path to LipGenerator.exe (SSE Creation Kit lip-sync tool).
+    """Return the path to LipGenerator.exe (SSE Creation Kit lip-sync tool), used in place beside its FonixData.cdf.
 
-    Search order:
-      1. Explicit search_dir (if provided)
-      2. external/lipgen/ under the project root
-      3. <SSE install>/Tools/LipGen/LipGenerator/ (via registry)
-
-    The exe reads FonixData.cdf from its own directory, so it must be found
-    in place (or copied together with the .cdf).
+    Looks in `search_dir`, external/lipgen beside TESRACT.exe, the same folder inside app/ (where older
+    builds looked), then Tools/LipGen of the Skyrim chosen in Setup and of the registered one.
+    See: docs/commentary/asset_convert_audio.md#lipgenerator-lookup
     """
-    candidates = []
-    if search_dir:
-        candidates.append(Path(search_dir) / 'LipGenerator.exe')
-    candidates.append(paths.EXTERNAL / 'lipgen' / 'LipGenerator.exe')
-    try:
-        import winreg
-        for subkey in (r'SOFTWARE\WOW6432Node\Bethesda Softworks\Skyrim Special Edition',
-                       r'SOFTWARE\Bethesda Softworks\Skyrim Special Edition'):
-            try:
-                with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, subkey) as key:
-                    install, _ = winreg.QueryValueEx(key, 'Installed Path')
-                candidates.append(Path(install) / 'Tools' / 'LipGen'
-                                  / 'LipGenerator' / 'LipGenerator.exe')
-            except (FileNotFoundError, OSError):
-                continue
-    except ImportError:
-        pass
-    for cand in candidates:
-        if cand.is_file():
-            return str(cand)
-    return None
+    folders = [search_dir] if search_dir else []
+    folders += [paths.LIPGEN, paths.EXTERNAL / 'lipgen']
+    for data in (find_game_path('skyrimse', load_config()), find_game_path('skyrimse')):
+        if data:
+            folders.append(Path(data).parent / 'Tools' / 'LipGen' / 'LipGenerator')
+    found = (Path(folder) / 'LipGenerator.exe' for folder in folders)
+    return next((str(exe) for exe in found if exe.is_file()), None)
 
 
 def pack_fuz(lip_bytes: bytes, audio_bytes: bytes) -> bytes:
@@ -303,7 +294,7 @@ def convert_file_to_xwm(src_path, dst_path, ffmpeg: str,
     if not xwmaencode:
         return False
     encoder = xwmaencode if isinstance(xwmaencode, XwmaEncoder) else XwmaEncoder(xwmaencode)
-    tmp_dir = Path(tempfile.mkdtemp(prefix='voice_'))
+    tmp_dir = Path(tempfile.mkdtemp(prefix='voice_', dir=tool_temp()))
     wav_path = tmp_dir / 'voice.wav'
     lip_wav = _lip_wav(tmp_dir, 'voice', dst_path, bool(lipgen and lip_text))
     try:
@@ -367,7 +358,8 @@ def convert_sounds(
                / namespace_for(record_dir(extract_dir, source_name)))
     ffmpeg    = find_ffmpeg(ffmpeg_path)
 
-    # ── Voice files: reorganise into TES5 layout ────────────────────────────
+    voice_source = _read_text(record_dir(extract_dir, source_name) / VOICE_SOURCE_NAME)
+    same_source = _made_from(_out_root(output_dir, source_name, extract_dir), source_name) == voice_source
     print('\n  [Voice files]')
     voice_stats = organize_voice_files(
         source_dir=_asset_root(extract_dir, source_name),
@@ -379,6 +371,8 @@ def convert_sounds(
         formid_index=formid_index,
         voice_map=find_voice_map(output_dir, source_name),
         lip_text=find_lip_text(output_dir, source_name),
+        voice_source=voice_source,
+        voice_copies=find_voice_copies(output_dir, source_name),
     )
 
     # ── Non-voice sounds: keep .wav, transcode only .mp3 ────────────────────
@@ -405,7 +399,7 @@ def convert_sounds(
     # MP3 still has to go: the SSE exe contains no '.mp3' string at all. Those
     # transcode to PCM .wav, which is what vanilla would have shipped.
     print('\n  [Non-voice sounds]')
-    jobs = _non_voice_jobs(snd_src, snd_dst)
+    jobs = _non_voice_jobs(snd_src, snd_dst, same_source)
     count = failed = copied = 0
     if not jobs:
         print('  No non-voice sound files to convert (all already present).')
@@ -427,15 +421,31 @@ def convert_sounds(
             'total': total}
 
 
-def _non_voice_jobs(snd_src, snd_dst) -> list:
-    """(source, destination) per non-voice sound not already in the output; an mp3 lands as wav."""
+def _voice_version(voice_source: str) -> str:
+    """What the version file of voice lines made now from `voice_source` holds."""
+    return f'{VOICE_OUTPUT_VERSION} {voice_source}'.strip()
+
+
+def voices_current(output_dir, source_name: str, extract_dir) -> bool:
+    """Whether a plugin's converted voice lines are kept by its next sound conversion, rather than all made again."""
+    made = ledger_file(_out_root(output_dir, source_name, extract_dir), source_name + VOICE_VERSION_SUFFIX)
+    return _read_text(made) == _voice_version(_read_text(record_dir(extract_dir, source_name) / VOICE_SOURCE_NAME))
+
+
+def _made_from(dest_dir, plugin_name) -> str:
+    """The voice source `dest_dir`'s sounds were last made from: what its version file holds after the version."""
+    return _read_text(ledger_file(dest_dir, plugin_name + VOICE_VERSION_SUFFIX)).partition(' ')[2]
+
+
+def _non_voice_jobs(snd_src, snd_dst, keep: bool) -> list:
+    """(source, destination) per non-voice sound, less those in the output already when `keep`; an mp3 lands as wav."""
     jobs = []
     for rel in source_files.relative_paths(snd_src):
         if rel.parts[0].lower() == 'voice' and len(rel.parts) > 1:
             continue
         src = snd_src / rel
         dst = snd_dst / (rel.with_suffix('.wav') if src.suffix.lower() == '.mp3' else rel)
-        if not output_files.exists(dst):
+        if not (keep and output_files.exists(dst)):
             jobs.append((src, dst))
     return jobs
 
@@ -465,7 +475,7 @@ def _encode_sounds(jobs, ffmpeg) -> tuple:
             input=src_bytes, capture_output=True, timeout=120, **POPEN_FLAGS)
         return r.returncode == 0 and dst.is_file() and dst.stat().st_size > 0
 
-    with ThreadPoolExecutor(max_workers=(os.cpu_count() or 4)) as pool:
+    with ThreadPoolExecutor(max_workers=worker_count()) as pool:
         for ok in pool.map(_encode, jobs):
             if ok is None:
                 copied += 1
@@ -522,6 +532,16 @@ def find_voice_map(output_dir, source_name) -> 'dict | None':
     return None
 
 
+def find_voice_copies(output_dir, source_name) -> dict:
+    """{source INFO low 24 bits: (prefix, low 24 bits) of its ambient conversation copy}; {} when there is none.
+
+    See: docs/commentary/tes5_import_ambient_conversations.md#voice-files
+    """
+    path = plugin_ledger_file(_out_root(output_dir, source_name) / source_name, VOICECOPIES_SUFFIX)
+    rows = (line.partition('=') for line in _read_text(path).splitlines() if not line.startswith('#'))
+    return {int(fid, 16): (name.partition('\t')[0], int(name.partition('\t')[2], 16)) for fid, _eq, name in rows if name}
+
+
 def load_lip_text(map_path) -> dict:
     """Load the importer's `<esm>.liptext.txt`.
 
@@ -562,6 +582,7 @@ from asset_convert.audio.audio_falloutnv import (folder_gender,
                                                   is_fallout_voice_root,
                                                   load_voice_type_edids,
                                                   voice_type_edid)
+from asset_convert.audio.radio_songs_falloutnv import radio_songs
 from asset_convert.audio.voice_races import (load_race_voices,
                                              voice_key,
                                              vtyp_edid as _vtyp_edid)
@@ -596,6 +617,8 @@ def _resolve_voice_type(race: str, gender: str, fallout: bool,
     """
     if fallout:
         return voice_type_edid(race, fnv_edids)
+    if race.lower() == PLAYER_VOICE.lower():
+        return PLAYER_VOICE
     key = race_voices.folder_key(race)
     if key:
         return _vtyp_edid(key, gender)
@@ -603,13 +626,13 @@ def _resolve_voice_type(race: str, gender: str, fallout: bool,
     return _vtyp_edid(voice_key(race), gender)
 
 
-def _voice_destination(m, voice_map, voice_type, lip_text, ffmpeg,
+def voice_destination(m, voice_map, voice_type, lip_text, ffmpeg,
                        lipgenerator, lip_src=None):
     """(dst_name, destination VTYPs, transcript, source lip) for one source filename.
 
     The prefix comes from the CONVERTED records via *voice_map*, keyed on the
     24-bit InfoFormID; the source's own .lip `lip_src`, else a transcript,
-    yields lip-synced .fuz, otherwise .xwm.
+    yields lip-synced .fuz, otherwise .xwm. A radio's line has no lips.
     Oblivion holds ONE take per VOICE, so a multi-speaker line emits only into
     the VTYP this source folder speaks for -- all of them when none is its own.
 
@@ -620,6 +643,8 @@ def _voice_destination(m, voice_map, voice_type, lip_text, ffmpeg,
     targets = []
     if voice_map and voice_map.get(fid24) is not None:
         prefix, targets = voice_map[fid24]
+    if RADIO_VOICE in targets:
+        lip_src = lip_text = None
     text = None
     dst_ext = src_ext
     if ffmpeg and src_ext in ('mp3', 'ogg', 'wav'):
@@ -646,6 +671,7 @@ def prune_stale_voice_files(touched_dirs: set, intended: set,
     `plugin_roots` are the `Sound/Voice/<plugin>` directories this run owns;
     their VTYP subfolders are swept too, since a voice-type relocation empties
     the old folder entirely. Only files with a voice extension are removed.
+    The .xwm of an intended .fuz stays while there is no such .fuz: its lip track failed.
     Files only the plugin's archives hold are swept too (`output_files`).
     See: docs/commentary/asset_convert_audio.md#pruning-stale-voice-output
     """
@@ -655,7 +681,9 @@ def prune_stale_voice_files(touched_dirs: set, intended: set,
             if '\\' in rel:
                 sub = Path(root).resolve() / rel.split('\\', 1)[0]
                 sweep.setdefault(os.path.normcase(str(sub)), sub)
-    wanted = {os.path.normcase(str(p)) for p in intended}
+    without_lips = {p.with_suffix('.xwm') for p in map(Path, intended)
+                    if p.suffix.lower() == '.fuz' and not output_files.exists(p)}
+    wanted = {os.path.normcase(str(p)) for p in without_lips.union(intended)}
     removed = []
     for key in sorted(sweep):
         d = sweep[key]
@@ -718,7 +746,7 @@ def _lip_worker_pool(lipgenerator, conversion_jobs):
     """
     if not (lipgenerator and any(job[2] for job in conversion_jobs)):
         return _WORKER_COUNT, [], None
-    lip_pool_dir = Path(tempfile.mkdtemp(prefix='lipgen_pool_'))
+    lip_pool_dir = Path(tempfile.mkdtemp(prefix='lipgen_pool_', dir=tool_temp()))
     workers = build_lipgen_pool(lipgenerator, lip_pool_dir, _LIP_WORKER_COUNT)
     print(f'  LipGenerator: {len(workers)} parallel copies'
           + (', one process each across its jobs' if workers[0].looping else '') if len(workers) > 1
@@ -767,7 +795,7 @@ def _convert_batch(batch, ffmpeg, encoders, lip_pool) -> list:
     """
     if encoders is None:
         return ['error'] * len(batch)
-    tmp_dir = Path(tempfile.mkdtemp(prefix='voice_'))
+    tmp_dir = Path(tempfile.mkdtemp(prefix='voice_', dir=tool_temp()))
     encoder = encoders.get()
     try:
         items = [(src, tmp_dir / f'{i}.wav', _lip_wav(tmp_dir, str(i), dst, bool(text and lip_pool is not None)))
@@ -970,16 +998,39 @@ def _plan_voice_folder(folder: Path, out_dir: Path, voice_type: str,
         m = VOICE_FILENAME_RE.match(name)
         if name.lower().endswith('.lip') or not source_files.exists(audio_file):
             continue
+        if voice_type == PLAYER_VOICE:
+            _queue_voice_file(audio_file, out_dir / f'{audio_file.stem}.xwm', (None, None), plan, (0,))
+            continue
         if not m:
             plan['stats']['no_match'] += 1
             continue
-        dst_name, owned, text, lip_src = _voice_destination(
+        dst_name, owned, text, lip_src = voice_destination(
             m, voice_map, voice_type, lip_text, ffmpeg, lipgenerator, lips.get(audio_file.stem.lower()))
         fid24 = int(m.group(2), 16) & 0xFFFFFF
         for od in ([out_dir.parent / vt for vt in owned] if owned
                    else [out_dir]):
             rank = take_rank(od == out_dir, m.group(1), fid24, authored, audio_file)
             _queue_voice_file(audio_file, od / dst_name, (text, lip_src), plan, rank)
+            if fid24 in plan['shared']:
+                prefix, copy = plan['shared'][fid24]
+                plan['copies'][od / dst_name] = od / f'{prefix}_{copy:08x}_{m.group(3)}{Path(dst_name).suffix}'.lower()
+
+
+def _copy_shared_lines(plan: dict, made: set) -> int:
+    """Copy each converted line an ambient conversation also speaks to that copy's name; returns the count.
+
+    A copy already present stays unless its line was converted anew (`made`).  A line whose lip track failed is an .xwm.
+    See: docs/commentary/tes5_import_ambient_conversations.md#voice-files
+    """
+    copied = 0
+    for line, copy in plan['copies'].items():
+        if not output_files.exists(line):
+            line, copy = line.with_suffix('.xwm'), copy.with_suffix('.xwm')
+        plan['intended'].add(plan['dirs'][copy.parent] / copy.name)
+        if output_files.exists(line) and (line in made or not output_files.exists(copy)):
+            output_files.write_output(copy, output_files.read_bytes(line))
+            copied += 1
+    return copied
 
 
 def _finish_voice_run(plan: dict, unmapped_races: set, prune: bool) -> dict:
@@ -993,6 +1044,7 @@ def _finish_voice_run(plan: dict, unmapped_races: set, prune: bool) -> dict:
                                       plan['roots']) if prune else []
     print(f'  Voice files: {stats["organized"]} organised, '
           f'{stats["skipped"]} already present, '
+          f'{stats["shared"]} shared copies, '
           f'{len(pruned)} stale pruned, '
           f'{stats["errors"]} errors, '
           f'{stats["no_match"]} unrecognised names')
@@ -1012,6 +1064,8 @@ def organize_voice_files(
     lip_text: 'dict | str | None' = None,
     lipgenerator_path: 'str | None' = None,
     prune: bool = True,
+    voice_source: str = '',
+    voice_copies: 'dict | None' = None,
 ) -> dict:
     """Reorganise extracted TES4 voice files into the TES5 directory layout.
 
@@ -1035,9 +1089,10 @@ def organize_voice_files(
     tools = _find_voice_tools(convert_audio, voice_root, ffmpeg_path,
                               xwmaencode_path, lipgenerator_path, lip_text)
     version_file = ledger_file(dest_dir, (plugin_name or 'voice') + VOICE_VERSION_SUFFIX)
+    version = _voice_version(voice_source)
     plan = {'stats': {'organized': 0, 'skipped': 0, 'no_match': 0, 'errors': 0},
-            'takes': {}, 'intended': set(), 'touched': set(), 'roots': set(), 'dirs': {},
-            'keep': _read_text(version_file) == str(VOICE_OUTPUT_VERSION)}
+            'shared': voice_copies or {}, 'copies': {}, 'takes': {}, 'intended': set(), 'touched': set(), 'roots': set(), 'dirs': {},
+            'keep': _read_text(version_file) == version}
     unmapped_races: set = set()
     race_voices = load_race_voices(source_dir)
     if race_voices:
@@ -1050,11 +1105,14 @@ def organize_voice_files(
         out_dir.mkdir(parents=True, exist_ok=True)
         plan['roots'].add(out_dir.parent)
         _plan_voice_folder(folder, out_dir, voice_type, plan, maps, tools)
+    for song, line in radio_songs(source_dir, dest_dir, plugin_name or ''):
+        _queue_voice_file(song, line, (None, None), plan, (0,))
     jobs = _pick_takes(plan)
     if jobs:
         _run_conversion_jobs(jobs, plan['stats'], tools, copy)
+    plan['stats']['shared'] = _copy_shared_lines(plan, {job[1] for job in jobs})
     version_file.parent.mkdir(parents=True, exist_ok=True)
-    version_file.write_text(str(VOICE_OUTPUT_VERSION), encoding='utf-8')
+    version_file.write_text(version, encoding='utf-8')
     return _finish_voice_run(plan, unmapped_races, prune)
 
 

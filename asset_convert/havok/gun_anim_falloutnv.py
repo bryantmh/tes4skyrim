@@ -26,14 +26,17 @@ from concurrent.futures import ProcessPoolExecutor, as_completed
 from asset_convert import paths
 from asset_convert.character.skyrim_overrides_falloutnv import bone_map_for
 from asset_convert.sources import output_files, source_files
-from asset_convert.havok.clip_retarget import (TRANSLATED_BONES, VERBATIM_BONES, Skeleton,
+from asset_convert.havok.clip_retarget import (source_locals, TRANSLATED_BONES, VERBATIM_BONES, Skeleton,
                                                fill_missing_tracks,
                                                first_frame_pose,
                                                load_pose_deltas,
                                                retarget_clip,
                                                hold_track, lay_over, retarget_error)
+from asset_convert.havok.gun_masters_falloutnv import (characters_dir, converted_clips, gun_sources,
+                                                       set_precedence, source_meshes, split_plan)
+from asset_convert.havok.gun_pair_falloutnv import PairComposer, lower_and_raise, pair_stems, single_stem
 from asset_convert.havok.gun_sprint_falloutnv import sprint_clip
-from asset_convert.havok.creature_pipeline import foot_enum_map
+from asset_convert.havok.creature_sounds import foot_enum_map
 from asset_convert.havok.gun_vocabulary_falloutnv import (ANIM_TYPE_CLASS,
                                                           ATTACK_ACTIONS,
                                                           ATTACK_ANIMS,
@@ -45,7 +48,6 @@ from asset_convert.havok.hkx_anim import (ROT_QUANT_48, decode_clip, event_annot
                                           parse_kf_events, verify_hkx,
                                           write_clip_hkx)
 from asset_convert.havok.hkx_xml import convert_hkx_to_amd64
-from output_layout import assets_for
 from tes5_import.base.text_reader import parse_export_file
 from core.worker_budget import worker_count
 
@@ -58,7 +60,7 @@ LOCO_ACTIONS = ('forward', 'backward', 'left', 'right', 'fastforward',
                 'turnright')
 
 _STEM = re.compile(r'^(?P<prefix>pasneak|sneak|pa)?'
-                   r'(?P<cls>1hp|2hr|2ha|2hh|2hl|1gt|1lm|1md)(?P<rest>[a-z0-9]+)$')
+                   r'(?P<cls>1hp|2hr|2ha|2hh|2hl|1gt|1lm|1md|2gr|2gl|2gb)(?P<rest>[a-z0-9]+)$')
 _ACTION = re.compile(
     r'^(?P<action>aim|attack(?:left|right|loop|spin2|spin|throw[0-9]?|[0-9])'
     r'|reload|equip|unequip|holster|idle|jam|placemine[0-9]?'
@@ -71,7 +73,7 @@ GUN_MANIFEST = 'guns_manifest.json'
 #: FNV's sneaking base layer: a class without a sneak set of its own plays its clips over it.
 SNEAK_LAYER = 'sneakmtidle'
 #: The actions a sneaking stance plays: these take SNEAK_LAYER when the class has no sneak set.
-SNEAK_STANCE_ACTIONS = frozenset({'aim', 'reload', 'equip', 'unequip', 'holster', 'turnleft', 'turnright',
+SNEAK_STANCE_ACTIONS = frozenset({'aim', 'reload', 'jam', 'equip', 'unequip', 'holster', 'turnleft', 'turnright',
                                   *ATTACK_ACTIONS})
 
 #: (source clip folder under characters, project subfolder, manifest key).
@@ -178,7 +180,7 @@ def _wanted(c: dict, classes, reloads, attacks, any_default) -> bool:
         return False
     if act in SHARED_ACTIONS or act in LOCO_ACTIONS:
         return True
-    if act == 'reload':
+    if act in ('reload', 'jam'):
         return (c['cls'], c['letter']) in reloads
     return attack and ((c['cls'], act) in attacks or c['cls'] in any_default)
 
@@ -303,7 +305,27 @@ def retarget_gun_clip(kf_path: str, skeleton_nif: str, fps: float = 30.0,
     out = retarget_clip(clip, rig['src'], rig['dst'], rig['bone_map'],
                         rig['deltas'], translated=rig['translated'],
                         anchor=rig['anchor'], ik_chains=arm_chains(rig, kf_path))
+    if layer and layer.get('pair'):
+        out = pair_clip(out, layer['pair'], skeleton_nif, fps)
     return clip, out, motion, event_annotations(events, False), events
+
+
+def pair_clip(clip, pair: dict, skeleton_nif: str, fps: float):
+    """The retargeted one-handed `clip` for a gun in each hand (gun_pair_falloutnv.pair_stems' `pair` entry).
+
+    See: docs/commentary/asset_convert_falloutnv.md#gun-pair
+    """
+    rig = gun_rig(skeleton_nif)
+    aim_local = None
+    if pair.get('aim'):
+        kf, fills, layer = pair['aim']
+        aim_local = source_locals(retarget_gun_clip(kf, skeleton_nif, fps, fills, layer=layer)[1], rig['dst'], 0)
+    composer = PairComposer(rig['dst'], rig['anchor'] is not None, aim_local)
+    if 'draws' not in pair:
+        return composer.pair(clip, pair['moves'])
+    lower, lift = (composer.pair(retarget_gun_clip(kf, skeleton_nif, fps, fills, layer=layer)[1])
+                   for kf, fills, layer in pair['draws'])
+    return lower_and_raise(lower, lift, clip.duration)
 
 
 def compose_layer(clip, layer: dict, src: Skeleton, fps: float) -> None:
@@ -411,10 +433,10 @@ def convert_one(kf_path: str, out_hkx: str, skeleton_nif: str,
         'duration': float(clip.duration), 'frames': len(clip.times),
         'tracks': len(clip.tracks), 'sounds': events['sounds'],
         'feet': events['feet'], 'hits': events['hits'],
-        'keys': key_times(src_clip, {'attach', 'detach', 'release', 'fire', 'loop'}),
+        'keys': key_times(src_clip, {'attach', 'detach', 'release', 'fire', 'loop', 'eject'}),
         'blend': _blend_times(src_clip),
-        'parts': _part_tracks(src_clip, stem),
-        'part_event': stem + (FIRST_PERSON_PART_SUFFIX if rig['anchor'] else ''),
+        'parts': [] if layer and 'draws' in layer.get('pair', ()) else _part_tracks(src_clip, stem),
+        'part_event': single_stem(stem) + (FIRST_PERSON_PART_SUFFIX if rig['anchor'] else ''),
         'motion': None if motion is None else {
             'bone': motion['bone'], 'times': motion['times'].tolist(),
             'translations': (motion['translations'].tolist()
@@ -458,12 +480,9 @@ def gun_layout(out_meshes_dir: str, sub: str = '') -> dict:
 
 
 def read_manifest(out_meshes_dir: str) -> dict:
-    """The plugin's gun manifest, or {} when it has none."""
+    """The plugin's gun manifest, loose or archived, or {} when it has none."""
     path = os.path.join(gun_layout(out_meshes_dir)['dir'], GUN_MANIFEST)
-    if not os.path.isfile(path):
-        return {}
-    with open(path, encoding='utf-8') as f:
-        return json.load(f)
+    return json.loads(output_files.read_bytes(path).decode('utf-8')) if output_files.exists(path) else {}
 
 
 def _level_aim(corpus: dict, prefix: str, cls: str, iron: str = ''):
@@ -604,20 +623,36 @@ def _plan_view(bindings, corpus: dict, names) -> list:
     plan += _mt_stand_ins(corpus, classes)
     plan += _sneak_plan(corpus, classes, plan)
     plan += _sprint_plan(plan, corpus, classes)
+    plan += pair_stems(plan, classify_stem)
     return list({p[0]: p for p in reversed(plan)}.values())[::-1]
 
 
+def _view_sources(sources, chars_dir: str, view) -> tuple:
+    """(skeleton or None, {stem: kf} of every source and the plugin itself, the later winning, the kfs no master
+    holds) of one view; the root master's skeleton is the one every clip is read on."""
+    folders = [(os.path.join(chars, view[0]), is_master) for chars, _manifest, is_master in sources]
+    folders.append((os.path.join(chars_dir, view[0]), False))
+    skeletons = (os.path.join(folder, 'skeleton.nif') for folder, _m in folders)
+    corpus, unshipped = {}, set()
+    for folder, is_master in folders:
+        own = clip_corpus(folder)
+        corpus.update(own)
+        unshipped |= set() if is_master else set(own.values())
+    return next((s for s in skeletons if source_files.exists(s)), None), corpus, unshipped
+
+
 def convert_gun_view(bindings, chars_dir: str, out_meshes_dir: str, view,
-                     names, workers, verify, log, hold=None, grip: str = None) -> dict:
+                     names, workers, verify, log, hold=None, grip: str = None, sources=()) -> dict:
     """Retarget one view's clips, the held model seated by `hold` and the fingers held by the view's `grip`
-    clip (a stem); its manifest section (None without clips)."""
-    folder, sub, _ = view
-    kf_dir = os.path.join(chars_dir, folder)
-    skeleton = os.path.join(kf_dir, 'skeleton.nif')
-    if not source_files.exists(skeleton):
+    clip (a stem); its manifest section (None without clips). `sources` are the plugins whose guns the set holds
+    too, as (characters folder, manifest, whether a master)."""
+    folder, sub, key = view
+    skeleton, corpus, unshipped = _view_sources(sources, chars_dir, view)
+    if not skeleton:
         return None
-    corpus = clip_corpus(kf_dir)
-    plan = _plan_view(bindings, corpus, names)
+    sections = [m if key == 'clips' else m.get(key) for _chars, m, is_master in sources if m and is_master]
+    plan, reused = split_plan(_plan_view(bindings, corpus, names), converted_clips([s for s in sections if s]),
+                              unshipped)
     grip = corpus.get(grip) if grip else None
     layout = gun_layout(out_meshes_dir, sub)
     os.makedirs(layout['dir'], exist_ok=True)
@@ -638,12 +673,13 @@ def convert_gun_view(bindings, chars_dir: str, out_meshes_dir: str, view,
             except Exception as e:
                 failures.append((stem, f'{type(e).__name__}: {e}'))
                 log(f'  [FAIL] {folder} {stem}: {failures[-1][1]}')
-    clips.sort(key=lambda c: c['stem'])
-    log(f'  Gun clips: {len(clips)} written, {len(failures)} failed -> '
+    converted = sorted(c['stem'] for c in clips)
+    clips = sorted(clips + reused, key=lambda c: c['stem'])
+    log(f'  Gun clips: {len(converted)} written, {len(reused)} kept from masters, {len(failures)} failed -> '
         f'{layout["anim_dir"]}')
     rig = gun_rig(skeleton)
     camera = rig['bone_map'].get(FIRST_PERSON_CAMERA)
-    return {'anim_dir': layout['anim_dir'], 'clips': clips,
+    return {'anim_dir': layout['anim_dir'], 'clips': clips, 'converted': converted,
             'classes': {c['stem']: classify_stem(c['stem']) for c in clips},
             'failures': failures,
             'camera_bone': rig['dst'].index.get(camera) if rig['anchor'] else None}
@@ -656,20 +692,25 @@ def convert_gun_clips(export_dir: str, out_meshes_dir: str, names=None,
 
     The third-person clips are the manifest's top level, the first-person
     set its `first_person` section. Returns the manifest ({} when the
-    plugin has no guns).
+    plugin has no guns). A plugin with masters gets their guns too.
     See: docs/commentary/asset_convert_falloutnv.md#first-person-rig
+    See: docs/commentary/asset_convert_falloutnv.md#gun-set-of-a-dlc
     """
-    chars_dir = os.path.join(str(assets_for(export_dir) / 'meshes'),
-                             'characters')
     bindings = weapon_bindings(export_dir)
     if not bindings:
         return {}
+    found = gun_sources(export_dir)
+    bindings = [b for _name, folder, _m in found for b in weapon_bindings(folder)] + bindings
+    sources = [(characters_dir(folder), read_manifest(source_meshes(export_dir, out_meshes_dir, name)), is_master)
+               for name, folder, is_master in found]
     manifest = {'weapons': bindings}
+    claim = {'precedence': set_precedence(export_dir, current_namespace())}
     for view in VIEWS:
-        section = convert_gun_view(bindings, chars_dir, out_meshes_dir, view,
-                                names, workers, verify, log)
+        section = convert_gun_view(bindings, characters_dir(export_dir), out_meshes_dir, view,
+                                names, workers, verify, log, sources=sources)
         if section is None:
             continue
+        section.update(claim)
         if view[2] == 'clips':
             manifest.update(section)
         else:

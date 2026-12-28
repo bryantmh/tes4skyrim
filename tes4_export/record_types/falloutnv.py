@@ -14,12 +14,17 @@ from ..tes4_reader import (Record, get_all_subrecords,
                            get_formid_str, get_string,
                            get_subrecord)
 from .destruction_falloutnv import emit_destruction
+from .effect_shader_falloutnv import emit_effect_shader_deltas
+from .face_falloutnv import emit_npc_head_parts, export_HEADPART
 from .package_falloutnv import emit_package_deltas
 from .quest_falloutnv import emit_quest_deltas
-from .radiation_falloutnv import (emit_activator_deltas, emit_mgef_deltas, emit_radiation, emit_water_deltas,
-                                  export_RADIATION_STAGE)
+from .radiation_falloutnv import (emit_activator_deltas, emit_mgef_deltas, emit_radiation, emit_radio,
+                                  emit_water_deltas, export_RADIATION_STAGE)
 from .recipe_falloutnv import export_RCCT, export_RCPE
 from .terminal_falloutnv import emit_terminal
+from .combat_style_falloutnv import emit_combat_style_deltas
+from .perk_falloutnv import export_PERK
+from .weapon_falloutnv import emit_ammo_effects, emit_weapon_upkeep, export_AMMO_EFFECT
 from .common import (emit_float, emit_formid, emit_model, emit_raw_hex, escape_value,
                      emit_script, emit_string, emit_u8, emit_u16, emit_u32)
 from .equipment import export_ARMO
@@ -43,6 +48,19 @@ def info_result_scripts(rec: Record) -> tuple:
         elif sub.type == 'SCTX':
             texts[slot] = get_string(sub)
     return tuple(texts)
+
+
+def info_script_parts(rec: Record) -> dict:
+    """{'Begin.' / 'End.': the subrecords of that script} of a FO3/FNV INFO, scripts without a form left out.
+
+    A TES4 INFO, which has no NEXT marker, gives nothing: its names never go stale.
+    See: docs/commentary/script_convert.md#scro-table-outranks-script-text
+    """
+    split = next((i for i, sub in enumerate(rec.subrecords) if sub.type == 'NEXT'), None)
+    if split is None:
+        return {}
+    parts = {'Begin.': rec.subrecords[:split], 'End.': rec.subrecords[split:]}
+    return {prefix: subs for prefix, subs in parts.items() if any(sub.type == 'SCRO' for sub in subs)}
 
 
 def is_fallout(hedr_version: float) -> bool:
@@ -107,11 +125,17 @@ def _emit_refr_deltas(lines: list, rec: Record):
     if xemi and len(xemi.data) >= 4:
         lines.append(f"XEMI.Emittance={get_formid_str(struct.unpack_from('<I', xemi.data, 0)[0])}")
 
+    _emit_linked_ref(lines, rec)
+    emit_radiation(lines, rec)
+    emit_radio(lines, rec)
+    _emit_activate_parents(lines, rec)
+
+
+def _emit_linked_ref(lines: list, rec: Record):
+    """XLKR: the reference a placement, an actor's included, is linked to."""
     xlkr = get_subrecord(rec, "XLKR")
     if xlkr and len(xlkr.data) >= 4:
         lines.append(f"XLKR.LinkedRef={get_formid_str(struct.unpack_from('<I', xlkr.data, 0)[0])}")
-    emit_radiation(lines, rec)
-    _emit_activate_parents(lines, rec)
 
 
 def _emit_activate_parents(lines: list, rec: Record):
@@ -173,11 +197,25 @@ def _emit_weap_deltas(lines: list, rec: Record):
         lines.append(f"DATA.Damage={struct.unpack_from('<h', d, 12)[0]}")
         lines.append(f"DATA.ClipSize={d[14]}")
     _emit_weap_fire(lines, rec, dnam)
+    _emit_weap_critical(lines, rec)
 
 
 #: FO3/FNV WEAP sound and link subrecords, emitted under their own signature.
 _WEAP_FORMIDS = ("SNAM", "XNAM", "NAM7", "TNAM", "UNAM", "NAM9", "NAM8",
                  "NAM0", "WNAM", "INAM", "EFSD")
+
+
+def _emit_weap_critical(lines: list, rec: Record):
+    """CRDT (wbDefinitionsFNV): 0 damage u16, 4 chance multiplier, 8 on death, 12 effect."""
+    crdt = get_subrecord(rec, "CRDT")
+    if not crdt or len(crdt.data) < 16:
+        return
+    damage, mult, on_death, effect = struct.unpack_from('<H2xfB3xI', crdt.data)
+    lines.append(f"CRDT.Damage={damage}")
+    lines.append(f"CRDT.Mult={mult:g}")
+    lines.append(f"CRDT.OnDeath={on_death & 1}")
+    if effect:
+        lines.append(f"CRDT.Effect={get_formid_str(effect)}")
 
 
 def _emit_weap_fire(lines: list, rec: Record, dnam):
@@ -212,6 +250,7 @@ def _emit_weap_fire(lines: list, rec: Record, dnam):
         emit_formid(lines, sig, get_subrecord(rec, sig))
     emit_string(lines, "NNAM", get_subrecord(rec, "NNAM"))
     emit_string(lines, "MOD3", get_subrecord(rec, "MOD3"))
+    emit_weapon_upkeep(lines, rec)
 
 
 def _emit_proj_deltas(lines: list, rec: Record):
@@ -270,6 +309,10 @@ def _emit_ammo_deltas(lines: list, rec: Record):
         lines.append(f"DAT2.Projectile="
                      f"{get_formid_str(struct.unpack_from('<I', d, 4)[0])}")
         lines.append(f"DATA.Weight={struct.unpack_from('<f', d, 8)[0]}")
+    if dat2 and len(dat2.data) >= 20:
+        lines.append(f"DAT2.ConsumedAmmo={get_formid_str(struct.unpack_from('<I', dat2.data, 12)[0])}")
+        lines.append(f"DAT2.ConsumedPercent={struct.unpack_from('<f', dat2.data, 16)[0]}")
+    emit_ammo_effects(lines, rec)
 
 
 def _emit_wrld_deltas(lines: list, rec: Record):
@@ -429,6 +472,7 @@ def _emit_crea_deltas(lines: list, rec: Record):
     if not data or len(data.data) < 17:
         return
     d = data.data
+    lines.append(f"DATA.CreatureType={d[0]}")
     lines.append(f"DATA.Health={struct.unpack_from('<h', d, 4)[0]}")
     lines.append(f"DATA.AttackDamage={struct.unpack_from('<h', d, 8)[0]}")
     for i, name in enumerate(_CREA_ATTRIBUTES):
@@ -445,6 +489,7 @@ def _emit_npc_deltas(lines: list, rec: Record):
     _emit_actor_acbs(lines, rec)
     _emit_actor_aidt(lines, rec)
     _emit_actor_template(lines, rec)
+    emit_npc_head_parts(lines, rec)
     data = get_subrecord(rec, "DATA")
     if not data or len(data.data) < 11:
         return
@@ -512,7 +557,7 @@ def _emit_effect_deltas(lines: list, rec: Record):
     lines.append(f"EffectCount={len(groups)}")
     for i, (fid, efit, ctdas) in enumerate(groups):
         pfx = f"Effect[{i}]"
-        lines.append(f"{pfx}.EFID={MGEF_EDITOR_IDS.get(fid, '')}")
+        lines.append(f"{pfx}.EFID={_effect_editor_id(fid)}")
         if len(efit) >= _FALLOUT_EFIT_SIZE:
             mag, area, dur, etype, av = struct.unpack_from("<IIIIi", efit, 0)
             lines.append(f"{pfx}.Magnitude={mag}")
@@ -523,6 +568,28 @@ def _emit_effect_deltas(lines: list, rec: Record):
         lines.append(f"{pfx}.ConditionCount={len(ctdas)}")
         for j, raw in enumerate(ctdas):
             lines.append(f"{pfx}.Condition[{j}].Raw={raw.hex().upper()}")
+
+
+#: The engine's own Usage Monitor effect, which Skyrim's engine still has, under another FormID.
+_USAGE_MONITOR, _SKYRIM_USAGE_MONITOR = 0x14F, "Skyrim:0000014B"
+
+
+def _effect_editor_id(fid: int) -> str:
+    """The name the import finds an effect by: its MGEF's EditorID, or Skyrim's form for the Usage Monitor."""
+    return _SKYRIM_USAGE_MONITOR if fid == _USAGE_MONITOR else MGEF_EDITOR_IDS.get(fid, "")
+
+
+def _emit_alch_deltas(lines: list, rec: Record):
+    """ALCH effects, and ENIT's withdrawal and addiction chance.
+
+    See: docs/commentary/tes5_import_addiction_falloutnv.md#records
+    """
+    _emit_effect_deltas(lines, rec)
+    enit = get_subrecord(rec, "ENIT")
+    if enit and len(enit.data) >= 16:
+        withdrawal, chance = struct.unpack_from("<If", enit.data, 8)
+        if withdrawal:
+            lines += [f"ENIT.Withdrawal={get_formid_str(withdrawal)}", f"ENIT.AddictionChance={chance:g}"]
 
 
 #: IDLE lines the TES4 export_IDLE reads with Oblivion's layout; FO3/FNV swap ANAM and DATA.
@@ -551,8 +618,9 @@ def _emit_idle_deltas(lines: list, rec: Record):
 
 def _emit_armo_deltas(lines: list, rec: Record):
     """ARMO/ARMA BIPL (the addon list), DATA (Value, Health, Weight) and DNAM DR (hundredths of a percent;
-    FNV adds DT), which TES4 lays out differently (xEdit wbDefinitionsFO3/FNV ARMO)."""
+    FNV adds DT), which TES4 lays out differently, and REPL, the Repair List (xEdit wbDefinitionsFO3/FNV ARMO)."""
     emit_formid(lines, "BIPL", get_subrecord(rec, "BIPL"))
+    emit_formid(lines, "REPL", get_subrecord(rec, "REPL"))
     data = get_subrecord(rec, "DATA")
     if data and len(data.data) >= 12:
         value, health, weight = struct.unpack_from('<iif', data.data, 0)
@@ -580,6 +648,8 @@ EFFECT_TYPES = frozenset({"SPEL", "ALCH", "ENCH", "INGR"})
 _DELTA_DISPATCH = {
     "CELL": _emit_cell_deltas,
     "REFR": _emit_refr_deltas,
+    "ACHR": _emit_linked_ref,
+    "ACRE": _emit_linked_ref,
     "WEAP": _emit_weap_deltas,
     "AMMO": _emit_ammo_deltas,
     "ARMO": _emit_armo_deltas,
@@ -591,15 +661,17 @@ _DELTA_DISPATCH = {
     "CREA": _emit_crea_deltas,
     "NPC_": _emit_npc_deltas,
     "SPEL": _emit_effect_deltas,
-    "ALCH": _emit_effect_deltas,
+    "ALCH": _emit_alch_deltas,
     "ENCH": _emit_effect_deltas,
     "INGR": _emit_effect_deltas,
     "QUST": emit_quest_deltas,
     "IDLE": _emit_idle_deltas,
     "PACK": emit_package_deltas,
+    "EFSH": emit_effect_shader_deltas,
     "MGEF": emit_mgef_deltas,
     "WATR": emit_water_deltas,
     "ACTI": emit_activator_deltas,
+    "CSTY": emit_combat_style_deltas,
 }
 
 #: FNV's own inventory item types, exported as MISC: caravan money and cards, casino chips, weapon mods.
@@ -1003,11 +1075,23 @@ def export_ACTOR_VALUE(rec: Record) -> list:
     return lines
 
 
+
+def export_REPUTATION(rec: Record) -> list:
+    """A New Vegas REPU: a faction's name and the most fame or infamy it holds."""
+    lines = []
+    emit_string(lines, "EditorID", get_subrecord(rec, "EDID"))
+    emit_string(lines, "FULL", get_subrecord(rec, "FULL"))
+    emit_float(lines, "DATA.Max", get_subrecord(rec, "DATA"))
+    return lines
+
+
 FALLOUT_BASE_EXPORTERS = {
+    "PERK": export_PERK,
     "ARMA": export_ARMO,
     "AVIF": export_ACTOR_VALUE,
     "BPTD": export_BODYPARTDATA,
     "DEBR": export_DEBRIS,
+    "HDPT": export_HEADPART,
     "LVLN": export_LEVELED_NPC,
     "MESG": export_MESSAGE,
     "PROJ": export_PROJECTILE,
@@ -1030,9 +1114,11 @@ FALLOUT_BASE_EXPORTERS = {
     "ASPC": export_STATIC_BASE,
     "TERM": export_TERMINAL,
     "NOTE": export_NOTE,
+    "REPU": export_REPUTATION,
     "TACT": export_TALKING_ACTIVATOR,
     **dict.fromkeys(ITEM_ALIASES, export_CARRIED_ITEM),
     "RCCT": export_RCCT,
     "RCPE": export_RCPE,
     "RADS": export_RADIATION_STAGE,
+    "AMEF": export_AMMO_EFFECT,
 }

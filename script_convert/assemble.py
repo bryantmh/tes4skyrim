@@ -26,19 +26,28 @@ from script_convert.command_rows import (
 )
 from script_convert import symbols as _symbols
 from script_convert.conversation_sequence import hold_runs
-from script_convert.poll_motion import relative_sets, scale_frame_fades
+from script_convert.poll_motion import GLIDE_GOALS, POLL_GLIDE, load_glides, relative_sets, scale_frame_fades
+from script_convert.spin_stops import spin_stops
+from script_convert.away_polls import pass_while_away
+from script_convert.timer_limits import limit_timer_steps
+from script_convert.effect_target import act_on_event_target
+from script_convert.game_loads_falloutnv import load_helpers
+from script_convert.held_receivers import call_on_copies
+from script_convert.line_first import greeting_before_fight
 from script_convert.movie_last import movie_last
 from script_convert.remote_adds import pass_start, pass_waits, remote_adders
 from script_convert.redress import armor_names, redress_runs
-from script_convert.resolve import resolve_property_formid
-from script_convert.release_order import release_into_package
+from script_convert.resolve import is_placed_object
+from script_convert.held_package import end_holds
+from script_convert.release_order import greet_after_stage, release_into_package
 from script_convert.evp_window import pick_before_flip
 from script_convert.poll_wake import wake_parts, wake_readers
 from script_convert.trigger_events import trigger_events
-from script_convert.package_done import package_done_events, repeats
-from script_convert.poll_interval import rearm_interval
+from script_convert.package_done import move_off_package, original_of_copy, package_done_events, repeats
+from script_convert.poll_interval import counts_effect_frames, deleted_stop, rearm_interval
 from script_convert.say_to_done import block_header as say_to_done_header
 from script_convert.emit import script as _script
+from script_convert.emit.expr import SWEEP_SITES, SWEEP_SLOTS
 from script_convert.tes4 import nodes as N
 from script_convert.unequip_guard import unequip_guard
 from tes5_import.base.owned_records import DIALOGUE_OPEN_GLOBAL
@@ -68,21 +77,23 @@ def build(conv, name: str, source: str, extends: str, editor_id: str) -> str:
     body = lifecycle(conv, tree, extends, body)
     body = block_activation(conv, tree, extends, body)
     body = unequip_guard(conv, fall_damage(conv, extends, body))
-    body += helpers(conv)
+    body += helpers(conv) + load_helpers(conv.sc, extends)
     body += chargen_latch(conv)
     body += stage_latches(conv)
     body += quest_restart(conv, tree, extends, name)
     body = halt_guards(conv, body)
-    body = movie_last(release_into_package('\n'.join(body).split('\n')))
+    body = greeting_before_fight('\n'.join(body).split('\n'))
+    body = movie_last(greet_after_stage(release_into_package(body)))
     body = redress_runs(body, armor_names(conv.sc.property_refs))
     if conv.xref:
         body = wake_readers(pick_before_flip(hold_runs(body, conv.xref.holds), conv.xref, conv.sc.edid),
                             conv, extends)
-    body += remote_adders(conv, tree, editor_id)
+        body = end_holds(conv, body)
+    body = pass_while_away(body, extends) + remote_adders(conv, tree, editor_id)
 
     out = list(header(conv, name, extends, editor_id))
     out += properties(conv, tree)
-    out += body
+    out += call_on_copies(act_on_event_target(body), variable_properties(conv, tree))
     return '\n'.join(out)
 
 
@@ -243,7 +254,7 @@ def _narrow_ref_types(conv, tree) -> None:
     sc.ref_sources = {k: v for k, v in _symbols.assignment_sources(usage).items()
                       if k not in iterators}
     sc.object_refs = {k for k, use in usage.items()
-                      if any(_is_placed_object(conv.xref, n) for n in use.identity_refs)}
+                      if any(is_placed_object(conv.xref, n) for n in use.identity_refs)}
     narrowed = _symbols.resolve_ref_types(
         stmts, refs, conv.type_of, conv._base_record_type, usage)
     for low, ptype in narrowed.items():
@@ -254,15 +265,6 @@ def _narrow_ref_types(conv, tree) -> None:
         safe = safe_property_name(low)
         if safe in sc.property_refs:
             sc.property_refs[safe] = ptype
-
-
-def _is_placed_object(xref, name: str) -> bool:
-    """Is `name` a placed non-actor reference (a REFR, not an ACHR / ACRE)?
-
-    See: docs/commentary/script_convert.md#ref-tested-against-a-marker
-    """
-    fid = resolve_property_formid(xref, name) if xref else ''
-    return bool(fid) and xref.record_type.get(fid) == 'REFR'
 
 
 def _load_facts(conv, tree) -> None:
@@ -287,6 +289,7 @@ def _load_facts(conv, tree) -> None:
     _load_time_facts(sc, tree, called, btypes)
     sc.uses_timer = 'timer' in names
     sc.uses_say = bool(called & {'say', 'sayto'})
+    sc.starts_talk = 'startconversation' in called
     sc.shows_box = 'messagebox' in called
     sc.uses_say_timer = any(
         isinstance(st, N.Assign)
@@ -321,13 +324,16 @@ def _load_time_facts(sc, tree, called: set, btypes: set) -> None:
     timer decremented by it gets its `as Int` cast.
     """
     sc.uses_getsecondspassed = 'getsecondspassed' in called
+    sc.deletes_refs = 'markfordelete' in called
     polls = [b for b in (tree.blocks if tree else ())
              if b.btype.lower() in POLL_BLOCKS]
     sc.moves_in_poll = any(e.called in ('setpos', 'setangle', 'rotate')
                            for b in polls for e in N.walk_exprs_in(b.body))
+    sc.counts_effect_frames = counts_effect_frames(polls)
     sc.relative_sets = relative_sets(polls) if sc.moves_in_poll else {}
+    sc.spin_stops = spin_stops(polls) if sc.moves_in_poll else {}
     floats = {v.name.lower() for v in (tree.variables if tree else ()) if v.vtype.lower() == 'float'}
-    fades = scale_frame_fades(polls, floats)
+    fades = scale_frame_fades(polls, floats) + limit_timer_steps(polls)
     sc.gsp_realtime = sc.moves_in_poll or fades > 0 or bool(
         (called & {'getsecondspassed', 'scripteffectelapsedseconds'})
         and (btypes & {'gamemode', 'scripteffectupdate'}))
@@ -604,6 +610,15 @@ def _udf_params(block_filter: str) -> list:
     return text.split()
 
 
+def _block_body(conv, tree, block, extends: str, event: str) -> list:
+    """One block's statements, emitted inside `event`, whose parameters name what a bare `GetActionRef` means."""
+    conv._current_event = event
+    goals = load_glides(conv.sc, block, extends)
+    body = _script.emit_body(conv, _picked_up_once(conv, tree, block), extends, 1)
+    conv._current_event = conv.sc.glide_secs = ''
+    return goals + body if body else body
+
+
 def events(conv, tree, extends: str, skip_poll: bool = False) -> list:
     """One Papyrus event per TES4 block, duplicates merged.
 
@@ -622,18 +637,12 @@ def events(conv, tree, extends: str, skip_poll: bool = False) -> list:
             # bare bookkeeping bodies, `sleep_listener` takes the sleep idiom,
             # and a menu-ID block has no convertible trigger at all.
             continue
-        # The EVENT is context for the body: TES4's GetActionRef is legal in
-        # every block, but Papyrus scopes each event's parameters, so the
-        # subject a bare `GetActionRef` means depends on which event we are
-        # inside (see `_get_action_ref_param`).
-        conv._current_event = header[0]
-        body = _script.emit_body(conv, block.body, extends, 1)
-        conv._current_event = ''
         consumes = (block.btype.lower() == 'onactivate'
                     and _consumes_activation(conv, tree))
+        body = _block_body(conv, tree, block, extends, header[0])
         if not body and not consumes:
             continue
-        body = _guarded(conv, block, body)
+        body = move_off_package(block, _guarded(conv, block, body), extends)
         if consumes:
             body = door_preamble(conv, extends, _names_npc_user(body)) + body + user_rethinks(extends)
         if block.btype.lower() == 'onactivate':
@@ -653,7 +662,7 @@ def events(conv, tree, extends: str, skip_poll: bool = False) -> list:
         if header == trigger:
             out += trigger_events(opener, closer, merged[header], BLOCK_MAP['ontriggerenter'] in merged)
         elif header == BLOCK_MAP['onpackagedone']:
-            out += package_done_events(opener, closer, merged[header], done_guards, extends)
+            out += package_done_events(header, merged[header], done_guards, extends, original_of_copy(conv, tree))
         else:
             out += [opener] + merged[header] + [closer, '']
     return out
@@ -712,6 +721,16 @@ def _without_self_activate(stmts: list) -> list:
             st = replace(st, body=_without_self_activate(st.body))
         out.append(st)
     return out
+
+
+def _picked_up_once(conv, tree, block) -> list:
+    """The block's body, less the `Activate` that would pick an item up again or switch a radio back.
+
+    See: docs/commentary/script_convert.md#an-item-is-picked-up-once
+    """
+    if block.btype.lower() != 'onactivate' or not conv.sc.picked_up or _consumes_activation(conv, tree):
+        return block.body
+    return _without_self_activate(block.body)
 
 
 def _carried_read(conv, tree, extends: str, merged: dict, order: list) -> list:
@@ -835,26 +854,7 @@ def poll(conv, tree, extends: str) -> list:
 
     out = _clock_state(sc, interval)
     out.append('Event OnUpdate()')
-
-    # Arm the poll TWICE: an insurance arm at the TOP and the real re-arm at
-    # the BOTTOM.
-    #
-    # The TOP arm is abort insurance ONLY, and it is LONG.  A runtime error
-    # anywhere in the body ("Cannot call X on a None object", a bad cast)
-    # ABORTS the event at that line, and with only a bottom re-register one
-    # abort silently killed the poll for the rest of the game -- the
-    # intermittent "the NPCs just stand there" class of failure.
-    #
-    # It must NOT arm at the real interval.  RegisterForSingleUpdate counts
-    # from NOW, so a top arm at `interval` starts the next pass `interval`
-    # after this one STARTED -- and a pass whose body takes longer than that
-    # (MQ01Script's tutorial poll: ~15 latent natives per 0.1s tick) overlaps
-    # itself, every overlap slows the VM further, and the pile grows without
-    # bound.  Measured in game 251 concurrent OnUpdate stacks, End
-    # fragments of 1-2s lines running 19-24s late.  A 5s insurance arm bounds
-    # the overlap to one extra stack per 5s of blocking, and any pass that
-    # finishes replaces it with the real interval.
-    out += _arm(conv, _INSURANCE_SECS, load_gated)
+    out += deleted_stop(sc, load_gated) + _arm(conv, _INSURANCE_SECS, load_gated)
 
     passes = _menu_passes(conv, tree) or _carried_passes(conv)
     rearm = rearm_interval(sc, extends)
@@ -862,6 +862,8 @@ def poll(conv, tree, extends: str) -> list:
     body = _poll_body(conv, tree, extends, interval, load_gated)
     sc.poll_return_prefix = ''
     sc.glide_secs = ''
+    if sc.sweep_movers:
+        out = ['Float[] TES4_Sweeps', 'Int TES4_SweepPass = 0', *out]
     out = _walk_guard(sc, out)
     out, body, done = _pass_guard(out, body, passes, _pass_waits(conv, tree, extends),
                                   _arm(conv, rearm, load_gated, '    '))
@@ -967,7 +969,18 @@ def _poll_body(conv, tree, extends: str, interval: str, load_gated: bool) -> lis
         if btype in POLL_BLOCKS or (btype == 'menumode'
                                      and _menumode_kind(block) == 'poll'):
             blocks += _script.emit_body(conv, block.body, extends, 1)
-    return out + _latched(sc, blocks)
+    return out + _sweep_memo(sc) + _latched(sc, blocks)
+
+
+def _sweep_memo(sc) -> list:
+    """Allocate TES4_Sweeps once and count this pass when the pass emitted a swept GetDistance test.
+
+    See: docs/commentary/script_convert.md#a-moving-ref-is-tested-along-its-path
+    """
+    if not sc.sweep_movers:
+        return []
+    return ['  If !TES4_Sweeps', f'    TES4_Sweeps = new Float[{SWEEP_SLOTS * SWEEP_SITES}]', '  EndIf',
+            '  TES4_SweepPass += 1']
 
 
 def _latched(sc, blocks: list) -> list:
@@ -1084,17 +1097,16 @@ def _arm(conv, secs: str, load_gated: bool, indent: str = '  ') -> list:
 def _dialogue_gate(conv, extends: str, load_gated: bool) -> list:
     """Skip this pass while the player is in a dialogue menu.
 
-    TES4 GameMode never ran while a menu was open.  Scripts that SPEAK carry
-    the gate, and so do those that raise a MessageBox (unless MenuMode work
-    shares the poll); a poll that does neither cannot cut a conversation.  The
+    TES4 GameMode never ran while a menu was open.  Scripts that SPEAK or
+    start a conversation carry the gate, and so do those that raise a MessageBox (unless MenuMode
+    work shares the poll); a poll that does none of these cannot cut a conversation.  The
     runtime's DIALOGUE_OPEN_GLOBAL covers a dialogue whose lines carry no fragment.
 
     See: docs/commentary/script_convert.md#the-dialogue-poll-gate
     """
     sc = conv.sc
-    speaks = sc.uses_say and extends in ('Actor', 'Quest')
-    boxes = sc.shows_box and not sc.has_menumode and extends in ('Actor', 'Quest', 'ObjectReference')
-    if not (speaks or boxes):
+    boxes = sc.shows_box and not sc.has_menumode
+    if extends not in ('Actor', 'Quest', 'ObjectReference') or not (sc.uses_say or sc.starts_talk or boxes):
         return []
     held = _symbols.owned_global(conv, DIALOGUE_OPEN_GLOBAL)
     test = f'TES4Polyfill.PlayerIsInDialogue() || ({held} && {held}.GetValue() > 0)'
@@ -1107,25 +1119,22 @@ def _dialogue_gate(conv, extends: str, load_gated: bool) -> list:
 
 
 def _glide_prologue(sc) -> list:
-    """This pass's SetPos/SetAngle glide goals, and `sc.glide_secs` armed so the body emits glides.
-
-    A glide lasts the measured gap since the last pass, so it ends as the next
-    one starts however late the VM delivers it.
+    """The glide goals of a moving poll's pass, each glide lasting the gap to the next.
 
     See: docs/commentary/morrowind_runtime.md#move-and-rotate-are-rates
     """
     if not sc.moves_in_poll:
         return []
-    sc.glide_secs = 'TES4_SecondsPassed'
-    return ['  ObjectReference[] TES4_GlideRefs = new ObjectReference[8]',
-            '  Float[] TES4_GlideGoals = new Float[96]']
+    sc.glide_secs = POLL_GLIDE
+    return list(GLIDE_GOALS)
 
 
 def _clock_state(sc, interval: str) -> list:
-    """TES4_SecondsPassed's backing state: plain script variables, never VMAD properties."""
+    """TES4_SecondsPassed's backing state: plain script variables."""
     if not sc.gsp_realtime:
         return []
-    return [f'Float TES4_SecondsPassed = {interval}', 'Float TES4_LastTick = 0.0', 'Float TES4_LastGameTick = 0.0', '']
+    return [f'Float TES4_SecondsPassed = {interval}', 'Float TES4_LastTick = 0.0', 'Float TES4_LastGameTick = 0.0',
+            '']
 
 
 def _stopped_quest_skip(sc) -> list:
@@ -1175,7 +1184,7 @@ def lifecycle(conv, tree, extends: str, body: list) -> list:
     """`body` plus the events that START the poll loop, the sleep listener and the menu listeners.
 
     All arm identically from one `start`.  An object or actor arms on
-    OnCellAttach and OnLoad (its own OnLoad block's event when it has one)
+    OnCellAttach, OnAttachedToCell and OnLoad (its own OnLoad block's event when it has one)
     unconditionally and on OnInit behind the poll gate; nothing unregisters on
     OnCellDetach.  A script with only menu blocks still needs this, since
     `OnMenuClose` is inert until registered for.
@@ -1201,7 +1210,8 @@ def lifecycle(conv, tree, extends: str, body: list) -> list:
     if extends not in ('ObjectReference', 'Actor'):
         return body if 'oninit' in declared else body + ['Event OnInit()'] + start + ['EndEvent', '']
 
-    out = ['Event OnCellAttach()'] + start + ['EndEvent', '']
+    out = [line for event in ('OnCellAttach', 'OnAttachedToCell')
+           for line in (f'Event {event}()', *start, 'EndEvent', '')]
     if sleeps:
         out += ['Event OnCellDetach()', '  UnregisterForSleep()', 'EndEvent', '']
     own = next((i for i, line in enumerate(body) if line.strip() == 'Event OnLoad()'), None)

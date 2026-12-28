@@ -1,0 +1,188 @@
+# MQ13 "Die Belagerung": Dratis and the player break the siege of Cahbaet. Stages are TES4 numbers: 20/30 Dratis; 40
+# Taranor's plan; 45 to 47 through the town; 50/55 the sewer; 60 to 80 through it; 85/90 the camp; 95 the message;
+# 100/105 the hidden cave; 110 to 120 Trimack; 130 the trebuchets; 140/150 the gate; 160 Taranor.
+
+# The secret path leads over the mountain ridge (checked on foot; its pathgrid stops at each cell's border, so the
+# player is placed at its end) to a door high over Cahbaet, unlocked for whoever comes this way; behind it Dratis looks up (20)
+# and greets (30).
+case mq13_dratis
+approach MQ13CahbaetDoorRef
+walk -130040 97108 18388
+until 300 MQ13CahbaetDoorRef.GetLocked == 0
+activate MQ13CahbaetDoorRef
+until 900 player.GetInCell CahbaetBurgPart02
+until 1800 GetStageDone MQ13 20
+hear 1800 DratisRef aus dem verborgenen Gang
+until 900 GetStageDone MQ13 30
+bye if open
+wait 60
+end
+
+# Dratis leads the player next door to his lord. Taranor's plan (40); then Dratis takes the player along (45).
+case mq13_taranors_plan
+follow DratisRef
+until 3600 DratisRef.GetDistance TaranorRef < 600
+follow
+approach TaranorRef
+talk TaranorRef
+hear 1800 TaranorRef Freund von au
+ask "(Von Callistos Plan berichten)"
+ask "Was genau habt Ihr im Sinn?"
+until 1800 GetStageDone MQ13 40
+until 1800 GetStageDone MQ13 45
+end
+
+# Through the castle's two doors and the town with Dratis (46, 47) to the sewer's grate, which he unlocks (50, 55).
+# The player stops short of the grate and comes up once he is there: a follow step landing as his greeting opens
+# closes it without a line. The player also takes a while to follow him out of the castle: he has to wait past the door.
+case mq13_through_town
+follow DratisRef
+until 5400 DratisRef.GetInCell CahbaetBurgPart02 == 0
+follow
+approach 001C8916
+activate 001C8916
+until 900 player.GetInCell CahbaetBurgPart01
+follow DratisRef
+until 5400 DratisRef.GetInCell CahbaetBurgPart01 == 0
+follow
+wait 60
+approach 001CA611
+activate 001CA611
+until 900 player.GetInWorldspace NehrimWorldspace
+shot main look DratisRef front 330 -- the player has just come out of the castle: Dratis waits past the door
+follow DratisRef
+until 10800 DratisRef.GetDistance MQ13CahbaetKanaltuer < 700
+follow
+until 900 DratisRef.GetDistance MQ13CahbaetKanaltuer < 200
+approach DratisRef
+until 1800 GetStageDone MQ13 50
+hear 1800 DratisRef Da sind wir
+until 900 GetStageDone MQ13 55
+end
+
+# In the sewer Dratis lets the player go ahead (his follow package, 55 to 60). At the gate he turns the wheel (60 to 70);
+# beyond it two mages attack from behind (75).
+case mq13_sewer
+approach MQ13CahbaetKanaltuer
+activate MQ13CahbaetKanaltuer
+until 900 player.GetInCell CahbaetKanalisationPart01
+walk MQ13Tormarker01
+until 1800 GetStageDone MQ13 60
+until 3600 GetStageDone MQ13 70
+walk MQ13MarkerKampfTor
+defend DratisRef
+until 5400 GetStageDone MQ13 75
+end
+
+# The mages carry the key to the second part (MQ13KeyMagier), three soldiers there the one to the way out (MQ13Key).
+# Outside Dratis speaks to the player (80, 85).
+case mq13_sewer_way_out
+console MQ13Magier01Ref.removeallitems player
+walk 001C8E2E
+activate 001C8E2E
+until 900 player.GetInCell CahbaetKanalisationPart02
+defend DratisRef
+walk 001DB548
+until 5400 GetDeadCount MQ13Soldat01 == 1 && GetDeadCount MQ13Soldat02 == 1 && GetDeadCount MQ13Soldat03 == 1
+console 001DB546.removeallitems player
+walk 001C8CE3
+activate 001C8CE3
+until 900 player.GetInWorldspace NehrimWorldspace
+until 3600 GetStageDone MQ13 80
+hear 1800 DratisRef Das w
+until 900 GetStageDone MQ13 85
+end
+
+# Dratis follows the player to the lost soldiers' camp (90), around Barateon's army: within 5000 of it the player is
+# killed (MQ13Script). The 36-degree slope on the way is skipped, as the engine drops a steered player's path there at
+# test speed (headless_testing.md, a walk dropped on a slope); Dratis climbs it.
+# The player stops within sight of the camp (Dratis speaks 1250 from it), and he goes ahead and looks round.
+# His lines there follow by walk and timer; at test speed a line starts late (in real time) and the next one drops, so
+# only his progress is checked, and the player waits them out. A note (95): "Ebru Cahbaet" written on it teaches the
+# spell that shows the trail; he explains the words (100).
+case mq13_lost_camp
+defend DratisRef
+walk -115362 83663 9250
+walk -112884 79120 9617
+walk -104118 81734 9776
+walk -102208 84026 9526
+console player.setpos z 10900
+console player.setpos x -100107
+console player.setpos y 85883
+until 1800 DratisRef.GetDistance player < 600
+walk -93620 89890 8320
+until 1800 GetStageDone MQ13 90
+until 900 DratisRef.myState >= 25
+wait 10
+approach MQ13NachrichtRef
+activate MQ13NachrichtRef
+close Book Menu
+until 900 GetStageDone MQ13 95
+hear 1800 DratisRef Wir nennen
+until 3600 GetStageDone MQ13 100
+end
+
+# The chest beside the note: a slip and a glowing quill. "Ebru Cahbaet" on the slip teaches "Sinne schärfen"
+# (MQ13ZettelScript); casting it shows the trail and clears the rock before the hidden cave (105).
+case mq13_glowing_quill
+approach MQ13TruheRef
+activate MQ13TruheRef
+button 0
+button 0
+button 0
+until 300 player.HasSpell MQ13Spell == 1
+console player.cast MQ13Spell player right
+until 900 GetStageDone MQ13 105
+end
+
+# The trail leads to a cave; Dratis follows. In it Leutnant Trimack and his men (110, 111); together they set out against the besiegers (120).
+case mq13_trimack
+defend DratisRef
+walk MQ13Tuer01
+activate MQ13Tuer01
+until 900 player.GetInCell MQ13Hoehle
+walk TrimackRef
+until 900 GetStageDone MQ13 110
+hear 1800 DratisRef Leutnant Trimack
+hear 1800 TrimackRef Mein Hauptmann
+until 3600 GetStageDone MQ13 120
+end
+
+# The six mages at the trebuchets (121 to 130), then the eight soldiers at the gate (140, 150).
+case mq13_trebuchets
+follow TrimackRef
+until 3600 TrimackRef.GetInCell MQ13Hoehle == 0
+follow
+approach 001DB48B
+activate 001DB48B
+until 900 player.GetInWorldspace NehrimWorldspace
+follow TrimackRef
+until 14400 GetStageDone MQ13 121
+defend DratisRef
+until 14400 GetStageDone MQ13 130
+end
+
+# Two of the eight (Tor07, Tor08) have aggression 5, which never starts a fight in either game: the player does.
+case mq13_gate
+approach MQ13Tormarker01Ref
+defend DratisRef
+until 3600 GetStageDone MQ13 140
+until 3600 GetDeadCount MQ13Tor01 == 1 && GetDeadCount MQ13Tor02 == 1 && GetDeadCount MQ13Tor03 == 1 && GetDeadCount MQ13Tor04 == 1
+strike 10 MQ13TorRef07
+until 1800 GetDeadCount MQ13Tor07 == 1
+strike 10 MQ13TorRef08
+until 1800 GetDeadCount MQ13Tor08 == 1
+until 3600 GetStageDone MQ13 150
+end
+
+# Dratis sends the player to Taranor with the news (160), which begins MQ14.
+case mq13_won
+approach DratisRef
+wait 30
+activate DratisRef
+hear 1800 DratisRef Endlich hat wenigstens
+until 900 GetStageDone MQ13 160
+until 900 GetStageDone MQ14 5
+bye if open
+wait 60
+end

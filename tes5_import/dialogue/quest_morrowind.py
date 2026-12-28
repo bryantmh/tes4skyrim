@@ -31,12 +31,16 @@ from ..record_types.common import (
     pack_uint8_subrecord,
     pack_uint32_subrecord,
 )
-from .morrowind_sidecar import DIALOGUE_FILES, export_records
+from .morrowind_sidecar import DIALOGUE_FILES, REFS_TABLE, export_records
 from .objective_text import OBJECTIVE_MAX_CHARS, short_objective
 from .quest import QUST_ALLOW_REPEATED_STAGES
+from .quest_markers import journal_targets, marker_alias, own_journal_refs, page_targets
 
 #: `quest id=Plugin.esm|FormID`, which is how the runtime finds the QUST to stage.
 QUESTS_TABLE = 'quests_formid.txt'
+
+#: `target=Plugin.esm|FormID` of each quest marker target the plugin places, for the plugins that depend on it.
+TARGETS_TABLE = 'targets_formid.txt'
 
 #: The derive_formid site; the key is the authored journal id, lowercased.
 _FORMID_SITE = 'MW_JOURNAL'
@@ -151,13 +155,12 @@ def _stages(quest: dict) -> bytes:
     return subs
 
 
-def _objectives(quest: dict) -> bytes:
-    """QOBJ + FNAM + NNAM per page that has text.
+def _objectives(quest: dict, aliases: list, targets: dict) -> bytes:
+    """QOBJ + FNAM + NNAM per page that has text, and a QSTA per target `targets` gives the page.
 
     🛑 The objectives are why the quest shows at all: a QUST with none never
     displays its name, however its stages are set. The runtime displays one as
-    it stages the quest; there are no QSTA targets because a Morrowind page
-    names no world object.
+    it stages the quest.
     See: docs/commentary/morrowind_runtime.md#objectives-must-be-displayed
     """
     subs = b''
@@ -168,16 +171,20 @@ def _objectives(quest: dict) -> bytes:
         subs += pack_subrecord('QOBJ', struct.pack('<H', index))
         subs += pack_uint32_subrecord('FNAM', 0)
         subs += pack_string_subrecord('NNAM', objective_line(text))
+        subs += page_targets(aliases, targets.get(index, ()))
     return subs
 
 
-def as_record(quest: dict, formid: int) -> bytes:
+def as_record(quest: dict, formid: int, targets: dict = None, refs: dict = None) -> bytes:
     """One journal topic as a QUST, at exactly `formid`.
 
-    Order: EDID FULL DNAM NEXT [stages] [objectives] ANAM. A journal page
-    carries no conditions, targets or aliases, so ANAM is zero and `formid` is
-    written as given -- `derive_formid` already returns this plugin's final id.
+    Order: EDID FULL DNAM NEXT [stages] [objectives] ANAM [aliases]. `targets`
+    is `{page index: [TES3 id]}` and `refs` the FormID of each id's placed
+    reference; an id without one is left out. `formid` is written as given --
+    `derive_formid` already returns this plugin's final id.
     """
+    targets = {page: [t for t in ids if t in refs] for page, ids in (targets or {}).items()}
+    aliases = sorted({t for ids in targets.values() for t in ids})
     subs = pack_string_subrecord('EDID', editor_id(quest['id']))
     subs += pack_string_subrecord('FULL', quest_name(quest))
     subs += pack_subrecord('DNAM', struct.pack(
@@ -185,8 +192,9 @@ def as_record(quest: dict, formid: int) -> bytes:
         _QUEST_TYPE_SIDE))
     subs += pack_subrecord('NEXT', b'')
     subs += _stages(quest)
-    subs += _objectives(quest)
-    subs += pack_uint32_subrecord('ANAM', 0)
+    subs += _objectives(quest, aliases, targets)
+    subs += pack_uint32_subrecord('ANAM', len(aliases))
+    subs += b''.join(marker_alias(i, target, refs[target]) for i, target in enumerate(aliases))
     return pack_record('QUST', formid, 0, subs)
 
 
@@ -202,6 +210,33 @@ def owned_quests(masters: list) -> dict:
                 owners.setdefault(quest_id.lower(),
                                   (owner, int(formid, 16) & 0xFFFFFF))
     return owners
+
+
+def placed_refs(side_dir: str) -> dict:
+    """`{lower TES3 id or target: (plugin, local FormID)}` from a sidecar's tables of placed references."""
+    refs = {}
+    for row in (row for table in (REFS_TABLE, TARGETS_TABLE) for row in _table_rows(os.path.join(side_dir, table))):
+        ref_id, _, value = row.partition('=')
+        plugin, _, formid = value.partition('|')
+        if formid:
+            refs[ref_id.lower()] = (plugin, int(formid, 16) & 0xFFFFFF)
+    return refs
+
+
+def _writer_refs(writer, plugin_name: str, side_dirs: list) -> dict:
+    """`{lower TES3 id: FormID in this plugin's space}` over the sidecars, a later one winning."""
+    slots = [name.lower() for name in writer.masters] + [plugin_name.lower()]
+    return {ref_id: slots.index(plugin.lower()) << 24 | local for folder in side_dirs
+            for ref_id, (plugin, local) in placed_refs(folder).items() if plugin.lower() in slots}
+
+
+def _write_table(path: str, lines: list) -> None:
+    """Stage `lines` as a table; none removes an older one."""
+    if lines:
+        with open(path, 'w', encoding='utf-8') as handle:
+            handle.write('\n'.join(lines) + '\n')
+    elif os.path.isfile(path):
+        os.remove(path)
 
 
 def _table_rows(path: str) -> list:
@@ -243,6 +278,10 @@ def write_journal_quests(writer, side_dir: str, plugin_name: str,
     owners = owned_quests(masters)
     chains = None
     lines, written = [], 0
+    marked = journal_targets(masters + [(plugin_name, side_dir)])
+    _write_table(os.path.join(side_dir, TARGETS_TABLE),
+                 [f'{target}={plugin}|{local:08X}' for target, (plugin, local) in sorted(own_journal_refs().items())])
+    refs = _writer_refs(writer, plugin_name, [folder for _p, folder in masters] + [side_dir]) if marked else {}
     for key in sorted(quests):
         quest = quests[key]
         if not quest['stages'] and not quest['name']:
@@ -257,12 +296,7 @@ def write_journal_quests(writer, side_dir: str, plugin_name: str,
             lines.append(f"{quest['id']}={plugin_name}|{formid:08X}")
         else:
             continue
-        writer.add_record('QUST', as_record(quest, formid))
+        writer.add_record('QUST', as_record(quest, formid, marked.get(key), refs))
         written += 1
-    table = os.path.join(side_dir, QUESTS_TABLE)
-    if lines:
-        with open(table, 'w', encoding='utf-8') as handle:
-            handle.write('\n'.join(lines) + '\n')
-    elif os.path.isfile(table):
-        os.remove(table)
+    _write_table(os.path.join(side_dir, QUESTS_TABLE), lines)
     return written

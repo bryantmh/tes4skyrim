@@ -266,6 +266,17 @@ def get_all_subrecords(rec: Record, sig: str) -> list:
     return [sub for sub in rec.subrecords if sub.type == sig]
 
 
+def entry_conditions(rec: Record, sig: str) -> list:
+    """Each `sig` entry's authored item condition (0-1) from the COED after it, None for one without."""
+    found = []
+    for sub in rec.subrecords:
+        if sub.type == sig:
+            found.append(None)
+        elif sub.type == "COED" and found and len(sub.data) >= 12:
+            found[-1] = struct.unpack_from("<f", sub.data, 8)[0]
+    return found
+
+
 def get_string(sub: Subrecord) -> str:
     """A null-terminated string subrecord, in the plugin's own code page.
 

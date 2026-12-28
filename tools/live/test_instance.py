@@ -37,24 +37,32 @@ from pathlib import Path
 from asset_convert.lod.esm_scan import plugin_masters
 from asset_convert.sources import output_files
 from asset_convert.sources.hybrid_assets import MOD_NAME as HYBRID_MOD, is_hybrid
-from output_layout import BODY_SLOTS_PATCH, GAME_SELECT, ledger_file, record_dir
-from core.chargen_source import candidates
+from output_layout import BODY_SLOTS_PATCH, ledger_file, record_dir
+from core.chargen_source import SETS
 from core.runtime_paths import OLD_RUNTIMES, RUNTIME_NAME
 from core.subprocess_flags import POPEN_FLAGS
+from core.worker_budget import free_commit_mb, wait_for_commit
 from source_paths import find_game_path
 from tools.disasm import address_lib
-from tools.live import (crash_capture, engine_fixes, exe_builds, fail_snapshot, hidden_launch, instance_lock, obs_record, runtime_input,
-                        silences, tes4_cases)
+from tools.live import (case_ledger, crash_capture, prior_work, proof_capture, proof_cases, enderal_loose, engine_fixes, exe_builds, fail_snapshot, hidden_launch, instance_lock, movie_skip, obs_record, runtime_input, startup_race,
+                        runtime_settings, silences, tes4_cases)
 from tools.live.game_bridge import Bridge, BridgeError
+from tools.live.result_lines import ResultReader
 from PIL import Image
 from tools.navmesh import navmesh_rescue
 from asset_convert.ui.menu_art import ICON_SETS, STYLES
-from tools.release.package_runtime_dll import (EXPORT_ROOT, chargen_table, configured_choice,
-                                               fallout_menus, morrowind_menus)
-from tools.release.make_runtime_mcm import mcm_files
+from tools.release.package_runtime_dll import (EXPORT_ROOT, chargen_files, configured_choice,
+                                               fallout_menus, more_perks_files,
+                                               redguard_menus, shared_menus)
 from tools.release.runtime_files import MOD_NAME, MODS
 
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+#: Commit a game must find free to start: the most one was measured to hold (7.4 GB), and room beside it.
+GAME_COMMIT_MB = int(os.environ.get('TES_TEST_COMMIT_MB') or 8 * 1024)
+#: Address Library ids (tes_runtime/tes/ids.h): TESForm lookup, ObjectReference.GetParentCell, Cell.IsInterior.
+LOOKUP_FORM, REF_PARENT_CELL, CELL_IS_INTERIOR = 14617, 56632, 56056
+#: The player's reference, and where a form keeps its FormID.
+PLAYER_REF, FORM_ID_OFFSET = 0x14, 0x14
 #: Instance 1's folder; instance N > 1 lives in "<this> N" with its own pipe and desktop.
 FIRST_INSTANCE = r'C:\Other Games\Skyrim Test'
 INSTANCE = FIRST_INSTANCE
@@ -102,10 +110,10 @@ SKYRIM_INI = (('General', 'bAlwaysActive', '1'), ('General', 'sIntroSequence', '
 #: Low preset + a small hidden window; FULL volume (sandbox mutes): docs/commentary/headless_testing.md#sandbox-mute
 PREFS_INI = (('Display', 'bFull Screen', '0'), ('Display', 'bBorderless', '1'),
              ('Display', 'iSize W', '640'), ('Display', 'iSize H', '360'),
-             ('AudioMenu', 'fAudioMasterVolume', '1.0000'), ('General', 'bUpsellOwned', '1'))
-#: The sandbox's audio switch: '1' muted, '0' unmuted, SANDBOX_QUIET a recorded run's level (game_bridge/sandbox).
+             ('AudioMenu', 'fAudioMasterVolume', '1.0000'), ('General', 'bUpsellOwned', '1'), ('General', 'bFreebiesSeen', '1'))
+#: The sandbox's audio switch: '1' muted, '0' unmuted, SANDBOX_QUIET the level of `--record --sound` (game_bridge/sandbox).
 SANDBOX_MUTE = 'TES_SANDBOX_MUTE'
-#: A recorded run's game audio: unmuted at about -40 dB, so OBS's capture of the game measures every sound.
+#: The audio of a run recorded with `--sound`: unmuted at about -40 dB, for OBS's capture of the game to measure.
 SANDBOX_QUIET = '2'
 #: The running block's `--ini` settings as (file, (section, key, value)), which `launch` applies last.
 _RUN_INI = []
@@ -251,8 +259,9 @@ def write_prefs(root: str, preset: str, extra=()) -> None:
 
 
 def write_skyrim_ini(root: str) -> None:
-    """Skyrim.ini from the game's Skyrim_Default.ini and SKYRIM_INI."""
-    with open(os.path.join(root, 'Skyrim_Default.ini'), encoding='utf-8', errors='replace') as f:
+    """Skyrim.ini from the game's Skyrim_Default.ini (or the build's own default) and SKYRIM_INI."""
+    default = os.path.join(steam_dir(BUILD.game), BUILD.default_ini) if BUILD.default_ini else ''
+    with open(default or os.path.join(root, 'Skyrim_Default.ini'), encoding='utf-8', errors='replace') as f:
         apply_ini('Skyrim.ini', SKYRIM_INI, f.read())
 
 
@@ -346,21 +355,25 @@ def copy_runtime_file(src: str, dst: str) -> None:
 
 def link_runtime(data: str, plugins: list, choice: tuple = (None, None)) -> list:
     """Copies the runtime DLLs and their INIs, and writes the menus, tables and MCM page the package composes,
-    with the chargen of the first of `plugins` that has one (else the config's). An earlier build's copy of a DLL
+    with the classes and signs of Oblivion or Morrowind when loaded (else the config's). An earlier build's copy of a DLL
     LegacyRuntime replaced is deleted: while one is there LegacyRuntime stays off. Returns every path written."""
     for name in OLD_RUNTIMES:
         old = os.path.join(data, 'SKSE', 'Plugins', name + '.dll')
         if os.path.exists(old):
             os.remove(old)
     required, optional = MODS[MOD_NAME]
+    missing = [str(source) for source, _target in required if not os.path.isfile(source)]
+    if missing:
+        raise SystemExit(f'runtime file(s) missing, perhaps being built right now: {", ".join(missing)}')
     for source, target in required + optional:
         if os.path.isfile(source):
             copy_runtime_file(str(source), os.path.join(data, str(target)))
-    games = {name.lower() for name in candidates(EXPORT_ROOT)}
-    chosen = next((name for name in plugins if name.lower() in games), None)
+    loaded = {name.lower() for name in plugins}
+    chosen = next((name for name, plugin in SETS.items() if plugin.lower() in loaded), None)
     choice = tuple(mine or configured for mine, configured in zip(choice, configured_choice()))
-    composed = ((morrowind_menus(EXPORT_ROOT, choice, chosen) or [])
-                + chargen_table(EXPORT_ROOT, chosen) + fallout_menus(EXPORT_ROOT, choice) + (mcm_files() or []))
+    composed = (shared_menus(EXPORT_ROOT, choice, chosen)
+                + chargen_files(EXPORT_ROOT, chosen) + fallout_menus(EXPORT_ROOT) + redguard_menus()
+                + more_perks_files(EXPORT_ROOT))
     written = []
     for target, payload in composed:
         path = os.path.join(data, str(target))
@@ -492,33 +505,25 @@ def game_select_mods(mods) -> list:
 
     See: docs/commentary/headless_testing.md#game-selector-always
     """
-    if not mods or GAME_SELECT in mods or not os.path.isdir(os.path.join(REPO, 'output', GAME_SELECT)):
+    name = BUILD.start_mod
+    if not mods or name in mods or not os.path.isdir(os.path.join(REPO, 'output', name)):
         return []
-    return [GAME_SELECT]
+    return [name]
 
 
 def body_patch_mods(mods) -> list:
-    """[the body-slot patch] whenever converted mods are linked and it is built; it loads last.
+    """[the body-slot patch] whenever converted mods are linked without one and it is built; it loads last.
 
     See: docs/commentary/headless_testing.md#body-slots-patch
     """
-    if not mods or BODY_SLOTS_PATCH in mods or not os.path.isdir(os.path.join(REPO, 'output', BODY_SLOTS_PATCH)):
+    if BUILD.key == 'enderal' or not mods or BODY_SLOTS_PATCH in map(os.path.basename, mods) or not os.path.isdir(os.path.join(REPO, 'output', BODY_SLOTS_PATCH)):
         return []
     return [BODY_SLOTS_PATCH]
 
 
-def plugin_archives(data: str, plugins) -> list:
-    """The archives the game loads for each of `plugins` from `data`: `<name>.bsa` and `<name> - *.bsa`."""
-    found = []
-    for plugin in plugins:
-        stem = os.path.join(data, glob.escape(os.path.splitext(plugin)[0]))
-        found += [os.path.basename(p) for p in glob.glob(stem + '.bsa') + glob.glob(stem + ' - *.bsa')]
-    return found
-
-
 def skse_dll(root: str, archive: str) -> str:
     """The build's SKSE DLL: AE's beside the Steam exe, a pre-AE build's from its release, extracted once."""
-    if BUILD.key == 'ae':
+    if BUILD.skse_dll == exe_builds.BUILDS['ae'].skse_dll:
         return os.path.join(root, BUILD.skse_dll)
     release = os.path.join(FIRST_INSTANCE, BUILD.skse_dir)
     exe_builds.extract_once(archive, release, '--skse-archive')
@@ -535,8 +540,9 @@ def build(steam_exe: bool, plugins, mods=(), skse_plugins=(), choice: tuple = (N
     SKSE release and `esl_archives` the ESL-support files a pre-AE build extracts on its first build."""
     root = steam_dir()
     data = os.path.join(INSTANCE, 'Data')
-    enabled = list(plugins)
-    linked = set()
+    vanilla = os.path.join(steam_dir(BUILD.game), 'Data')
+    enabled = list(BUILD.plugins) + list(plugins)
+    linked = enderal_loose.link_into(vanilla, data, link) if BUILD.key == 'enderal' else set()
     for mod in list(mods) + hybrid_mods(plugins_of(mods), mods) + game_select_mods(mods) + body_patch_mods(mods):
         enabled += link_mod(mod, data, linked)
     drop_unlinked_mod_files(data, linked)
@@ -548,13 +554,12 @@ def build(steam_exe: bool, plugins, mods=(), skse_plugins=(), choice: tuple = (N
                          (BUILD.skse_dll, skse_dll(root, skse_archive))] + \
             [(n, os.path.join(root, n)) for n in ROOT_FILES] + list(BUILD.root_extras):
         link(source, os.path.join(INSTANCE, name))
-    vanilla = os.path.join(steam_dir(BUILD.game), 'Data')
-    archives = [os.path.basename(p) for p in glob.glob(os.path.join(vanilla, 'Skyrim - *.bsa'))]
-    archives += plugin_archives(vanilla, plugins)
+    archives = exe_builds.archives(BUILD, vanilla, plugins)
     for name in list(BUILD.data_files) + archives + list(plugins):
         link(os.path.join(vanilla, name), os.path.join(data, name))
         linked.add(os.path.normcase(os.path.join(data, name)))
     drop_unbuilt_root_files(data, linked)
+    runtime_settings.silence_player(data)
     if BUILD.address_library:
         link(os.path.join(root, 'Data', BUILD.address_library), os.path.join(data, BUILD.address_library))
     copy_runtime_file(BRIDGE_DLL, os.path.join(data, 'SKSE', 'Plugins', 'TESGameBridge.dll'))
@@ -562,7 +567,8 @@ def build(steam_exe: bool, plugins, mods=(), skse_plugins=(), choice: tuple = (N
     link_extra_skse(data, list(skse_plugins) + esl_dlls + face_fix())
     (engine_fixes.install(ENGINE_FIXES, INSTANCE, data, link) if BUILD.engine_fixes
      else engine_fixes.remove(INSTANCE, data))
-    link_skse_scripts(data, esl_scripts)
+    if BUILD.key != 'enderal':
+        link_skse_scripts(data, esl_scripts)
     if os.path.exists(os.path.join(INSTANCE, 'steam_appid.txt')):
         os.remove(os.path.join(INSTANCE, 'steam_appid.txt'))
     enabled = loadable(data, enabled)
@@ -573,13 +579,25 @@ def build(steam_exe: bool, plugins, mods=(), skse_plugins=(), choice: tuple = (N
 
 
 def running_pid() -> int:
-    """The pid of the running test instance, or 0."""
+    """The pid of the running test instance, or 0: the launched one, else any game running from this instance's exe.
+
+    See: docs/commentary/headless_testing.md#an-orphaned-game
+    """
     try:
         with open(PID_FILE) as f:
             pid = int(f.read().strip())
     except (OSError, ValueError):
-        return 0
-    return pid if hidden_launch.process_image(pid) else 0
+        pid = 0
+    if pid and hidden_launch.process_image(pid):
+        return pid
+    return hidden_launch.pid_running(os.path.join(INSTANCE, BUILD.exe_name))
+
+
+def exit_note() -> str:
+    """The launched game's exit code for a "GAME EXITED" line, '' when another process launched it."""
+    with open(PID_FILE) as f:
+        code = hidden_launch.exit_code(int(f.read().strip() or 0))
+    return ' (exit code %s)' % code if code else ''
 
 
 def slot_running(slot: int) -> bool:
@@ -595,6 +613,7 @@ def launch(extra_env=None, prefs=(), skyrim=()) -> None:
     SkyrimPrefs.ini on every run. `extra_env` adds variables for the game; `prefs` overrides PREFS_INI and
     `skyrim` SKYRIM_INI.
     """
+    wait_for_commit(GAME_COMMIT_MB)
     if running_pid():
         sys.exit('test instance already running (pid %d)' % running_pid())
     apply_ini('Skyrim.ini', SKYRIM_INI + tuple(skyrim))
@@ -740,13 +759,11 @@ def close_menu(bridge: Bridge, name: str) -> None:
     runtime_input.post_menu_message(bridge, name, runtime_input.MESSAGE_FORCE_HIDE)
 
 
-def open_or_press(action: str, target: str) -> None:
-    """`open` menu `target`, or `press` key `target` as the runtime polls it; prints the menus open after."""
+def menu_input(action: str, target: str) -> None:
+    """One `runtime_input.ACTIONS` action on `target`; prints the menus open after."""
     with Bridge(pipe=PIPE, timeout=10) as bridge:
-        if action == 'open':
-            runtime_input.post_menu_message(bridge, target, runtime_input.MESSAGE_OPEN)
-        else:
-            runtime_input.press(bridge, target, BUILD.window_class)
+        ours = [menu for name, flags, menu in open_menus(bridge, with_address=True) if name == NO_RTTI_MENU and flags & 1]
+        runtime_input.act(bridge, action, target, BUILD.window_class, ours)
         time.sleep(1)
         print_menus(bridge)
 
@@ -787,14 +804,17 @@ def menus() -> None:
 def connect(seconds: float) -> Bridge:
     """A bridge connection once the game answers `ping`, polling up to `seconds`; fails at once if the game exits."""
     deadline = time.time() + seconds
+    low = free_commit_mb()
     while True:
+        low = min(low, free_commit_mb())
         try:
             bridge = Bridge(pipe=PIPE, timeout=30).connect()
             bridge.ping()
             return bridge
         except BridgeError:
             if not running_pid():
-                raise BridgeError('GAME EXITED before the bridge came up', 'E_EXITED')
+                raise BridgeError('GAME EXITED before the bridge came up%s; lowest free commit %d MB'
+                                  % (exit_note(), low), 'E_EXITED')
             if time.time() > deadline:
                 raise
             time.sleep(1)
@@ -930,9 +950,10 @@ def speed(cell: str, settle: float, commands: list, seconds: float) -> None:
             name, values[len(values) // 2], 1 / max(values[len(values) // 2], 1e-6), values[0], values[-1]))
 
 
-#: Settings `--fast` adds: frames of a fixed game step steered to ~25x real time; the path queue cap x 25 (default 50).
+#: Settings `--fast` adds: frames of a fixed game step steered to ~25x real time; the path queue cap; its physics steps.
 FAST_INI = ['Skyrim.ini:General:iFPSClamp=60', 'Skyrim.ini:Display:iVSyncPresentInterval=0',
-            'Skyrim.ini:Display:bLockFramerate=0', 'Skyrim.ini:Pathfinding:iMaxQueuedPathingRequests=1250']
+            'Skyrim.ini:Display:bLockFramerate=0', 'Skyrim.ini:Pathfinding:iMaxQueuedPathingRequests=1250',
+            'Skyrim.ini:HAVOK:uMaxNumPhysicsStepsPerUpdate=6', 'Skyrim.ini:HAVOK:uMaxNumPhysicsStepsPerUpdateComplex=3']
 #: Settings `questtest` adds: subtitles, without which no spoken line is recorded.
 PAPYRUS_INI = ['SkyrimPrefs.ini:Interface:bGeneralSubtitles=1', 'SkyrimPrefs.ini:Interface:bDialogueSubtitles=1']
 
@@ -946,37 +967,41 @@ def file_state(path: str) -> tuple:
     return (os.path.getmtime(path), os.path.getsize(path)) if os.path.exists(path) else (0, 0)
 
 
-def saves_now() -> dict:
-    """Each `.ess` in the sandbox's Saves folder -> its (size, mtime)."""
-    return {p: file_state(p) for p in glob.glob(os.path.join(MY_GAMES, 'Saves', '*.ess'))}
+def save_path(name: str) -> str:
+    """Save `name`, no extension, in the folder this build saves to."""
+    return os.path.join(MY_GAMES, BUILD.saves, name)
 
 
-def new_save(before: dict, last: dict) -> str:
-    """The save written since `before` that held still since `last` ('' while none has)."""
-    now = saves_now()
-    fresh = [p for p, state in now.items() if state != before.get(p) and state == last.get(p)]
-    return max(fresh, key=os.path.getmtime) if fresh else ''
+def saves_written() -> list:
+    """Paths (no extension) of the saves this game's own SKSE log names; every instance shares the Saves folder."""
+    logs = glob.glob(os.path.join(MY_GAMES, 'SKSE', 'skse*.log'))
+    with open(max(logs, key=os.path.getmtime), encoding='utf-8', errors='replace') as f:
+        return [save_path(n) for n in re.findall(r'^\s*save name is (.+?)\s*$', f.read(), re.M)]
 
 
 def saved(bridge: Bridge, name: str, seconds: float = 15) -> bool:
     """Saves the game as `name` in the sandbox the way Game.RequestSave does; whether it was written within `seconds`.
 
+    An older save of that name goes first: a refused save must not leave another playthrough to resume from.
     See: docs/commentary/headless_testing.md#checkpoint-saves-are-engine-queued
     """
-    before = saves_now()
+    before, last = len(saves_written()), None
+    target = save_path(name)
+    for ext in ('.ess', '.skse'):
+        Path(target + ext).unlink(missing_ok=True)
     manager = struct.unpack('<Q', bytes.fromhex(bridge.readmem(id=SAVE_MANAGER_ID, length=8)['hex']))[0]
     bridge.call(id=QUEUE_SAVE_TASK_ID, args_=[manager, REQUEST_SAVE])
-    deadline, last = time.time() + seconds, before
+    deadline = time.time() + seconds
     while time.time() < deadline:
         time.sleep(0.5)
-        written = new_save(before, last)
-        if written:
-            target = os.path.join(MY_GAMES, 'Saves', name)
+        written = (saves_written()[before:] or [''])[-1]
+        state = (written, file_state(written + '.ess'))
+        if state == last and os.path.isfile(written + '.ess'):
             for ext in ('.ess', '.skse'):
-                if os.path.isfile(written[:-4] + ext):
-                    os.replace(written[:-4] + ext, target + ext)
+                if os.path.isfile(written + ext):
+                    os.replace(written + ext, target + ext)
             return True
-        last = saves_now()
+        last = state
     return False
 
 
@@ -1051,13 +1076,14 @@ PLAYBINK_ID = 55488
 
 
 def playing_movie(pid) -> bool:
-    """True when `pid`'s main thread is inside Game.PlayBink (a movie is a wait, not a hang).
+    """True when a thread of `pid` is inside Game.PlayBink (a movie is a wait, not a hang): a script's own
+    thread may play it while the main thread waits.
     See: docs/commentary/headless_testing.md#a-movie-is-not-a-hang
     """
     if not pid or BUILD.key != 'ae':
         return False
     db = address_lib.load(address_lib.find_versionlib(BUILD.version))
-    owners = (address_lib.owning_id(db, rva) for rva in crash_capture.main_thread_rvas(pid))
+    owners = (address_lib.owning_id(db, rva) for rva in crash_capture.stack_rvas(pid))
     if any(owner and owner[0] == PLAYBINK_ID for owner in owners):
         print('a movie is playing (Game.PlayBink): waiting for its end', flush=True)
         return True
@@ -1068,14 +1094,17 @@ def wait_results(path: str, seconds: float, bridge: Bridge, checkpoints: bool, g
     """The result lines in `path` once its `done` line lands, the game exits or hangs (its runtime log
     unchanged for HUNG_SECONDS and no answer to a console line), or `seconds` pass, answering the runner's requests (`game.respond`)."""
     deadline = time.time() + seconds
-    lines, handled = [], 0
+    lines, handled, reader = [], 0, ResultReader(path, game.encoding)
     respond = game.respond(bridge) if game.respond else None
     log_path = os.path.join(MY_GAMES, 'SKSE', game.log)
     log_state, log_moved = file_state(log_path), time.time()
-    runner = Quiet(path)
+    runner, seen, low = Quiet(path), None, free_commit_mb()
     while time.time() < deadline:
-        lines = [json.loads(l) for l in tail(path, 10000, game.encoding) if l.strip()]
-        handled = handle_lines(bridge, path, lines, handled, checkpoints, respond)
+        low = min(low, free_commit_mb())
+        if file_state(path) != seen:
+            seen = file_state(path)
+            lines += reader.new_lines()
+            handled = handle_lines(bridge, path, lines, handled, checkpoints, respond)
         if bridge.unanswered:
             print('GAME HUNG after %d result line(s): no reply to %s' % (len(lines), bridge.unanswered))
             crash_capture.snapshot(running_pid(), tag='hang_%s' % time.strftime('%m%d_%H%M%S'))
@@ -1087,7 +1116,8 @@ def wait_results(path: str, seconds: float, bridge: Bridge, checkpoints: bool, g
                   % (len(lines), STALLED_SECONDS), flush=True)
             runner = Quiet(path)
         if not running_pid():
-            print('GAME EXITED after %d result line(s)' % len(lines))
+            print('GAME EXITED after %d result line(s)%s; lowest free commit in the run %d MB'
+                  % (len(lines), exit_note(), low))
             break
         if file_state(log_path) != log_state:
             log_state, log_moved = file_state(log_path), time.time()
@@ -1104,7 +1134,7 @@ def wait_results(path: str, seconds: float, bridge: Bridge, checkpoints: bool, g
 def case_names(path: str) -> list:
     """The case names in case file `path`, in order."""
     with open(path, encoding='utf-8') as f:
-        return re.findall(r'(?im)^\s*case\s+(.+?)\s*$', f.read())
+        return case_ledger.CASE_LINE.findall(f.read())
 
 
 def _case_start(text: str, name: str, path: str) -> int:
@@ -1135,6 +1165,10 @@ def cases_from(path: str, first: str, last: str = None) -> str:
 
 #: How long a `load` may take to raise "Creations are currently loaded ... continue loading this save?" (Yes = 0).
 LOAD_PROMPT_SECONDS = 5
+#: Times a `load` the main menu ignores is sent before the run gives up.
+LOAD_TRIES = 5
+#: Seconds a load may take to close the main menu.
+LOAD_START_SECONDS = 30
 
 
 def wait_message_box(bridge: Bridge, seconds: float) -> bool:
@@ -1156,13 +1190,16 @@ def wait_menu_closed(bridge: Bridge, menu: str, seconds: float) -> bool:
 
 
 def wait_menu(bridge: Bridge, menu: str, seconds: float) -> bool:
-    """Whether menu `menu` opens within `seconds`; a menu stack read that fails mid-load is retried."""
+    """Whether menu `menu` opens within `seconds`; a menu stack read that fails mid-load is retried,
+    and a game that ended stops the run."""
     deadline = time.time() + seconds
     while time.time() < deadline:
         try:
             if any(name == menu for name, _flags in open_menus(bridge)):
                 return True
         except BridgeError as error:
+            if not running_pid():
+                raise SystemExit('the game ended while waiting for %s%s' % (menu, exit_note())) from error
             print('menu stack not readable yet (%s); retrying' % error)
         time.sleep(0.5)
     return False
@@ -1185,8 +1222,8 @@ def ready_after_load(bridge: Bridge, seconds: float) -> None:
             time.sleep(2)
 
 
-def start_new_game(bridge: Bridge, settle: float, game: int) -> None:
-    """Clicks New at the main menu and answers TESGameSelect's prompt with button `game`.
+def start_new_game(bridge: Bridge, settle: float, game: int, fast: bool = False) -> None:
+    """Clicks New at the main menu and answers TESGameSelect's prompt with button `game`, in god mode when `fast`.
 
     The click is sent ONCE: the load it starts can hold the main thread longer
     than the bridge waits (E_LOADING), and a resent click is a second New Game.
@@ -1207,6 +1244,8 @@ def start_new_game(bridge: Bridge, settle: float, game: int) -> None:
     ready_after_load(bridge, 300)
     if not wait_message_box(bridge, 120):
         raise SystemExit('no game selector prompt after New Game; is TESGameSelect.esp linked?')
+    if fast:
+        god_mode_on(bridge)
     answer_selector(bridge, game)
 
 
@@ -1258,13 +1297,25 @@ def answer_selector(bridge: Bridge, game: int) -> None:
 
 
 def save_to_load(args, cases: str) -> str:
-    """The sandbox save a run starts from: `--load`, else the checkpoint before `--from`, else ''."""
-    if not args.from_case:
-        return args.load or ''
+    """The sandbox save a run starts from: `--load`, else the checkpoint before `--from`, else '' (a new game)."""
     names = case_names(cases)
-    if names.index(args.from_case) == 0:
-        raise SystemExit('--from names the first case; run without it')
-    return checkpoint_name(names[names.index(args.from_case) - 1])
+    first = not args.from_case or names.index(args.from_case) == 0
+    return (args.load or '') if first else checkpoint_name(names[names.index(args.from_case) - 1])
+
+
+def start_load(bridge: Bridge, save: str) -> None:
+    """Loads `save` from the main menu: a `load` that leaves the main menu open is sent again.
+
+    See: docs/commentary/headless_testing.md#ignored-load
+    """
+    for _ in range(LOAD_TRIES):
+        bridge.console('load %s' % save, timeout_ms=300000)
+        if wait_message_box(bridge, LOAD_PROMPT_SECONDS):
+            press_message_button(bridge, 0)
+        if wait_menu_closed(bridge, 'Main Menu', LOAD_START_SECONDS):
+            return
+        print('load %s: still at the main menu; sending it again' % save, flush=True)
+    raise SystemExit('the game never began loading %s' % save)
 
 
 def enter_game(bridge: Bridge, args, cases: str) -> None:
@@ -1272,21 +1323,18 @@ def enter_game(bridge: Bridge, args, cases: str) -> None:
     with `--new-game`, else coc `--cell`."""
     save = save_to_load(args, cases)
     if save:
-        if not os.path.isfile(os.path.join(MY_GAMES, 'Saves', save + '.ess')):
+        if not os.path.isfile(save_path(save) + '.ess'):
             raise SystemExit('no save %s in the sandbox; make it with --checkpoints' % save)
         time.sleep(args.settle)
         dismiss_popups(bridge)
         if args.fast:
             god_mode_on(bridge)
-        bridge.console('load %s' % save)
-        if wait_message_box(bridge, LOAD_PROMPT_SECONDS):
-            press_message_button(bridge, 0)
-        wait_menu(bridge, LOADING_MENU, LOAD_PROMPT_SECONDS)
+        start_load(bridge, save)
         ready_after_load(bridge, 300)
         wait_menu_closed(bridge, LOADING_MENU, 300)
         bridge.wait_ready(120000)
     elif args.new_game is not None:
-        start_new_game(bridge, args.settle, args.new_game)
+        start_new_game(bridge, args.settle, args.new_game, args.fast)
     else:
         enter_cell(bridge, args.cell, args.settle)
     if args.fast:
@@ -1298,7 +1346,7 @@ def god_mode_on(bridge: Bridge) -> None:
 
     See: docs/commentary/headless_testing.md#god-mode-after-a-load
     """
-    answer = bridge.console('tgm').strip()
+    answer = tes4_cases.past_loading(lambda: bridge.console('tgm')).strip()
     if 'disabled' in answer.lower():
         answer = bridge.console('tgm').strip()
     print('god mode: %s' % answer, flush=True)
@@ -1316,6 +1364,10 @@ def join_cases(path: str, ext: str) -> str:
     return joined
 
 
+#: Seconds between the TES4 harness's reads of the runner's requests (25x as much game time at test speed).
+TES4_POLL_SECONDS = 0.02
+
+
 @dataclasses.dataclass
 class CaseGame:
     """Which runtime runs a case run, and what the harness does for it."""
@@ -1330,6 +1382,17 @@ class CaseGame:
     prepare: object = None
     #: How the runner's results file is encoded.
     encoding: str = 'utf-8'
+
+
+def player_interior(bridge: Bridge) -> int:
+    """Runtime FormID of the interior the player is in, 0 outdoors: only MorrowindRuntime's runner names the cell.
+    See: docs/commentary/headless_testing.md#a-leader-off-the-navmesh"""
+    player = int(bridge.call(id=LOOKUP_FORM, args_=[PLAYER_REF])['result'])
+    cell = int(bridge.call(id=REF_PARENT_CELL, args_=[0, 0, player])['result'])
+    if not cell or not int(bridge.call(id=CELL_IS_INTERIOR, args_=[0, 0, cell])['result']) & 0xFF:
+        return 0
+    data = bridge.readmem(address=cell + FORM_ID_OFFSET, length=4)['hex'].replace(' ', '')
+    return int.from_bytes(bytes.fromhex(data), 'little')
 
 
 def mw_respond(_bridge: Bridge):
@@ -1360,7 +1423,8 @@ def print_failure(bridge: Bridge, line: dict, names) -> None:
     try:
         for text in fail_snapshot.snapshot(bridge, line, names, open_menus, PROFILE):
             print('  state: %s' % text)
-        shot(os.path.join(PROFILE, 'fail_%s.png' % line['case']))
+        print('saved %s' % proof_capture.frame(bridge, os.path.join(PROFILE, 'fail_%s.png' % line['case'])))
+        print('\n'.join(prior_work.report(' '.join(str(v) for v in line.values() if isinstance(v, str)))))
     except (OSError, ValueError, BridgeError) as error:
         print('  state: snapshot failed: %s' % error)
 
@@ -1378,15 +1442,23 @@ def tes4_game() -> CaseGame:
         """The line handler for one run; reads the Papyrus log from its start."""
         papyrus = tes4_cases.PapyrusLog(os.path.join(MY_GAMES, 'Logs', 'Script', 'Papyrus.0.log'))
         quiet = silences.Silences(lengths)
+        on_mesh = mw_respond(bridge)
 
         def reply(line: dict):
-            """A request's answer; None for every other line, printing spoken lines and noting a case's
-            Papyrus errors and its silences."""
+            """A request's answer; None for every other line, printing spoken lines, naming a `console` line's
+            records by runtime FormID, and noting a case's Papyrus errors and its silences."""
+            if 'onmesh' in line:
+                return on_mesh({**line, 'cell': player_interior(bridge)})
             quiet.note(line)
             if 'judge' in line and silences.QUIET.match(line['judge']):
                 return quiet.judge(line['judge'])
+            if 'judge' in line and tes4_cases.GAME_OVER.match(line['judge']):
+                kills = papyrus.game_overs()
+                return '%d %d' % (not kills, kills)
             if 'speaker' in line:
                 tes4_cases.print_spoken(line, names)
+            if 'console' in line:
+                line['console'] = tes4_cases.resolved_line(line['console'], names)
             if 'case' in line:
                 line['papyrus'] = papyrus.new_errors()
                 for error in line['papyrus']:
@@ -1397,13 +1469,19 @@ def tes4_game() -> CaseGame:
         return reply
 
     prepared = os.path.join(PROFILE, 'cases_prepared.tes4test')
-    return CaseGame('TES_TEST_', '.tes4test', RUNTIME_LOG, 0.1, respond,
+    return CaseGame('TES_TEST_', '.tes4test', RUNTIME_LOG, TES4_POLL_SECONDS, respond,
                     lambda cases: tes4_cases.prepare(cases, names, prepared), tes4_cases.GAME_ENCODING)
 
 
 def mwtest(args) -> int:
     """Runs MWScript cases under MorrowindRuntime (test_runner.cpp)."""
     return run_cases(args, MW_GAME)
+
+
+#: Why a run of several cases without `--sweep` is refused.
+SWEEP_REFUSED = ('refused: this run covers %d cases. Run each case your change reaches on its own (`python -m '
+                 'tools.live.case_reach map -f <plugin>` lists them as `--from X --to X`). Pass --sweep only to '
+                 'progress a questline or for a regression run the user asked for.')
 
 
 def run_cases(args, game: CaseGame) -> int:
@@ -1420,17 +1498,27 @@ def run_cases(args, game: CaseGame) -> int:
             os.remove(stale)
     cases = join_cases(args.cases, game.ext)
     chosen = cases_from(cases, args.from_case, args.to_case) if args.from_case or args.to_case else cases
+    if len(case_names(chosen)) > 1 and not args.sweep:
+        sys.exit(SWEEP_REFUSED % len(case_names(chosen)))
     env = {game.prefix + 'CASES': game.prepare(chosen) if game.prepare else chosen,
            game.prefix + 'RESULTS': results}
-    flags = {game.prefix + 'STOP_ON_FAIL': args.stop_on_fail, game.prefix + 'CHECKPOINTS': args.checkpoints}
+    flags = {game.prefix + 'STOP_ON_FAIL': args.stop_on_fail, game.prefix + 'CHECKPOINTS': args.checkpoints,
+             game.prefix + 'CAPTURES': args.proof or args.shots}
     env.update({name: '1' for name, on in flags.items() if on})
-    if args.record:
+    fingerprint = case_ledger.build_fingerprint(os.path.join(INSTANCE, 'Data'))
+    if args.proof:
+        env.update(proof_cases.shot_at(args.proof, game.prefix) if args.phase == 'after' else {})
+        game = dataclasses.replace(game, respond=proof_cases.capturing(game.respond, args.proof, args.phase,
+                                                                       fingerprint))
+    elif args.shots:
+        os.makedirs(args.shots, exist_ok=True)
+        game = dataclasses.replace(game, respond=proof_cases.saving_shots(game.respond, args.shots))
+    if args.record and args.sound:
         env[SANDBOX_MUTE] = SANDBOX_QUIET
+    shown = (RECORD_SIZE, RECORD_SKYRIM_INI) if args.record else ()
     with recording(args.record):
-        launch(env, RECORD_SIZE if args.record else (), RECORD_SKYRIM_INI if args.record else ())
-        debugger_attach(args)
         try:
-            with connect(300) as bridge:
+            with startup_race.entered(lambda: (launch(env, *shown), debugger_attach(args)), lambda: connect(300)) as bridge, movie_skip.skipping(bridge, running_pid(), not args.movies):
                 enter_game(bridge, args, cases)
                 lines = wait_results(results, args.timeout, bridge, args.checkpoints, game)
         except BridgeError:
@@ -1440,6 +1528,7 @@ def run_cases(args, game: CaseGame) -> int:
         finally:
             if not args.keep:
                 stop()
+    case_ledger.record(args.cases, lines, args.from_case, args.to_case, fingerprint)
     return report(lines, results, game) | debugger_report(args)
 
 
@@ -1459,6 +1548,7 @@ def debugger_report(args) -> int:
         return 0
     log = os.path.join(args.crash_capture, 'run.txt')
     hits, faulted = crash_capture.run_summary(log)
+    faulted = faulted and not startup_race.captured(log)
     print('breakpoint hits: %d; game %s (%s)' % (hits, 'FAULTED' if faulted else 'did not fault', log))
     if faulted:
         crash_capture.report(log, 'MARKER_STACK', 40)
@@ -1551,7 +1641,8 @@ def _launched_parsers(sub) -> None:
 
 def _case_options(parser) -> None:
     """The options every case run takes."""
-    parser.add_argument('--timeout', type=float, default=60, help='seconds to wait for the results')
+    parser.add_argument('--timeout', type=float, default=float('inf'),
+                        help='seconds after which the run is ended; none by default')
     parser.add_argument('--keep', action='store_true', help='leave the instance running afterwards')
     parser.add_argument('--stop-on-fail', action='store_true', help='end the run at the first failing case')
     parser.add_argument('--new-game', type=int, metavar='BUTTON',
@@ -1561,7 +1652,15 @@ def _case_options(parser) -> None:
     parser.add_argument('--from', dest='from_case', help='load the save of the case before this one and resume')
     parser.add_argument('--to', dest='to_case', help='stop after this case (`--from X --to X` runs just X)')
     parser.add_argument('--load', help='start from this sandbox save (e.g. mwtest_chargen_class)')
+    parser.add_argument('--sweep', action='store_true',
+                        help='allow a run of more than one case: questline progress, or a regression the user asked for')
+    parser.add_argument('--proof', metavar='TASK', help='capture `shot`/`clip` steps (and the failure) into TASK')
+    parser.add_argument('--phase', choices=('before', 'after'), default='before', help='which half of --proof')
+    parser.add_argument('--shots', metavar='DIR', help='without --proof: save each `shot` step as DIR/<name>.png')
+    parser.add_argument('--movies', action='store_true', help='play movies whole; by default each is skipped as it starts')
     parser.add_argument('--record', metavar='DIR', help='record the run with OBS at 1440p60, High preset, into DIR')
+    parser.add_argument('--sound', action='store_true',
+                        help='with --record: the game plays at -40 dB, faintly audible, so the clip has its sound; else muted')
     parser.add_argument('--crash-capture', metavar='DIR',
                         help="attach cdb: a fault's stack and full dump, and --break hits, land in DIR/run.*")
     parser.add_argument('--break', dest='break_at', action='append', default=[], metavar='RVA[|COND[|CMDS]]',
@@ -1584,7 +1683,7 @@ def parse_args():
     b = sub.add_parser('build', help='link the instance and write its profile')
     b.add_argument('--steam-exe', action='store_true', help="use Steam's exe, not the unpacked one (AE only)")
     b.add_argument('--exe', choices=sorted(exe_builds.BUILDS), help='the build to run from now on: ae (1.6.1170, '
-                   'the default), se (1.5.97) or vr (1.4.15); the instance keeps its last choice')
+                   'the default), se (1.5.97), vr (1.4.15), or enderal, for this build only; the instance keeps the others')
     b.add_argument('--skse-archive', help="a pre-AE build's SKSE release .7z, extracted on its first build")
     b.add_argument('--esl-archive', action='append', default=[],
                    help="each archive of a pre-AE build's ESL support (se: BEES; vr: SkyrimVRESL and the VR Address "
@@ -1601,12 +1700,12 @@ def parse_args():
     _launched_parsers(sub)
     c = sub.add_parser('close', help="post the engine's close message to a menu")
     c.add_argument('menu', help='registered menu name, e.g. MessageBoxMenu')
-    sub.add_parser('open', help="post the engine's show message to a menu").add_argument(
-        'target', help='registered menu name, e.g. StatsMenu')
-    sub.add_parser('press', help='press a key the runtime polls (the character sheet hotkey)').add_argument(
-        'target', help='the key letter, e.g. C')
-    sub.add_parser('launch').add_argument('--hd', action='store_true',
-                                          help='High preset at the 1440p recording size, for proof screenshots')
+    for name, (told, _act) in runtime_input.ACTIONS.items():
+        sub.add_parser(name, help=told).add_argument('target')
+    launch_parser = sub.add_parser('launch')
+    launch_parser.add_argument('--fast', action='store_true', help='the frame settings of a --fast case run')
+    launch_parser.add_argument('--hd', action='store_true',
+                               help='High preset at the 1440p recording size, for proof screenshots')
     for name in ('status', 'menus', 'stop'):
         sub.add_parser(name)
     return parser.parse_args()
@@ -1620,15 +1719,14 @@ def main() -> int:
                 else instance_lock.print_leases(FIRST_INSTANCE) or 0)
     if args.cmd not in instance_lock.OPEN_COMMANDS:
         instance_lock.require(FIRST_INSTANCE, args.instance, args.token)
-    if getattr(args, 'exe', None):
-        exe_builds.choose(instance_folder(args.instance), args.exe)
+    exe_builds.settle(instance_folder(args.instance), getattr(args, 'exe', None), args.cmd == 'build')
     use_instance(args.instance)
     if args.cmd == 'checkin':
         stop()
         instance_lock.checkin(FIRST_INSTANCE, args.instance)
         return 0
     extra =(FAST_INI if getattr(args, 'fast', False) else []) + (PAPYRUS_INI if args.cmd == 'questtest' else [])
-    with ini_overrides(getattr(args, 'ini', []) + extra):
+    with ini_overrides(extra + getattr(args, 'ini', [])):
         return run(args)
 
 
@@ -1640,8 +1738,7 @@ def run(args) -> int:
                'launch': lambda: launch_hd() if args.hd else launch(),
                'shot': lambda: shot(args.out or os.path.join(PROFILE, 'shot.png')), 'menus': menus, 'stop': stop,
                'close': lambda: close_named(args.menu),
-               'open': lambda: open_or_press('open', args.target),
-               'press': lambda: open_or_press('press', args.target),
+               **{name: lambda: menu_input(args.cmd, args.target) for name in runtime_input.ACTIONS},
                'speed': lambda: speed(args.cell, args.settle, args.console, args.seconds)}
     if args.cmd == 'mwtest':
         return mwtest(args)

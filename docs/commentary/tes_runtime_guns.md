@@ -67,10 +67,19 @@ and angle added to `LaunchData` yaw +0x48 and pitch +0x4c).
   importer puts `min_spread`, `spread` and `skill` in each gun's `guns.json` entry. A gun with both
   at 0 gets no cone. FalloutNV.esm: 164 of 180 guns have a cone; Fallout3.esm: 100 of 108. The
   widest is 27 degrees.
-- **Arguments.** The shooter's `ActorValueOwner` (Actor+0xB8), the weapon, condition 1 (Skyrim
-  keeps no weapon condition), drift 0 (no aim drift), iron sights (the player's zoom key,
-  `ZoomAimed`), sneaking and running (Skyrim's `Actor.IsSneaking`/`IsRunning` natives), and
-  walking false: New Vegas's walk term is 1 whatever the flag (`fGunSpreadWalkMult` 0).
+- **Arguments.** The shooter's `ActorValueOwner` (Actor+0xB8), the weapon, its condition (no effect:
+  Skyrim.esm keeps Fallout's `fGunSpreadCondBase` and `CondMult` at 0; the exe's defaults, 1 and -1, never
+  apply. Measured in flight 2026-12-24, Assault Carbine, 41 rounds each: mean 1.05 degrees off the aim at
+  100%, 1.04 at 14%), drift 0 (no aim drift), iron sights (the player's zoom key,
+  `ZoomAimed`), sneaking (Skyrim's `Actor.IsSneaking` native), and walking and running false: both terms
+  are 1 whatever the flags (`fGunSpreadWalkMult` and `RunMult` are 0).
+- <a id="moving"></a>**Moving** (2026-12-28). New Vegas no longer uses this formula: its own `CombatFormulas::GetGunSpread`
+  (0x00646910) adds up penalties: moving at a walk 0.1 (`fWalkingSpreadPenalty`), at a run 0.2
+  (`fRunningSpreadPenalty`), each divided by perk entry 0x36, which is Run 'n Gun's 2 for a one-handed gun, then times
+  1 - skill x 0.005. Values read from the running game. That term is added here with New Vegas loaded, beside the
+  crippled arms' from the same function; Fallout 3 has none. **Open:** the rest of that function (standing 0.1, not
+  aiming 0.2, too little Strength or skill) is not ported; standing and unaimed at skill 15 it gives 0.28 where the
+  old formula gives 0.43, so New Vegas's guns are somewhat less accurate here.
 - **Skill.** The formula reads the weapon's skill through 0x43fd00 (id 27284) at +0x70. The
   runtime patches that one call so a Fallout custom skill (Guns, Explosives) answers with the
   shooter's level of it; any other skill falls through to the engine's own read.
@@ -113,6 +122,23 @@ the `a:` key window; automatics fire once per loop pass at
 [rate × loop duration](asset_convert_falloutnv.md#automatic-fire-rate).
 NPCs go through the same path: their combat AI sends the attack, the
 graph plays the class clip, the trigger fires the round.
+
+### <a id="shot-pose"></a>The round leaves from the raised gun
+
+**Code:** `fire.cpp` `ShotTask`, `gun_patch_falloutnv.attack_blends`.
+
+A rifle is carried across the body, its muzzle 34 units left of the player and turned 70 degrees away, and the fire
+clip has it at the shoulder. New Vegas keys the shot (`Hit`) at 0.033 s and the attack's `BlendIn:1` is 0.033 s as
+well, so the gun is up when it fires. `TESObjectWEAP::Fire` in both games starts the round at the muzzle, so a round
+fired earlier starts beside the player and, flying parallel to the view, passes a target the crosshair is on: at 350
+units a rifle hit at yaw 2 to 6 degrees and missed at 0. Two things fired it early here:
+
+- **The blend.** The entry into the attack copied the vanilla transition's effect, longer than the shot key. Each
+  attack now enters over New Vegas's own [crossfade](asset_convert_falloutnv.md#authored-blends); lengths other than
+  the commonest are transitions of their own, conditioned on `iGunClass` and `iGunAttack`. A patch's `transition` op
+  names its effect with `effect` ([patches](../reference/tes_runtime_fragments.md#behavior-patches)).
+- **The step.** The graph raises the shot while the frame's pose is still being worked out, so a step longer than
+  the key fires from the pose before it. The round is launched by a task, after the pose is on the skeleton.
 
 ## <a id="firing-node"></a>The shot starts at the barrel: ProjectileNode
 
@@ -216,6 +242,12 @@ resolves them at DataLoaded. A shot whose current ammo is not in the list
 the right round automatically is not done yet: it needs the
 `Actor.EquipItem` native, whose id has not been measured.
 
+<a id="round-owner"></a>**A round is named with the file that owns it** (2026-12-27). A sidecar form is `{id, file}`, and the file comes
+from the FormID's master slot (`bodypart_falloutnv.source_file`). Its master list was optional and the gun, mine, kit, armor
+and terminal writers left it out, so a DLC's gun named New Vegas's ammo as the DLC's own. The form was not found, the list
+came out empty and every shot was refused, by the player and by creatures: 856 rounds and 256 projectiles in five New Vegas
+DLCs. The list is now a required argument. New Vegas and Fallout 3 themselves were right: they have no Fallout master.
+
 The reload key is read from `SKSE\Plugins\FalloutRuntime\FalloutRuntime.ini`
 (`[Guns] ReloadKey=<virtual-key code>`, default 0x52, R) and polled on a
 thread; a press posts a main-thread task that sends `TES4GunReloadRequest`
@@ -261,11 +293,10 @@ Measured on the patched `1HM_Behavior` with `behavior_dump.py`: the
 vanilla root has `bashStart -> BashState if iRightHandType == 7 || 12`,
 and, for the player, `bashStart -> BashState if IsNPC == 0 &&
 iLeftHandType != 7 && != 12`. `GetHandAnimType` answers 13 for either
-hand of a gun, so on `bashStart`/`bashPowerStart` transitions the
-widening rewrites only the `!=` tests (the left-hand exclusion gains
-`!= 13`) and leaves the `== 12` tests alone: right-click (block, which is
-bash for a ranged weapon) neither bashes nor matches the crossbow. The
-same dump showed `reloadStart -> CrossBow_Reload` with
+hand of a gun, and the widening covers both kinds of test, so a gun takes
+the crossbow's own `bashStart`/`bashPowerStart` transitions. Nothing sends
+them on a right-click, since the DLL drops the left attack; the bash key
+does ([gun bash](#gun-bash)). The same dump showed `reloadStart -> CrossBow_Reload` with
 `FLAG_DISABLE_CONDITION`: the engine raises `reloadStart` when ammo is
 equipped on a drawn crossbow, so equipping rounds (the DLL's own swap
 included) played the crossbow reload. The root now enters a second gun
@@ -284,6 +315,23 @@ The widening also wrote `\&\&` into every `!= 12` condition it touched
 (`re.sub` keeps an unknown `\&` escape literally), leaving the player's
 `blockStart`/`bashStart` conditions unparsable since the first gun build;
 the replacement is plain `&&` now.
+
+## <a id="gun-bash"></a>The bash key
+
+**Code:** `legacy/gun_bash.cpp`, `fire.cpp` `BashTask`, `gun_patch_falloutnv.patch_1hm`.
+
+Neither Fallout game bashes with a gun: no `bash` clip exists for any gun class in either set of archives (only
+the Behemoth's `SpecialIdle_Bash.kf` and `h2hattackleft_bashing.kf`), so there is nothing to convert. Skyrim
+bashes with every ranged weapon by its left attack, a button the guns use for aiming. `[Guns] BashKey` (V) gives
+it back: down performs `ActionLeftAttack`, up `ActionLeftRelease`, through the engine's own
+`PerformDefaultAction` (34202: actor, row of the default object table; rows 45 and 47 in SE 1.5.97, AE and VR,
+counted from `WWSP` in 24-byte rows), so the bash is the engine's: its idle tree, stamina, damage, stagger, perks
+and the power bash of a held key. The action hook drops an off-hand action unless this key is performing it.
+
+A pistol leaves the left hand empty, and Skyrim's `AttackLeftH2H` (left type 0, right type not 1 to 4) stands before
+`BowLeftAttack` (right type 7 or 12), whose child is the bash: the key asked for a left punch, which a gun's graph
+refuses. A crossbow fills both hands and never meets that idle. So while the bash key's action walks its tree
+(`ActionIdleHook`) an empty hand answers 12 as well.
 
 ## <a id="own-the-click"></a>The click is the DLL's: no engine attack action reaches a gun
 
@@ -438,19 +486,31 @@ clip): drawn with 30 carried `12/18`; three shots `9/18`; reload `12/15`; still
 re-equipped `12/35`; 5 frag grenades equipped `1/4`; one thrown `1/3`. With 5 rounds:
 `5/0`, two shots `3/0`.
 
+### <a id="hud-pair"></a>A counter for each gun of a pair
+
+A pair's magazines were added up in the one counter (`24/76` for two full 10mm pistols), so no shot told which gun ran
+low. The left gun now has a counter of its own on the left. It is a copy of the engine's clip
+(`ArrowCountInstance.duplicateMovieClip`) made inside `ArrowInfoInstance`, so it hides and fades with the original.
+`ArrowInfoInstance` is locked to the bottom right corner exactly as `BottomLeftLockInstance` is to the left one, so the
+copy's place is the original's mirrored between the two, at any screen width. It is scaled by -100 to turn its marker
+round, and its digits by -100 again to read forward. The field is right-aligned, which left the digits far from the
+marker; they are written as `htmlText` in a left-aligned paragraph (`autoSize` changed nothing). The copy is removed with
+the pair. A HUD movie without these clips shows both guns in the one counter.
+
+Two guns that load the same round share the reserve: carried, less what both have loaded.
+
 ## <a id="quiver"></a>No quiver
 
-Skyrim attaches the equipped AMMO's model to the actor's `QUIVER` node;
-with FNV's box model (or the earlier bullet model) that attachment sat at
-a gun holder's feet. On every `weaponDraw` and every ammo equip
-(`reloadStart`, a frame later) the DLL looks the node up on the actor's
-3D with the engine's `GetObjectByName` (id 76207, the lookup
-`Actor::ProcessEvent` uses for its own node events) and sets the
-`NiAVObject` hidden flag (bit 0 of +0xf4) when a gun is in hand, clearing
-it on a non-gun draw so bows keep their quivers. Both skeletons are
-walked, `Get3D(false)` and `Get3D(true)`: `Get3D()` answers for the
-current camera, so a first build hid the quiver on whichever skeleton the
-player was not looking at.
+**Code:** `tes_runtime/legacy/pipboy.cpp` (`ApplyEntry`, `AttachAmmoHook`)
+
+Fallout never shows equipped ammo; Skyrim hangs the AMMO's model on the actor's `QUIVER` node, and a Fallout AMMO's
+model is its box on the ground and in the menus. The biped files worn models in 42 entries, the ammo in the last. The
+engine attaches it through `Biped::AttachAmmo` (id 15688, four callers), or through `Biped::Update` (15678) and
+`Biped::AttachObject` (15701) for a model still loading. All three are hooked, and an entry holding a gun's round has
+its model hidden as it is attached, for every actor and skeleton.
+
+An earlier version hid the `QUIVER` node on `weaponDraw` and on an ammo equip. An actor that had not drawn its gun yet
+wore the box on the hip.
 
 ## <a id="loaded-round"></a>The loaded round: `##NifRound`
 
@@ -510,6 +570,258 @@ event with the converted descriptor's EditorID (`TES4_<edid>_SNDR`) as
 payload. A wrong round is no longer unequipped: leaving it in hand keeps
 the engine's attack button alive, so the dry fire, not silence, answers.
 The reload key answers the same way when no round can be loaded.
+
+## <a id="jams"></a>Jams and reload speed
+
+**Code:** `tes_runtime/legacy/gun_jam.cpp`, `condition.cpp` (`JamChance`),
+`asset_convert/havok/gun_graph_falloutnv.py` (`jam_msg`, `_after_shots`).
+
+New Vegas rolls a jam in two places, both against its ten condition steps:
+
+- **After a reload** (`Actor::UpdateAnimation`, actor.cpp, the end of action 9): unless the weapon has DNAM
+  Flags2 0x04 *No Jam After Reload* (9 guns in Fallout 3, 17 in New Vegas), chance
+  `fWeaponConditionReloadJam1..10`: 1, 0.75, 0.5, 0.25, 0.1, then 0, so only below half condition.
+- **On a trigger pull** (`Actor::StartAttack`, @fnv 0x00893a40): chance `fWeaponConditionJam1..10`, and no
+  shot leaves. Every one of the ten is 0 in both masters, so it happens only under a mod that sets them.
+
+The clip is the gun's reload letter plus 23 in the animation group table: `1hpjama` for `1hpreloada`. A
+letter without a jam clip does not jam, since the engine plays a group only when the lookup returns it.
+
+The runtime rolls ahead of time (after each shot, into `iGunJam`), because the graph picks its next state
+the moment the reload's end event is raised. A jammed pull enters the graph's reload root state with
+`iGunEntry` at the jam.
+
+**Reload speed.** `Actor::SetReloadSpeed` (@fnv 0x008c17c0) is 1 + (Agility - 5) x 0.1
+(`fAgilityReloadBase`, `fAgilityReloadModifier`, read from the GECK's initializers), and
+`Animation` applies it to groups 0xb1 to 0xc7, the reloads, not the jams. The player's Agility is the
+character sheet's; with the sheet off, and for an NPC, the speed is 1. The perk entry point that also
+scales it (0x25) is not applied: Fallout's perks are not converted.
+
+**Rate of fire does not depend on condition.** The masters set `fWeaponConditionRateOfFire1..10` (0.82 to
+1), but no function reads the table: the attack speed is the weapon's animation multiplier times its perk
+entry point (`Animation_SetAttackSpeed` in `StartAttack`).
+
+## <a id="casings"></a>Shell casings
+
+**Code:** `tes_runtime/legacy/gun_casing.cpp`, `fire_triggers` in `asset_convert/havok/gun_graph_falloutnv.py`,
+`casing` in `tes5_import/record_types/equipment_falloutnv.py`.
+
+New Vegas throws the WEAP's `MOD2` model from the gun's `ShellCasingNode`
+(`TESObjectWEAP::ExpelShellCasing`, `@fnv 0x00524db0`).
+
+- **When.** An automatic ejects in `Fire`, once per shot. Any other gun ejects when its attack clip passes its
+  `Eject` key. `LoadAnimGroup` (`@fnv 0x005f3a20`) sets a missing or early `Eject` to the shot's own time, so the
+  semi-automatic pistols, whose clips have no key, eject as they fire. Reload clips carry `Eject` keys too, but the
+  engine reads them only for attack groups.
+- **How.** The node's Z axis plus a random 0.45 per axis (`fGunShellDirectionRandomize`), times 160
+  (`fGunShellEjectSpeed`, both set by the masters), and a spin of 300 about the node's X axis
+  (`fGunShellRotateSpeed`). The casing lives 5 seconds, 2 in first person, and none is thrown farther than 512 units
+  from the camera.
+- **The body** is Skyrim's own `BSTempEffectDebris`, the same class New Vegas uses. Both engines divide the spin by
+  their havok scale, 7 game units in New Vegas and 70 in Skyrim, so the runtime passes ten times the spin.
+- **Left out:** New Vegas also skips a casing whose node is off screen, and adds the shooter's own velocity.
+
+## <a id="pair"></a>A gun in each hand
+
+**Code:** `tes_runtime/legacy/gun_pair.cpp`, `fire.cpp` (`PairAction`, `PullPair`, `AimPair`), and the
+[composed clips](asset_convert_falloutnv.md#gun-pair).
+
+Neither Fallout has dual wielding, so this follows Skyrim's rules for two one-handed weapons. The graph holds one
+gun class, so a pair is three classes of its own (`2gr`, `2gl`, `2gb`: the right gun fires, the left, both), and
+`AimPair` writes `iGunClass` and `weaponSpeedMult` for the hand that is pulled. Each button is its own hand's
+trigger, each gun keeps its own magazine count, wear and casing, and a reload fills both. The engine remembers the
+firing node it found first, so it is cleared before each of a pair's shots (`SetFiringNode`, id 39826); without that
+both flashes sat on one gun. A pair has no iron sights and does not jam: there is no clip for either.
+
+### <a id="pair-equip"></a>Which hand a pistol goes to
+
+A converted gun is a crossbow to the engine, and a crossbow's equip slot is both hands. `InstallGunPair` gives every
+pistol Skyrim's EitherHand slot (`WEAP`+0xE8) once data is loaded: set later, at the equip, the engine had already
+read the old slot and the second pistol replaced the first. The engine then allows a pistol beside anything that fits
+one hand, which has no clips, so `KeepPair` looks at both hands every tick: two pistols are a pair, a pistol and
+a weapon or spell in the left hand keep the newer of the two, and a pistol alone in the left hand moves to the right,
+a tick after it is taken out: the unequip is queued, and an equip in the same tick was lost with it. A shield or a torch
+stays beside a pistol.
+
+The combat AI must not see that slot. It files each weapon it may use under the slot's hands (44890 for ranged ones,
+reading the slot through 14219), and draws no ranged weapon filed under one hand: every NPC with a pistol walked
+through its fight with empty hands, while rifles were drawn. `CombatSlotHook` answers that one read with Skyrim's
+BothHands slot for a pistol. NPCs therefore never carry a pair.
+
+Only a pistol a player can hold gets the slot (`pairs` in the sidecar: neither embedded nor non-playable). With it,
+the five New Vegas rigs whose built-in gun is of a pistol's class (robobrain, eyebot, Mister Gutsy, bloatfly,
+Securitron) never fired, though the AI's read was answered.
+
+### <a id="pair-rounds"></a>Each gun spends its own round
+
+`Weapon.Fire` launches the round it is given but spends the equipped one: after the launch it calls the shooter's
+`UseAmmo(count)` (vtable +0x690, VR +0x6a0), which takes the count from the current ammo unless god mode is on. With a
+10mm pistol and a .44 in hand, every .44 shot cost a 10mm round. The player's slot is hooked, and while the other gun's
+round is being fired, that round is taken instead. (The two `GetCurrentAmmo` reads in `Weapon.Fire` are not the spending:
+one is the aim, one the effects at the muzzle.)
+
+### <a id="pair-ammo"></a>Each gun has its own ammo
+
+**Code:** `tes_runtime/legacy/gun_pair_ammo.cpp`
+
+The engine equips one ammo. That stays the right gun's; the left gun's is kept beside it. In the inventory, the
+left-hand equip gives a round to the left gun and the right-hand equip gives it to the right one, so two guns of one
+caliber can load different rounds. A round only one of them takes goes to that gun with either button. The rows carry
+the engine's own marks (`equipState`: 2 left, 3 right, 4 both), written as SKSE extends each row. Ammo equipped another
+way (a favorite, a script) goes to the gun it fits. Without a choice the left gun takes the equipped round when it fits,
+else the first of its list that is carried.
+
+The left round goes with the left gun: put away, its ammo is no longer equipped, and the right gun's stays. If the left
+gun moves to the empty right hand, it takes its round along.
+
+`ItemSelect` carries the hand as 0 (right) or 1 (left); a plain activate carries none. The engine equips ammo only on
+the plain one, so both hands are answered by the runtime while a pair is held. The list is rebuilt with the engine's
+inventory message (id 52849) sent without an item: with one, only that item's row is patched, and SKSE's row extension,
+where the marks are written, does not run. A right-hand equip lands after its click, so that rebuild waits for the change.
+The rows are built before the menu counts as open, so the inventory is told by its movie's class.
+
+### <a id="pair-load"></a>A pair across a load
+
+The engine loads a save with the left pistol out of the hand (seen with the runtime from before this change too: two
+magazines in the counter before the load, one after). The `PAMO` record holds the left gun and its round. One second after
+the right gun is back, `RestoringPair` equips the left one with `ActorEquipManager::EquipObject` (id 38894), the only
+equip that names a hand.
+
+Checked on the headless instance with a sidecar edited so that the 10mm pistol also takes the .44 round, since no
+Fallout 3 pistol takes two kinds: both marks on one round, one round for each hand, and the choice kept across a load.
+
+### <a id="force-equip"></a>Changing to a pistol while a weapon is out
+
+**Code:** `fire.cpp` `ActionIdleHook`, `guns.cpp` `AnswerItemTypes`.
+
+A pistol taken up while a rifle was drawn hung in the empty-hand stance and its trigger did nothing, and stayed so
+after a sheathe. For such a change the engine performs `ActionForceEquip`, twice (the second time with both hands
+empty in the AIProcess), and Skyrim.esm's idle `WeaponRightHandEquip` takes only right-hand types below 8;
+everything above falls to `MagicForceEquip`. Dawnguard.esm adds the crossbow (type 12) to it, but asks the left hand, which a two-handed weapon
+fills as well. A gun answers `GetEquippedItemType` with 12; a rifle passes that way, a lone pistol, which fits
+[either hand](#pair-equip), has nothing in the left. While that
+action's tree is walked (id 37147, which its caller 38949 runs after `PerformAction` has returned) a gun answers 1, a
+one-handed sword, so Skyrim's own tree picks the branch, for either hand and a pair. Sending
+`WeapOutRightReplaceForceEquip` from the `PerformAction` hook does not work: the walk's `MagicForceEquip` follows it.
+Creatures' gun stances are keyed on 12 and are left alone.
+
+The action's second run, with both hands empty, leaves the graph's hand type at 0. A gun with rounds gets it back from
+the `ActionReload` its ammo's equip performs; a pistol with none stood in the fist-fighting stance until it was
+sheathed. `OnDraw` writes the hand type again at every `weaponDraw`.
+
+## <a id="weapon-mods"></a>Weapon mods
+
+**Code:** `tes5_import/record_types/weapon_mod_falloutnv.py`, `tes_runtime/legacy/gun_mods.cpp`.
+
+A New Vegas gun takes up to three mods, each an item (`WMI1`-`WMI3`, an `IMOD`) with one effect in `DNAM`. Skyrim has
+no per-item modification, so the import writes one WEAP for every combination of a gun's mods: 37 guns make 103. The
+combination is the sum of its slots' bits, which is also how `MWD<n>` and `WNM<n>` name the models. A modded gun is
+called what New Vegas calls it, the gun's name with a `+`.
+
+Clicking a kit in the inventory puts it on a gun the player carries, the one in hand first. The plain gun is swapped
+for the modded one in the same condition, and the kit is spent. The sidecar's `mods` rows say which kit makes which
+gun. Guns that differ only in their mods repair each other, since to New Vegas they are the same weapon.
+
+| Effect | What the engine does with it (`TESObjectWEAP::GetModdedWeaponValue`, `@fnv 0x004bcf60`) |
+|---|---|
+| 1 damage, 2 clip, 10 condition | added |
+| 3 spread, 4 weight | taken off, down to 0 |
+| 8 rate of fire | added to the attack multiplier |
+| 9 projectile speed | the gun gets its own copy of the projectile, that much faster |
+| 11 silence | the silenced sounds (`WMS1`, `WMS2`) and sound level 2, silent |
+| 12 split beam | that many more projectiles, 1.3 times the damage in all, spread times the second value |
+| 14 scope | the scope of a gun flagged "Scope from Mod" (`DNAM` Flags2 0x2000) works |
+| 5 ammo per shot | read nowhere in the engine, so the Recharger Pistol's kit changes nothing there either |
+
+- **Scope from Mod.** Eleven guns name a scope and set Has Scope but carry the second flag as well: their plain model
+  has no scope (`44magnumrevolvernoscope.nif`), so the plain gun gets no overlay.
+- **Scope effect (`EFSD`).** Dead Money's one weapon is the only record in either game that authors one, and the
+  engine loads, saves and compares the field without ever playing it.
+- **Not carried over:** the chance a leveled list has to hand out a gun with mods already on it.
+
+## <a id="npc-sights"></a>NPC iron sights
+
+**Code:** `tes_runtime/legacy/gun_npc_aim.cpp`.
+
+New Vegas's `HighProcess::AimAtTarget` (`@fnv 0x008f74c0`) raises the sights when the target is farther than the gun's
+Sight Usage (`DNAM` offset 124) times `fCombatIronSightsRangeMult` (5). The runtime tests the same distance when an NPC
+pulls the trigger and while it fights, and sets `iGunZoom` and `fGunZoom` on that NPC's graph.
+
+## <a id="npc-fire-rate"></a>How far an NPC stands with a gun, and how often it fires
+
+**Code:** `tes_runtime/legacy/gun_npc_fire.cpp`, `tes4_export/record_types/weapon_falloutnv.py` (`_emit_npc_use`).
+
+An NPC with a 9mm backed off past 2,000 units and fired about once in 1.6 seconds. New Vegas authors that gun for 256
+to 768 units with 0 to 0.3 seconds between shots. Skyrim gets both from elsewhere:
+
+- **Distance.** The combat AI's weapon range (id 47332) comes from the projectile alone, and a bullet flies far. The
+  runtime puts the gun's own `MinRange` and `MaxRange` (`DNAM`) in its place, at all 12 calls. A blast's least range
+  stays when it is the longer one, and the two stay 256 units apart, as New Vegas keeps them.
+- **Rate.** Each time a gun is ready, Skyrim rolls 0.05 + 0.95 x the style's Offensive (id 50700), and New Vegas does
+  not roll. A gun holder now always fires, except in the pause after its own single shot: a random time between
+  `FireDelayMin` and `FireDelayMax`. An automatic gun has no pause.
+
+Measured over 60 game seconds against a standing player: the 9mm bandit went from over 2,000 units and 34 shots to
+about 700 units and 55 or more, the minigun to about 1,280 units. An NPC reloads: 13 shots, 2 seconds, 13 shots.
+
+### <a id="npc-melee-only"></a>"Melee Only" still shoots from afar
+
+A centaur never spat and a Mirelurk King never shrieked. Their combat styles are Melee Only, which the converter makes
+a ranged multiplier of 1/10,000 ([styles](tes5_import_actors.md#fallout-combat-styles)). In Fallout that figure is one
+term of a plan's cost, not the choice itself (`CombatAction::GetAttackCost`, @fnv 0x0097ac30, and the action table
+at 0x011a4280):
+
+| Step | Cost |
+|---|---|
+| draw a weapon / change weapons | 1 / 2 |
+| attack by hand | 2, plus what its damage falls short of the best |
+| shoot from where one stands | 1.5, plus the same (all of it, for a restricted gun) |
+| walk up | the square of (distance / 768) |
+| walk up while shooting (@fnv 0x0097c310) | 0: neither the distance nor the damage counts |
+
+So past 768 x sqrt(2) = 1,086 units it is cheaper to take the gun, shoot on the way in and change to claws there.
+
+Skyrim cannot shoot while it walks up, and it picks a weapon by score alone. The runtime replaces the ranged item's
+score (vtable id 210299, slot 0x0C): under a Melee Only style a converted gun outweighs everything while the foe is
+farther than that, and stays in hand until it has fired. Skyrim rates its weapons again every 5 seconds
+(`fCombatInventoryUpdateTimer`); then the actor closes in and takes the gun again only once the foe gets away. Without
+that last part Severus, whose revolver reaches 1,500 units, stood there and never came.
+
+Weapons change only between attacks, so one pause of those 5 seconds follows the first shot of an approach. Without it
+a centaur, which spits again after 0.1 to 0.5 seconds, kept its gun for more than 17 seconds in 1 fight of 11.
+
+Raising the multiplier instead does not work: from 0.3 up the centaur stood off at 850 units for good, and the King's
+10-damage shriek never beat its 35-damage claws, even at 1.0.
+
+Measured from 1,500 units: the centaur spits at 840 and bites, the King shrieks at 505 and claws. Before, neither fired.
+The rule reaches 6 creatures of Fallout 3, 30 of New Vegas (lakelurks, evolved centaurs, Lily) and 21 of its NPCs
+(the Legion's centurions).
+
+## <a id="draw-hold"></a>A creature holds its shot until the AI lets go
+
+**Code:** `fire.cpp` `DrawHoldAction`, `LowerStaleDraws`; the graph is
+[the bow handshake](asset_convert_falloutnv.md#creature-shot-attack-state).
+
+A creature graph declares `iGunDrawHold` and waits at `bowDrawn` for the AI's release, which arrives as an interrupt.
+The held pose cannot walk, so a sheathe or a move start lowers the gun unfired. A draw older than the engine's own
+draw wait belongs to an AI that has moved on, and is lowered too.
+
+**A shot let go is not lowered.** The AI often interrupts and starts to move in one frame. The graph has not run in
+between, so the attack state still read `bowDrawn` and the move start cancelled the shot just released. A super
+mutant with a Gatling laser lost 111 of 111 that way when standing near, one with a hunting rifle 79 of 81. Creatures
+with a built-in gun rarely step between shots and hid the bug. The press now remembers its release: the three
+creatures that carry ordinary guns release every shot (Gatling mutant 34 to 101 in 50 seconds, alien 13 to 38, rifle
+mutant 2 to 32).
+
+## <a id="sight-flags"></a>Guns that never raise their sights
+
+`DNAM` Flags1 0x40 ("Don't Use 1st Person IS Animations") and Flags2 0x100 (the third-person one) keep a gun in its hip
+pose while aiming. The zoom itself still works. The sidecar carries both as `aims_first` and `aims_third`.
+
+## <a id="ammo-use"></a>Rounds per shot, and pellets
+
+A shot spends `DNAM` Ammo Use rounds. The engine takes one, so the runtime removes the rest, and none when the engine
+took none (god mode). The spread is rolled for every pellet, not once per shot.
 
 ## <a id="ammo-natives"></a>Ammo enforcement through the natives
 
@@ -655,7 +967,7 @@ runtime writes to `_root.scopeMovie`. It comes up once the zoom blend is
 full with a scoped gun in hand and goes down as the blend leaves 1; while
 it is up the first-person 3D root is hidden.
 
-Not done: the scope effect (EFSD) and scopes a weapon mod adds.
+Scopes a mod adds and the scope effect (`EFSD`): [weapon mods](#weapon-mods).
 
 ## <a id="thrown"></a>Grenades, mines and thrown weapons
 
@@ -709,7 +1021,8 @@ two `ActionRightAttack` per press). Each one became `TES4GunFire`; the third-per
 second as a queued attack and threw again once the first ended (Morrowind darts: 8 spent for 4 presses).
 `Hold` in `fire.cpp` lets a press fire once: a later attack action counts only after the press's
 `ActionRightRelease`, or after `TES4GunAttackEnd` (an NPC may never send a release). An automatic gun
-keeps firing through `iGunAuto`, which never needed repeated presses.
+keeps firing through `iGunAuto`, which never needed repeated presses. The last grenade can leave the hand before
+its button comes up; the release then arrives with no gun held and ends the press all the same.
 
 ### <a id="morrowind-thrown"></a>Morrowind thrown weapons ride the same path
 
@@ -865,7 +1178,9 @@ launch to explosion), with a vanilla apple model too, and with a collision layer
 3. every tick, the round's position (+0x54) is copied from its model, so the explosion and the mine
    check are where the body is.
 
-Only a lobber flies this way: the sidecar's `flight` is 1 when the weapon's PROJ is a lobber
+Only a lobber flies this way, thrown or fired: Fallout 3's Miss Launcher shoots one (3 s fuse), whose missile hung
+in front of the launcher for good while only thrown weapons got the flight. The sidecar's `flight` is 1 when the
+weapon's PROJ is a lobber
 (`is_lobber`), and an older sidecar without the key keeps the old rule (every thrown round). Skyrim's
 missile and arrow projectiles move and hit on their own, so New Vegas's throwing knife, spear and
 hatchet (FNV PROJ type 1, missile) and Morrowind's darts keep the engine's own flight and impact
@@ -912,15 +1227,79 @@ setting it off; a raider (`Raider1MeleeHM`, authored Explosives 15) set beside i
 ~45 units). Testing note: the instance's Classic Pack message boxes pause the game, and an explosion
 placed while paused does nothing; answer them first (`press_message_button`).
 
+### <a id="charges"></a>Charges: C-4 waits for its detonator
+
+**Code:** `projectile_falloutnv.is_charge`, `tes_runtime/legacy/mines.cpp` (`ChargePressed`, `DetonateCharges`),
+`gun_script.cpp`
+
+A PROJ with Explosion and Detonates (0x400) and no Alt. Trigger never explodes by itself: New Vegas's
+`Projectile::CheckExplosion` (0x009c3190) sets it off only once `DetonatePlacedExplosives` (0x005ddf90) has marked
+it. Two records carry it, `C4Projectile` and `vHDExplosiveGenerator`; Fallout 3 has none. Skyrim knows no such
+flag, so C-4 went off as it landed, the player included.
+
+- The import writes Skyrim's Alt. Trigger with a positive proximity (contact no longer explodes it) and lists the
+  PROJ in the sidecar's `mines` block with `"detonated": 1`.
+- The proximity hook answers "no" for such a round, whoever stands on it, until its shooter's detonator is pressed.
+  Rounds are remembered by FormID as they are checked, so a charge from a save is known again a tick after the load.
+- `player.DetonatePlacedExplosives` becomes the mod event `LegacyRuntimeDetonate` on the shooter.
+
 ### <a id="two-games"></a>Fallout 3 and New Vegas installed together
 
 Both games patch the same humanoid graphs (`0_master.hkx`, the first-person one, the character files)
 with the same gun states and append the same set file, `TES4Guns.txt`. Applied together, the gun states
 never started (`sae TES4GunFire`: "The event was not processed by the graph"). Every behavior patch and
 every append now carries a [claim](../reference/tes_runtime_fragments.md#claims) on `TES4Guns.txt`
-(`GUN_SET_PRECEDENCE`: New Vegas 2, Fallout 3 1). CreatureRuntime drops Fallout 3's before anything is
+(`GUN_SET_PRECEDENCE`: New Vegas over Fallout 3, a DLC over its masters). CreatureRuntime drops Fallout 3's before anything is
 applied, so with both installed every gun, Fallout 3's included, plays New Vegas's clips through New
 Vegas's graph. The composer's first-wins rule for a repeated append only decides ties.
+
+## <a id="sleeping-items"></a>Loose items sleep one by one
+
+**Code:** `sleeping_items.cpp`, from `bhkWorld::AddEntities` (id 77930) on
+
+Both engines hand the loose bodies that appear together (a cell's clutter, whatever one enable parent switches on) to
+Havok's `hkpWorld::addEntityBatch`, asleep, which makes one simulation island of them. New Vegas's `AddEntities`
+(0x00c674d0) next calls `splitSimulationIsland`, so each body, or group in contact, sleeps by itself. Skyrim's
+(1.6.1170 0xe8a3f0) is the same function without that call: all seven bottles behind the Prospector Saloon were in one
+island (read from memory), and one shot woke them all. An awake bottle does not stay on a rail narrower than its base, so
+four fell with the one that was hit. The hook sits on that one `addEntityBatch` call and makes the missing split, only
+while the player is in a converted Fallout cell.
+
+Ruled out in game first, each with the same shot: the hull's convex radius sunk into the rail (0.7 units), any overlap at
+all, the bottle's split hulls against New Vegas's single one, Skyrim's own wine bottle in its place, two-sided collision,
+long rail triangles, a solid rail, and the test game's several physics steps a frame.
+
+## <a id="junk-gun"></a>**A gun that throws junk.** Fallout 3's Rock-It Launcher names a list of 112 misc items as its ammo.
+The engine treats a gun this way when the first entry of its ammo list is no AMMO (`BGSAmmoForm::IsRockItLauncher`,
+0x00474a80); one gun in the two games is one. It has no magazine: the reload key, or the trigger with nothing loaded,
+opens a container of its own (`ContainerMenu` mode 4); each shot takes a random entry out
+(`PlayerCharacter::GetRandomRockItAmmoItem`, 0x00968f90), the round flies with that item's model, and losing the gun
+gives the rest back (`ReturnRockItAmmo`, 0x009691d0). Skyrim only fires an AMMO, so `junk_gun_falloutnv.py` gives the
+gun a hidden round (the one a thrown weapon has), a hopper container and `TES4_JunkGun`. The script opens the hopper on
+`OnTES4Reload` (`fire.cpp` `ReloadTask`, `DryFire`), hands back what is not on the list, keeps one round carried for
+each item, removes the item a shot threw, and names the next one with the `LegacyRuntimeShotModel` mod event, which
+sets the PROJ's model. The junk in the hopper weighs nothing on the player; in Fallout it still does.
+
+<a id="on-fire"></a>A gun's own script: OnFire
+
+**Code:** `tes_runtime/legacy/gun_script.cpp`, `fire.cpp` (`FiresNothing`), `script_convert/constants_falloutnv.py`,
+`commands_falloutnv.swap_texture`, `static_scripts/TES4_Reticle.psc`
+
+Three New Vegas weapons do their work in an `OnFire` block: the C-4 detonator, the loyalists' detonator (VMS15) and
+Euclid's C-Finder. The block becomes `Event OnTES4Fire()`, which the runtime queues on the held item's script at
+each shot. The VM names a carried item by bit 48, its unique id in bits 32-47 and its owner's FormID
+(`HandlePolicy`, 0x9a1d40), and the engine gives every scripted weapon a unique id, so no form lookup is needed.
+
+A gun with no ammo at all (both detonators) loads nothing: its press plays the fire clip and runs the script, and no
+round leaves. Before this the press was a dry fire.
+
+`PlaceAtReticle` (0x005df040) is a projectile-layer ray from the camera, at most 50,000 units long, that skips the
+player. `TES4_Reticle.Place` places the form disabled, the runtime writes the hit point into its position
+(`bhkWorld::PickObject`, slot 0x33), and the script moves it there and enables it; no hit deletes it and returns 0.
+
+`SwapTexture` (0x005cf860) puts a texture on one named shape of a reference's 3D. The C-Finder's screen is effect
+shaded, which Skyrim's texture sets do not reach, so the runtime loads the texture and sets it as the material's
+source in both views.
 
 ## <a id="beams"></a>Laser beams fade like Fallout's
 
@@ -955,6 +1334,27 @@ weapon fires a beam. Where Skyrim drops a weapon beam with a force was not found
 on a dynamic body (id 44215) and an actor push (id 43854). So a Beam PROJ is written with Impact Force 0
 (`projectile_falloutnv.convert_PROJ`). **Open:** the push a beam gave in Fallout is lost (in New Vegas the
 Tesla cannon's 18.0 and the Gatling laser's 2.0).
+
+<a id="point-blank"></a>**A shot with the muzzle already past its target.** A Gatling laser's `ProjectileNode`
+is 70 units ahead of the player, inside a man who stands at arm's length. Measured in first person with Fallout 3
+(five bursts at each distance, the target put back and aimed at throughout): at 62 units 0 of 264 beams hit, at 80
+units 35 of 283, from 120 on all of them. Bullets (minigun, assault, hunting and sniper rifles) hit at 62 units as
+often as at 300, so Skyrim's missile copes with starting inside a body and its beam does not. New Vegas runs
+`Projectile::CheckShotBehindWall` (0x009c40c0) on every missile and beam of the player: a projectile ray from the eye
+to the muzzle, and whatever stands in between takes the impact there. `shot_ray.cpp` `StartAtEyeWhenBlocked` does the
+same from `LaunchHook`: when that ray is blocked the round starts at the eye (`NPC Head [Head]`) along the ray, with
+no spread, so it strikes the same point. With it the laser hits with 241 of 241 at 62 and at 80 units. A test that
+aims a few degrees down at a man this close shoots past his head, which reads as the same bug: aim at the chest.
+
+<a id="crosshair"></a>**A round goes to what the crosshair is on.** The barrel sits about 10 units right of the
+camera, and a round flown parallel to the view misses a bottle 200 units away with the crosshair on it (five shots of
+five hit the wall behind). New Vegas turns the round first: `Projectile::AimProjectile` (0x009bd860) calls
+`PlayerCharacter::ApplyAutoAimActor` (0x00965620), which aims from the muzzle at the point `UpdateAutoAimActor`
+(0x00964260) found under the crosshair, by at most `fAutoAimMaxDegrees` (3, first person) or
+`fAutoAimMaxDegrees3rdPerson` (10, the executable's default), within `fAutoAimMaxDistance` (1800). `TurnToReticle`
+(`shot_ray.cpp`) does the same to the launch data before the spread is added. It leaves alone a scoped gun that is
+aimed (its line is the scope's), a round that starts at the eye, and VR, where the hand aims. The pull toward an actor
+near the crosshair is not ported.
 
 <a id="beam-reuse"></a>**Every shot makes its own beam.** The Gatling laser lost its beams after the first
 burst: the user's log showed 4 hits on the first press, then 0 hits from 41 shots over three presses, and

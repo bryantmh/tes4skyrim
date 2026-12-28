@@ -12,9 +12,12 @@ See: docs/commentary/tes5_import_actors.md
 import re
 import struct
 
+from ..base.item_entries import item_sub, worn
 from ..base.master_export import records_of, values_of
 from ..actors.confidence import confidence_tier
-from ..actors.disposition import disposition_memberships, hostile_memberships, tes3_rule
+from ..actors.disposition import (disposition_memberships, fighting_aggression, hostile_memberships,
+                                   load_calm_aggression, tes3_rule)
+from ..actors.faction_truce import is_truce, load_truces
 from ..base.constants import (DEFAULT_RACE, RACE_MAP, TES4_SKILL_TO_TES5,
                          TES5_SKILL_ORDER)
 from ..base.equivalents import ATTRIBUTE_SKILL_MAP, VOICE_TYPE_MAP
@@ -32,12 +35,14 @@ from .common import (
     pack_record,
     pack_string_subrecord,
     pack_subrecord,
+    pack_uint32_subrecord,
 )
-from .race_falloutnv import fallout_child_race, fallout_race_edid
+from .race_falloutnv import STAND_IN, fallout_race
+from .repair_service import create_repair_records
 from .trainers_morrowind import morrowind_trainers
 from .vendor_chests import mint_chest, own_placements, reset_vendor_chests
 from .vendor_stock_morrowind import claim_stock, owned_stock, plvd_in_cell
-from .world_falloutnv import is_fallout_source
+from .world_falloutnv import is_fallout_export, is_fallout_source
 
 # ---------------------------------------------------------------------------
 #   Inventory and outfits
@@ -45,7 +50,7 @@ from .world_falloutnv import is_fallout_source
 
 
 def read_items(rec: dict) -> list:
-    """Actor's TES4 CNTO inventory as [(fid, count)], in export order.
+    """Actor's TES4 CNTO inventory as [(fid, count)], in export order; a worn entry adds its condition.
 
     TES4 merchant inventories use NEGATIVE counts for restocking stock;
     Skyrim restocks via respawn and treats count < 1 as adding nothing
@@ -56,8 +61,22 @@ def read_items(rec: dict) -> list:
         fid = get_formid(rec, f'Item[{i}].FormID')
         if fid:
             count = abs(get_int(rec, f'Item[{i}].Count', 1)) or 1
-            items.append((fid, count))
+            items.append((fid, count, *worn(rec, f'Item[{i}]')))
     return items
+
+
+def inventory_subs(carried: list, barter_gold: int) -> bytes:
+    """COCT + CNTO for what an actor carries, a chest-less vendor's barter gold with it.
+
+    See: docs/commentary/tes5_import_actors.md#vendor-factions
+    """
+    items = list(carried)
+    if barter_gold > 0:
+        items.append((GOLD001_FID, barter_gold))
+    if not items:
+        return b''
+    return pack_uint32_subrecord('COCT', len(items)) + b''.join(item_sub(*item) for item in items)
+
 
 #: NAM8 wbSoundLevelEnum Normal; vanilla writes it on 5116/5118 NPC_ records.
 SOUND_LEVEL_NORMAL = 1
@@ -177,7 +196,7 @@ def load_faction_player_reactions(by_type: dict, master_export: dict = None) -> 
     masters' first so this plugin's overrides win.
 
     Also indexes the prey and Evil factions and, via `_load_crime_factions`,
-    the factions this plugin's scripts treat as crime factions.
+    the factions this plugin's scripts treat as crime factions, and the truces.
 
     See: docs/commentary/tes5_import_actors.md#faction-player-disposition
     """
@@ -200,6 +219,10 @@ def load_faction_player_reactions(by_type: dict, master_export: dict = None) -> 
                 _FACTION_PLAYER_DISP[fid] = get_int(
                     rec, f'Relation[{i}].Disposition')
                 break
+    actors = values_of(master_export, 'NPC_', 'CREA') + by_type.get('NPC_', []) + by_type.get('CREA', [])
+    tes4 = not tes3_rule() and not is_fallout_source()
+    load_calm_aggression(values_of(master_export, 'GMST') + by_type.get('GMST', []) if tes4 else None)
+    load_truces([rec for _, rec in rows] if tes4 else [], actors, attacks_player_on_sight)
 
 
 #: fid_low24 of every faction whose EditorID marks its members as prey.
@@ -287,7 +310,7 @@ def disposition_ranks(rec: dict) -> list:
     See: docs/commentary/tes5_import_actors.md#tes3-guards-attack-hostile-creatures
     """
     hostile = tes3_rule() and _tes3_fights_player(rec)
-    return (disposition_memberships(player_disposition(rec), get_int(rec, 'AIDT.Aggression'))
+    return (disposition_memberships(player_disposition(rec), fighting_aggression(rec))
             + hostile_memberships(hostile, rec.get('Signature') == 'CREA', _tes3_guard(rec)))
 
 
@@ -317,7 +340,7 @@ def attacks_player_on_sight(rec: dict) -> bool:
     if tes3_rule():
         return _tes3_fights_player(rec)
     return (not is_fallout_source()
-            and _aggression_tier(rec, get_int(rec, 'AIDT.Aggression')) >= 2)
+            and _aggression_tier(rec, fighting_aggression(rec)) >= 2)
 
 
 def build_aidt(rec: dict) -> bytes:
@@ -338,7 +361,7 @@ def build_aidt(rec: dict) -> bytes:
     if is_fallout_source():
         tes5_aggr, tes5_conf = aidt_tiers(rec)
     else:
-        tes5_aggr = _aggression_tier(rec, get_int(rec, 'AIDT.Aggression'))
+        tes5_aggr = _aggression_tier(rec, fighting_aggression(rec))
         tes5_conf = confidence_tier(rec)
     tes5_moral = 3 if resp >= 80 else (2 if resp >= 50 else (1 if resp >= 30 else 0))
     if is_fallout_source():
@@ -466,18 +489,19 @@ def create_origin_faction(writer, support_root: bool, by_type: dict) -> int:
     return _origin_faction_fid
 
 
-def reset_origin_faction(master_index=None) -> None:
+def reset_origin_faction(master_index=None, own_people: bool = False) -> None:
     """Clear origin-faction state, then adopt the FACTs of the masters the header lists.
 
-    An inherited master sits below the header's first slot and is never joined.
+    An inherited master sits below the header's first slot and is never joined; nor is any by `own_people`, the actors
+    of another game than their masters'.
     See: docs/commentary/tes5_import_actors.md#origin-faction
     """
     global _origin_faction_fid, _origin_tes4_index, _support_root
     _origin_faction_fid = _origin_tes4_index = 0
     _support_root = False
     _gate_origin_fids.clear()
-    found =(master_index.find_all_by_edid(b'FACT', _ORIGIN_EDID)
-             if master_index is not None else [])
+    found = (master_index.find_all_by_edid(b'FACT', _ORIGIN_EDID)
+             if master_index is not None and not own_people else [])
     _master_origin_fids[:] = [f for f in found
                               if f >> 24 >= get_formid_index_offset()]
 
@@ -528,12 +552,18 @@ def _vendor_flst_subs(svc_mask: int) -> bytes:
 #: VENV open 0-24h, radius 0: vanilla's anywhere-vendors (ServicesDBBabette).
 _VENV_ALWAYS_OPEN = struct.pack('<HHI4x', 0, 24, 0)
 
+#: A fence, in place of a service bitmask; the list of what a fence refuses (Skyrim.esm VendorItemsMisc).
+_FENCE, _FENCE_REFUSES = -1, 0x0006CB48
+
+#: VENV of Skyrim.esm's fences: any hour, buys stolen goods, and the list is what it refuses.
+_VENV_FENCE = struct.pack('<HHI2B2x', 0, 24, 0, 1, 1)
+
 #: PLVD type 12 Near Self; a vendor faction without PLVD is never selected.
 _PLVD_NEAR_SELF = struct.pack('<iIi', 12, 0, 0)
 
 
 def _write_vendor_faction(writer, edid: str, flst_fid: int, venc_fid: int = 0,
-                          plvd: bytes = _PLVD_NEAR_SELF) -> int:
+                          plvd: bytes = _PLVD_NEAR_SELF, venv: bytes = _VENV_ALWAYS_OPEN) -> int:
     """Create a vendor FACT and return its FormID.
 
     `edid` must be unique per faction and derived from authored data. Fields
@@ -550,7 +580,7 @@ def _write_vendor_faction(writer, edid: str, flst_fid: int, venc_fid: int = 0,
     subs += pack_formid_subrecord('VEND', flst_fid)
     if venc_fid:
         subs += pack_formid_subrecord('VENC', venc_fid)
-    subs += pack_subrecord('VENV', _VENV_ALWAYS_OPEN)
+    subs += pack_subrecord('VENV', venv)
     subs += pack_subrecord('PLVD', plvd)
     writer.add_record('FACT', pack_record('FACT', fact_fid, 0, subs))
     return fact_fid
@@ -594,7 +624,7 @@ def create_vendor_factions(by_type: dict, writer, master_index=None,
 
 
 def _collect_vendor_actors(by_type: dict) -> tuple:
-    """(actor fid, vendor_bits) per vendor, and the set of distinct bitmasks.
+    """(actor fid, vendor_bits) per vendor (_FENCE for a fence), and the set of distinct bitmasks.
 
     Training-only actors (bit 14 with no vendor bits) are handled by CLAS.
     """
@@ -602,7 +632,7 @@ def _collect_vendor_actors(by_type: dict) -> tuple:
     unique_services: set[int] = set()
     for sig in ('NPC_', 'CREA'):
         for rec in by_type.get(sig, []):
-            bits = _vendor_bits(get_int(rec, 'AIDT.Services'))
+            bits = _FENCE if get_int(rec, 'Vendor.Fence') else _vendor_bits(get_int(rec, 'AIDT.Services'))
             if not bits:
                 continue
             unique_services.add(bits)
@@ -612,8 +642,8 @@ def _collect_vendor_actors(by_type: dict) -> tuple:
 
 def _vendor_lists(writer, unique_services: set, master_index) -> dict:
     """One keyword FLST per service bitmask, adopted or emitted; both faction kinds share it."""
-    flst_by_svc: dict[int, int] = {}
-    for svc_mask in sorted(unique_services):
+    flst_by_svc: dict[int, int] = {_FENCE: _FENCE_REFUSES}
+    for svc_mask in sorted(unique_services - {_FENCE}):
         if not _keywords_for_services(svc_mask):
             continue
         flst_fid = _adopted(master_index, b'FLST', f'TES4VendorList_{svc_mask:06X}')
@@ -658,7 +688,8 @@ def _write_merchant_factions(writer, vendor_actors: list, flst_by_svc: dict,
         owned = stock.get(actor_fid)
         fact = _write_vendor_faction(
             writer, edid, flst_fid, chest_by_npc.get(actor_fid) or mint(edid, actor_fid),
-            plvd=plvd_in_cell(owned[0]) if owned else _PLVD_NEAR_SELF)
+            plvd=plvd_in_cell(owned[0]) if owned else _PLVD_NEAR_SELF,
+            venv=_VENV_FENCE if bits == _FENCE else _VENV_ALWAYS_OPEN)
         if owned:
             claim_stock(owned[1], fact)
         _merchant_faction_by_npc[actor_fid] = fact
@@ -828,6 +859,8 @@ def create_service_records(by_type: dict, writer, ctx, export_dir: str,
     params_of = (_tes3_trainer_params(by_type, tes3_tables)
                  if is_tes3_export(export_dir) else _npc_trainer_params)
     create_trainer_records(by_type, writer, index, classes, params_of)
+    if not is_tes3_export(export_dir) and not is_fallout_export(by_type):
+        create_repair_records(by_type, writer, index)
 
 
 def get_trainer_faction_fid() -> int:
@@ -868,14 +901,14 @@ def npc_vtyp(actor_fid: int) -> int:
 def _actor_race_edid(rec: dict) -> str:
     """Oblivion race EditorID for an actor, FNV and plugin-authored races included."""
     fid = get_formid(rec, 'RNAM.Race')
-    return fallout_race_edid(fid) or tes4_race_edid(fid, 'Imperial')
+    return STAND_IN if fallout_race(fid) else tes4_race_edid(fid, 'Imperial')
 
 
 def resolve_npc_race(rec: dict):
-    """Resolve TES4 race FormID to (race_edid, skyrim_race_fid, gender_str)."""
+    """Resolve TES4 race FormID to (race_edid, output race FormID, gender_str); a Fallout race is its own."""
     race_edid = _actor_race_edid(rec)
-    skyrim_race = (fallout_child_race(get_formid(rec, 'RNAM.Race'))
-                   or RACE_MAP.get(race_edid, DEFAULT_RACE))
+    own = get_formid(rec, 'RNAM.Race')
+    skyrim_race = own if fallout_race(own) else RACE_MAP.get(race_edid, DEFAULT_RACE)
     tes4_flags = get_int(rec, 'ACBS.Flags')
     gender = 'Female' if (tes4_flags & 1) else 'Male'
     return race_edid, skyrim_race, gender
@@ -902,7 +935,7 @@ def _relation_reaction(rec: dict, i: int, to_self: bool) -> int:
     disp = get_int(rec, f'Relation[{i}].Disposition')
     if disp <= -50:
         return _XNAM_ENEMY
-    if disp >= 50:
+    if disp >= 50 or is_truce(get_formid(rec, 'FormID'), get_formid(rec, f'Relation[{i}].Faction')):
         return _XNAM_ALLY if to_self else _XNAM_FRIEND
     return _XNAM_NEUTRAL
 

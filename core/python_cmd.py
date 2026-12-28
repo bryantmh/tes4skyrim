@@ -16,6 +16,8 @@ from pathlib import Path
 RUN_FLAG = "--tesract-run"
 #: The code root: scripts are named by their path under it.
 CODE_ROOT = Path(__file__).resolve().parent.parent
+#: Letters of names one command line may carry; Windows refuses a line over 32,767.
+LONGEST_NAMES = 20000
 
 
 def frozen() -> bool:
@@ -34,6 +36,24 @@ def python_cmd(script, *args) -> list:
     if frozen():
         return [sys.executable, RUN_FLAG, module_name(script), *map(str, args)]
     return [sys.executable, "-u", str(script), *map(str, args)]
+
+
+def names_args(names: list, path) -> list:
+    """`names` as arguments: themselves, or `@path` with the names written there when Windows would refuse the length."""
+    if sum(map(len, names)) + 3 * len(names) < LONGEST_NAMES:
+        return list(names)
+    Path(path).parent.mkdir(parents=True, exist_ok=True)
+    Path(path).write_text("\n".join(names), encoding="utf-8")
+    return ["@" + str(path)]
+
+
+def read_names(args: list) -> list:
+    """The names `names_args` passed: `@path` is replaced with the lines of its file."""
+    out = []
+    for arg in args:
+        listed = arg.startswith("@") and Path(arg[1:]).is_file()
+        out += Path(arg[1:]).read_text(encoding="utf-8").splitlines() if listed else [arg]
+    return out
 
 
 def run_from_argv(argv) -> bool:

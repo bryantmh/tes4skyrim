@@ -1,0 +1,34 @@
+{
+ "beds": [
+  {"cell": "RGBRENNANS", "owner": "RGBRENNAN", "near": [-192, 506]},
+  {"cell": "RGROLLOS", "owner": "RGROLLO"},
+  {"cell": "RGSILVER2", "owner": "RGKRISAND"},
+  {"cell": "RGOBSERVE", "owner": "RGERASMO"},
+  {"cell": "RGHIDEINT", "owner": "RGBASIL"},
+  {"cell": "RGPALACE", "owner": "RGGUARDTS3"},
+  {"cell": "RGTAVERN", "owner": "RGDREEKIUS", "near": [567, 170]},
+  {"cell": "RGTAVERN", "owner": "RGTOBIAS", "near": [569, -100]}
+ ],
+ "goods": [
+  {"cell": "RGSILVER", "owner": "RGKRISAND"},
+  {"cell": "RGGERRICKS", "owner": "RGGERRICK"},
+  {"cell": "RGTAVERN", "owner": "RGDREEKIUS"},
+  {"cell": "RGROLLOS", "owner": "RGROLLO"},
+  {"cell": "RGHARBTOWR", "owner": "RGPRNELL"},
+  {"cell": "RGBELLTOWR", "owner": "RGFAVIS"},
+  {"cell": "RGOBSERVE", "owner": "RGERASMO"},
+  {"cell": "RGCARTOGR", "owner": "RGMAIKO"},
+  {"cell": "RGBRENNANS", "owner": "RGBRENNAN"},
+  {"cell": "RGSMDEN", "owner": "RGURIK"},
+  {"cell": "RGHIDEINT", "owner": "RGBASIL"},
+  {"cell": "RGPALACE", "owner": "RGRICHTON"},
+  {"cell": "RGEXTPALAC", "owner": "RGRICHTON"},
+  {"cell": "RGISLAND", "owner": "RGAVIK", "near": [7343, 9277], "reach": 200},
+  {"cell": "RGISLAND", "owner": "RGKRISAND", "near": [6784, 8604], "reach": 100},
+  {"cell": "RGISLAND", "owner": "RGFAVIS", "near": [7908, 8181], "reach": 120},
+  {"cell": "RGISLAND", "owner": "RGPRNELL", "near": [5056, 6650], "reach": 100},
+  {"cell": "RGISLAND", "owner": "RGBRENNAN", "near": [3580, 5860], "reach": 300},
+  {"cell": "RGISLAND", "owner": "RGNIDAL", "near": [12474, 6065], "reach": 100},
+  {"cell": "RGISLAND", "owner": "RGActors", "near": [5700, 8000], "reach": 3700}
+ ]
+}

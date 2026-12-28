@@ -32,11 +32,12 @@ class Face:
 
 @dataclass
 class Model:
-    """A model's first frame (`vertices`), its `faces`, and any later frames."""
+    """A model's first frame (`vertices`), its `faces`, any later frames, and how many faces go in one shape (0: all)."""
     version: str
     vertices: list = field(default_factory=list)
     faces: list = field(default_factory=list)
     frames: list = field(default_factory=list)
+    piece: int = 0
 
 
 def _i32(b: bytes, o: int) -> int:
@@ -227,6 +228,16 @@ def face_uv(model: Model, face: Face):
             uv[i] = raw[3] if i == 3 else _add2(uv[i - 1], raw[i])
         else:
             uv[i] = _affine(e1, e2, uv[0], uv[1], uv[2], _sub(pts[i], pts[0]))
+
+
+def map_like(model: Model, copy) -> bool:
+    """Give `model` the texture coordinates of `copy`, a model with the same faces in the same order; False for any other."""
+    if copy is None or [f.vertices for f in copy.faces] != [f.vertices for f in model.faces]:
+        return False
+    for face, other in zip(model.faces, copy.faces):
+        face.raw = list(other.raw)
+        face_uv(model, face)
+    return True
 
 
 def _uv_from_fourth(pts: list, uv: list, raw: list) -> bool:

@@ -41,6 +41,7 @@ from ..record_types.world_morrowind import is_tes3_source
 from ..base.master_export import records_of, values_of
 from ..base.mesh_bounds import get_mesh_obnd
 from ..base.obstacles import OBSTACLE_SIGS, is_obstacle
+from ..base.persistent_walls import StandingRefs
 from ..base.text_reader import (get_float, get_formid, get_formid_index_offset,
                            get_injected_formids, get_int, get_str)
 
@@ -289,6 +290,13 @@ def _merged(by_type: dict, master_export: dict, sig: str) -> list:
     return [rec for _fid, rec in _records_of(by_type, master_export, (sig,))]
 
 
+def _teleport_doors(by_type: dict, master_export: dict) -> list:
+    """The references a teleport door's landing is read from: each such door and the partner it names."""
+    refrs = _records_of(by_type, master_export, ('REFR',))
+    partners = {get_formid(rec, 'XTEL.Door') for _fid, rec in refrs if rec.get('XTEL.Door')}
+    return [rec for fid, rec in refrs if fid in partners or rec.get('XTEL.Door')]
+
+
 def _is_door_ref(rec: dict, door_fids) -> bool:
     """Is this REFR a teleport door, or a placement of a DOOR base?"""
     if rec.get('XTEL.Door'):
@@ -354,7 +362,7 @@ def _refr_reach(rec, radius_by_base) -> float:
 
 
 def _foreign_squares(rec, gx, gy, radius_by_base):
-    """Grid squares this ref's geometry covers, EXCLUDING its own (gx, gy)."""
+    """Grid squares this ref's geometry covers, EXCLUDING its own (gx, gy); None, None excludes none."""
     reach = _refr_reach(rec, radius_by_base)
     if reach <= 0.0:
         return ()
@@ -389,6 +397,25 @@ def _overhang_index(cells, refr_by_cell, radius_by_base) -> dict:
             for square in _foreign_squares(rec, gx, gy, radius_by_base):
                 out[(wrld,) + square].append(rec)
     return out
+
+
+def _add_persistent(overhang, by_type, master_export, refr_by_cell, radius_by_base) -> None:
+    """Add each worldspace's standing persistent refs to `overhang`, under every square their geometry covers.
+
+    They are filed under the persistent cell, so no grid cell's own list holds them.
+    See: docs/commentary/tes5_import_navmesh.md#persistent-refs-cut-nothing
+    """
+    placed = [(get_formid(cell, 'ParentWRLD'), ref)
+              for cell in _merged(by_type, master_export, 'CELL')
+              if get_formid(cell, 'ParentWRLD') and get_int(cell, 'RecordFlags') & _PERSISTENT_FLAG
+              for ref in refr_by_cell.get(get_formid(cell, 'FormID'), []) if base_fid(ref) in radius_by_base]
+    if not placed:
+        return
+    stands = StandingRefs(by_type, master_export)
+    for wrld, ref in placed:
+        if stands(ref):
+            for square in _foreign_squares(ref, None, None, radius_by_base):
+                overhang[(wrld, *square)].append(ref)
 
 
 def _spawns_by_cell(by_type: dict, master_export: dict, seed_bare: bool = False) -> dict:
@@ -657,13 +684,14 @@ def gather_navm_jobs(by_type: dict, door_fids: set = None, master_export: dict =
                _obstacles_by_cell(by_type, master_export, refr_by_cell))
     pers_doors = _persistent_doors_by_grid(cells, refr_by_cell,
                                            door_fids or set())
-    overhang = _overhang_index(
-        cells, refr_by_cell, build_base_radius_index(by_type, master_export))
+    radius = build_base_radius_index(by_type, master_export)
+    overhang = _overhang_index(cells, refr_by_cell, radius)
+    _add_persistent(overhang, by_type, master_export, refr_by_cell, radius)
 
     jobs = []
     blocks = _interior_blocks(cells)
-    all_refrs = _merged(by_type, master_export, 'REFR')
-    landings = landings_by_cell(all_refrs)
+    doors = _teleport_doors(by_type, master_export)
+    landings = landings_by_cell(doors)
     master_cells = {get_formid(c, 'FormID') for c in values_of(master_export, 'CELL')}
     for block in sorted(blocks):
         for sub in sorted(blocks[block]):
@@ -675,7 +703,7 @@ def gather_navm_jobs(by_type: dict, door_fids: set = None, master_export: dict =
     every_job = jobs + list(seedable.values())
     _attach_landings(every_job, landings,
                      {get_formid(c, 'FormID'): get_formid(c, 'ParentWRLD') for c in cells if get_formid(c, 'ParentWRLD')})
-    _attach_door_landings(every_job, landing_of_door(all_refrs))
+    _attach_door_landings(every_job, landing_of_door(doors))
     return jobs
 
 

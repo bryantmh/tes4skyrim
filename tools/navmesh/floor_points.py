@@ -19,8 +19,7 @@ from shapely.geometry import LineString, Point
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 
-from tools.cellview.plugins import export_dir
-from tools.navmesh.index import NavIndex
+from tools.cellview.bake import resolve_cell
 
 
 def surfaces(tris, x, y):
@@ -39,7 +38,10 @@ def surfaces(tris, x, y):
 
 def walk_collision(plugin, cell):
     """The cell's walkable collision triangles."""
-    return NavIndex(export_dir(plugin)).cell(cell).collision()[0]
+    src, why = resolve_cell(plugin, cell)
+    if src is None:
+        raise SystemExit(why)
+    return src.collision()[0]
 
 
 def route_height(route):

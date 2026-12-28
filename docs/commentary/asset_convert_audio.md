@@ -38,6 +38,7 @@ the script wrote, so the sound stage transcodes an `.mp3` a script called
 - [Record structure](#record-structure)
 - [The manifest is built by whichever stage needs it first](#manifest-built-whichever-stage-needs)
 - [🛑 Exterior music comes from REGN.RDMO, not WRLD.ZNAM](#exterior-music-comes-from-regnrdmo)
+- [Reading the playing music](#reading-the-playing-music)
 - [Group order](#group-order)
 - [Script revival](#script-revival)
 - [The one authored value](#one-authored-value)
@@ -375,6 +376,15 @@ Result: RDMO 127 → **106**, the 21 city regions yielding, while
 `BrumaWorld`/`ChorrolWorld`/`SkingradWorld`/`ICMarketDistrict` keep
 `ZNAM=MUSOblivionesmPublic` and `TES4Tamriel` keeps Explore.
 
+## Reading the playing music
+<a id="reading-the-playing-music"></a>
+
+`python -m tools.live.music_state --instance N --watch 30` prints every active music type of a test instance with its
+current track; `proof sample --read "music <plugin>"` charts how many play a track of that plugin (a silence counts as
+none). It reads the `BGSMusicType` forms from the data handler's form arrays: status at `+0x68` (1 playing, 2 paused, 3 finishing,
+4 finished), current track index at `+0x34`, track list at `+0x50`. A Silent Track is told by its track object's
+vtable, compared with `_MUSExploreSILENT30`'s.
+
 ## Group order
 <a id="group-order"></a>
 
@@ -477,6 +487,11 @@ A line already in the output is normally kept as is, so an existing build would 
 voice run; a run whose ledger holds another version, or none, makes every line again. Bump it whenever existing
 lines must be rebuilt.
 
+The version rebuilds every game's lines. An export whose recordings changed for one plugin names their source in
+`voice_source.json` instead (Redguard: the SHA-256 of its [treble pack](tes4_export_redguard.md#voice-treble) and of its [guard lines](tes4_export_redguard.md#guard-voices)); the
+ledger keeps it after the version, and another source remakes that plugin's voices and its loose sounds. Without it, an
+existing Redguard build kept 4,279 of 4,281 old lines (2026-12-23).
+
 ## Voice conversion: the LipGenerator Fonix mutex
 <a id="lipgenerator-fonix-mutex"></a>
 
@@ -523,6 +538,16 @@ transcript stays a bare `.xwm` (audio, no mouth movement). INFO ENAM bit 0x0800
 stock: never byte-compare (see the measurements below). FaceFXWrapper was rejected (same Fonix core, same cap,
 and its mutex string is compressed and unpatchable). A line whose source ships its own `.lip` never reaches
 LipGenerator: [source-lip-conversion](#source-lip-conversion).
+
+### <a id="lipgenerator-lookup"></a>Where LipGenerator is looked for (2026-12-22)
+
+`find_lipgenerator` tries `external/lipgen/` beside TESRACT.exe (`paths.LIPGEN`, under `DATA_ROOT`), then
+`app/external/lipgen/`, then `Tools/LipGen/LipGenerator/` of the Skyrim chosen in Setup, then of the
+registered one. Before, a release looked only in `app/external/lipgen/` (the message said
+`external/lipgen/`) and read the registry itself, so a player whose Setup named another game folder (one
+Skyrim per Mod Organizer 2 instance) was stopped before Sounds with the tool installed. The `app/` folder
+stays in the list because players put it there to get past that; an update replaces `app/`, so the data
+folder comes first.
 
 ### <a id="lipgenerator-job-loop"></a>One LipGenerator process per worker, many jobs (2026-12-14)
 
@@ -674,6 +699,22 @@ voice thread keeps one live process:
 Measured on 60 Oblivion lines: every looped `.xwm` is byte-identical to stock's, 13.4 ms per line
 serial against 36.6 ms; a missing input answers `@1` and the next job runs in the same process
 and still matches.
+
+### <a id="blocked-voice-tools"></a>A blocked patched copy falls back to the stock exe (2026-12-27)
+
+**Code:** `StockExe` in `core/job_loop.py`, `LipWorker._run`, `XwmaEncoder._run_loop`, `encoder_pool`.
+
+Defender quarantined the MOPP bridge's patched copy on a user's PC
+([bridge](asset_convert_collision.md#mopp-bridge-unavailable)); these two tools are patched the same way.
+With its copies deleted, LipGenerator gave `.xwm` lines without lip sync and no message, and xWMAEncode
+failed every line, reported as an ffmpeg error.
+
+- A copy that cannot be written or started, or is deleted during a job, hands that job and its worker's later
+  ones to the stock exe. One `WARNING` per tool goes to the log, however many workers it happens to.
+- Stock LipGenerator runs take turns on one lock. They would serialize on the Fonix mutex anyway, and waiting
+  there counts against `LIP_TIMEOUT`.
+- A stock exe that cannot run either gets its own warning: LipGenerator's lines go out without lip sync,
+  xWMAEncode's count as errors, as before.
 
 ### <a id="voice-batch-decode"></a>One ffmpeg run decodes a batch of lines (2026-12-14)
 
@@ -838,6 +879,9 @@ ordering around it is load-bearing in two places:
 - **Prune AFTER conversion, never before.** A job that fails never writes its
   output; pruning first would delete the previous run's still-usable file and
   leave nothing in its place.
+- **Keep the `.xwm` of a line whose lip track failed.** `finish_voice` writes such a line as
+  `.xwm` while the run had asked for a `.fuz`, so until 2026-12-26 the prune deleted the file the
+  same run had just written and the speaker was silent (one of Redguard's 7,026 lines).
 
 ## <a id="which-ffmpeg-a-run-uses"></a>Which ffmpeg a run uses
 

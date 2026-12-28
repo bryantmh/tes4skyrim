@@ -13,11 +13,13 @@ See: docs/commentary/script_convert.md#getfactionrelation-has-two-receivers
 from script_convert.constants import TALKING_LISTS_PROPERTY, USE_WEAPON_QUEST, safe_property_name, typed_already
 from script_convert.message_menus import authored_site
 from tes5_import.actors.karma_falloutnv import KARMA_GLOBAL
+from tes5_import.actors.perk_stars import STARS
 from tes5_import.actors.radiation_falloutnv import EXPOSURE_GLOBAL
-from tes5_import.base.owned_records import CHARGEN_REQUEST_GLOBAL
+from tes5_import.base.owned_records import CHARGEN_REQUEST_GLOBAL, IN_CHARGEN_GLOBAL
 from tes5_import.dialogue.say_topics import PLAYER_TOKENS
 from tes5_import.base.conditions_falloutnv import has_note_global
 from tes5_import.packages.use_weapon_calls import use_weapon_key
+from tes5_import.record_types.common import prefix_path
 
 
 def faction_relation(ctx, call):
@@ -124,6 +126,19 @@ def _unauthored_objective(quest_edid: str, index_src: str) -> bool:
     return src.isdigit() and int(src) not in authored
 
 
+def _start_for_objective(ctx, call, prop: str, parts: list) -> str:
+    """The lines starting a quest whose objective is about to be shown, or '' for any other call.
+
+    See: docs/commentary/script_convert.md#showing-an-objective-starts-its-quest
+    """
+    shown = call.name == 'setobjectivedisplayed' and (len(parts) < 3 or parts[2].strip() != '0')
+    if not shown:
+        return ''
+    script = ctx.xref.get_quest_script_type(parts[0].strip()) if ctx.xref else 'Quest'
+    start = f'{prop}.Start()' if script == 'Quest' else f'{script}.TES4Start({prop} as {script})'
+    return f'If !{prop}.IsRunning() && !{prop}.IsCompleted()\n  {start}\nEndIf\n'
+
+
 def quest_native(ctx, call):
     """`<cmd> <quest> <args...>` -- Papyrus makes the quest the receiver.
 
@@ -144,7 +159,8 @@ def quest_native(ctx, call):
     if not typed_already(ctx.sc.property_refs, prop):
         ctx.sc.property_refs[prop] = 'Quest'
     args = ', '.join(call.arg(i) for i in range(1, len(parts)))
-    return f'{prop}.{native}({args})' + _mirror_write(ctx, call, quest_edid, parts)
+    return (_start_for_objective(ctx, call, prop, parts) + f'{prop}.{native}({args})'
+            + _mirror_write(ctx, call, quest_edid, parts))
 
 
 def show_message(ctx, call):
@@ -189,6 +205,17 @@ def reward_karma(ctx, call):
     return f'{KARMA_GLOBAL}.Mod({call.arg(0)})'
 
 
+def set_in_chargen(ctx, call):
+    """`SetInCharGen <0|1>` -- kept in a global that `GetInCharGen` reads; Oblivion, which has no read, declines.
+
+    See: docs/commentary/tes5_import_dialogue.md#in-chargen
+    """
+    if not ctx.fallout_source or not len(call):
+        return None
+    ctx.sc.property_refs[IN_CHARGEN_GLOBAL] = 'GlobalVariable'
+    return f'{IN_CHARGEN_GLOBAL}.SetValue({call.arg(0)})'
+
+
 def attribute_screen(ctx, call):
     """Fallout's SPECIAL screen (`SetSPECIALPoints` and kin) as the shared attribute screen.
 
@@ -196,6 +223,49 @@ def attribute_screen(ctx, call):
     """
     ctx.sc.property_refs[CHARGEN_REQUEST_GLOBAL] = 'GlobalVariable'
     return f'TES4_Chargen.AskAttributes({CHARGEN_REQUEST_GLOBAL})'
+
+
+def _ask_once(ctx, kind: int) -> str:
+    """The shared class (1) or birthsign (2) menu, for a character with none, waited for."""
+    ctx.sc.property_refs[CHARGEN_REQUEST_GLOBAL] = 'GlobalVariable'
+    return f'TES4_Chargen.AskOnce({CHARGEN_REQUEST_GLOBAL}, {kind})'
+
+
+def tag_skills(ctx, call):
+    """Fallout's tag-skill menu (`SetTagSkills`) as the shared class menu.
+
+    See: docs/plans/character_sheet.md#redesign
+    """
+    return _ask_once(ctx, 1)
+
+
+def trait_menu(ctx, call):
+    """New Vegas's trait menu as the shared birthsign menu.
+
+    See: docs/plans/character_sheet.md#redesign
+    """
+    return _ask_once(ctx, 2)
+
+
+def race_menu(ctx, call):
+    """`ShowRaceMenu`, then the birthsign menu in a game with no trait menu; None: the row's own.
+
+    See: docs/plans/character_sheet.md#redesign
+    """
+    if not (ctx.chargen_menus or {}).get(SIGN_AFTER_RACE):
+        return None
+    return 'Game.ShowRaceMenu()\n  ' + _ask_once(ctx, 2)
+
+
+#: The chargen plan's flag for `race_menu`.
+SIGN_AFTER_RACE = 'sign_after_race'
+
+
+def sign_after_race(by_type: dict) -> dict:
+    """`{SIGN_AFTER_RACE: True}` when the plugin's own scripts pick tag skills and never open the trait menu."""
+    text = '\n'.join(value for sig in ('SCPT', 'QUST', 'INFO') for rec in by_type.get(sig, ())
+                     for key, value in rec.items() if key == 'SCTX' or 'ResultScript' in key).lower()
+    return {SIGN_AFTER_RACE: True} if 'settagskills' in text and 'showtraitmenu' not in text else {}
 
 
 #: Fallout's commands that open its SPECIAL screen, long and short names.
@@ -214,11 +284,17 @@ def show_recipe_menu(ctx, call):
     return f'TES4_Recipes.ShowRecipeMenu({bench})'
 
 
+def _authored_name(ctx, name: str) -> str:
+    """`name` as its record spells it: names of converter-made records are bound letter case and all."""
+    fid = ctx.xref.edid_to_formid.get(name.lower(), '') if ctx.xref else ''
+    return ctx.xref.formid_to_edid.get(fid, name) if fid else name
+
+
 def _note_properties(ctx, call) -> 'tuple | None':
     """(book property, flag property) of the note a call names, typed on this script; None without one."""
     if not len(call):
         return None
-    edid = call.source(0).strip()
+    edid = _authored_name(ctx, call.source(0).strip())
     book, flag = safe_property_name(edid), safe_property_name(has_note_global(edid))
     if not typed_already(ctx.sc.property_refs, book):
         ctx.sc.property_refs[book] = 'Book'
@@ -255,7 +331,61 @@ def get_radiation_level(ctx, call):
     return f'{EXPOSURE_GLOBAL}.GetValue()'
 
 
-#: TES4 command name -> handler, merged into `commands.REGISTRY`.
+#: New Vegas's reputation commands -> the call on TES4_Reputation, by type or mode and value.
+_REPUTATION_CALLS = {'addreputation': 'Add({}, {})', 'removereputation': 'Remove({}, {})',
+                     'addreputationexact': 'Change({}, {})', 'removereputationexact': 'Change({}, -({}))',
+                     'setreputation': 'Set({}, {})', 'getreputation': 'Get({})',
+                     'getreputationthreshold': 'Threshold({})'}
+
+
+def reputation(ctx, call):
+    """`<command> <reputation> <type or mode> [<value>]` -- the call on that reputation's TES4_Reputation quest.
+
+    See: docs/commentary/tes5_import_reputation_falloutnv.md#design
+    """
+    form = _REPUTATION_CALLS[call.name]
+    values = form.count('{}')
+    if len(call) <= values:
+        return None
+    quest = safe_property_name(f'TES4{_authored_name(ctx, call.source(0).strip())}')
+    ctx.sc.property_refs[quest] = 'TES4_Reputation'
+    return f'{quest}.' + form.format(*(call.arg(i + 1) for i in range(values)))
+
+
+def _masters_station(ctx, ref: str) -> str:
+    """The global that says whether the station `ref` names is on the air, when a master owns it, whose TES4Radio quest is
+    not the one this plugin's scripts reach; else ''."""
+    fid = ctx.xref.edid_to_formid.get((ref or '').lower(), '') if ctx.xref else ''
+    if not fid or int(fid[:2], 16) >= ctx.xref.master_count:
+        return ''
+    station = ctx.xref.formid_to_edid.get(ctx.xref.record_base.get(fid.upper(), ''), '')
+    return f'TES4RadioOn{station}' if station else ''
+
+
+def radio(ctx, call):
+    """`[<station>.]SetBroadcastState <0|1>`, `[<station>.]GetBroadcastState`, `PipBoyRadio tune <station>|0|1`, `PipBoyRadioOff` -- the call on
+    TES4Radio, the radio's quest.
+
+    See: docs/commentary/tes5_import_radio_falloutnv.md#commands
+    """
+    sets = {'setbroadcaststate': call.arg(0) if len(call) else '', 'startradioconversation': '1'}.get(call.name)
+    if sets == '':
+        return None
+    if call.name == 'startradioconversation' and call.source(0).strip().lower() not in ('', 'radiohello'):
+        return ctx.note(f'StartRadioConversation {call.source(0)} - a station opens with RadioHello alone')
+    on_air = _masters_station(ctx, call.ref)
+    if on_air:
+        ctx.sc.property_refs[on_air] = 'GlobalVariable'
+        return f'{on_air}.SetValue({sets})' if sets else f'{on_air}.GetValueInt()'
+    ctx.sc.property_refs['TES4Radio'] = 'TES4_Radio'
+    if sets:
+        return f'TES4Radio.Broadcast({ctx._resolve_self_ref(call.ref, call.extends)}, ({sets}) != 0)'
+    if call.name == 'getbroadcaststate':
+        return f'TES4Radio.Broadcasting({ctx._resolve_self_ref(call.ref, call.extends)})'
+    if len(call) > 1 and call.source(0).strip().lower() == 'tune':
+        return f'TES4Radio.Tune({call.arg(1)})'
+    return 'TES4Radio.TurnOn()' if len(call) and call.source(0).strip() == '1' else 'TES4Radio.TurnOff()'
+
 
 def use_weapon(ctx, call):
     """UseWeapon <weapon> <source> <target> ...: fill a slot of the call shape's UseWeapon pool.
@@ -273,14 +403,48 @@ def use_weapon(ctx, call):
             f'{call.arg(0)}, {call.arg(1)}, {call.arg(2)})')
 
 
+def swap_texture(ctx, call):
+    """`SwapTexture <ref> <shape> <texture>` -- LegacyRuntime puts the texture on that shape of the ref's 3D.
+
+    See: docs/commentary/tes_runtime_guns.md#on-fire
+    """
+    if len(call) < 3:
+        return None
+    shape, path = (call.source(i).strip().strip('"') for i in (1, 2))
+    texture = f'Textures/{prefix_path(path)}.dds'.replace('\\', '/')
+    return f'{call.arg(0)}.SendModEvent("LegacyRuntimeSwapTexture", "{shape}|{texture}")'
+
+
+#: The perks (lowercase EditorIDs) of the trees, which every FO3/FNV plugin that authors one converts.
+_TREE_PERKS = frozenset(key.lower() for star in STARS for key in (star.key, star.woman[0]) if key)
+
+
+def has_perk(ctx, call):
+    """`<actor>.HasPerk <perk>`: declines for a perk of the trees, which the row renders; any other is never held."""
+    name = call.source(0).strip().lower() if len(call) else ''
+    if name in _TREE_PERKS and (not ctx.xref or name in ctx.xref.edid_to_formid):
+        return None
+    return ctx.note(f'NE: HasPerk {call.source(0) if len(call) else ""} - on no perk tree (read as 0)')
+
+
+#: TES4 command name -> handler, merged into `commands.REGISTRY`.
 FALLOUT_HANDLERS = {'getfactionrelation': faction_relation,
                     'addnote': add_note,
                     'gethasnote': get_has_note,
                     'getradiationlevel': get_radiation_level,
+                    'hasperk': has_perk,
                     'rewardkarma': reward_karma,
+                    'setinchargen': set_in_chargen,
+                    'settagskills': tag_skills,
+                    'showracemenu': race_menu,
+                    'showtraitmenu': trait_menu,
                     'showrecipemenu': show_recipe_menu,
                     'showmessage': show_message,
                     'settalkingactivatoractor': set_talking_activator_actor,
+                    'swaptexture': swap_texture,
                     'useweapon': use_weapon,
                     **{name: quest_native for name in _QUEST_NATIVES},
+                    **{name: reputation for name in _REPUTATION_CALLS},
+                    **{name: radio for name in ('setbroadcaststate', 'getbroadcaststate', 'startradioconversation', 'pipboyradio',
+                                                'pipboyradiooff')},
                     **{name: attribute_screen for name in _ATTRIBUTE_SCREENS}}

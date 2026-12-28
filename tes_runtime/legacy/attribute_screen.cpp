@@ -24,16 +24,13 @@ namespace sl = stats_layout;
 
 constexpr const char* kPlayer = "player";
 
-// A fresh start: every attribute at 40 and 10 points to place (8 x 40 + 10 =
-// 330, a Morrowind race and class); each stays within Fallout's 1-10, x 10.
-constexpr int kStart = 40;
-constexpr int kFreePoints = 10;
+// Each attribute stays within Fallout's 1-10, x 10.
 constexpr int kFloor = 10;
 constexpr int kCeiling = 100;
 
 constexpr Rect kOk{sl::kOkX, sl::kOkY, sl::kOkW, sl::kOkH};
 
-std::vector<int> g_values(kAttributeCount, kStart);
+std::vector<int> g_values(kAttributeCount, kFloor);
 int g_points = 0;
 bool g_pending = false;
 int g_hover = -1;
@@ -163,14 +160,13 @@ void OnHover(double x, double y) {
     PushAll();
 }
 
-// A fresh start, or the character's own attributes to redistribute.
+// The character's own attributes, their race's at the start, to redistribute.
 void Reset() {
-    const bool again = AttributesChosen();
     for (int attribute = 0; attribute < kAttributeCount; ++attribute) {
         const int base = static_cast<int>(std::lround(ActorBaseAttribute(kPlayer, attribute)));
-        g_values[attribute] = again ? std::clamp(base, kFloor, kCeiling) : kStart;
+        g_values[attribute] = std::clamp(base, kFloor, kCeiling);
     }
-    g_points = again ? 0 : kFreePoints;
+    g_points = 0;
     g_hover = -1;
     g_hoverOk = false;
 }

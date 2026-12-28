@@ -9,7 +9,7 @@ from types import SimpleNamespace
 
 from asset_convert.nif.door_anim_morrowind import keyframe_moved_body
 from asset_convert.nif.nifcore import NifFormat
-from tes5_import.record_types import items
+from tes5_import.record_types import items, moved_twins
 from tes5_import.record_types import script_moved
 
 _SCRIPT = ('---RECORD_BEGIN---\nSignature=SCPT\nFormID=00584DFE\nEditorID=Arkn_doors\n'
@@ -55,6 +55,34 @@ def test_a_placement_the_export_marks_moved_counts(tmp_path):
                'REFR': [{'FormID': '006D009C', 'NAME': '00BD66F0', 'ScriptMoved': '1'}]}
     assert script_moved.register_script_moved_statics(by_type, str(tmp_path)) == 1
     assert script_moved.is_script_moved('00BD66F0')
+
+
+def test_a_base_moved_in_places_gets_a_twin_for_those(tmp_path, monkeypatch):
+    """Nehrim's bridge pieces: the placements a script names stand on a movable twin, the others on the STAT."""
+    (tmp_path / 'SCPT.txt').write_text(_SCRIPT.replace('Shared_wall', 'WallRef'), encoding='utf-8')
+    by_type = _by_type()
+    by_type['REFR'][1]['EditorID'] = 'WallRef'
+    monkeypatch.setattr(moved_twins, 'has_body', lambda _model, _roots: True)
+    written = []
+    writer = SimpleNamespace(derive_formid=lambda site, key: 0x01ABCDEF, add_record=lambda sig, rec: written.append((sig, rec)))
+    assert moved_twins.register_moved_twins(by_type, str(tmp_path), writer, []) == 1
+    assert moved_twins.moved_twin(by_type['REFR'][1]) == 0x01ABCDEF
+    assert not moved_twins.moved_twin(by_type['REFR'][2]) and not moved_twins.moved_twin(by_type['REFR'][0])
+    assert written[0][0] == 'MSTT' and b'door_dwrv_main00_moved.nif' in written[0][1]
+
+
+def test_an_activator_a_script_moves_names_the_twin_mesh(tmp_path, monkeypatch):
+    """A lift named by a script and a wheel turning itself take the twin; a still activator keeps its mesh."""
+    script = '---RECORD_BEGIN---\nSignature=SCPT\nFormID=%s\nSCTX=begin GameMode\\r\\n%s\\r\\nend\n---RECORD_END---\n'
+    (tmp_path / 'SCPT.txt').write_text(script % ('00000009', 'LiftRef.SetPos Z 5') + script % ('00000008', 'Rotate Z 5'),
+                                       encoding='utf-8')
+    monkeypatch.setattr(moved_twins, 'has_body', lambda _model, _roots: True)
+    lift, wheel, still = ({'FormID': fid, 'SCRI': scri, 'Model.MODL': 'd\\lift.nif'}
+                          for fid, scri in (('00000001', ''), ('00000002', '00000008'), ('00000003', '00000009')))
+    by_type = {'ACTI': [lift, wheel, still], 'REFR': [{'FormID': '00000011', 'NAME': '00000001', 'EditorID': 'LiftRef'}]}
+    assert moved_twins.register_moved_twins(by_type, str(tmp_path), None, []) == 2
+    assert [moved_twins.activator_model(rec) for rec in (lift, wheel, still)] == [
+        'd\\lift_moved.nif', 'd\\lift_moved.nif', 'd\\lift.nif']
 
 
 def test_a_moved_static_body_becomes_keyframed():

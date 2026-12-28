@@ -15,6 +15,7 @@ import numpy as np
 from PIL import Image
 
 from asset_convert.nif.nifcore import NifFormat
+from asset_convert.nif.trigger_volume import LIVING_ONLY_EXTRA
 from asset_convert.texture.image_transcode import encode_dds
 
 from .redguard_model import unwrap
@@ -36,6 +37,11 @@ FILTER_TRILERP = 2
 PIXEL_LAYOUT = 5
 USE_MIPMAPS = 1
 ALPHA_DEFAULT = 3
+#: A chest lid's text keys: (group and event, seconds, degrees about Y); Redguard turns it 400/2048 in 8 steps.
+LID_KEYS = ((b'Open: Start', 0.0, 0.0), (b'Open: Stop', 0.8, -70.3), (b'Close: Start', 1.0, -70.3),
+            (b'Close: Stop', 1.8, 0.0))
+#: NiKeyframeData rotation type (linear quaternions) and NiTimeController flags (active, clamped).
+LINEAR_KEY, CLAMPED = 1, 0x0C
 #: Passes that spread visible colors into transparent pixels, so filtering keeps edges clean.
 BLEED_PASSES = 4
 _NIF_FLAGS = 0x0C
@@ -88,6 +94,14 @@ class TextureWriter:
                 self.known[rel] = (self._write(rel, _bleed(rgba) if alpha else rgba), w, h, alpha)
         return self.known[rel]
 
+    def twin(self, palette: str, bank: int, image: int, name: str) -> str:
+        """The rel path of a copy of a bank image under a name of its own, so a texture pack can give it another look."""
+        rel = texture_rel(palette, bank, image).replace('.dds', f'{name}.dds')
+        path = self.root / rel.replace(chr(92), '/')
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes((self.root / self.image(palette, bank, image)[0].replace(chr(92), '/')).read_bytes())
+        return rel
+
     def solid(self, rgb: tuple):
         """(rel path, 4, 4, False) of a flat color, written on first use."""
         rel = solid_rel(rgb)
@@ -139,7 +153,7 @@ def _smoothed_normals(model, verts: list) -> dict:
 
 
 def _group_faces(model, palette: str, textures: TextureWriter) -> dict:
-    """{texture tuple: [face index]}, polygons only; unwraps faces against their texture's size."""
+    """{(piece, texture tuple): [face index]}, polygons only; unwraps faces against their texture's size."""
     colors = textures.library.palette(palette)
     groups = {}
     for fi, face in enumerate(model.faces):
@@ -150,7 +164,7 @@ def _group_faces(model, palette: str, textures: TextureWriter) -> dict:
             tex = textures.solid(colors[face.color & 0xFF] if face.solid else colors[0])
         else:
             unwrap(model, face, tex[1], tex[2])
-        groups.setdefault(tex, []).append(fi)
+        groups.setdefault((fi // model.piece if model.piece else 0, tex), []).append(fi)
     return groups
 
 
@@ -166,6 +180,11 @@ def _shape(name: str, model, verts: list, normals: dict, tex: tuple, faces: list
             norms.append(normals[(fi, v)])
             uvs.append((face.uv[k][0] / width, face.uv[k][1] / height) if width > 4 else (0.5, 0.5))
         tris.extend((start, start + k, start + k + 1) for k in range(1, len(face.vertices) - 1))
+    return textured_shape(name, rel, alpha, points, norms, uvs, tris)
+
+
+def textured_shape(name: str, rel: str, alpha: bool, points, norms, uvs, tris):
+    """One NiTriShape drawn with the texture `rel` below `textures\\`, cut out by its alpha if `alpha`."""
     shape = NifFormat.NiTriShape()
     shape.name = name.encode('latin1')
     shape.flags = _NIF_FLAGS
@@ -230,20 +249,70 @@ def _properties(rel: str, alpha: bool) -> list:
     return props
 
 
-def model_nif(model, palette: str, textures: TextureWriter, collide: bool = True) -> bytes:
-    """A Redguard model's first frame as 4.0.0.2 NIF bytes, its textures written alongside. Node names are fixed, so
-    models that draw alike give equal bytes. Without `collide` the root carries an empty RootCollisionNode, Morrowind's
-    mark for a model nothing collides with (a rope the player swings through).
+def model_nif(model, palette: str, textures: TextureWriter, collide: bool = True, extra=None) -> bytes:
+    """A model's first frame as NIF bytes, its textures written; models that draw alike give equal bytes.
 
     See: docs/commentary/tes4_export_redguard.md#movement
     """
+    return nif_bytes(model_shapes(model, palette, textures), collide, extra)
+
+
+def living_only():
+    """The root extra of a model that stops the living and lets the dead hang through it."""
+    note = NifFormat.NiStringExtraData()
+    note.string_data = LIVING_ONLY_EXTRA.encode()
+    return note
+
+
+def model_shapes(model, palette: str, textures: TextureWriter, name: str = 'RGShape') -> list:
+    """The model's first frame as one NiTriShape per texture."""
     verts = [to_skyrim_dir(v) for v in model.vertices]
     normals = _smoothed_normals(model, verts)
+    groups = _group_faces(model, palette, textures).items()
+    return [_shape(f'{name}{index}', model, verts, normals, tex, faces) for index, ((_, tex), faces) in enumerate(groups)]
+
+
+def lidded_nif(body, lid, hinge: tuple, palette: str, textures: TextureWriter) -> bytes:
+    """NIF bytes of a chest `body` whose `lid` turns about Y at `hinge`, with the groups Open and Close."""
+    node = NifFormat.NiNode()
+    node.name, node.flags = b'RGLid', _NIF_FLAGS
+    node.translation.x, node.translation.y, node.translation.z = hinge
+    for shape in model_shapes(lid, palette, textures, 'RGLidShape'):
+        node.add_child(shape)
+    keys = NifFormat.NiTextKeyExtraData()
+    keys.num_text_keys = len(LID_KEYS)
+    keys.text_keys.update_size()
+    for key, (text, time, _) in zip(keys.text_keys, LID_KEYS):
+        key.time, key.value = time, text
+    node.controller = _lid_controller(node)
+    return nif_bytes([*model_shapes(body, palette, textures), node], extra=keys)
+
+
+def _lid_controller(node):
+    """The keyframe controller turning the lid `node` as LID_KEYS says."""
+    data = NifFormat.NiKeyframeData()
+    data.num_rotation_keys, data.rotation_type = len(LID_KEYS), LINEAR_KEY
+    data.quaternion_keys.update_size()
+    for key, (_, time, degrees) in zip(data.quaternion_keys, LID_KEYS):
+        half = math.radians(degrees) / 2
+        key.time = time
+        key.value.w, key.value.x, key.value.y, key.value.z = math.cos(half), 0.0, math.sin(half), 0.0
+    controller = NifFormat.NiKeyframeController()
+    controller.flags, controller.frequency = CLAMPED, 1.0
+    controller.start_time, controller.stop_time = LID_KEYS[0][1], LID_KEYS[-1][1]
+    controller.target, controller.data = node, data
+    return controller
+
+
+def nif_bytes(shapes: list, collide: bool = True, extra=None) -> bytes:
+    """4.0.0.2 NIF bytes of `shapes` under one root carrying the `extra` data block; without `collide`, an empty
+    RootCollisionNode beside them."""
     root = NifFormat.NiNode()
     root.name = b'RGModel'
     root.flags = _NIF_FLAGS
-    for index, (tex, faces) in enumerate(_group_faces(model, palette, textures).items()):
-        root.add_child(_shape(f'RGShape{index}', model, verts, normals, tex, faces))
+    root.extra_data = extra
+    for shape in shapes:
+        root.add_child(shape)
     if not collide:
         root.add_child(NifFormat.RootCollisionNode())
     data = NifFormat.Data(version=MORROWIND_VERSION)

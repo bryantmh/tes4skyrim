@@ -17,16 +17,21 @@ from ..base.constants import (
 from ..base.locations import WORLD_NAMES
 from ..base.scripted_locks import is_scripted_lock_door
 from ..base.equivalents import TES4_MARKER_FORMID_TO_SKYRIM
-from .world_falloutnv import (activate_parent_subrecords, is_fallout_source, marker_substitute, terminal_lock_level,
+from .world_falloutnv import (activate_parent_subrecords, is_fallout_source, marker_substitute, patrol_data_subrecords,
+                               terminal_lock_level,
                               parent_use_flags, tes5_world_flags, world_map_offset)
 from .world_morrowind import (actor_placement_z, held_light_vmad, is_tes3_source, lock_is_exit_only, placement_angles,
-                              tes3_refr_flags)
+                              resting_refr_flags)
 from .vendor_stock_morrowind import stock_owner
 from .npc_markers_morrowind import final_base, linked_ref_subrecord
 from .items import get_base_origin_shift
+from .loose_bodies import loose_body_vmad
+from .moved_twins import moved_twin
+from .lost_placements import placement_flags
+from ..actors.corpse_pose import ragdoll_subrecord
 from ..actors.starts_dead import STARTS_DEAD_FLAG, starts_dead
 from ..base.land_vertices import vertex_pairs
-from ..base.text_reader import parse_float, parse_int, remap_formid
+from ..base.text_reader import SKYRIM_PREFIX, get_hex_bytes, parse_float, parse_int, remap_formid, skyrim_form
 from .region import default_water
 from .common import (
     TES4_DEFAULT_MUSIC_ENUM,
@@ -426,60 +431,35 @@ def _cell_flags(rec: dict) -> int:
     return flags & 0xFFFF
 
 
+def _xcll_rgb(rec: dict, name: str) -> bytes:
+    """An authored XCLL color as RGB plus a zero byte."""
+    return bytes(get_int(rec, f'XCLL.{name}{channel}') for channel in 'RGB') + bytes(1)
+
+
 def build_cell_xcll(rec: dict):
     """TES5 XCLL payload (92 bytes) from a TES4 CELL record, or None.
 
-    Shared by convert_CELL and the override path.  No authored lighting:
-    `_GENERIC_XCLL` for an interior, None for an exterior.
+    No authored lighting: `_GENERIC_XCLL` for an interior, None for an exterior.
 
-    Layout (xEdit wbDefinitionsTES5): 0 ambient, 4 directional, 8 fog near
-    color, 12 fog near, 16 fog far, 20/24 dir rot XY/Z, 28 dir fade, 32 fog
-    clip, 36 fog power, 40 six directional-ambient colors, 64 specular, 68
-    scale, 72 fog far color, 76 fog max, 80/84 fade begin/end, 88 inherit.
+    Layout (xEdit): 0 ambient, 4 directional, 8 fog near color, 12 fog near, 16 fog
+    far, 20/24 dir rot XY/Z, 28 dir fade, 32 fog clip, 36 fog power, 40 six ambient
+    directions (`AmbientCube`, else flat), 64 specular, 68 scale, 72 fog far color,
+    76 fog max, 80/84 fade begin/end, 88 inherit.
     """
     if not get_str(rec, 'XCLL.AmbientR'):
         return _GENERIC_XCLL if get_int(rec, 'DATA.Flags') & 0x01 else None
-    ar = get_int(rec, 'XCLL.AmbientR')
-    ag = get_int(rec, 'XCLL.AmbientG')
-    ab = get_int(rec, 'XCLL.AmbientB')
-    dr = get_int(rec, 'XCLL.DirectionalR')
-    dg = get_int(rec, 'XCLL.DirectionalG')
-    db = get_int(rec, 'XCLL.DirectionalB')
-    fr = get_int(rec, 'XCLL.FogR')
-    fg = get_int(rec, 'XCLL.FogG')
-    fb = get_int(rec, 'XCLL.FogB')
-    fog_near = get_float(rec, 'XCLL.FogNear')
-    fog_far = get_float(rec, 'XCLL.FogFar')
-    rot_xy = get_int(rec, 'XCLL.DirectionalRotXY')
-    rot_z = get_int(rec, 'XCLL.DirectionalRotZ')
-    dir_fade = get_float(rec, 'XCLL.DirectionalFade', 1.0)
-    clip_dist = get_float(rec, 'XCLL.FogClipDist')
-
+    ambient, directional, fog = (_xcll_rgb(rec, name) for name in ('Ambient', 'Directional', 'Fog'))
     xcll = bytearray(92)
-    xcll[0] = ar; xcll[1] = ag; xcll[2] = ab; xcll[3] = 0
-    xcll[4] = dr; xcll[5] = dg; xcll[6] = db; xcll[7] = 0
-    # Fog near color = same as fog
-    xcll[8] = fr; xcll[9] = fg; xcll[10] = fb; xcll[11] = 0
-    struct.pack_into('<f', xcll, 12, fog_near)
-    struct.pack_into('<f', xcll, 16, fog_far)
-    struct.pack_into('<i', xcll, 20, rot_xy)
-    struct.pack_into('<i', xcll, 24, rot_z)
-    struct.pack_into('<f', xcll, 28, dir_fade)
-    struct.pack_into('<f', xcll, 32, clip_dist)
-    struct.pack_into('<f', xcll, 36, get_float(rec, 'XCLL.FogPower', 1.0))
-    # Directional ambient: Skyrim's engine lights interiors from these six
-    # colors, not the legacy ambient at offset 0.  TES4 has a single flat
-    # ambient, so replicate it into all six directions (vanilla cells set
-    # both the legacy ambient and this block).
-    for off in range(40, 64, 4):
-        xcll[off] = ar; xcll[off + 1] = ag; xcll[off + 2] = ab; xcll[off + 3] = 0
-    # Specular color stays black; scale 1.0
+    xcll[0:12] = ambient + directional + fog
+    struct.pack_into('<ffiifff', xcll, 12, get_float(rec, 'XCLL.FogNear'), get_float(rec, 'XCLL.FogFar'),
+                     get_int(rec, 'XCLL.DirectionalRotXY'), get_int(rec, 'XCLL.DirectionalRotZ'),
+                     get_float(rec, 'XCLL.DirectionalFade', 1.0), get_float(rec, 'XCLL.FogClipDist'),
+                     get_float(rec, 'XCLL.FogPower', 1.0))
+    cube = get_hex_bytes(rec, 'XCLL.AmbientCube')
+    xcll[40:64] = cube if len(cube) == 24 else ambient * 6
     struct.pack_into('<f', xcll, 68, 1.0)
-    # Fog far color = same as fog
-    xcll[72] = fr; xcll[73] = fg; xcll[74] = fb; xcll[75] = 0
-    struct.pack_into('<f', xcll, 76, 1.0)  # Fog max
-    # Light fade begin/end 0 = engine defaults (vanilla does the same).
-    # Inherit flags 0: nothing comes from the (null) lighting template.
+    xcll[72:76] = fog
+    struct.pack_into('<f', xcll, 76, 1.0)
     return bytes(xcll)
 
 
@@ -768,8 +748,8 @@ def convert_WRLD(rec: dict) -> bytes:
     # -- cities are the authored 1/Public cells, and the 33,241 of 33,560
     # Oblivion exterior cells carrying no XCMT at all fall through to here.
     snam = get_int(rec, 'SNAM.Music', None)
-    musc = music_for_enum(snam if snam is not None
-                          else TES4_DEFAULT_MUSIC_ENUM)
+    musc = get_formid(rec, 'ZNAM.Music') or music_for_enum(
+        snam if snam is not None else TES4_DEFAULT_MUSIC_ENUM)
     if musc:
         subs += pack_formid_subrecord('ZNAM', musc)
 
@@ -992,6 +972,19 @@ def _refr_data(rec: dict, scale) -> bytes:
         '<ffffff', px, py, pz, *map(_safe_angle, placement_angles(rec))))
 
 
+def _refr_links(rec: dict) -> bytes:
+    """XESP (the enable parent), a patrol point's data, and XLKR (the linked reference).
+
+    The `object_scripts` import stays INSIDE the body.
+    See: docs/reference/tes5_import_architecture.md#object-scripts-import-is-deferred
+    """
+    from ..base.object_scripts import base_uses_parent_ref
+    parent = get_formid(rec, 'XESP.Reference')
+    subs = pack_subrecord('XESP', struct.pack('<II', parent, get_int(rec, 'XESP.Flags'))) if parent else b''
+    mirrored = parent if base_uses_parent_ref(rec.get('NAME', '')) else 0
+    return subs + patrol_data_subrecords(rec) + linked_ref_subrecord(rec, mirrored)
+
+
 def _refr_head(rec: dict) -> bytes:
     """EDID, NAME, the open-by-default XACT and the XPRM primitive of a REFR.
 
@@ -1007,10 +1000,12 @@ def _refr_head(rec: dict) -> bytes:
     edid = get_str(rec, 'EditorID')
     if edid:
         subs += pack_string_subrecord('EDID', edid)
-    from ..base.object_scripts import authored_vmad
-    subs += held_light_vmad(rec) or authored_vmad(rec)
-    name_raw = int(rec.get('NAME', '0') or '0', 16)
-    name_fid = _refr_base_formid(rec, name_raw)
+    from ..base.object_scripts import authored_vmad, get_object_vmad
+    subs += (held_light_vmad(rec) or authored_vmad(rec) or get_object_vmad(get_formid(rec, 'FormID'))
+             or loose_body_vmad(rec))
+    vanilla = skyrim_form(rec.get('NAME'))
+    name_raw = 0 if vanilla else int(rec.get('NAME', '0') or '0', 16)
+    name_fid = vanilla or moved_twin(rec) or _refr_base_formid(rec, name_raw)
     if name_raw == 0x10 and get_str(rec, 'MapMarker') != '1':
         name_fid = 0x0000003B
     if name_fid:
@@ -1053,14 +1048,10 @@ def convert_REFR(rec: dict) -> bytes:
         if ref_lctn:
             subs += pack_formid_subrecord('XLCN', ref_lctn)
 
-    # Enable parent (XESP)
-    xesp_ref = get_formid(rec, 'XESP.Reference')
-    if xesp_ref:
-        xesp_flags = get_int(rec, 'XESP.Flags')
-        subs += pack_subrecord('XESP', struct.pack('<II', xesp_ref, xesp_flags))
-
-    from ..base.object_scripts import base_uses_parent_ref
-    subs += linked_ref_subrecord(rec, xesp_ref if base_uses_parent_ref(rec.get('NAME', '')) else 0)
+    health = get_float(rec, 'XHLP.Health', 1.0)
+    if health != 1.0:
+        subs += pack_float_subrecord('XHLP', health)
+    subs += _refr_links(rec)
 
     xown = (stock_owner(get_formid(rec, 'FormID'))
             or get_formid(rec, 'XOWN.Owner'))
@@ -1093,12 +1084,12 @@ def convert_REFR(rec: dict) -> bytes:
 
     subs += _refr_data(rec, scale)
 
-    flags = get_int(rec, 'RecordFlags')
+    flags = placement_flags(rec)
     if is_map_marker:
         # Map markers must be persistent references — the map/fast-travel system
         # resolves them outside the loaded cell.  All 397 vanilla markers set it.
         flags |= REFR_PERSISTENT_FLAG
-    return pack_record('REFR', get_formid(rec, 'FormID'), tes3_refr_flags(flags), subs)
+    return pack_record('REFR', get_formid(rec, 'FormID'), resting_refr_flags(flags), subs)
 
 
 def _achr_links(rec: dict) -> bytes:
@@ -1155,7 +1146,7 @@ def convert_ACHR(rec: dict) -> bytes:
     name_fid = get_formid(rec, 'NAME')
     if name_fid:
         subs += pack_formid_subrecord('NAME', name_fid)
-    subs += linked_ref_subrecord(rec)
+    subs += ragdoll_subrecord(rec) + linked_ref_subrecord(rec)
     subs += _achr_links(rec)
 
     scale = get_float(rec, 'XSCL.Scale')
@@ -1163,7 +1154,7 @@ def convert_ACHR(rec: dict) -> bytes:
         subs += pack_float_subrecord('XSCL', scale)
     subs += activate_parent_subrecords(rec) + _achr_data(rec)
 
-    flags = get_int(rec, 'RecordFlags')
+    flags = placement_flags(rec)
     if starts_dead(get_str(rec, 'FormID')):
         flags |= STARTS_DEAD_FLAG
     return pack_record('ACHR', get_formid(rec, 'FormID'), flags, subs)
@@ -1175,7 +1166,7 @@ def convert_ACRE(rec: dict) -> bytes:
 
 
 def convert_LAND(rec: dict) -> bytes:
-    """LAND record — landscape vertex data.
+    """LAND record — landscape vertex data, compressed as vanilla's is.
 
     DATA flags pass through VERBATIM: a LAND clearing bit 0 is the author
     deleting that cell's terrain, and is vanilla-legal.  Do NOT normalize.
@@ -1207,7 +1198,7 @@ def convert_LAND(rec: dict) -> bytes:
     # Texture references are already encoded in BTXT/ATXT FormIDs above.
 
     flags = get_int(rec, 'RecordFlags')
-    return pack_record('LAND', get_formid(rec, 'FormID'), flags, subs)
+    return pack_record('LAND', get_formid(rec, 'FormID'), flags, subs, compress=True)
 
 
 #: TES5's cap on alpha layers per LAND quadrant.
@@ -1361,8 +1352,8 @@ def _cell_pointers(rec: dict) -> bytes:
     """Every CELL subrecord naming another record, in xEdit order.
 
     XEZN exists only in FO3/FNV sources; XCWT overrides the worldspace NAM2.
-    XCIM is deliberately NOT written: TES5 HNAM has no FNV source, so the
-    imagespace HDR block is approximated and darkened every interior.
+    XCIM is written only for Skyrim's own image spaces: TES5 HNAM has no FNV
+    source, so a converted one is approximated and darkened every interior.
     XCCM names the region a "Show Sky" interior takes its sky and weather
     from, and follows the music exactly as vanilla Skyrim writes it.
 
@@ -1380,6 +1371,8 @@ def _cell_pointers(rec: dict) -> bytes:
     xccm = get_formid(rec, 'XCCM.Climate')
     if xccm and region_was_emitted(xccm):
         subs += pack_formid_subrecord('XCCM', xccm)
+    if get_str(rec, 'XCIM.ImageSpace', '').startswith(SKYRIM_PREFIX):
+        subs += pack_formid_subrecord('XCIM', get_formid(rec, 'XCIM.ImageSpace'))
     return subs
 
 
@@ -1479,6 +1472,98 @@ def _substitute_textures(edid: str, flags: int):
     return _TX_DEFAULT
 
 
+def _particle_count(ratio: float) -> float:
+    """A particle birth field as TES5's count: a value up to 1 is TES4's ratio, a larger one is a count already.
+
+    See: docs/commentary/tes5_import_magic.md#effect-shader-particles
+    """
+    return ratio * EFSH_PARTICLES_PER_RATIO if ratio <= 1.0 else ratio
+
+
+#: EFSH DATA: where FO3/FNV's fields past TES4's begin, and the Addon Models DEBR among them.
+_SHADER_TAIL, _SHADER_ADDON = 224, 244
+
+
+def _put_shader_tail(data: bytearray, tail: str) -> None:
+    """Copy a FO3/FNV shader's own fields past TES4's (hex) over the defaults; its debris is not a converted record.
+
+    See: docs/commentary/tes5_import_magic.md#effect-shader-tail
+    """
+    if tail:
+        raw = bytes.fromhex(tail)
+        data[_SHADER_TAIL:_SHADER_TAIL + len(raw)] = raw
+        struct.pack_into('<I', data, _SHADER_ADDON, 0)
+
+
+#: EFSH DATA fields both games keep at one offset -> (key, default): floats, then unsigned integers.
+_SHADER_FLOATS = {
+    20: ('FillAlphaFadeInTime', 0.0), 24: ('FillAlphaFull', 0.0), 28: ('FillAlphaFadeOutTime', 0.0),
+    32: ('FillAlphaPersistPercent', 0.0), 36: ('FillAlphaPulseAmp', 0.0), 40: ('FillAlphaPulseFreq', 1.0),
+    44: ('FillTextureAnimSpeedU', 0.0), 48: ('FillTextureAnimSpeedV', 0.0), 52: ('EdgeEffectWidth', 1.0),
+    60: ('EdgeAlphaFadeInTime', 0.0), 64: ('EdgeAlphaFull', 0.0), 68: ('EdgeAlphaFadeOutTime', 0.0),
+    72: ('EdgeAlphaPersistPercent', 0.0), 76: ('EdgeAlphaPulseAmp', 0.0), 80: ('EdgeAlphaPulseFreq', 1.0),
+    84: ('FillFullAlphaRatio', 1.0), 88: ('EdgeFullAlphaRatio', 1.0), 112: ('PartBirthRampUp', 0.0),
+    116: ('PartFullBirthTime', 0.0), 120: ('PartBirthRampDown', 0.0), 132: ('PartLifetime', 1.0),
+    136: ('PartLifetimeDelta', 0.0), 140: ('PartInitSpeedNormal', 0.0), 144: ('PartAccelNormal', 0.0),
+    148: ('PartInitVel1', 0.0), 152: ('PartInitVel2', 0.0), 156: ('PartInitVel3', 0.0), 160: ('PartAccel1', 0.0),
+    164: ('PartAccel2', 0.0), 168: ('PartAccel3', 0.0), 172: ('PartScaleKey1', 1.0), 176: ('PartScaleKey2', 1.0),
+    180: ('PartScaleKey1Time', 0.0), 184: ('PartScaleKey2Time', 1.0), 200: ('ColorKey1Alpha', 1.0),
+    204: ('ColorKey2Alpha', 1.0), 208: ('ColorKey3Alpha', 1.0), 212: ('ColorKey1Time', 0.0),
+    216: ('ColorKey2Time', 0.5), 220: ('ColorKey3Time', 1.0), 264: ('EdgeEffectWidth', 1.0)}
+_SHADER_INTEGERS = {
+    4: ('MemSBlend', 5), 8: ('MemBlendOp', 1), 12: ('MemZFunc', 3), 92: ('MemDestBlend', 6), 96: ('PartSBlend', 5),
+    100: ('PartBlendOp', 1), 104: ('PartZFunc', 4), 108: ('PartDestBlend', 6)}
+
+#: Offset -> the color written there; Skyrim's fill keys 2 and 3 repeat TES4's one fill color, so it stays steady.
+_SHADER_COLORS = {16: 'FillColor', 56: 'EdgeColor', 188: 'ColorKey1', 192: 'ColorKey2', 196: 'ColorKey3',
+                  268: 'EdgeColor', 312: 'FillColor', 316: 'FillColor'}
+
+#: The two particle counts TES4 may write as ratios. See: docs/commentary/tes5_import_magic.md#effect-shader-particles
+_SHADER_COUNTS = {124: 'PartFullBirthRatio', 128: 'PartPersistBirthRatio'}
+
+#: Skyrim-only floats at vanilla's defaults: addon models, fill key scales and times, color and texture scales.
+_SHADER_DEFAULTS = {**dict.fromkeys((284, 288, 292, 296, 300, 304, 320, 324, 328, 340, 344, 388, 392), 1.0), 336: 0.5}
+
+#: The sprite sheet's Texture Count U and V, and the 32-bit flags Skyrim reads.
+_SHADER_SHEET, _SHADER_FLAGS = (276, 280), 384
+
+
+def _shader_textures(rec: dict, edid: str, flags: int) -> bytes:
+    """An EFSH's texture subrecords; a record with none borrows vanilla ones, whose paths take no prefix."""
+    names = {sig: get_str(rec, sig) for sig in ('ICON', 'ICO2', 'NAM7')}
+    borrowed = _substitute_textures(edid, flags) if not (names['ICON'] or names['ICO2']) else None
+    if borrowed:
+        names = {**dict(zip(('ICON', 'ICO2', 'NAM8', 'NAM9'), borrowed)), 'NAM7': ''}
+    else:
+        names = {sig: prefix_path(name) if name else '' for sig, name in names.items()}
+    return b''.join(pack_string_subrecord(sig, names.get(sig) or '') for sig in ('ICON', 'ICO2', 'NAM7', 'NAM8', 'NAM9')
+                    if names.get(sig) or sig in ('ICON', 'ICO2', 'NAM7'))
+
+
+def _shader_data(rec: dict, flags: int) -> bytes:
+    """An EFSH's 400-byte DATA: the source's fields at their own offsets, vanilla defaults for the rest.
+
+    Ambient Sound (308) and Frame Count (376) stay 0: no sound, and a sheet whose frames are not played in order.
+    """
+    data = bytearray(400)
+    data[0] = flags & 0xFF
+    for off, (key, default) in _SHADER_FLOATS.items():
+        struct.pack_into('<f', data, off, get_float(rec, f'DATA.{key}', default))
+    for off, (key, default) in _SHADER_INTEGERS.items():
+        struct.pack_into('<I', data, off, get_int(rec, f'DATA.{key}', default))
+    for off, key in _SHADER_COLORS.items():
+        data[off:off + 3] = bytes(get_int(rec, f'DATA.{key}{part}') & 0xFF for part in 'RGB')
+    for off, key in _SHADER_COUNTS.items():
+        struct.pack_into('<f', data, off, _particle_count(get_float(rec, f'DATA.{key}', 1.0)))
+    for off, value in _SHADER_DEFAULTS.items():
+        struct.pack_into('<f', data, off, value)
+    for off in _SHADER_SHEET:
+        struct.pack_into('<I', data, off, 1)
+    struct.pack_into('<I', data, _SHADER_FLAGS, flags & 0xFF)
+    _put_shader_tail(data, get_str(rec, 'DATA.Tail'))
+    return bytes(data)
+
+
 #: EFSH flag bit 3 in both games: "No Particle Shader".
 _NO_PARTICLES = 0x08
 
@@ -1493,178 +1578,8 @@ def _shader_flags(rec: dict) -> int:
 
 
 def convert_EFSH(rec: dict) -> bytes:
-    """EFSH — Effect Shader.
-
-    TES5 DATA is 400 bytes and prefix-compatible with TES4's 224: every field
-    up to and including the three color keys sits at an identical offset in
-    both games, so the source block is copied field-for-field and only the
-    TES5-only tail (holes, addon models, particle rotation, animated frames,
-    the widened U32 flags, texture scales) is filled with vanilla defaults.
-
-    Writing a short DATA is not an option: vanilla Skyrim ships 400 bytes on
-    152 of 169 records, and the engine reads the tail regardless of the
-    subrecord's declared length.
-    """
-    subs = b''
-    edid = get_str(rec, 'EditorID')
-    if edid:
-        subs += pack_string_subrecord('EDID', edid)
-
-    flags8 = _shader_flags(rec)
-    icon = get_str(rec, 'ICON')
-    ico2 = get_str(rec, 'ICO2')
-    nam8 = ''
-    nam9 = ''
-    # Converted TES4 textures live under our own tes4\ namespace; substituted
-    # ones are vanilla Skyrim assets that ship in Skyrim's BSAs, so prefixing
-    # those would point at files we never wrote and render black all over
-    # again.  `borrowed` tracks which case this record is in.
-    borrowed = False
-    if not icon and not ico2:
-        tx = _substitute_textures(edid, flags8)
-        if tx:
-            icon, ico2, nam8, nam9 = tx
-            borrowed = True
-
-    def _tex(p):
-        if not p:
-            return ''
-        return p if borrowed else prefix_path(p)
-
-    # ICON/ICO2 are SetRequired on the TES4 record and present on every vanilla
-    # TES5 one; NAM7 (holes) has no TES4 source and stays empty.
-    subs += pack_string_subrecord('ICON', _tex(icon))
-    subs += pack_string_subrecord('ICO2', _tex(ico2))
-    subs += pack_string_subrecord('NAM7', '')
-    if nam8:
-        subs += pack_string_subrecord('NAM8', _tex(nam8))
-    if nam9:
-        subs += pack_string_subrecord('NAM9', _tex(nam9))
-
-    data = bytearray(400)
-
-    def put_f(off, key, default=0.0):
-        struct.pack_into('<f', data, off, get_float(rec, key, default))
-
-    def put_u(off, key, default=0):
-        struct.pack_into('<I', data, off, get_int(rec, key, default))
-
-    def put_rgb(off, key):
-        data[off] = get_int(rec, key + 'R') & 0xFF
-        data[off + 1] = get_int(rec, key + 'G') & 0xFF
-        data[off + 2] = get_int(rec, key + 'B') & 0xFF
-        data[off + 3] = 0
-
-    data[0] = flags8 & 0xFF
-    # Membrane shader blend state.  Defaults are the xEdit-documented ones, so
-    # a truncated 96-byte source still yields a sane membrane.
-    put_u(4, 'DATA.MemSBlend', 5)
-    put_u(8, 'DATA.MemBlendOp', 1)
-    put_u(12, 'DATA.MemZFunc', 3)
-    put_rgb(16, 'DATA.FillColor')
-    put_f(20, 'DATA.FillAlphaFadeInTime')
-    put_f(24, 'DATA.FillAlphaFull')
-    put_f(28, 'DATA.FillAlphaFadeOutTime')
-    put_f(32, 'DATA.FillAlphaPersistPercent')
-    put_f(36, 'DATA.FillAlphaPulseAmp')
-    put_f(40, 'DATA.FillAlphaPulseFreq', 1.0)
-    put_f(44, 'DATA.FillTextureAnimSpeedU')
-    put_f(48, 'DATA.FillTextureAnimSpeedV')
-    put_f(52, 'DATA.EdgeEffectWidth', 1.0)
-    put_rgb(56, 'DATA.EdgeColor')
-    put_f(60, 'DATA.EdgeAlphaFadeInTime')
-    put_f(64, 'DATA.EdgeAlphaFull')
-    put_f(68, 'DATA.EdgeAlphaFadeOutTime')
-    put_f(72, 'DATA.EdgeAlphaPersistPercent')
-    put_f(76, 'DATA.EdgeAlphaPulseAmp')
-    put_f(80, 'DATA.EdgeAlphaPulseFreq', 1.0)
-    put_f(84, 'DATA.FillFullAlphaRatio', 1.0)
-    put_f(88, 'DATA.EdgeFullAlphaRatio', 1.0)
-    put_u(92, 'DATA.MemDestBlend', 6)
-    # Particle shader
-    put_u(96, 'DATA.PartSBlend', 5)
-    put_u(100, 'DATA.PartBlendOp', 1)
-    put_u(104, 'DATA.PartZFunc', 4)
-    put_u(108, 'DATA.PartDestBlend', 6)
-    put_f(112, 'DATA.PartBirthRampUp')
-    put_f(116, 'DATA.PartFullBirthTime')
-    put_f(120, 'DATA.PartBirthRampDown')
-    for off, key in ((124, 'DATA.PartFullBirthRatio'), (128, 'DATA.PartPersistBirthRatio')):
-        struct.pack_into('<f', data, off, get_float(rec, key, 1.0) * EFSH_PARTICLES_PER_RATIO)
-    put_f(132, 'DATA.PartLifetime', 1.0)
-    put_f(136, 'DATA.PartLifetimeDelta')
-    put_f(140, 'DATA.PartInitSpeedNormal')
-    put_f(144, 'DATA.PartAccelNormal')
-    put_f(148, 'DATA.PartInitVel1')
-    put_f(152, 'DATA.PartInitVel2')
-    put_f(156, 'DATA.PartInitVel3')
-    put_f(160, 'DATA.PartAccel1')
-    put_f(164, 'DATA.PartAccel2')
-    put_f(168, 'DATA.PartAccel3')
-    put_f(172, 'DATA.PartScaleKey1', 1.0)
-    put_f(176, 'DATA.PartScaleKey2', 1.0)
-    put_f(180, 'DATA.PartScaleKey1Time')
-    put_f(184, 'DATA.PartScaleKey2Time', 1.0)
-    put_rgb(188, 'DATA.ColorKey1')
-    put_rgb(192, 'DATA.ColorKey2')
-    put_rgb(196, 'DATA.ColorKey3')
-    put_f(200, 'DATA.ColorKey1Alpha', 1.0)
-    put_f(204, 'DATA.ColorKey2Alpha', 1.0)
-    put_f(208, 'DATA.ColorKey3Alpha', 1.0)
-    put_f(212, 'DATA.ColorKey1Time')
-    put_f(216, 'DATA.ColorKey2Time', 0.5)
-    put_f(220, 'DATA.ColorKey3Time', 1.0)
-
-    # --- TES5-only tail (offset 224+): no TES4 source, vanilla defaults. ---
-    # Particle rotation (224-240) and Addon Models (244) stay 0/absent.
-    #
-    # OFFSETS ARE FROM THE xEdit TES5 EFSH STRUCT, verified field-by-field
-    # against 152 real Skyrim.esm records.  Every field from 260 up used to sit
-    # 4 bytes too high, which put float 1.0 (0x3F800000) into 'Ambient Sound'
-    # at 308; the CK read its low 3 bytes as an object id and reported
-    # "Could not find shader effect sound (01800000)" on all 102 records.
-    # Holes - End Val: 0.0 on 143 of 152 vanilla records.
-    struct.pack_into('<f', data, 260, 0.0)   # Holes - End Val
-    # Edge width in alpha units + its color mirror the edge block above, which
-    # is what vanilla shaders carrying an edge effect do.
-    struct.pack_into('<f', data, 264, get_float(rec, 'DATA.EdgeEffectWidth', 1.0))
-    data[268] = get_int(rec, 'DATA.EdgeColorR') & 0xFF
-    data[269] = get_int(rec, 'DATA.EdgeColorG') & 0xFF
-    data[270] = get_int(rec, 'DATA.EdgeColorB') & 0xFF
-    # 272 Explosion Wind Speed stays 0.
-    struct.pack_into('<I', data, 276, 1)     # Texture Count U
-    struct.pack_into('<I', data, 280, 1)     # Texture Count V
-    struct.pack_into('<f', data, 284, 1.0)   # Addon Models - Fade In Time
-    struct.pack_into('<f', data, 288, 1.0)   # Addon Models - Fade Out Time
-    struct.pack_into('<f', data, 292, 1.0)   # Addon Models - Scale Start
-    struct.pack_into('<f', data, 296, 1.0)   # Addon Models - Scale End
-    struct.pack_into('<f', data, 300, 1.0)   # Addon Models - Scale In Time
-    struct.pack_into('<f', data, 304, 1.0)   # Addon Models - Scale Out Time
-    # 308 Ambient Sound (SNDR FormID): TES4 EFSH has no sound field, and 95 of
-    # 152 vanilla records leave it null.  Must stay 0 — anything else is read
-    # as an object id.
-    # Fill color keys 2 and 3: TES4 has one fill color, so all three keys
-    # carry it and the membrane holds a steady color instead of fading to
-    # black across the key ramp.
-    put_rgb(312, 'DATA.FillColor')
-    put_rgb(316, 'DATA.FillColor')
-    struct.pack_into('<f', data, 320, 1.0)   # Color key 1 scale
-    struct.pack_into('<f', data, 324, 1.0)   # Color key 2 scale
-    struct.pack_into('<f', data, 328, 1.0)   # Color key 3 scale
-    struct.pack_into('<f', data, 332, 0.0)   # Color key 1 time
-    struct.pack_into('<f', data, 336, 0.5)   # Color key 2 time
-    struct.pack_into('<f', data, 340, 1.0)   # Color key 3 time
-    struct.pack_into('<f', data, 344, 1.0)   # Color Scale
-    # Frame Count 0 = not a frame-animated texture, which is what 108 of 152
-    # vanilla records carry; a TES4 shader has no frame data to convert.
-    struct.pack_into('<I', data, 376, 0)     # Frame Count
-    # The U32 flags field is what TES5 actually reads; the U8 at offset 0 is
-    # marked unused in the TES5 definition.  TES4 bits 0/3/4/5 keep their
-    # meaning, so the low byte carries over directly.
-    struct.pack_into('<I', data, 384, flags8 & 0xFF)
-    struct.pack_into('<f', data, 388, 1.0)   # Texture Scale U
-    struct.pack_into('<f', data, 392, 1.0)   # Texture Scale V
-
-    subs += pack_subrecord('DATA', bytes(data))
-
+    """EFSH: an effect shader. Vanilla's DATA is 400 bytes and TES4's 224 are its prefix, so fields keep their offsets."""
+    edid, flags = get_str(rec, 'EditorID'), _shader_flags(rec)
+    subs = pack_string_subrecord('EDID', edid) if edid else b''
+    subs += _shader_textures(rec, edid, flags) + pack_subrecord('DATA', _shader_data(rec, flags))
     return pack_record('EFSH', get_formid(rec, 'FormID'), get_int(rec, 'RecordFlags'), subs)

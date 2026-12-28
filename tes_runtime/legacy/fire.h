@@ -26,20 +26,69 @@ namespace tesruntime {
 // is unresolved.
 bool InstallFire();
 
-// After DataLoaded: the ammo forms a resolved gun may fire (empty = any),
-// the projectile it fires whatever the ammo names (null: the ammo's), the EditorID of its no-ammo sound descriptor ('' = silent), its
-// iron-sight FOV in degrees, its magazine size, whether it is automatic,
-// whether it is thrown (a grenade, mine, knife or dart: it fires its one hidden
-// round and spends itself), whether that round flies as a Havok body (a lobber,
-// which Skyrim never moves) and a thrown round's fuse in seconds (0: none).
-void RegisterGunAmmo(void* weapon, std::vector<void*> ammo, void* projectile, const std::string& drySound,
-                     float sightFov, int clipSize, bool automatic, bool thrown, bool flight, float fuse);
+// What a gun's sidecar entry says of its shot and its sights.
+struct GunTraits {
+    std::string drySound;      // its no-ammo sound descriptor's EditorID, "" = silent
+    float sightFov = 0.0f;     // iron-sight FOV in degrees
+    float sightUsage = 0.0f;   // how far an NPC must be from its target to aim, before the game setting
+    float rangeMin = 0.0f;     // the distances an NPC fights at with it, 0 = the engine's own
+    float rangeMax = 0.0f;
+    float fireDelayMin = 0.0f; // seconds an NPC waits after a single shot, between these two
+    float fireDelayMax = 0.0f;
+    int clipSize = 0;
+    int ammoUse = 1;           // rounds a shot spends
+    bool automatic = false;
+    bool thrown = false;       // a grenade, mine, knife or dart: it fires its one hidden round and spends itself
+    bool hopper = false;       // it throws junk its script loads from a hopper
+    bool flight = false;       // that round flies as a Havok body (a lobber, which Skyrim never moves)
+    float fuse = 0.0f;         // a thrown round's fuse in seconds, 0 = none
+    bool noReloadJam = false;
+    std::string casing;        // the shell casing model it throws, "" = none
+    bool aimsThird = true;     // its third-person iron-sight clips play while aiming
+    bool aimsFirst = true;     // its first-person ones do
+};
+
+// After DataLoaded: the ammo forms a resolved gun may fire (empty = any) and
+// the projectile it fires whatever the ammo names (null: the ammo's).
+void RegisterGunAmmo(void* weapon, std::vector<void*> ammo, void* projectile, const GunTraits& traits);
+
+// The ammo an actor has equipped, or null.
+void* CurrentAmmo(void* actor);
+
+// The traits of the gun `actor` holds; null without one.
+const GunTraits* HeldGun(void* actor);
+
+// The traits of a gun by its weapon form; null for any other form.
+const GunTraits* TraitsOf(void* weapon);
+
+// What the actor holds in one hand: a weapon, spell, shield or light, or null.
+void* HeldForm(void* actor, bool left);
+
+// Equips a form where its slot says, or takes it off, both silently.
+void EquipForm(void* actor, void* form);
+void UnequipForm(void* actor, void* form);
+
+// Whether `actor` is the player.
+bool IsPlayerActor(void* actor);
+
+// Whether a form is a round some converted gun fires.
+bool IsGunRound(void* form);
+
+// The rounds the gun in one of the actor's hands takes (null: no gun there), and how many of one the actor carries.
+const std::vector<void*>* HeldRounds(void* actor, bool left);
+int CarriedRounds(void* actor, void* round);
+
+// The player, or null before a game is loaded.
+void* Player();
 
 // Shows or culls every model attached under `node` (null: nothing).
 void ShowChildren(void* node, bool show);
 
 // The gun the player holds; null without one.
 void* PlayerGun();
+
+// The projectile of the gun the player holds; null without one, or when its ammo names it.
+void* PlayerGunProjectile();
 
 // The Sight FOV of the gun the player holds; 0 without a gun.
 float PlayerGunSightFov();

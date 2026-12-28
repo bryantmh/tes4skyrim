@@ -24,7 +24,7 @@ there is no cursor during normal gameplay.
 """
 
 from asset_convert.ui import swf
-from asset_convert.ui.ui_menus import to_image, premultiplied_argb
+from asset_convert.ui.ui_menus import to_image, picture_tag
 
 # Oblivion's pointer art.
 CURSOR_TEXTURE_DIR = r'textures\menus\misc'
@@ -114,10 +114,7 @@ def patch_cursor(movie_bytes: bytes, texture: bytes) -> tuple:
     arrow = compose_cursor(texture)
     next_id = movie.next_character_id()
 
-    # One bitmap, one fill, TOP-LEFT aligned at the origin so the arrow tip lands
-    # on the hotspot -- the only shape form this engine renders (ui_conversion).
-    movie.tags[index:index] = [swf.define_bits_lossless2(
-        next_id, arrow.width, arrow.height, premultiplied_argb(arrow))]
+    movie.tags[index:index] = [picture_tag(next_id, arrow)]
     movie.tags[index + 1] = swf.define_shape3_bitmap_rects(
         CURSOR_SHAPE_ID,
         [(next_id, 0, 0, arrow.width, arrow.height,

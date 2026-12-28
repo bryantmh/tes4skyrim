@@ -11,7 +11,9 @@ from ..base.owned_records import adopted_or_derived, one_rank_faction
 from ..base.writer import (pack_formid_subrecord, pack_record, pack_string_subrecord, pack_subrecord,
                            pack_uint32_subrecord)
 from ..dialogue.force_greets import pool_quest
+from .ambush_near import ambush_template
 from .custom_roots import in_faction_gate
+from .escort_when_near import escort_hold_fid, escort_template, lead_template
 from .greet_hold import HOLD_FRAGMENT
 
 #: EditorID of the quest that hosts every actor's package alias.
@@ -84,10 +86,19 @@ def write_forced_lists(writer, fids: dict, armed: dict) -> None:
 
 
 def _listeners(host_fid: int, sources: list) -> dict:
-    """The alias script's properties: its source quests, or `Every` past the slots."""
-    if len(sources) > SOURCE_SLOTS:
-        return {'Every': host_fid}
-    return {'Source%d' % (i + 1): fid for i, fid in enumerate(sources)}
+    """The alias script's properties: its source quests, or `Every` past the slots, the escort roots and hold, the follow root.
+
+    See: docs/commentary/tes5_import_package.md#an-escort-restarts-when-its-cell-attaches
+    """
+    props = {'Every': host_fid} if len(sources) > SOURCE_SLOTS else {
+        'Source%d' % (i + 1): fid for i, fid in enumerate(sources)}
+    if escort_template().formid and escort_hold_fid():
+        props['EscortRoot'] = escort_template().formid
+        props['LeadRoot'] = lead_template().formid
+        props['EscortHold'] = escort_hold_fid()
+    if ambush_template():
+        props['FollowRoot'] = ambush_template().formid
+    return props
 
 
 def host_record(host_fid: int, alias_sources: dict, count: int, alias_subs: bytes) -> bytes:

@@ -78,6 +78,18 @@ Int Property Fallout3StartMarkerID = 0x00039562 Auto
 Int Property Fallout3ChargenStage  = 0          Auto
 Int Property Fallout3ProbeID       = 0x00014E83 Auto
 
+; Tale of Two Wastelands: the globals its scripts read to know which wasteland
+; the player is in, and what its own start menu (TTWStartScript, which never
+; runs here) does for a Mojave start. See: docs/commentary/tesgameselect.md#two-wastelands
+String Property TTWPlugin          = "TaleOfTwoWastelands.esm" Auto
+Int Property TTWInCapitalID        = 0x00001E0F Auto
+Int Property TTWInMojaveID         = 0x0000DFAA Auto
+Int Property MojaveCountryRadioID  = 0x0016B74C Auto
+Int Property Fallout3DadNoteID     = 0x000A6A47 Auto
+Int Property Fallout3MainQuestID   = 0x00014E87 Auto
+Int Property Fallout3VaultDoorID   = 0x00067944 Auto
+Int Property Fallout3SunBlindID    = 0x000ACD96 Auto
+
 ; Redguard   RGStart 009AEC6B — no stage: starting it gives Cyrus's starting
 ;            inventory (TMRgStart), and RGStartMarker 00436EFC is WORLD.INI's
 ;            start (START, marker 0) on Brennan's boat. The opening is the START
@@ -376,7 +388,32 @@ Function BeginChosenGame()
     Utility.Wait(0.5)
     Game.ShowRaceMenu()
   EndIf
+  AskMissingMenus(ChosenGame)
 EndFunction
+
+; Nehrim asks for a birthsign and never for a class. The wait ends once no menu
+; pauses the game: after the race menu, on a new game.
+; See: docs/plans/character_sheet.md#redesign
+Function AskMissingMenus(Int game)
+  If game == GAME_NEHRIM
+    Utility.Wait(0.5)
+    SendModEvent("LegacyRuntimeAskChargen", NehrimPlugin, 1.0)
+  EndIf
+EndFunction
+
+; Skyrim has neither menu: both follow the race menu its opening shows, once.
+; The runtime leaves a character who has one from another game alone.
+; See: docs/plans/character_sheet.md#redesign
+Function AskAfterRaceMenu()
+  RegisterForMenu("RaceSex Menu")
+EndFunction
+
+Event OnMenuClose(String menuName)
+  UnregisterForMenu("RaceSex Menu")
+  Utility.Wait(0.5)
+  SendModEvent("LegacyRuntimeAskChargen", "Skyrim.esm", 1.0)
+  SendModEvent("LegacyRuntimeAskChargen", "Skyrim.esm", 2.0)
+EndEvent
 
 ; Start one converted game; false when its plugin or entry point is missing.
 Bool Function BeginGame(Int game)
@@ -472,11 +509,22 @@ EndFunction
 ; player, move them to that game's start marker, and set the stage its own
 ; author wrote as "the game begins here" — then get out of the way.
 ; ---------------------------------------------------------------------------
+; The movie the source engine played on New Game, before anything of its game.
+; The converter ships it under the plugin's own name; Skyrim freezes until it
+; ends or the player skips it, and a game shipped without one plays nothing.
+; Letterbox is off: on, it fits the movie to the screen's width and cuts its top
+; and bottom on a screen wider than the movie.
+; See: docs/commentary/tesgameselect.md#letterbox
+Function PlayIntro(String plugin)
+  Game.PlayBink(plugin + " Intro.bik", true, true, true, false)
+EndFunction
+
 Bool Function BeginOblivion()
   Quest chargen = GetQuestFrom(OblivionChargenID, OblivionPlugin)
   If chargen == None
     Return false
   EndIf
+  PlayIntro(OblivionPlugin)
   WearOblivionPrisonerSet()
   HandOff(chargen, OblivionChargenStage, \
           GetRefFrom(OblivionStartMarkerID, OblivionPlugin))
@@ -488,6 +536,7 @@ Bool Function BeginMorroblivion()
   If chargen == None
     Return false
   EndIf
+  PlayIntro(MorroblivionPlugin)
   WearOblivionPrisonerSet()
   HandOff(chargen, MorroChargenStage, \
           GetRefFrom(MorroStartMarkerID, MorroblivionPlugin))
@@ -506,6 +555,7 @@ Bool Function BeginNehrim()
   If chargen == None
     Return false
   EndIf
+  PlayIntro(NehrimPlugin)
   WearFrom(NehrimPlugin, NehrimShirtID)
   WearFrom(NehrimPlugin, NehrimPantsID)
   WearFrom(NehrimPlugin, NehrimShoesID)
@@ -535,11 +585,59 @@ Bool Function BeginNehrim()
   Return true
 EndFunction
 
+; Tell Tale of Two Wastelands which wasteland the player is in; nothing for any
+; other game or without it.
+Function EnterWasteland(Int game)
+  If game != GAME_FALLOUTNV && game != GAME_FALLOUT3
+    Return
+  EndIf
+  GlobalVariable capital = Game.GetFormFromFile(TTWInCapitalID, TTWPlugin) as GlobalVariable
+  GlobalVariable mojave = Game.GetFormFromFile(TTWInMojaveID, TTWPlugin) as GlobalVariable
+  If capital == None || mojave == None
+    Return
+  EndIf
+  capital.SetValue((game == GAME_FALLOUT3) as Int)
+  mojave.SetValue((game == GAME_FALLOUTNV) as Int)
+  If game == GAME_FALLOUTNV
+    GetRefFrom(MojaveCountryRadioID, FalloutNVPlugin).Enable()
+  EndIf
+EndFunction
+
+; A Mojave start has left Vault 101 behind: the player holds Dad's note, looks
+; for him, and the vault's leaving moments are over. Beginning Fallout 3 itself
+; takes that back, since the player is then born and walks out of the vault.
+; See: docs/commentary/tesgameselect.md#two-wastelands
+Function SkipVault101(Bool skip)
+  If !IsPluginPresent(TTWPlugin, TTWInMojaveID)
+    Return
+  EndIf
+  Actor player = Game.GetPlayer()
+  Form note = Game.GetFormFromFile(Fallout3DadNoteID, Fallout3Plugin)
+  Quest search = GetQuestFrom(Fallout3MainQuestID, Fallout3Plugin)
+  ObjectReference door = GetRefFrom(Fallout3VaultDoorID, Fallout3Plugin)
+  ObjectReference sun = GetRefFrom(Fallout3SunBlindID, Fallout3Plugin)
+  If skip
+    player.AddItem(note, 1, true)
+    search.Start()
+    door.Disable()
+    sun.Disable()
+  Else
+    player.RemoveItem(note, player.GetItemCount(note), true)
+    search.Stop()
+    search.Reset()
+    door.Enable()
+    sun.Enable()
+    GetRefFrom(MojaveCountryRadioID, FalloutNVPlugin).Disable()
+  EndIf
+EndFunction
+
 Bool Function BeginFalloutNV()
   Quest chargen = GetQuestFrom(FalloutNVChargenID, FalloutNVPlugin)
   If chargen == None
     Return false
   EndIf
+  EnterWasteland(GAME_FALLOUTNV)
+  SkipVault101(true)
   HandOff(chargen, FalloutNVChargenStage, \
           GetRefFrom(FalloutNVStartMarkerID, FalloutNVPlugin))
   Return true
@@ -553,6 +651,9 @@ Bool Function BeginFallout3()
   If chargen == None
     Return false
   EndIf
+  PlayIntro(Fallout3Plugin)
+  EnterWasteland(GAME_FALLOUT3)
+  SkipVault101(false)
   HandOff(chargen, Fallout3ChargenStage, \
           GetRefFrom(Fallout3StartMarkerID, Fallout3Plugin))
   Return true
@@ -563,6 +664,7 @@ Bool Function BeginRedguard()
   If start == None
     Return false
   EndIf
+  PlayIntro(RedguardPlugin)
   HandOff(start, 0, GetRefFrom(RedguardStartMarkerID, RedguardPlugin))
   Return true
 EndFunction
@@ -596,7 +698,7 @@ Bool Function BeginMyarAranath()
     Return true
   EndIf
   String german = MyarAranathGermanPlugin
-  If !BeginTes3(german, MyarAranathChargenStateID)
+  If !BeginTes3(german, MyarAranathChargenStateID, MyarAranathGermanBasePlugin)
     Return false
   EndIf
   WearFrom(german, MyarAranathGermanShirtID)
@@ -616,12 +718,18 @@ EndFunction
 ; set. MorrowindRuntime mirrors the GLOB back into its own global space each
 ; tick, so a write here reaches the scripts polling it.
 ; See: docs/commentary/morrowind_runtime.md#vanilla-morrowind-chargen
-Bool Function BeginTes3(String plugin, Int chargenStateID)
+; The intro is shipped under the game's masterless plugin: `introPlugin` names
+; it where that is not `plugin`.
+Bool Function BeginTes3(String plugin, Int chargenStateID, String introPlugin = "")
   GlobalVariable chargen = \
       Game.GetFormFromFile(chargenStateID, plugin) as GlobalVariable
   If chargen == None
     Return false
   EndIf
+  If introPlugin == ""
+    introPlugin = plugin
+  EndIf
+  PlayIntro(introPlugin)
   chargen.SetValue(1.0)
   Debug.Trace("[TESGameSelect] " + plugin + " CharGenState " + chargen \
               + " set to 1")

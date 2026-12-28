@@ -1,0 +1,73 @@
+# Escape the Catacombs, the rune puzzle in the Great Hall (UESP point F): the dial (CATACOMB CTDIAL01) turned to the
+# triangle, its seventh place (RGFlagctcounter 7), then the runes in the order the wall shows: two lines (17), two
+# lines and a dot (15), a line and a dot (16). The lever (CTLEVER1) then opens the southeast doors (CTRNDOR1 and 2).
+# Activating the dial with several runes asks "Use which item?" (15, 16, 17, Nothing); "Nothing" turns it. The box's
+# buttons count only what is carried.
+
+case rune_dial_turn
+defend
+approach 00697F5B
+activate 00697F5B
+wait 5
+shot box -- "Use which item?" names each rune by its lines and dots
+button 3
+until 300 GetGlobalValue RGFlagctcounter == 1
+wait 10
+activate 00697F5B
+wait 5
+button 3
+until 300 GetGlobalValue RGFlagctcounter == 2
+wait 10
+activate 00697F5B
+wait 5
+button 3
+until 300 GetGlobalValue RGFlagctcounter == 3
+wait 10
+activate 00697F5B
+wait 5
+button 3
+until 300 GetGlobalValue RGFlagctcounter == 4
+wait 10
+activate 00697F5B
+wait 5
+button 3
+until 300 GetGlobalValue RGFlagctcounter == 5
+wait 10
+activate 00697F5B
+wait 5
+button 3
+until 300 GetGlobalValue RGFlagctcounter == 6
+wait 10
+activate 00697F5B
+wait 5
+button 3
+until 300 GetGlobalValue RGFlagctcounter == 7
+wait 10
+end
+
+case rune_dial_solve
+defend
+activate 00697F5B
+wait 5
+button 2
+until 300 player.GetItemCount RGItem17Rune == 0
+wait 30
+activate 00697F5B
+wait 5
+button 0
+until 300 player.GetItemCount RGItem15Rune == 0
+expect player.GetItemCount RGItem16Rune == 1
+wait 30
+# One rune left: used without asking.
+activate 00697F5B
+until 300 player.GetItemCount RGItem16Rune == 0
+until 300 GetGlobalValue RGFlagctcount == 1
+end
+
+case rune_lever
+defend
+approach 00CE840F
+activate 00CE840F
+until 600 GetGlobalValue RGFlagctruned == 1
+until 600 0061FDF4.GetAngle z < 100 || 0061FDF4.GetAngle z > 260
+end

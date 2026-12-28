@@ -18,7 +18,7 @@ import shutil
 import tempfile
 from pathlib import Path
 
-from asset_convert.sources import asset_refs, source_view
+from asset_convert.sources import asset_refs, shared_index, source_view
 from asset_convert.sources.output_files import Member
 from output_layout import REGISTRY_FILENAME, record_dirs_for_assets
 
@@ -110,6 +110,30 @@ def source(path):
         return str(path)
     views, key = locate(path)
     return next((src for view in views if (src := view.source(key)) is not None), None)
+
+
+def owned_source(path):
+    """`source(path)` from the plugin's own files alone, never a master's; None when it owns no such file."""
+    if os.path.isfile(path):
+        return str(path)
+    views, key = locate(path)
+    return next((view.own[key] for view in views if key in view.own), None)
+
+
+def shipped(path):
+    """The bytes of `path` as its game shipped it, a mod's loose replacer passed over; None if absent.
+
+    See: docs/commentary/asset_convert_facegen.md#shipped-faces
+    """
+    views, key = locate(path)
+    src = next((src for view in views if (src := view.shipped(key)) is not None), None)
+    return None if src is None else read_source(src)
+
+
+def archived(path) -> bool:
+    """Whether the game's own archives hold `path`."""
+    views, key = locate(path)
+    return any(view.archived(key) for view in views)
 
 
 def exists(path) -> bool:
@@ -225,8 +249,8 @@ def _view_entries(directory):
     lead = prefix + '\\' if prefix else ''
     misc = not prefix and os.path.basename(os.path.normpath(str(directory))).lower() == 'misc'
     for view in reversed(views):
-        for k in view.own:
-            if k.startswith(lead) and not (misc and k.split('\\', 1)[0] in _CATEGORY_TOPS):
+        for k in shared_index.keys_under(view.own, lead):
+            if not (misc and k.split('\\', 1)[0] in _CATEGORY_TOPS):
                 yield view, k, len(lead)
 
 
@@ -246,6 +270,26 @@ def files_under(directory, suffix: str = '') -> dict:
             if rel.lower().endswith(suffix):
                 found[rel.lower()] = (rel, full)
     return dict(found.values())
+
+
+def own_files(asset_dir, folders: tuple) -> dict:
+    """{folder: {lowercase path below it: source}} of every file under each of `folders` (forward-slash) of `asset_dir`.
+
+    What `files_under` lists for each, read without building the plugins' views.
+    See: docs/plans/source_view.md#listing-a-few-folders
+    """
+    leads = {folder: folder.replace('/', '\\') + '\\' for folder in folders}
+    root = _split_dir(os.path.abspath(os.path.join(str(asset_dir), folders[0])))[0]
+    owned = {}
+    for rec in record_dirs_for_assets(root) if root else ():
+        owned |= source_view.owned_under(os.path.dirname(root), plugin_of(rec), tuple(leads.values()))
+    found = {folder: {k[len(lead):]: src for k, src in owned.items() if k.startswith(lead)} for folder, lead in leads.items()}
+    for folder, names in found.items():
+        base = os.path.join(str(asset_dir), folder)
+        for path, _dirs, files in os.walk(base):
+            below = os.path.relpath(path, base) if path != base else ''
+            names.update((asset_refs.normalize(os.path.join(below, name)), os.path.join(path, name)) for name in files)
+    return found
 
 
 def relative_paths(directory, suffix: str = '') -> list:

@@ -142,7 +142,7 @@ def script_lines(texts: list):
             yield raw.split(';', 1)[0]
 
 
-def _alias_pools(counts: dict) -> dict:
+def alias_pools(counts: dict) -> dict:
     """{key: (first alias id, slot count)}: keys sorted, ids contiguous, at most _MAX_POOL_SLOTS each."""
     slots, first = {}, 0
     for key in sorted(counts):
@@ -169,7 +169,7 @@ def build_force_greet_slots(by_type: dict) -> dict:
         for m in STARTCONV_RE.finditer(line):
             if m.group(1).lower() in PLAYER_TOKENS:
                 counts[(m.group(2) or '').lower()] += 1
-    return _alias_pools(counts)
+    return alias_pools(counts)
 
 
 def flee_key(args: list) -> str:
@@ -186,12 +186,13 @@ def build_force_flee_slots(by_type: dict) -> dict:
         m = _FLEE_RE.match(line)
         if m:
             counts[flee_key(m.groups())] += 1
-    return _alias_pools(counts)
+    return alias_pools(counts)
 
 
 def _scan_say_line(line: str, votes: dict, dial_by_edid: dict,
                    target_fid) -> None:
-    """Add one script line's SayTo / StartConversation / Say votes to `votes`."""
+    """Add one script line's SayTo / StartConversation / Say votes to `votes`; a name may stand in quotes."""
+    line = line.replace('"', '')
     for m in _SAYTO_RE.finditer(line):
         d = dial_by_edid.get(m.group(2).lower())
         if d is not None:

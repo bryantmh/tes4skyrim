@@ -19,7 +19,7 @@ import sys
 from core.plugin_masters import master_dirs
 from output_layout import record_dirs_for_assets
 from tes5_import.base.text_reader import parse_export_file, unescape_value
-from tes5_import.record_types.world_falloutnv import FALLOUT_ONLY_SIGS, is_fallout_export
+from tes5_import.record_types.world_falloutnv import is_fallout_export_dir
 from tools.live.full_run import MW, STAGES, TES
 
 #: Case folders that are not quests (the MWScript opcode sweep).
@@ -47,9 +47,7 @@ def journal_ids(record_dir: str) -> set:
     ids = set()
     qust = os.path.join(record_dir, 'QUST.txt')
     if os.path.isfile(qust):
-        fallout = is_fallout_export({s: os.path.isfile(os.path.join(record_dir, s + '.txt'))
-                                     for s in FALLOUT_ONLY_SIGS})
-        text = OBJECTIVE_TEXT if fallout else LOG_TEXT
+        text = OBJECTIVE_TEXT if is_fallout_export_dir(record_dir) else LOG_TEXT
         ids |= {r['EditorID'].lower() for r in parse_export_file(qust)
                 if r.get('EditorID') and any(text.match(k) and v for k, v in r.items())}
     mwdi = os.path.join(record_dir, 'MWDI.txt')
@@ -192,17 +190,17 @@ GAMES = (
     ('Fallout 3', 'Fallout3.esm', '', (('Main quest', r'(mq|cg)\d'),), 'medium'),
     ('Fallout: New Vegas', 'FalloutNV.esm', '', (('Main quest', r'v(mq|cg)\d'),), 'low'),
 )
-#: (game, case stage, confidence) of Redguard, whose data holds no quests (one log, `RGCyrusLog`).
-STORY_GAME = ('Redguard (experimental)', 'redguard', 'low')
+#: (game, case stage, confidence) of Redguard, whose data holds no quests (one log; ours are redguard_quests.json).
+STORY_GAME = ('Redguard (experimental)', 'redguard', 'medium')
 #: (questline, quest, prefixes of its case files) per UESP Redguard:Quests, its walkthrough split of the story.
 STORY_QUESTS = (
     ('Main quest', 'Starting Out', ('00', '01', '02')),
     ('Main quest', "N'Gasta's Amulet", ('03', '04', '05')),
     ('Main quest', 'Escape the Catacombs', ('06', '07')),
-    ('Main quest', 'Contact the League', ()), ('Main quest', 'A Legendary Flask', ()),
-    ('Main quest', "The Archmage's Ring", ()), ('Main quest', 'Investigate the Ruins', ()),
-    ('Main quest', 'Rescue Iszara', ()), ('Main quest', "Save Hayle's Soul", ()),
-    ('Main quest', 'Recover the Soul Gem', ()), ('Main quest', 'Raze the Palace', ()),
+    ('Main quest', 'Contact the League', ('08',)), ('Main quest', 'A Legendary Flask', ('090',)),
+    ('Main quest', "The Archmage's Ring", ('12',)), ('Main quest', 'Investigate the Ruins', ('10',)),
+    ('Main quest', 'Rescue Iszara', ('095',)), ('Main quest', "Save Hayle's Soul", ('11',)),
+    ('Main quest', 'Recover the Soul Gem', ('13',)), ('Main quest', 'Raze the Palace', ('14',)),
     ('Side quests', "A Parrot's Riddle", ()), ('Side quests', 'Find the Talisman of Hunding', ()),
 )
 #: (game, questline) with its own case folder run complete and clean.
@@ -210,7 +208,7 @@ DONE = (('Oblivion', 'Main quest'), ('Morrowind', 'Main quest'), ('Morrowind', '
         ('Morrowind', 'Thieves Guild'), ('Morrowind', 'Tribunal Temple'), ('Morrowind', 'Daedric shrines'),
         ('Morrowind', 'Vampire clans'), ('Tribunal', 'Main quest'), ('Bloodmoon', 'Main quest'),
         ('Bloodmoon', 'Raven Rock'), ('Arktwend', 'Main quest'), ('Tamriel Rebuilt', 'Great House Telvanni'),
-        ('Fallout 3', 'Main quest'))
+        ('Fallout 3', 'Main quest'), ('Redguard (experimental)', 'Main quest'))
 #: The README comments that bracket the generated block.
 README_MARKS = ('<!-- quest-coverage:start -->', '<!-- quest-coverage:end -->')
 

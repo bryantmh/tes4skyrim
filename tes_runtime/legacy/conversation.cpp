@@ -19,20 +19,23 @@
 #include "conversation_modal.h"
 #include "conversation_persuasion.h"
 #include "conversation_travel.h"
-#include "crafting.h"
+#include "enchanting.h"
 #include "travel.h"
 #include "dialogue_state.h"
 #include "game_actor.h"
+#include "game_calls_internal.h"
 #include "log.h"
 #include "menu.h"
 #include "menu_layout.h"
 #include "menu_widgets.h"
 #include "persuasion.h"
+#include "repair.h"
 #include "scope.h"
 #include "script_context.h"
 #include "script_runner.h"
 #include "script_tables.h"
 #include "session.h"
+#include "spellmaking.h"
 #include "test_backend.h"
 
 namespace tesruntime::mw {
@@ -59,7 +62,7 @@ constexpr int kLineOffset = layout::kSeparatorHeight - 2;
 
 // What one row of the topic list is.
 enum class Kind {
-    Persuasion, Barter, Spells, Travel, Enchanting, Training, Separator, Topic
+    Persuasion, Barter, Spells, Travel, Enchanting, Training, Spellmaking, Repair, Separator, Topic
 };
 
 // ESM::NPC::Services bits, as DialogueWindow::updateTopics tests them: any
@@ -68,7 +71,12 @@ enum class Kind {
 constexpr std::uint32_t kAllItems = 0x27FF;
 constexpr std::uint32_t kSpells = 0x800;
 constexpr std::uint32_t kTraining = 0x4000;
+constexpr std::uint32_t kSpellmaking = 0x8000;
+constexpr std::uint32_t kRepair = 0x20000;
 constexpr std::uint32_t kEnchanting = 0x10000;
+
+// DialogueManager::ServiceType Spellmaking, as session.h numbers the others.
+constexpr int kServiceSpellmaking = 6;
 
 // The vanilla text of the row's GMST, used only when a chain stages none.
 constexpr const char* kBarterFallback = "Barter";
@@ -474,7 +482,7 @@ void AddRowIf(bool offered, Kind kind, const char* gmst, const char* fallback) {
 
 // The rows: Persuasion for an NPC, then each service the speaker (NPC or
 // creature) offers in DialogueWindow::updateTopics' order, a rule after any
-// of them, then every topic offered. Spellmaking and Repair have no row yet.
+// of them, then every topic offered.
 void RebuildItems() {
     UpdateCrimeGlobals();
     g_items.clear();
@@ -485,10 +493,12 @@ void RebuildItems() {
         AddRowIf(services & kAllItems, Kind::Barter, "sBarter", kBarterFallback);
         AddRowIf(services & kSpells, Kind::Spells, "sSpells", "Spells");
         AddRowIf(OffersTravel(g_speaker), Kind::Travel, "sTravel", "Travel");
+        AddRowIf(services & kSpellmaking, Kind::Spellmaking, "sSpellmakingMenuTitle", "Spellmaking");
         AddRowIf(services & kEnchanting, Kind::Enchanting, "sEnchanting",
                  "Enchanting");
         AddRowIf(services & kTraining, Kind::Training, "sServiceTrainingTitle",
                  "Training");
+        AddRowIf((services & kRepair) && condition::Enabled(), Kind::Repair, "sRepair", "Repair");
         if (!g_items.empty()) g_items.push_back({Kind::Separator, ""});
     }
     // DialogueManager::getKeywords: what the speaker can answer AND the
@@ -693,14 +703,34 @@ void Training() {
     if (!Refused(kServiceTraining)) OpenSpeakerMenu(Hooks().showTrainingMenu);
 }
 
-// DialogueWindow::onSelectListItem for sEnchanting: Skyrim's enchanting
-// menu, the player enchanting as at a table, through TESRuntime's bench.
-// See: docs/commentary/tes_runtime_alchemy.md#crafting-bench
-void Enchanting() {
-    if (Refused(kServiceEnchanting) || !CraftingInstalled()) return;
-    Log("conversation: enchanting with '%s'", g_speaker.c_str());
+// DialogueWindow::onSelectListItem for sRepair: the seller's repair window.
+// See: docs/commentary/tes_runtime_condition.md#who-sells-repairs
+void Repairs() {
+    if (Refused(kServiceRepair)) return;
+    const std::uint32_t seller = FormIdOf(gamecalls::SpeakerRef());
+    Log("conversation: repairs with '%s' (%08X)", g_speaker.c_str(), seller);
+    if (!seller) return;
     CloseMenu();
-    OpenBench(Bench::kEnchanting);
+    repair::Open({seller, 0.0f});
+}
+
+// DialogueWindow::onSelectListItem for sSpellmakingMenuTitle: the spellmaking window, at this NPC's prices.
+// See: docs/commentary/tes_runtime_spellmaking.md
+void Spellmaking() {
+    if (Refused(kServiceSpellmaking)) return;
+    const spellmaking::Seller seller{g_speaker, FormIdOf(gamecalls::SpeakerRef())};
+    Log("conversation: spellmaking with '%s' (%08X)", g_speaker.c_str(), seller.ref);
+    CloseMenu();
+    spellmaking::Open(seller);
+}
+
+// DialogueWindow::onSelectListItem for sEnchanting: Skyrim's enchanting menu, at this NPC's skill and prices.
+// See: docs/commentary/tes_runtime_enchanting.md
+void Enchanting() {
+    if (Refused(kServiceEnchanting)) return;
+    const spellmaking::Seller seller{g_speaker, FormIdOf(gamecalls::SpeakerRef())};
+    CloseMenu();
+    enchanting::Open(seller);
 }
 
 // DialogueWindow::onSelectListItem for sTravel: the destinations. The window
@@ -720,6 +750,8 @@ void SelectItem(int index) {
         case Kind::Travel: Travel(); break;
         case Kind::Enchanting: Enchanting(); break;
         case Kind::Training: Training(); break;
+        case Kind::Repair: Repairs(); break;
+        case Kind::Spellmaking: Spellmaking(); break;
         case Kind::Separator: break;
     }
 }

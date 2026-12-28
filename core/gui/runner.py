@@ -27,14 +27,14 @@ import time
 from pathlib import Path
 
 import version as version_info
-from asset_convert.sources import source_registry
-from core import run_log
-from core.python_cmd import python_cmd
+from core import gauntlet_option, run_log
+from core.gui import morrowind
+from core.python_cmd import names_args, python_cmd
 from core.gui.config import EXPORT_DIR, GLOBAL_ACTIONS, REPO_ROOT, STEPS, load_config, navmesh_pins_dir, run_process
 from core.phase_info import STEP_BY_BANNER
 from core.process_job import RC_CANCELLED
-from output_layout import BODY_SLOTS_PATCH, FINISHED_DIR_NAME, plugin_esm
-from tools.release.runtime_files import DIALOGUE_MENU, MOD_NAME, packaged_state
+from output_layout import BODY_SLOTS_PATCH, DATA_ROOT, FINISHED_DIR_NAME, plugin_esm
+from tools.release.runtime_files import MOD_NAME, choices_packaged, game_looks_packaged, packaged_state
 
 # ---------------------------------------------------------------------------
 #  Classifying a log line
@@ -378,16 +378,25 @@ def _cmd_start_mod(session) -> list:
     return _with_out(_tool("tools", "release", "package_start_mod.py"), session.output)
 
 
+def _cmd_enderal_start(session) -> list:
+    """Build Enderal's start mod."""
+    return _tool("tools", "release", "make_enderal_select_esp.py") + ["--outdir", str(global_artifact(session, "package_enderal_start"))]
+
+
+def _cmd_enderal_nehrim(session) -> list:
+    """Build the mod playing the converted Nehrim by Enderal's progression."""
+    return _tool("tools", "release", "make_enderal_nehrim_esp.py") + [
+        "--outdir", str(global_artifact(session, "package_enderal_nehrim")), "--nehrim-esm", str(converted_nehrim(session))]
+
+
+def converted_nehrim(session) -> Path:
+    """The converted Nehrim.esm, whether or not it is built."""
+    return plugin_esm(session.out_root(), "Nehrim.esm", EXPORT_DIR)
+
+
 def _cmd_runtime_dll(session) -> list:
     """Write the built runtime DLLs as one SKSE mod folder."""
     return _with_out(_tool("tools", "release", "package_runtime_dll.py"), session.output)
-
-
-def _cmd_quest_markers(session) -> list:
-    """Build the optional shared quest marker plugin over the chosen Morrowind-format plugins."""
-    cmd = _with_out(_tool("tools", "release", "build_quest_markers.py"), session.output)
-    chosen = session.selection.marker_plugins
-    return cmd + ["--plugins"] + list(chosen) if chosen else cmd
 
 
 def _cmd_pack_lod(session) -> list:
@@ -403,12 +412,18 @@ def _cmd_convert_ui(session) -> list:
     return cmd + ([] if chosen["cursor"] else ["--no-cursor"])
 
 
-def _cmd_make_master(session) -> list:
-    """Flag the chosen plugins ESM, in dependency order."""
+def _master_plugins(session) -> list:
+    """The plugins to flag ESM, in dependency order: the chosen ones still converted; every converted one without a choice."""
     from core.gui.loadorder import default_master_plugins
 
-    cmd = _tool("tools", "esm", "make_master.py")
-    cmd += session.selection.master_plugins or default_master_plugins(session)
+    names = default_master_plugins(session)
+    chosen = {n.lower() for n in session.selection.master_plugins}
+    return [n for n in names if n.lower() in chosen or not chosen]
+
+
+def _cmd_make_master(session) -> list:
+    """Flag the chosen plugins ESM."""
+    cmd = _tool("tools", "esm", "make_master.py") + _master_plugins(session)
     return _with_out(cmd, session.output)
 
 
@@ -425,20 +440,19 @@ def _cmd_create_lod(session) -> list:
 
 
 def _cmd_body_patch(session) -> list:
-    """Build the slot-44 body patch for the chosen Skyrim plugins."""
+    """Build the body-slot patch for the chosen Skyrim plugins, always named: alone it covers Skyrim.esm only."""
     cmd = _with_out(_tool("convert.py") + ["--modify-body-meshes"], session.output)
-    pairs = session.selection.patch_plugins
-    chosen = [n for n, on in pairs if on]
-    if chosen and chosen != [n for n, _ in pairs]:
-        cmd += ["--patch-plugins"] + chosen
-    return cmd
+    chosen = [n for n, on in session.selection.patch_plugins if on]
+    listed = names_args(chosen, DATA_ROOT / "temp" / "patch_plugins.txt")
+    return cmd + (["--patch-plugins"] + listed if chosen else [])
 
 
 #: Load-order action -> the function building its argv.
 _CMD_FNS = {
     "package_start_mod": _cmd_start_mod,
+    "package_enderal_start": _cmd_enderal_start,
+    "package_enderal_nehrim": _cmd_enderal_nehrim,
     "package_runtime_dll": _cmd_runtime_dll,
-    "build_quest_markers": _cmd_quest_markers,
     "pack_lod": _cmd_pack_lod,
     "convert_ui": _cmd_convert_ui,
     "make_master": _cmd_make_master,
@@ -478,8 +492,9 @@ def _artifact_pack_lod():
 #: Load-order action -> the mod folder (or zip) under the output folder that proves it ran.
 _ARTIFACTS = {
     "package_start_mod": lambda: "TESGameSelect",
+    "package_enderal_start": lambda: "EnderalGameSelect",
+    "package_enderal_nehrim": lambda: "Nehrim Enderal Progression",
     "package_runtime_dll": lambda: MOD_NAME,
-    "build_quest_markers": lambda: "Quest Markers",
     "convert_ui": _artifact_convert_ui,
     "pack_lod": _artifact_pack_lod,
     "modify_body_meshes": lambda: BODY_SLOTS_PATCH,
@@ -504,7 +519,7 @@ def _all_flags_done(stamp: str) -> bool:
 
 
 #: Actions whose result is read back off disk each time: their stamp's parts are `name:flag`.
-_READ_BACK = ("make_master", "package_runtime_dll", "build_quest_markers")
+_READ_BACK = ("make_master", "package_runtime_dll")
 
 
 def global_is_current(session, key: str, last_stamp: dict) -> bool:
@@ -517,7 +532,7 @@ def global_is_current(session, key: str, last_stamp: dict) -> bool:
     except Exception:
         return False
     if key in _READ_BACK:
-        done = _all_flags_done(stamp)
+        done = _all_flags_done(stamp) or (key == "make_master" and not stamp)
         if done:
             last_stamp[key] = stamp
         return done
@@ -555,20 +570,26 @@ def _stamp_start_mod(_session) -> str:
             + _stat_part(REPO_ROOT / "tools" / "release" / "make_game_select_esp.py", "gen", "missing"))
 
 
+def _stamp_enderal_start(session) -> str:
+    """The sources Enderal's start mod is built from: its own, and TESGameSelect's it extends."""
+    return SEP.join((_stamp_start_mod(session), _tree_stamp(REPO_ROOT / "EnderalGameSelect"),
+                     _stat_part(REPO_ROOT / "tools" / "release" / "make_enderal_select_esp.py", "enderal", "missing")))
+
+
+def _stamp_enderal_nehrim(session) -> str:
+    """The mod's sources, and the converted Nehrim its FormIDs are read from."""
+    return SEP.join((_tree_stamp(REPO_ROOT / "EnderalNehrim"),
+                     _stat_part(REPO_ROOT / "tools" / "release" / "make_enderal_nehrim_esp.py", "gen", "missing"),
+                     _stat_part(converted_nehrim(session), "nehrim", "missing")))
+
+
 def _stamp_runtime_dll(session) -> str:
-    """Whether each built DLL and ini matches its packaged copy, and the Morrowind menus are in when an install is."""
+    """Whether each built DLL and ini matches its packaged copy, each installed game's menu look is in, and the
+    package starts with the menu choices saved now."""
     folder = Path(session.out_root()) / MOD_NAME
-    morrowind = bool(source_registry.directory_for(EXPORT_DIR, "Morrowind.esm"))
     parts = [f"{arc}:{int(same)}" for arc, same in packaged_state(folder)]
-    return SEP.join(parts + [f"menus:{int(not morrowind or (folder / DIALOGUE_MENU).is_file())}"])
-
-
-def _stamp_quest_markers(session) -> str:
-    """Whether the marker mod was built after each chosen plugin was converted, and over that choice."""
-    from tools.release.build_quest_markers import built_state
-
-    rows = built_state(Path(session.out_root()), session.selection.marker_plugins or None)
-    return SEP.join(f"{name}:{int(done)}" for name, done in rows)
+    return SEP.join(parts + [f"menus:{int(game_looks_packaged(folder, EXPORT_DIR))}",
+                             f"choices:{int(choices_packaged(folder, morrowind.wanted_defaults(session.cfg)))}"])
 
 
 def _convert_ui_wanted(ui, cur, ob_dir, sk_dir) -> list:
@@ -612,9 +633,9 @@ def _stamp_pack_lod(session) -> str:
 
 def _stamp_make_master(session) -> str:
     """Each selected plugin's ESM flag, read back off disk."""
-    from core.gui.loadorder import default_master_plugins, esm_flags
+    from core.gui.loadorder import esm_flags
 
-    names = session.selection.master_plugins or default_master_plugins(session)
+    names = _master_plugins(session)
     flags = esm_flags(session, names)
     return SEP.join(f"{n}:{'?' if flags[n] is None else int(flags[n])}" for n in names)
 
@@ -632,16 +653,6 @@ def lod_plugins(session) -> list:
     """The plugins Create LOD reads, in order: the confirmed choice, else every converted one."""
     from core.gui.loadorder import default_lod_plugins
     return list(session.selection.lod_plugins or default_lod_plugins(session))
-
-
-def lod_sources(session) -> tuple:
-    """(worldspaces Create LOD bakes, plugins it reads their land from: the owners and every plugin adding to one)."""
-    from asset_convert.lod.sibling_lod import merge_worldspaces, owner_map, worldspaces_by_plugin
-    names, out = lod_plugins(session), session.out_root()
-    by_plugin = worldspaces_by_plugin(names, EXPORT_DIR, out)
-    worlds = set(session.selection.lod_worldspaces or merge_worldspaces(names, by_plugin))
-    owners = {owner for owner in owner_map(worlds, names, EXPORT_DIR, out).values() if owner}
-    return worlds, sorted(owners | {n for n in names if worlds & set(by_plugin.get(n, ()))})
 
 
 def _lod_extra(session) -> list:
@@ -665,6 +676,7 @@ def _stamp_converted_set(session, key: str) -> str:
     parts = converted_names(session.out_root())
     if key == "modify_body_meshes":
         parts += ["|"] + sorted(n for n, on in session.selection.patch_plugins if on)
+        parts += ["split gauntlets"] if session.cfg.get(gauntlet_option.SKYRIM_KEY) is True else []
     if key == "create_lod":
         parts += _lod_extra(session)
     return SEP.join(parts)
@@ -673,8 +685,9 @@ def _stamp_converted_set(session, key: str) -> str:
 #: Actions whose inputs are NOT the converted plugin set.
 _STAMP_FNS = {
     "package_start_mod": _stamp_start_mod,
+    "package_enderal_start": _stamp_enderal_start,
+    "package_enderal_nehrim": _stamp_enderal_nehrim,
     "package_runtime_dll": _stamp_runtime_dll,
-    "build_quest_markers": _stamp_quest_markers,
     "convert_ui": _stamp_convert_ui,
     "pack_lod": _stamp_pack_lod,
     "make_master": _stamp_make_master,

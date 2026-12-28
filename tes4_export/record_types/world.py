@@ -128,26 +128,16 @@ def _emit_placement(lines: list, rec: Record):
         lines.append(f"RotZ={struct.unpack_from('<f', d, 20)[0]}")
 
 
-def export_REFR(rec: Record) -> list:
-    lines = []
-    # VWD (Visible When Distant) flag — used for LOD
-    if getattr(rec, 'is_vwd', False):
-        lines.append("VWD=1")
-    emit_string(lines, "EditorID", get_subrecord(rec, "EDID"))
-    emit_formid(lines, "NAME", get_subrecord(rec, "NAME"))
-
-    # Ownership
-    emit_formid(lines, "XOWN.Owner", get_subrecord(rec, "XOWN"))
-    emit_s32(lines, "XRNK.Rank", get_subrecord(rec, "XRNK"))
-    emit_formid(lines, "XGLB.Global", get_subrecord(rec, "XGLB"))
-
-    # Enable parent
+def _emit_enable_parent(lines: list, rec: Record):
+    """The enable parent and whether it is opposite."""
     xesp = get_subrecord(rec, "XESP")
     if xesp and len(xesp.data) >= 8:
         lines.append(f"XESP.Reference={get_formid_str(struct.unpack_from('<I', xesp.data, 0)[0])}")
         lines.append(f"XESP.Flags={xesp.data[4]}")
 
-    # Teleport door
+
+def _emit_teleport(lines: list, rec: Record):
+    """The door this one leads to, and where it puts the traveler."""
     xtel = get_subrecord(rec, "XTEL")
     if xtel and len(xtel.data) >= 28:
         d = xtel.data
@@ -159,8 +149,9 @@ def export_REFR(rec: Record) -> list:
         lines.append(f"XTEL.RotY={struct.unpack_from('<f', d, 20)[0]}")
         lines.append(f"XTEL.RotZ={struct.unpack_from('<f', d, 24)[0]}")
 
-    # Lock — XLOC is 12 bytes (Level+Unused3+Key) or 16 bytes (+4-byte filler)
-    # before the trailing Flags+Unused3. Flags sits right after Key either way.
+
+def _emit_lock(lines: list, rec: Record):
+    """XLOC, 12 bytes (level, key, flags) or 16 with a filler before the flags."""
     xloc = get_subrecord(rec, "XLOC")
     if xloc and len(xloc.data) >= 9:
         lines.append(f"XLOC.Level={xloc.data[0]}")
@@ -168,36 +159,52 @@ def export_REFR(rec: Record) -> list:
         flags_offset = 12 if len(xloc.data) >= 13 else 8
         lines.append(f"XLOC.Flags={xloc.data[flags_offset]}")
 
-    # Action flag (u32: 0x1 Use Default, 0x2 Activate, 0x4 Open,
-    # 0x8 Open by Default) and the ONAM "Open by Default" marker — the pair
-    # Oblivion puts on door refs that start open (raised portcullises etc.).
+
+def _emit_open_state(lines: list, rec: Record):
+    """The action flag (1 Use Default, 2 Activate, 4 Open, 8 Open by Default) and the ONAM marker of an open door."""
     xact = get_subrecord(rec, "XACT")
     if xact and len(xact.data) >= 4:
         lines.append(f"XACT.ActionFlag={struct.unpack_from('<I', xact.data, 0)[0]}")
     if get_subrecord(rec, "ONAM") is not None:
         lines.append("ONAM.OpenByDefault=1")
 
-    # Map Marker
-    xmrk = get_subrecord(rec, "XMRK")
-    if xmrk:
-        lines.append("MapMarker=1")
-        # FNAM map flags: 0x01 Visible, 0x02 Can Travel To
-        fnam = get_subrecord(rec, "FNAM")
-        if fnam and fnam.data:
-            lines.append(f"MapMarker.Flags={fnam.data[0]}")
-        emit_string(lines, "MapMarker.FULL", get_subrecord(rec, "FULL"))
-        tnam = get_subrecord(rec, "TNAM")
-        if tnam and len(tnam.data) >= 2:
-            lines.append(f"MapMarker.Type={tnam.data[0]}")
 
+def _emit_map_marker(lines: list, rec: Record):
+    """A map marker's flags (1 Visible, 2 Can Travel To), name and type."""
+    xmrk = get_subrecord(rec, "XMRK")
+    if not xmrk:
+        return
+    lines.append("MapMarker=1")
+    fnam = get_subrecord(rec, "FNAM")
+    if fnam and fnam.data:
+        lines.append(f"MapMarker.Flags={fnam.data[0]}")
+    emit_string(lines, "MapMarker.FULL", get_subrecord(rec, "FULL"))
+    tnam = get_subrecord(rec, "TNAM")
+    if tnam and len(tnam.data) >= 2:
+        lines.append(f"MapMarker.Type={tnam.data[0]}")
+
+
+def export_REFR(rec: Record) -> list:
+    """A placed object; VWD (Visible When Distant) is for LOD."""
+    lines = []
+    if getattr(rec, 'is_vwd', False):
+        lines.append("VWD=1")
+    emit_string(lines, "EditorID", get_subrecord(rec, "EDID"))
+    emit_formid(lines, "NAME", get_subrecord(rec, "NAME"))
+    emit_formid(lines, "XOWN.Owner", get_subrecord(rec, "XOWN"))
+    emit_s32(lines, "XRNK.Rank", get_subrecord(rec, "XRNK"))
+    emit_formid(lines, "XGLB.Global", get_subrecord(rec, "XGLB"))
+    emit_float(lines, "XHLP.Health", get_subrecord(rec, "XHLP"))
+    _emit_enable_parent(lines, rec)
+    _emit_teleport(lines, rec)
+    _emit_lock(lines, rec)
+    _emit_open_state(lines, rec)
+    _emit_map_marker(lines, rec)
     emit_float(lines, "XSCL.Scale", get_subrecord(rec, "XSCL"))
     emit_formid(lines, "XTRG.Target", get_subrecord(rec, "XTRG"))
-
-    # Primitive data
     xprd = get_subrecord(rec, "XPRD")
     if xprd and len(xprd.data) >= 4:
         lines.append(f"XPRD.IdleTime={struct.unpack_from('<f', xprd.data, 0)[0]}")
-
     _emit_placement(lines, rec)
     return lines
 
@@ -210,10 +217,7 @@ def export_ACHR(rec: Record) -> list:
     emit_string(lines, "EditorID", get_subrecord(rec, "EDID"))
     emit_formid(lines, "NAME", get_subrecord(rec, "NAME"))
 
-    xesp = get_subrecord(rec, "XESP")
-    if xesp and len(xesp.data) >= 8:
-        lines.append(f"XESP.Reference={get_formid_str(struct.unpack_from('<I', xesp.data, 0)[0])}")
-        lines.append(f"XESP.Flags={xesp.data[4]}")
+    _emit_enable_parent(lines, rec)
 
     emit_formid(lines, "XMRC.MerchantContainer", get_subrecord(rec, "XMRC"))
     emit_formid(lines, "XHRS.Horse", get_subrecord(rec, "XHRS"))
@@ -231,10 +235,7 @@ def export_ACRE(rec: Record) -> list:
     emit_s32(lines, "XRNK.Rank", get_subrecord(rec, "XRNK"))
     emit_formid(lines, "XGLB.Global", get_subrecord(rec, "XGLB"))
 
-    xesp = get_subrecord(rec, "XESP")
-    if xesp and len(xesp.data) >= 8:
-        lines.append(f"XESP.Reference={get_formid_str(struct.unpack_from('<I', xesp.data, 0)[0])}")
-        lines.append(f"XESP.Flags={xesp.data[4]}")
+    _emit_enable_parent(lines, rec)
 
     emit_float(lines, "XSCL.Scale", get_subrecord(rec, "XSCL"))
     _emit_placement(lines, rec)

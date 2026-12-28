@@ -24,6 +24,7 @@ pytest.importorskip("scipy")
 
 from tes5_import.navmesh import from_pgrd as p2n
 from tes5_import.navmesh.lookup_grid import build_navmesh_grid
+from tes5_import.base.navmesh_islands import island_data_end, island_fids
 from tes5_import.navmesh.navi import build_navi_record
 
 
@@ -383,6 +384,28 @@ def test_nvmi_mirrors_door_links():
     rec = build_navi_record(0x00012FB4, [meta])
     entries = _parse_nvmi_entries(rec)
     assert entries[0x01000801][1] == [0x01047A11, 0x01047A15]
+
+
+def _two_mesh_interior():
+    """A big mesh without a door and a small one with, in one interior, and a lone mesh in another."""
+    square = ([(0.0, 0.0, 0.0), (8.0, 0.0, 0.0), (8.0, 8.0, 0.0), (0.0, 8.0, 2.0)], [(0, 1, 2), (0, 2, 3)])
+    base = {'wrld_fid': 0, 'grid_x': 0, 'grid_y': 0, 'is_exterior': False, 'center': (1.0, 2.0, 3.0)}
+    return [dict(base, fid=1, cell_fid=0x10, outline=square),
+            dict(base, fid=2, cell_fid=0x10, outline=(square[0][:3], square[1][:1]), door_refs=[0xA1]),
+            dict(base, fid=3, cell_fid=0x11, outline=square)]
+
+
+def test_a_cell_has_one_main_navmesh_and_the_rest_are_islands():
+    """The mesh with the door is the cell's main one; the other carries the island flag and its outline."""
+    rec = build_navi_record(0x00012FB4, _two_mesh_interior())
+    assert island_fids(_two_mesh_interior()) == {1}
+    at = rec.index(b'NVMI') + 6
+    size = struct.unpack_from('<H', rec, at - 2)[0]
+    entry = rec[at:at + size]
+    assert struct.unpack_from('<II', entry) == (1, 0x20)
+    assert entry[36] == 1 and island_data_end(entry, 36) == size - 12
+    assert struct.unpack_from('<6f', entry, 37) == (0.0, 0.0, 0.0, 8.0, 8.0, 2.0)
+    assert len(rec) == len(build_navi_record(0x00012FB4, [dict(m, outline=None) for m in _two_mesh_interior()])) + 24 + 4 + 12 + 4 + 48
 
 
 def test_navi_is_override_of_vanilla_singleton():

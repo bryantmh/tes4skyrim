@@ -1,148 +1,54 @@
-"""NPC face feature mapping: Oblivion → Skyrim head parts and face data.
+"""NPC face records: head parts, head texture set, skin tone, age and dirt.
 
-TES4 face data available per NPC_:
-  HNAM.Hair     — FormID of HAIR record (converted to HDPT, same FormID preserved)
-  ENAM.Eyes     — FormID of EYES record (→ mapped Skyrim HDPT by eye color)
-  HCLR.R/G/B   — Hair color bytes     (→ CLFM FormID via map_hair_color)
-  LNAM.HairLength — Hair length float (blend weight for the hair .tri's
-                    HairMorph; BAKED per variant — see hair_variants)
-  FGGS          — FaceGen Geometry-Symmetric: hex string, 200 bytes = 50 float32 PCA coefficients
-  FGGA          — FaceGen Geometry-Asymmetric: hex string, 120 bytes = 30 float32 PCA coefficients
-  FGTS          — FaceGen Texture-Symmetric: hex string, 200 bytes = 50 float32 PCA coefficients
+The face's shape is not here: the faces step bakes it into each NPC's
+FaceGeom from the source's FaceGen coefficients. What the record says must
+agree with that head, since the engine checks one against the other.
 
-TES5 face subrecords emitted (by the functions in this module):
-  PNAM[]  — Head parts array: hair HDPT (from HNAM.Hair) + eyes HDPT
-  FTST    — Head texture set TXST FormID (race+gender table, Skyrim.esm)
-  QNAM    — Texture lighting: the NPC's effective skin color as 3 floats
-             (must match the skin-tone tint layer or face and body diverge)
-  NAM9    — Face morphs: 19 floats mapped from Oblivion FGGS PCA coefficients
-  NAMA    — Face part preset indices: (0, 0, 0, 0)  (nose, ?, eyes, mouth)
-  TINI/TINC/TINV/TIAS — the race's Skin Tone tint layer.  The engine colors
-             the BODY skin from this layer; an NPC without one renders with
-             untinted (pale white) body skin regardless of race.
+    PNAM        the converted hair and head parts, the mapped eyes
+    FTST        the race's head texture set for the NPC's age
+    QNAM        the skin tone as three floats; it must match the tone layer
+    NAM9/NAMA   sliders and presets: zero but for a Morrowind NPC's measured ones
+    TINI...     the skin tone layer, which also colors the body, then dirt
 
-Hair PNAM note:
-  Oblivion HAIR records are converted to Skyrim HDPT records (Type=3/Hair) by
-  convert_HAIR().  The BASE length keeps the source FormID, so an NPC whose
-  LNAM is 0 resolves straight through get_formid(rec,'HNAM.Hair').  Any other
-  authored length names a baked variant whose HDPT id is
-  derive_formid('HDPT_HAIR', (hair_fid, bucket)) — see _resolve_hair_part.
-
-FTST note:
-  FormIDs listed are from the sequential block 0x000FDFE6–0x000FDFF5 in
-  Skyrim.esm (verified pattern: 8 playable races × 2 genders = 16 entries,
-  DarkElf first, Redguard last).  Argonian/Khajiit have separate face TXST
-  records.  If a race is absent from the table, FTST is omitted and the
-  engine falls back to the race record's own head-texture assignment.
-
-NAM9 / FGGS mapping note:
-  Oblivion's FGGS is a 200-byte array of 50 little-endian float32 PCA
-  (Principal Component Analysis) coefficients from FaceGen Modeller's
-  "Geometry-Symmetric" basis for each Oblivion race head mesh.
-
-  Skyrim's NAM9 is 19 direct slider floats, each approximately in [-1, 1].
-  The two systems are fundamentally different (PCA basis vs. direct sliders),
-  so an exact conversion is impossible.  However, the early PCA components
-  tend to capture the most visually prominent facial variations — overall
-  face proportions — and can be loosely mapped to the closest Skyrim slider.
-
-  Mapping strategy:
-    1. Parse the 50 FGGS floats.
-    2. Normalize them: the typical magnitude of Oblivion FGGS coefficients
-       observed in Oblivion.esm spans roughly ±3.  We clamp/normalize to
-       [-1, 1] by dividing by a per-slot scale factor (empirically chosen).
-    3. Each Skyrim slider receives a weighted sum of the FGGS coefficients
-       that most strongly influence that facial region, as documented by
-       community reverse-engineering of the FaceGen SDK.
-
-  The result is a best-effort approximation: NPCs will not look identical
-  to their Oblivion counterparts, but will have meaningfully varied faces
-  rather than the flat neutral default (all zeros).
-
-  FGGS PCA component → dominant facial region (from community research):
-    [0]  overall face width / jaw width
-    [1]  face height / vertical proportions
-    [2]  nose prominence / nose length
-    [3]  brow ridge depth
-    [4]  eye vertical placement
-    [5]  cheekbone height
-    [6]  chin shape / jaw angle
-    [7]  lip fullness / mouth height
-    [8]  nose bridge / nose width
-    [9]  eye depth / socket depth
-    [10] brow convergence
-    [11] jaw forward/back
-    [12] cheek depth
-    [13] eye in/out (convergence)
-    [14] lip protrusion
-    [15] chin width
-    [16] chin vertical
-    [17] eye socket forward/back
-    [18-49] higher-order detail (diminishing influence; spread across nearest)
+See: docs/commentary/asset_convert_facegen.md#baked-faces
 """
 
 import os
 import struct
 import tempfile
+from collections import Counter
+from pathlib import PureWindowsPath
 
+import numpy as np
+
+from asset_convert.character import facegen_egt
+from asset_convert.character.facegen_ctl import load_age_axis
 from asset_convert.sources import source_files
 from ..base.equivalents import (
     RACE_DEFAULT_EYES,
+    RACE_MAP,
     map_eye_formid,
     resolve_eye_by_fid,
 )
 from asset_convert.character.hair_plan import variant_edid, variant_tag
 from asset_convert.game_paths import find_nocase
 from . import hair_variants
-from ..base.text_reader import get_formid, get_str
+from ..base.vanilla_races import LINED_AGE, NORD_CHILD, REDGUARD, child_tint, face_options, head_texture, is_human, within_tones
+from ..base.text_reader import get_formid, get_int, get_str
 from ..base.writer import pack_formid_subrecord, pack_subrecord
+from ..record_types.race_falloutnv import fallout_race, races
+from ..record_types.race_parts import race_part_subs
 
-# ---------------------------------------------------------------------------
-# Head texture set (FTST) — race + gender → TXST FormID (Skyrim.esm)
-_RACE_HEAD_TXST: dict[str, dict[str, int]] = {
-    'DarkElf':     {'Male': 0x000FDFE6, 'Female': 0x000FDFE7},
-    'Breton':      {'Male': 0x000FDFE8, 'Female': 0x000FDFE9},
-    'HighElf':     {'Male': 0x000FDFEA, 'Female': 0x000FDFEB},
-    'Imperial':    {'Male': 0x000FDFEC, 'Female': 0x000FDFED},
-    'Nord':        {'Male': 0x000FDFEE, 'Female': 0x000FDFEF},
-    'WoodElf':     {'Male': 0x000FDFF0, 'Female': 0x000FDFF1},
-    'Orc':         {'Male': 0x000FDFF2, 'Female': 0x000FDFF3},
-    'Redguard':    {'Male': 0x000FDFF4, 'Female': 0x000FDFF5},
-    # Argonian and Khajiit have distinct scales/fur — different TXST block.
-    # Omitting them here causes the engine to fall back to the race default.
-}
-
-
-# See: docs/commentary/asset_convert_facegen.md#skin-tone-tint-layers
+# See: docs/commentary/asset_convert_facegen.md#skin-tint-blend
 
 _SKIN_RACE_ALIAS = {
-    # Must follow RACE_MAP's target Skyrim race -- tint indices are per-race.
     'GoldenSaint': 'HighElf',
     'DarkSeducer': 'DarkElf',
     'SEDremora':   'Dremora',
     'Sheogorath':  'Imperial',
 }
 
-# (race, gender) -> skin-tone TINI index, from the RACE tint-mask definitions
-# in Skyrim.esm (tools/generators/gen_npc_skin_table.py).  The index is a property of the
-# TARGET Skyrim race, so it stays a table; only the color comes from Oblivion.
-_SKIN_TINI: dict[tuple, int] = {
-    ('Imperial', 'Male'): 1,  ('Imperial', 'Female'): 13,
-    ('Nord', 'Male'):     1,  ('Nord', 'Female'):     24,
-    ('Breton', 'Male'):   2,  ('Breton', 'Female'):   16,
-    ('Redguard', 'Male'): 1,  ('Redguard', 'Female'): 23,
-    ('DarkElf', 'Male'):  1,  ('DarkElf', 'Female'):  24,
-    ('HighElf', 'Male'):  1,  ('HighElf', 'Female'):  24,
-    ('WoodElf', 'Male'):  1,  ('WoodElf', 'Female'):  24,
-    ('Orc', 'Male'):      1,  ('Orc', 'Female'):      13,
-    ('Argonian', 'Male'): 38, ('Argonian', 'Female'): 16,
-    ('Khajiit', 'Male'):  1,  ('Khajiit', 'Female'):  4,
-    ('Dremora', 'Male'):  1,  ('Dremora', 'Female'):  24,
-}
-
-# Fallback skin colors, measured from Oblivion's own race textures, used when
-# the export lacks the RACE part/FGTS data (an older export, or a custom race
-# whose textures could not be resolved).  Keyed by TES4 race EditorID.
+#: Skin colors measured from Oblivion's own race textures, for a race whose own cannot be read, by EditorID.
 _SKIN_FALLBACK_RGB: dict[str, tuple] = {
     'Imperial':    (186, 120, 80),
     'Nord':        (234, 162, 145),
@@ -159,16 +65,41 @@ _SKIN_FALLBACK_RGB: dict[str, tuple] = {
     'DarkSeducer': (65, 51, 59),
 }
 
-# Interpolation written on the skin-tone layer.  The engine blends the tint
-# toward the base head texture by this fraction, and QNAM must agree with it
-# or the face is lit a different color than the body.  Vanilla writes
-# fractional values on real tint layers; a full-strength 100 paints the raw
-# color flat and reads noticeably darker than the source.
-_SKIN_TINV = 80
+#: Mean color of `Characters/Imperial/HeadHuman.dds` as shipped, which Oblivion's recolored races share.
+_HUMAN_SKIN = (198.0, 140.0, 108.0)
+
+#: Key of the darkest human race's average in `_USUAL_SKIN`, and the fewest people that make an average.
+_DARKEST, _CROWD = 'darkest', 5
+
+#: Strength (percent) a tint layer is worn at.
+_FULL = 100
+
 
 #: race EditorID -> {gender: (r, g, b)}, filled by load_race_skin_tones().
 RACE_SKIN_RGB: dict[str, dict] = {}
 
+#: Source race FormID (low 24 bits) -> {gender: (its `.egt` modes)}, for the NPC's own recoloring.
+_RACE_MODES: dict[int, dict] = {}
+
+#: Source race FormID (low 24 bits) -> its EditorID.
+_RACE_EDID: dict[int, str] = {}
+
+#: Source race FormID (low 24 bits) -> {gender: its symmetric shape coefficients}.
+_RACE_SHAPE: dict[int, dict] = {}
+
+#: The control file's (weights, offset) of age, once loaded; None without one.
+_AGE_AXIS: list = [None]
+
+#: (source race EditorID, gender) -> its head texture's mean color before recoloring.
+_BASE_SKIN: dict[tuple, tuple] = {}
+
+#: (source race FormID, gender) -> its NPCs' average skin color; under None the commonest race's, Skyrim's usual Nord.
+_USUAL_SKIN: dict[tuple, tuple] = {}
+
+
+# ---------------------------------------------------------------------------
+# Source races: skin, age
+# ---------------------------------------------------------------------------
 
 def _first(rec: dict, key: str):
     """First value for `key` in an export record dict (values may be lists)."""
@@ -181,7 +112,7 @@ def _first(rec: dict, key: str):
 def load_race_skin_tones(by_type: dict, export_dirs=None) -> None:
     """Index each TES4 race's authored skin color for the skin-tone layer.
 
-    Reconstructs base_texture + FGTS_SCALE * sum(race_FGTS[i] * egt_mode[i])
+    Reconstructs base_texture + sum(race_FGTS[i] * egt_mode[i])
     per race and gender.  Safe to call repeatedly; races already indexed are
     not recomputed.  A race whose assets cannot be resolved is left out, and
     _SKIN_FALLBACK_RGB supplies its color.
@@ -197,150 +128,139 @@ def load_race_skin_tones(by_type: dict, export_dirs=None) -> None:
         return
 
     roots = [d for d in (export_dirs or []) if d]
+    _AGE_AXIS[0] = load_age_axis(roots)
     funcs = (load_egt_mode_means, sample_texture_rgb, reconstruct_skin_rgb, parse_fgts_hex)
     for rec in races:
         edid = _first(rec, 'EditorID')
         if not edid or edid in RACE_SKIN_RGB:
             continue
-        per_gender = _race_skin_colors(rec, roots, funcs)
+        modes = {}
+        per_gender = _race_skin_colors(rec, roots, funcs, modes)
         if per_gender:
             RACE_SKIN_RGB[edid] = per_gender
+        low = get_formid(rec, 'FormID') & 0x00FFFFFF
+        _RACE_EDID[low], _RACE_MODES[low] = edid, modes
+        own = _shape(_first(rec, 'FGGS'))
+        female = _shape(_first(rec, 'Female.FGGS'))
+        _RACE_SHAPE[low] = {'Male': own, 'Female': own if female is None else female}
+    _measure_usual_skin(by_type.get('NPC_') or [])
 
 
-def _pick_skin_tone(race_edid: str, gender: str, fid: int):
-    """Return (tini_index, (r, g, b), tinv) for this NPC's skin-tone layer.
-
-    The color is the race's authored Oblivion skin tone.  `fid` is unused and
-    kept so callers need not care whether variation exists: Oblivion NPCs of
-    one race share a skin tone to within ~1/255, so there is nothing to vary.
-    """
+def _pick_skin_tone(race_edid: str, gender: str) -> tuple:
+    """The race's authored source skin color (r, g, b), its NPCs' own recoloring not applied."""
     alias = _SKIN_RACE_ALIAS.get(race_edid, race_edid)
-    rgb = (RACE_SKIN_RGB.get(race_edid, {}).get(gender)
-           or RACE_SKIN_RGB.get(alias, {}).get(gender)
-           or _SKIN_FALLBACK_RGB.get(race_edid)
-           or _SKIN_FALLBACK_RGB.get(alias)
-           or _SKIN_FALLBACK_RGB['Imperial'])
-    tini = (_SKIN_TINI.get((alias, gender))
-            or _SKIN_TINI.get(('Imperial', gender))
-            or _SKIN_TINI[('Imperial', 'Male')])
-    return tini, tuple(rgb), _SKIN_TINV
-
-
-# ---------------------------------------------------------------------------
-# FGGS → NAM9 morph mapping
-# ---------------------------------------------------------------------------
-
-# NAM9 slider indices (matching xEdit / wbDefinitionsTES5.pas order):
-#  0  Nose Long/Short
-#  1  Nose Up/Down
-#  2  Jaw Up/Down
-#  3  Jaw Narrow/Wide
-#  4  Jaw Forward/Back
-#  5  Cheeks Up/Down
-#  6  Cheeks Forward/Back
-#  7  Eyes Up/Down
-#  8  Eyes In/Out
-#  9  Brows Up/Down
-#  10 Brows In/Out
-#  11 Brows Forward/Back
-#  12 Lips Up/Down
-#  13 Lips In/Out
-#  14 Chin Narrow/Wide
-#  15 Chin Up/Down
-#  16 Chin Underbite/Overbite
-#  17 Eyes Forward/Back
-#  18 Unknown
-
-# Each entry: (fggs_index, weight, skyrim_slider_index)
-# The weight accounts for both direction (sign) and relative importance.
-# Scale factors convert the typical Oblivion PCA magnitude (~±3) to Skyrim
-# slider range (~±1).  Multiple FGGS components can contribute to one slider.
-_FGGS_TO_NAM9: list[tuple[int, float, int]] = [
-    # FGGS[0]: face width  → Jaw Narrow/Wide (3), Chin Narrow/Wide (14)
-    (0,  0.60, 3),
-    (0,  0.50, 14),
-    # FGGS[1]: face height → Jaw Up/Down (2), Nose Up/Down (1)
-    (1,  0.60, 2),
-    (1,  0.40, 1),
-    # FGGS[2]: nose size   → Nose Long/Short (0)
-    (2,  0.75, 0),
-    (2,  0.25, 1),
-    # FGGS[3]: brow depth  → Brows Forward/Back (11), Brows Up/Down (9)
-    (3,  0.75, 11),
-    (3,  0.40, 9),
-    # FGGS[4]: eye height  → Eyes Up/Down (7)
-    (4,  0.75, 7),
-    # FGGS[5]: cheeks      → Cheeks Up/Down (5)
-    (5,  0.75, 5),
-    # FGGS[6]: chin shape  → Chin Up/Down (15), Chin Underbite/Overbite (16)
-    (6,  0.60, 15),
-    (6,  0.40, 16),
-    # FGGS[7]: lip shape   → Lips Up/Down (12), Lips In/Out (13)
-    (7,  0.60, 12),
-    (7,  0.40, 13),
-    # FGGS[8]: nose bridge → Nose Long/Short (0) secondary
-    (8,  0.35, 0),
-    # FGGS[9]: eye depth   → Eyes Forward/Back (17)
-    (9,  0.60, 17),
-    # FGGS[10]: brow in/out → Brows In/Out (10)
-    (10, 0.60, 10),
-    # FGGS[11]: jaw fwd/back → Jaw Forward/Back (4)
-    (11, 0.60, 4),
-    # FGGS[12]: cheek depth  → Cheeks Forward/Back (6)
-    (12, 0.60, 6),
-    # FGGS[13]: eye convergence → Eyes In/Out (8)
-    (13, 0.60, 8),
-    # FGGS[14]: lip out    → Lips In/Out (13) secondary
-    (14, 0.35, 13),
-    # FGGS[15]: chin width → Chin Narrow/Wide (14) secondary
-    (15, 0.35, 14),
-    # FGGS[16]: chin vert  → Chin Up/Down (15) secondary
-    (16, 0.35, 15),
-    # FGGS[17]: eye fwd    → Eyes Forward/Back (17) secondary
-    (17, 0.35, 17),
-    # Higher-order components (18–49): small contributions spread across nearby sliders.
-    (18, 0.15, 0),  (19, 0.15, 1),  (20, 0.15, 2),  (21, 0.15, 3),
-    (22, 0.15, 4),  (23, 0.15, 5),  (24, 0.15, 6),  (25, 0.15, 7),
-    (26, 0.15, 8),  (27, 0.15, 9),  (28, 0.15, 10), (29, 0.15, 11),
-    (30, 0.15, 12), (31, 0.15, 13), (32, 0.15, 14), (33, 0.15, 15),
-    (34, 0.15, 16), (35, 0.15, 17),
-]
-
-_NAM9_CLAMP = 1.5  # allow up to ±1.5 for more pronounced morphs
-
-
-def _parse_fggs(rec: dict) -> list[float]:
-    """Parse FGGS hex string into list of 50 float32 values, or empty list."""
-    hex_str = get_str(rec, 'FGGS')
-    if not hex_str:
-        return []
-    try:
-        data = bytes.fromhex(hex_str)
-    except ValueError:
-        return []
-    count = len(data) // 4
-    if count == 0:
-        return []
-    return list(struct.unpack_from(f'<{count}f', data))
-
-
-def _fggs_to_nam9(fggs: list[float]) -> list[float]:
-    """Convert up to 50 FGGS PCA coefficients to 19 NAM9 face morph floats.
-
-    Each NAM9 slot accumulates weighted contributions from the FGGS components
-    that most influence that facial region.  The result is clamped to [-1, 1].
-    """
-    morphs = [0.0] * 19
-    n = len(fggs)
-    for fggs_idx, weight, nam9_idx in _FGGS_TO_NAM9:
-        if fggs_idx < n:
-            morphs[nam9_idx] += fggs[fggs_idx] * weight
-    return [max(-_NAM9_CLAMP, min(_NAM9_CLAMP, v)) for v in morphs]
+    return tuple(RACE_SKIN_RGB.get(race_edid, {}).get(gender) or RACE_SKIN_RGB.get(alias, {}).get(gender)
+                 or _SKIN_FALLBACK_RGB.get(race_edid) or _SKIN_FALLBACK_RGB.get(alias) or _SKIN_FALLBACK_RGB['Imperial'])
 
 
 # ---------------------------------------------------------------------------
 # Internal helper
 # ---------------------------------------------------------------------------
+
+def _shape(hex_str):
+    """The 50 symmetric shape coefficients of an FGGS hex string, or None."""
+    raw = bytes.fromhex(hex_str or '')
+    return np.frombuffer(raw, '<f4').astype(np.float64) if len(raw) == 200 else None
+
+
+def npc_age(rec: dict, gender: str) -> float:
+    """The age FaceGen reads in an NPC's face, race and own coefficients together; 0 without a face.
+
+    See: docs/commentary/asset_convert_facegen.md#age-and-dirt
+    """
+    own = _shape(get_str(rec, 'FGGS'))
+    race = _RACE_SHAPE.get(get_formid(rec, 'RNAM.Race') & 0x00FFFFFF, {}).get(gender)
+    if _AGE_AXIS[0] is None or own is None or race is None:
+        return 0.0
+    weights, offset = _AGE_AXIS[0]
+    return float(offset + weights @ (own + race))
+
+
+def _npc_tone(rec: dict, race_rgb: tuple, gender: str) -> tuple:
+    """The NPC's skin color in its own game: its race's, recolored by its own FGTS; a dirty race's without the dirt."""
+    race = get_formid(rec, 'RNAM.Race') & 0x00FFFFFF
+    edid, kind = _RACE_EDID.get(race), fallout_race(get_formid(rec, 'RNAM.Race'))
+    rgb = RACE_SKIN_RGB.get(edid, {}).get(gender) or race_rgb
+    if kind and kind.dirty and (edid, gender) in _BASE_SKIN:
+        rgb = tuple(c * clean / dirty for c, clean, dirty in zip(rgb, _plain_skin(gender), _BASE_SKIN[edid, gender]))
+    own = facegen_egt.parse_fgts_hex(get_str(rec, 'FGTS'))
+    return facegen_egt.reconstruct_skin_rgb(rgb, own, _RACE_MODES.get(race, {}).get(gender))
+
+
+def _skyrim_skin(rec: dict, race_rgb: tuple, gender: str, race: int) -> tuple:
+    """The NPC's Skyrim skin tint, in output `race`'s range: a human's measured against the game's commonest people,
+    another's against its own, who wear that Skyrim race's default tone.
+    """
+    rgb, kind = _npc_tone(rec, race_rgb, gender), fallout_race(get_formid(rec, 'RNAM.Race'))
+    source, female = get_formid(rec, 'RNAM.Race') & 0x00FFFFFF, gender == 'Female'
+    painted = _BASE_SKIN.get((_RACE_EDID.get(source), gender)) if kind and kind.skin[female] else None
+    if painted:
+        return facegen_egt.own_texture_tint(rgb, painted)
+    if is_human(race):
+        tint = child_tint(_lifted(_human_tint(rgb, gender), gender), race, female)
+    else:
+        usual = _USUAL_SKIN.get((source, gender)) or rgb
+        tint = tuple(min(255, round(tone * v / max(u, 1.0))) for tone, v, u in zip(face_options(race, female).usual, rgb, usual))
+    return within_tones(tint, race, female)
+
+
+def _human_tint(rgb: tuple, gender: str) -> tuple:
+    """A human skin color as a Skyrim tint, the game's commonest men wearing the usual Nord's."""
+    return facegen_egt.skyrim_tint(rgb, _USUAL_SKIN.get((None, 'Male')) or _plain_skin('Male'), gender == 'Female')
+
+
+def _lifted(tint: tuple, gender: str) -> tuple:
+    """A tint darker than the commonest people's, lifted so the game's darkest human race averages the Redguard's tone.
+
+    See: docs/commentary/asset_convert_facegen.md#skin-tint-blend
+    """
+    if (_DARKEST, gender) not in _USUAL_SKIN:
+        return tint
+    own = max(sum(tint) / 3, 1.0)
+    top, darkest = (sum(_human_tint(_USUAL_SKIN[key, gender], gender)) / 3 for key in (None, _DARKEST))
+    floor = sum(face_options(REDGUARD, gender == 'Female').usual) / 3
+    if own >= top or darkest >= floor:
+        return tint
+    return tuple(v / own * (top - (top - own) * (top - floor) / (top - darkest)) for v in tint)
+
+
+def _plain_skin(gender: str) -> tuple:
+    """The head texture color most races of a gender share before recoloring."""
+    shared = Counter(rgb for (_race, sex), rgb in _BASE_SKIN.items() if sex == gender).most_common(1)
+    return shared[0][0] if shared else _HUMAN_SKIN
+
+
+def _measure_usual_skin(people: list) -> None:
+    """Set the average skin of each race's NPCs by gender, the commonest race's also under None.
+
+    See: docs/commentary/asset_convert_facegen.md#skin-tint-blend
+    """
+    _USUAL_SKIN.clear()
+    tones, counts = {}, Counter()
+    for rec in people:
+        race, gender = get_formid(rec, 'RNAM.Race') & 0x00FFFFFF, 'Female' if get_int(rec, 'ACBS.Flags') & 1 else 'Male'
+        if race in _RACE_EDID and _first(rec, 'FGTS'):
+            counts[race] += 1
+            tones.setdefault((race, gender), []).append(_npc_tone(rec, _pick_skin_tone(_RACE_EDID[race], gender), gender))
+    for (race, gender), found in tones.items():
+        average = tuple(sum(channel) / len(found) for channel in zip(*found))
+        _USUAL_SKIN[race, gender] = average
+        if race == counts.most_common(1)[0][0]:
+            _USUAL_SKIN[None, gender] = average
+    for gender in ('Male', 'Female'):
+        human = [_USUAL_SKIN[race, sex] for (race, sex), found in tones.items()
+                 if sex == gender and len(found) >= _CROWD and _is_human_source(race)]
+        if human and (None, gender) in _USUAL_SKIN:
+            _USUAL_SKIN[_DARKEST, gender] = min(human, key=sum)
+
+
+def _is_human_source(race: int) -> bool:
+    """Whether a source race (low id) is a clean human one, by the Skyrim race it becomes."""
+    kind = next((kind for fid, kind in races().items() if fid & 0x00FFFFFF == race), None)
+    if kind:
+        return not kind.dirty and not any(kind.skin)
+    return is_human(RACE_MAP.get(_RACE_EDID[race], 0))
+
 
 def _export_asset(roots, scratch, rel):
     """A real file for a TES4 asset path against the export trees, ignoring case; None when none ships it."""
@@ -352,23 +272,33 @@ def _export_asset(roots, scratch, rel):
     return None
 
 
-def _race_skin_colors(rec: dict, roots, funcs) -> dict:
-    """{gender: (r, g, b)} one RACE's textures and head `.egt` give; `funcs` are facegen_egt's four readers."""
+def _race_skin_colors(rec: dict, roots, funcs, modes_out: dict) -> dict:
+    """{gender: (r, g, b)} one RACE's textures and head `.egt` give; `funcs` are facegen_egt's four readers.
+
+    Oblivion authors one head and FGTS for both genders, Fallout a pair (`Female.FGTS`). `modes_out` takes
+    each gender's `.egt` modes. A recolored race whose texture a mod blanked keeps the shipped human base.
+    """
     load_egt_mode_means, sample_texture_rgb, reconstruct_skin_rgb, parse_fgts_hex = funcs
-    fgts = parse_fgts_hex(_first(rec, 'FGTS'))
-    head_model = _first(rec, 'FacePart[0].Model')
+    shared_head = _first(rec, 'FacePart[0].Model')
     out = {}
     with tempfile.TemporaryDirectory(prefix='face_src_') as scratch:
-        egt = _export_asset(roots, scratch, os.path.splitext(head_model)[0] + '.egt') if fgts and head_model else None
-        modes = load_egt_mode_means(egt) if egt else None
-        for gender, key in (('Male', 'MalePart'), ('Female', 'FemalePart')):
-            tex = _first(rec, key + '[0].Texture') or _first(rec, 'FacePart[0].Texture')
+        for gender, key, own in (('Male', 'MalePart', 'FGTS'), ('Female', 'FemalePart', 'Female.FGTS')):
+            tex = _first(rec, 'FacePart[0].Texture') or _first(rec, key + '[0].Texture')
             path = _export_asset(roots, scratch, tex) if tex else None
-            base = sample_texture_rgb(path) if path else None
-            rgb = reconstruct_skin_rgb(base, fgts, modes) if base else None
-            if rgb:
-                out[gender] = rgb
+            fgts = parse_fgts_hex(_first(rec, own) or _first(rec, 'FGTS'))
+            base = (sample_texture_rgb(path) if path else None) or (_HUMAN_SKIN if path and PureWindowsPath(tex).stem.lower() == 'headhuman' else None)
+            if not base:
+                continue
+            _BASE_SKIN[_first(rec, 'EditorID'), gender] = tuple(base)
+            head = shared_head or _first(rec, key + '[0].Model')
+            egt = _export_asset(roots, scratch, os.path.splitext(head)[0] + '.egt') if head else None
+            modes_out[gender] = load_egt_mode_means(egt) if egt else None
+            out[gender] = reconstruct_skin_rgb(base, fgts, modes_out[gender])
     return out
+
+
+#: Skyrim's hair part without a model (`HairKhajiit00`): the bald.
+_NO_HAIR = 0x000EE85C
 
 
 def _resolve_eyes_hdpt(rec: dict, race_edid: str, gender: str) -> int:
@@ -385,7 +315,6 @@ def _resolve_eyes_hdpt(rec: dict, race_edid: str, gender: str) -> int:
     tes4_eye_fid = get_formid(rec, 'ENAM.Eyes')
     if tes4_eye_fid:
         return resolve_eye_by_fid(tes4_eye_fid, gender)
-    # Fallback: name-based lookup on an empty string returns gender default
     return map_eye_formid('', '', gender)
 
 
@@ -432,84 +361,57 @@ def build_pnam_subs(rec: dict, race_edid: str, gender: str = 'Male',
     """Build PNAM[] subrecords for NPC_ head parts.
 
     Writes (in order):
-      • Hair HDPT  — TES4 HAIR FormID mapped to Skyrim HDPT via race+gender table
-      • Eyes HDPT  — mapped from TES4 EYES FormID or race override
+      • A Fallout NPC's own head parts (beards, brows), and those its race wears
+      • Hair HDPT  — the TES4 HAIR's, by race and gender
+      • Eyes HDPT  — mapped from TES4 EYES FormID or race override;
+        a child keeps its race's, the only ones its size
 
-    A missing hair FormID (NPC has no hair, e.g. skeleton or creature
-    with no hair record) produces a bald NPC rather than a bad reference.
+    A FaceGen face without hair names Skyrim's empty one, or the game expects the race's default and
+    draws it black. See: docs/commentary/asset_convert_facegen.md#bald
     """
-    subs = b''
+    subs = race_part_subs(rec)
 
-    # Hair head part.  The converted HAIR record IS the head part (convert_HAIR
-    # emits an HDPT keeping the source FormID for the base length), so an
-    # NPC resolves to its own plugin's hair rather than a substituted vanilla
-    # Skyrim hairstyle.  Its authored length (NPC_.LNAM) selects which baked
-    # variant — see hair_variants / asset_convert.character.hair_pipeline.
+    i = 0
+    while part := get_formid(rec, f'HeadPart[{i}]'):
+        subs += pack_formid_subrecord('PNAM', part)
+        i += 1
+
     hair_fid = get_formid(rec, 'HNAM.Hair')
     if hair_fid:
         subs += pack_formid_subrecord('PNAM', _resolve_hair_part(
             rec, hair_fid, race_edid, gender, writer))
+    elif rec.get('FGGS'):
+        subs += pack_formid_subrecord('PNAM', _NO_HAIR)
 
-    # Eyes head part: map TES4 EYES FormID → Skyrim HDPT FormID
-    eyes_fid = _resolve_eyes_hdpt(rec, race_edid, gender)
-    subs += pack_formid_subrecord('PNAM', eyes_fid)
+    kind = fallout_race(get_formid(rec, 'RNAM.Race'))
+    if kind and kind.vanilla == NORD_CHILD:
+        return subs
+    return subs + pack_formid_subrecord('PNAM', _resolve_eyes_hdpt(rec, race_edid, gender))
 
-    return subs
+
+def _tint_layer(index: int, rgb: tuple, strength: int, preset: int = -1) -> bytes:
+    """TINI, TINC, TINV and TIAS of one layer; preset -1 is an explicit color."""
+    return (pack_subrecord('TINI', struct.pack('<H', index)) + pack_subrecord('TINC', struct.pack('<4B', *rgb, 0))
+            + pack_subrecord('TINV', struct.pack('<I', strength)) + pack_subrecord('TIAS', struct.pack('<h', preset)))
 
 
-def build_face_tail_subs(rec: dict, race_edid: str, gender: str,
-                         morphs=None, skin=None) -> bytes:
-    """Build the trailing face subrecords for NPC_: FTST, QNAM, NAM9, NAMA,
-    and the skin-tone tint layer (TINI/TINC/TINV/TIAS).
+def build_face_tail_subs(rec: dict, race_edid: str, gender: str, race: int, morphs=None, skin=None) -> bytes:
+    """The trailing face subrecords of an NPC_ of output `race`: FTST, QNAM, NAM9, NAMA and its tint layers.
 
-    These must appear *after* DOFT/SOFT/DPLT/CRIF in the record.
-
-    FTST — head texture set (race+gender default from Skyrim.esm)
-    QNAM — texture lighting: the NPC's effective skin color (tint color
-             blended toward white by the interpolation value), as vanilla
-             does — QNAM must agree with the skin-tone layer or the face
-             is lit a different color than the body
-    NAM9 — `morphs` when given, else 19 floats mapped from Oblivion FGGS
-             (all zero without FGGS)
-    NAMA — face-part preset indices: nose=0, unknown=0, eyes=0, mouth=0
-    TINI/TINC/TINV/TIAS — skin-tone tint layer in `skin` (r, g, b) when
-             given, else the race's color; the engine derives the BODY skin
-             color from this layer, so omitting it leaves every body pale
+    `morphs` are a Morrowind NPC's measured sliders and `skin` its color; any
+    other's face is baked. The body takes its color from the skin tone layer.
+    These come after DOFT/SOFT/DPLT/CRIF in the record.
     """
-    subs = b''
-
-    # FTST — head texture set
-    txst_fid = _RACE_HEAD_TXST.get(race_edid, {}).get(gender, 0)
-    if txst_fid:
-        subs += pack_formid_subrecord('FTST', txst_fid)
-
-    # Skin tone: the race's authored Oblivion color (see _pick_skin_tone)
-    fid = get_formid(rec, 'FormID')
-    tini, (r, g, b), tinv = _pick_skin_tone(race_edid, gender, fid)
-    if skin:
-        r, g, b = skin
-
-    # QNAM — texture lighting (stored as three 0–1 floats; xEdit × 255 → 0–255)
-    # Effective color = lerp(white, tint color, interpolation).
-    v = tinv / 100.0
-    qnam = tuple((255.0 * (1.0 - v) + c * v) / 255.0 for c in (r, g, b))
-    subs += pack_subrecord('QNAM', struct.pack('<3f', *qnam))
-
-    # NAM9 — face morphs: map from FGGS PCA coefficients when available
-    fggs = _parse_fggs(rec)
-    if morphs is None:
-        morphs = _fggs_to_nam9(fggs) if fggs else [0.0] * 19
-    subs += pack_subrecord('NAM9', struct.pack('<19f', *morphs))
-
-    # NAMA — face part preset indices (Nose U32, Unknown S32, Eyes U32, Mouth U32)
+    kind, options = fallout_race(race), face_options(race, gender == 'Female')
+    age = max(npc_age(rec, gender), LINED_AGE if kind and kind.old else 0)
+    texture = 0 if kind and any(kind.skin) else head_texture(race, gender == 'Female', age)
+    rgb = tuple(skin or _skyrim_skin(rec, _pick_skin_tone(race_edid, gender), gender, race))
+    subs = pack_formid_subrecord('FTST', texture) if texture else b''
+    subs += pack_subrecord('QNAM', struct.pack('<3f', *(c / 255.0 for c in rgb)))
+    subs += pack_subrecord('NAM9', struct.pack('<19f', *(morphs or [0.0] * 19)))
     subs += pack_subrecord('NAMA', struct.pack('<IiII', 0, 0, 0, 0))
-
-    # Skin-tone tint layer.  TINI = race tint-mask index (U16), TINC = RGBA
-    # (alpha always 0 in vanilla), TINV = interpolation ×100 (U32),
-    # TIAS = preset index (S16, -1 = explicit color, no preset).
-    subs += pack_subrecord('TINI', struct.pack('<H', tini))
-    subs += pack_subrecord('TINC', struct.pack('<4B', r, g, b, 0))
-    subs += pack_subrecord('TINV', struct.pack('<I', tinv))
-    subs += pack_subrecord('TIAS', struct.pack('<h', -1))
-
+    subs += _tint_layer(options.skin, rgb, _FULL)
+    if kind and kind.dirty and options.dirt:
+        dirt = options.dirt[(get_formid(rec, 'FormID') & 0x00FFFFFF) % len(options.dirt)]
+        subs += _tint_layer(*dirt)
     return subs

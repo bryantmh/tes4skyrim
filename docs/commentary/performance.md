@@ -25,8 +25,9 @@ found that **the parallel stages are already mature** — the wins were all in
 *serial* work and in *per-process-spawn* overhead, both of which a low-core
 machine pays in full.
 
-The default worker count is `cpu_total() - 3` (`worker_budget.py`), so a 4-core
-machine runs **1 worker**. Anything not parallel therefore dominates there.
+When this was measured the default worker count was `cpu_total() - 3`, so a 4-core
+machine ran **1 worker**; it runs 3 since 2026-12-26 ([many-core and small PCs](#many-core-pcs)).
+Anything not parallel therefore dominates there.
 
 ### 1. Papyrus compile — one process per script (the biggest low-core win)
 
@@ -571,12 +572,17 @@ signature index holds only positions and keys.
 | `dialogue/morrowind_placements.folder_tables` (one per export folder) | `REFR.txt` (1.24M refs) read four times per folder by markers, instances, placed refs and travel; CELL.txt and the scripted exports twice |
 | `base/master_export.MasterExport.of` (one signature index) | ~40 sites walking every master record (483k-1.6M) to filter by type |
 | `navmesh/pool._records_of` (answers memoized until jobs are gathered) | REFR/CELL/base types merged twice (teleport grid, then job gathering) |
+| `base/record.matching_values` | Scans of every reference for a few field names (the texts scripted locks read, the variables aliases assign) testing each name of each record; it asks once per shared key layout |
+| `script_convert/cross_ref.get_cell_family` | A walk of every cell name per `GetInCell`; a bisect over the sorted names |
 | `pipeline_records._children_by_cell` | REFR/ACHR/LAND/PGRD bucketed by cell separately in the CELL and WRLD builders |
 
 `index_convertible_records` (FO3/FNV FLST members) is skipped for a plugin
 with no FLST/IPCT/EXPL. Result on TR_Mainland: record conversion 150.7 s ->
 101.2 s, total 4m12s -> 3m21s; the Morrowind chain (7 plugins) rebuilt
-byte-identical (ESMs and every sidecar table).
+byte-identical (ESMs and every sidecar table). The two scans (2026-12-26, Oblivion.esm, same answers): creature races
+~12 -> ~8 s, script plans ~8 -> ~5 s. Gathering the navmesh jobs read a million references twice for their
+4,397 teleport doors and partners; `pool._teleport_doors` hands `door_reach` only those (Oblivion 4.8 -> 0.2 s, Nehrim
+2.8 -> 0.1, Morrowind_ob 1.5 -> 0.1, same landings). `pool.py` is outside the navmesh cache's tag (`_TAG_EXCLUDE`).
 
 ## Parallelism rules (learned 2026-07-16)
 <a id="parallelism-rules"></a>
@@ -747,6 +753,23 @@ byte-identical (ESMs and every sidecar table).
   Navmesh and sound workers stay small (about 10 MB each), but ElsweyrAnequina's
   import parent held 12.6 GB for Oblivion.esm's export.
 
+- <a id="shared-source-index"></a>**A pool's workers share one source index.**
+  **Code:** `asset_convert/sources/shared_index.py`, `source_view._load_snapshot`.
+  A view lists every file a plugin and its masters own. Each worker used to unpickle its own copy: 90 MB for
+  Oblivion, 160 MB for New Vegas and each of its DLCs, so 29 workers held 4.6 GB of identical tables and a New
+  Vegas DLC build peaked at 16.5 GB (2026-12-27). The parent now writes the views as flat arrays that every worker
+  maps read-only: one copy in the page cache, none of it private memory. Entries keep the parent's order, so
+  listings are the same either way. Each snapshot has a name of its own, because Windows refuses to replace
+  or delete a file a live worker still maps; one still in use is deleted by a later write or at exit.
+- <a id="mesh-graphs-freed"></a>**A mesh worker frees each mesh before it takes the next.** A NIF graph is full of
+  reference cycles, so it outlives its conversion until Python's collector next runs a full pass: Lonesome Road's
+  largest mesh left 320 MB behind, all of it freed by one `gc.collect()` (468 to 147 MB). A pool of such workers held
+  1.7 GB of dead graphs. Collecting after every mesh costs 137 ms with the start-up objects in the scan and 16 ms once
+  `gc.freeze()` has taken them out of it.
+- <a id="ray-matrix-products"></a>**Ray tests are matrix products.** `mesh_rays` built (rays, triangles, 3) arrays for
+  every chunk. Each Moller-Trumbore triple product is a ray vector (`o`, `d`, `o x d`) dotted with a triangle one
+  (`e1 x e2`, `a x e1`, `a x e2`), so the whole chunk is a few BLAS products over (rays, triangles).
+
 ## FormID determinism — the save-game contract (rewritten 2026-08-17)
 <a id="formid-determinism-save-game-contract"></a>
 
@@ -879,7 +902,8 @@ randomised `hash()` never reaches an id.
 <a id="one-heavy-job-at-a-time"></a>
 
 **Code:** `core/heavy_lock.py`, called from `convert.py:_run_steps` (and the patch
-build) and `tools/release/create_lod.py:main`.
+build) and `tools/release/create_lod.py:main`; the Redguard asset scripts call it where their work starts
+(`guard_voices/build.py:stage`, `surface_nets.py:mesh_form`, `cage_sculpt.py:cage_distance`, `remodel.py`).
 
 Two pooled stages at once exhaust RAM on a 32 GB box. On 2026-09-26 a
 Morrowind_ob navmesh pool (29 workers) died as `BrokenProcessPool` beside
@@ -887,6 +911,10 @@ another session's Nehrim import. A TR_Mainland import then lost 33 ENCH
 records to bare `MemoryError`s (an empty message in the log) and its pool died
 the same way. The written rule ("check load first") did not stop agents from
 launching blind, so the check is now mechanical.
+
+**Anything with a pool, a GPU model or a Blender bake takes it, not only converter stages.** On 2026-12-26 a voice
+script outside the lock held 18 GB of commit (PyTorch's GPU cache counts as Windows commit) beside another session's
+build, which left the machine 2.5 GB.
 
 `hold_heavy_lock` takes the named mutex `Local\TESConversionHeavyJob` for the
 rest of the process. A second `convert.py` or LOD bake WAITS instead of
@@ -985,6 +1013,16 @@ and near-invisible in Task Manager. They kept the multi-GB export index resident
 and held handles on `output/`, so the *next* run had less RAM and hit file
 permission errors — which is what made a reboot look necessary. It never was:
 `taskkill /F /IM pythonw.exe` reclaimed it.
+
+### <a id="every-pool-is-contained"></a>Every pool is contained, whoever starts it
+
+**Code:** `core/spawn_guard._contain`, `core/kill_job.py`, `tools/validate/pool_site/sitecustomize.py`.
+
+Only `convert.py`, `gui.py` and `create_lod.py` made a job, so a pool in any other script had none: on 2026-12-27,
+48 workers of scripts killed two days earlier still held 9.85 GB. The spawn guard now puts each worker, before it
+reads its start-up data, in a kill-on-close job whose only handle its parent holds. Only workers are in that job, so
+a test game the same script launched lives on. Importing `core.worker_budget` installs the guard, and `safe_run` puts
+`pool_site` on `PYTHONPATH`, whose `sitecustomize` installs it in every Python it launches, one-off scripts included.
 
 ### Measured contracts (verified 2026-07-29, Win11 / Python 3.14)
 
@@ -1222,6 +1260,25 @@ a failure-free generation pass** — never by `_navmesh_geom_cache` itself, or
 merely *reading* the tag would stamp a stale cache as fresh. Comparison is
 stamp-vs-tag, deliberately not mtime: a checkout or unzip rewrites mtimes and
 would reject perfectly valid caches.
+
+### <a id="many-core-pcs"></a>PCs with more than 64 threads
+
+`ProcessPoolExecutor` raises `ValueError: max_workers must be <= 61` on Windows. `worker_count()` was the thread count
+less 3, so every pool failed at 65 threads and more; five places counted `cpu_count() - 1` themselves, failed from 63
+threads, and ignored the Workers setting a slow PC's owner had chosen. `cpu_total()` now stops at 61 and every pool of
+the pipeline asks `worker_count()` (2026-12-26).
+
+Small PCs: a flat 3 threads were left free, which gave a PC with 4 threads one worker, so nothing ran side by side.
+Now a quarter of the threads stay free, 1 to 3: 4 threads run 3 workers, 6 run 5, 8 run 6, 12 and more as before.
+
+### <a id="ansi-tools"></a>Tools that read ANSI paths
+
+Measured 2026-12-26 with folders named in Cyrillic and Chinese on an English PC: ffmpeg, 7-Zip and the Papyrus compiler
+work; hkxcmd and xWMAEncode get "????" and find nothing, so creatures, voices and music failed for a user whose name is
+written in letters their Windows code page lacks (the temp folder holds the name too). `core/tool_paths.tool_temp` gives a
+folder they can read: the temp folder, else its 8.3 name, else `ProgramData/TESRACT/temp`. hkxcmd's files are copied
+through it only when their own path cannot be read or is too long; the voice, lip and music work folders and the MOPP
+bridge's files are made in it.
 
 ## Measured throughput
 <a id="measured-throughput"></a>

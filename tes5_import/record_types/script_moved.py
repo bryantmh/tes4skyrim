@@ -8,12 +8,17 @@ import os
 import re
 from collections import Counter
 
+from asset_convert.sources import source_files
+
 from ..base.text_reader import unescape_value
 from ..dialogue.morrowind_placements import export_records
 
 #: `id->Rotate z 10` (TES3) or `RefId.SetAngle z 90` (TES4): group 1 is the moved id.
 _MOVE_CALL = re.compile(r'(?i)("[^"]+"|[A-Za-z0-9_\'-]+)\s*(?:->|\.)\s*'
                         r'(?:rotate|rotateworld|move|moveworld|setpos|setangle)\b')
+
+#: A move call without a reference: the script's own object.
+_OWN_MOVE = re.compile(r'(?i)^\s*(?:self\s*\.\s*)?(?:rotate|setpos|setangle)\b')
 
 #: (export file, script text field) pairs scanned for move calls.
 _SCRIPT_TEXT = (('SCPT.txt', 'SCTX'), ('MWIN.txt', 'ResultScript'))
@@ -31,6 +36,12 @@ def moved_names(export_dir: str) -> set:
                 code = line.split(';', 1)[0]
                 names.update(who.strip('"').lower() for who in _MOVE_CALL.findall(code))
     return names
+
+
+def twin_path(path: str) -> str:
+    """The path of the movable twin of a mesh whose base also stands unmoved elsewhere."""
+    stem, ext = os.path.splitext(path)
+    return stem + '_moved' + ext
 
 
 def register_script_moved_statics(by_type: dict, export_dir: str) -> int:
@@ -60,12 +71,66 @@ def moved_bases(names: set, stats: dict, refs) -> set:
     return {base for base, count in placed.items() if moved[base] >= count}
 
 
+def moved_among_others(names: set, stats: dict, refs) -> dict:
+    """Base FormID -> the FormIDs of its placements a script names, for a base that also stands unmoved elsewhere.
+
+    See: docs/commentary/asset_convert_collision.md#moved-twin
+    """
+    named, placed = {}, Counter()
+    for ref in refs:
+        base = ref.get('NAME', '').upper()
+        if base in stats:
+            placed[base] += 1
+            if ref.get('EditorID', '').lower() in names:
+                named.setdefault(base, []).append(ref.get('FormID', '').upper())
+    return {base: fids for base, fids in named.items() if len(fids) < placed[base]}
+
+
+def self_moving_scripts(export_dir: str) -> set:
+    """The FormIDs of the scripts that move the object they are on."""
+    return {rec.get('FormID', '').upper()
+            for rec in export_records(os.path.join(export_dir, 'SCPT.txt'), ('FormID', 'SCTX'))
+            if any(_OWN_MOVE.match(line.split(';', 1)[0]) for line in unescape_value(rec.get('SCTX', '')).splitlines())}
+
+
+def moved_activators(names: set, scripts: set, activators: dict, refs) -> set:
+    """The keys of `activators` (FormID -> ACTI record) a script moves: their own, or one naming a placement."""
+    moved = {base for base, rec in activators.items() if rec.get('SCRI', '').upper() in scripts}
+    return moved | {ref.get('NAME', '').upper() for ref in refs
+                    if ref.get('EditorID', '').lower() in names and ref.get('NAME', '').upper() in activators}
+
+
+def has_body(model: str, mesh_roots: list) -> bool:
+    """True when the source mesh holds a rigid body: a marker or a light beam has nothing to carry."""
+    for root in mesh_roots:
+        path = os.path.join(root, *model.lower().replace('\\', '/').split('/'))
+        if source_files.exists(path):
+            return b'bhkRigidBody' in source_files.read_bytes(path)
+    return False
+
+
+def twin_models(export_dir: str, mesh_roots: list) -> set:
+    """The Model.MODL of every STAT and ACTI base that takes a movable twin (the mesh stage's view)."""
+    names = moved_names(export_dir)
+    stats, activators = ({rec.get('FormID', '').upper(): rec for rec in export_records(
+        os.path.join(export_dir, f'{sig}.txt'), ('FormID', 'SCRI', 'Model.MODL'))} for sig in ('STAT', 'ACTI'))
+    refs = list(export_records(os.path.join(export_dir, 'REFR.txt'), ('FormID', 'NAME', 'EditorID')))
+    models = {stats[base].get('Model.MODL', '') for base in moved_among_others(names, stats, refs)}
+    models |= {activators[base].get('Model.MODL', '')
+               for base in moved_activators(names, self_moving_scripts(export_dir), activators, refs)}
+    return {model for model in models if model and has_body(model, mesh_roots)}
+
+
 def moved_models(export_dir: str) -> set:
-    """The Model.MODL of every STAT base a script moves, read straight from the export (the mesh stage's view)."""
-    stats = {rec.get('FormID', '').upper(): rec
-             for rec in export_records(os.path.join(export_dir, 'STAT.txt'), ('FormID', 'EditorID', 'Model.MODL'))}
-    refs = export_records(os.path.join(export_dir, 'REFR.txt'), ('NAME', 'EditorID', 'ScriptMoved'))
-    return {stats[base].get('Model.MODL', '') for base in moved_bases(moved_names(export_dir), stats, refs)} - {''}
+    """The Model.MODL of every base whose body a script moves, read straight from the export (the mesh stage's view):
+    the STATs above, and the activators, talking ones too, whose every placement is marked `ScriptMoved=1`."""
+    refs = list(export_records(os.path.join(export_dir, 'REFR.txt'), ('NAME', 'EditorID', 'ScriptMoved')))
+    models = set()
+    for signature, names in (('STAT', moved_names(export_dir)), ('ACTI', set()), ('TACT', set())):
+        records = export_records(os.path.join(export_dir, f'{signature}.txt'), ('FormID', 'EditorID', 'Model.MODL'))
+        bases = {rec.get('FormID', '').upper(): rec for rec in records}
+        models |= {bases[base].get('Model.MODL', '') for base in moved_bases(names, bases, refs)}
+    return models - {''}
 
 
 def is_script_moved(form_id: str) -> bool:

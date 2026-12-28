@@ -43,16 +43,20 @@ Entry shape (see `docs/commentary/asset_convert_mod_ingest.md`):
     }
 """
 import copy
-import json
+import functools
 import os
 import threading
 from contextlib import contextmanager
 from pathlib import Path
 
+from core import json_files
+
 REGISTRY_NAME = 'sources.json'
 REGISTRY_VERSION = 2
 #: Registry key: Data folders the user removed, which discovery must not list again.
 REMOVED_KEY = 'removed_directories'
+#: Each part of the registry and the type it must have; a part of another type is dropped.
+_SECTIONS = (('version', int), ('sources', dict), ('directories', list), (REMOVED_KEY, list), ('homes', dict))
 
 # Subfolder of export/<plugin>/ holding the plugin binary and the retained
 # archive. Deliberately not the export root: `_source` can never collide with
@@ -111,16 +115,12 @@ def _load_raw(export_dir) -> dict:
 
     hit = _CACHE.get(key)
     if hit is None:
-        try:
-            with open(path, encoding='utf-8') as fh:
-                data = json.load(fh)
-        except (OSError, ValueError):
-            return {'version': REGISTRY_VERSION, 'sources': {}}
-        if not isinstance(data, dict):
-            return {'version': REGISTRY_VERSION, 'sources': {}}
-        sources = data.get('sources')
-        if not isinstance(sources, dict):
-            data['sources'] = {}
+        data = json_files.read_object(path)
+        for section, kind in _SECTIONS:
+            if not isinstance(data.get(section, kind()), kind):
+                del data[section]
+        rows = data.get('sources') or {}
+        data['sources'] = {name: row for name, row in rows.items() if isinstance(row, dict)}
         _upgrade(data)
         # One entry is enough: every call in a run uses the same export dir,
         # and a stale key can never be read (the stat is part of the key).
@@ -168,14 +168,20 @@ def _sources(export_dir) -> dict:
     return sources if isinstance(sources, dict) else {}
 
 
+def _changing(change):
+    """Run `change(export_dir, ...)`, which loads, edits and saves the registry, under its lock."""
+    @functools.wraps(change)
+    def run(export_dir, *args, **kwargs):
+        """`change`, with no other window or conversion changing the registry meanwhile."""
+        with json_files.locked(registry_path(export_dir)):
+            return change(export_dir, *args, **kwargs)
+    return run
+
+
 def save(export_dir, data) -> None:
-    path = registry_path(export_dir)
-    path.parent.mkdir(parents=True, exist_ok=True)
+    """Write the registry and drop the parse cache."""
     data.setdefault('version', REGISTRY_VERSION)
-    tmp = path.with_suffix('.json.tmp')
-    with open(tmp, 'w', encoding='utf-8') as fh:
-        json.dump(data, fh, indent=2, sort_keys=True)
-    os.replace(tmp, path)
+    json_files.write_object(registry_path(export_dir), data, sort_keys=True)
     # Drop the parse cache explicitly. The (mtime, size) key alone is NOT
     # enough: this filesystem stamps mtime at ~0.5 ms resolution (measured --
     # 60 rapid writes produced 12 distinct values), so two put() calls in a
@@ -224,6 +230,7 @@ def label_for_directory(path) -> str:
     return p.name or str(path)
 
 
+@_changing
 def add_directory(export_dir, path, label=None) -> bool:
     """Register a Data directory. True if it was newly added."""
     path = str(path).strip()
@@ -243,6 +250,7 @@ def add_directory(export_dir, path, label=None) -> bool:
     return True
 
 
+@_changing
 def remove_directory(export_dir, path) -> bool:
     """Unregister a Data directory and keep discovery from listing it again; the folder is never touched."""
     data = load(export_dir)
@@ -296,6 +304,7 @@ def home_directory(export_dir, plugin: str):
     return (_load_raw(export_dir).get('homes') or {}).get(_key(plugin))
 
 
+@_changing
 def claim_home(export_dir, plugin: str) -> None:
     """Pin the folder this run reads `plugin` from as its home, unless one is pinned.
 
@@ -469,6 +478,7 @@ def mod_plugins(export_dir, name: str) -> list:
                   key=str.lower)
 
 
+@_changing
 def put(export_dir, plugin: str, entry: dict) -> None:
     """Insert or replace one plugin's entry."""
     data = load(export_dir)
@@ -482,6 +492,7 @@ def put(export_dir, plugin: str, entry: dict) -> None:
     save(export_dir, data)
 
 
+@_changing
 def remove(export_dir, plugin: str) -> bool:
     """Delete `plugin`'s entry. True if something was removed."""
     data = load(export_dir)
@@ -634,6 +645,7 @@ def group_members(export_dir, plugin: str) -> list:
     Derived from the live registry rather than the stored `group_plugins`
     field: a partial import writes a narrowed list into the entries it
     creates, so the field disagrees with reality exactly when it matters.
+    One deleted from the mod's folder (`removed_from_folder`) is no member.
     """
     entry = get(export_dir, plugin)
     if not entry:
@@ -645,7 +657,12 @@ def group_members(export_dir, plugin: str) -> list:
     out = [name for name, row in sources.items()
            if isinstance(row, dict) and row.get('group_id') == gid
            and row.get('plugin')]
-    return sorted(out, key=str.lower) or [plugin]
+    return sorted(present_plugins(export_dir, out), key=str.lower) or [plugin]
+
+
+def present_plugins(export_dir, plugins) -> list:
+    """`plugins` less those deleted from their mod's folder."""
+    return [p for p in plugins if not removed_from_folder(export_dir, p)]
 
 
 def source_dir(export_dir, plugin: str) -> Path:
@@ -685,7 +702,7 @@ def removed_from_folder(export_dir, plugin: str) -> bool:
     """Whether `plugin` came from a folder that is still on disk but no longer holds it.
 
     An archive import or an unreachable folder never counts as removed.
-    See: docs/commentary/script_convert.md#departed-owners
+    See: docs/commentary/asset_convert_mod_ingest.md#deleted-plugins
     """
     entry = get(export_dir, plugin) or {}
     folder, member = entry.get('archive_original'), entry.get('plugin_member')

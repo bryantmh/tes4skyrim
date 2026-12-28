@@ -50,11 +50,14 @@ from __future__ import annotations
 
 import argparse
 import json
-import os
 import re
 import sys
 import time
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+
+from core.user_files import documents_dir
 
 DEFAULT_LOG = "Papyrus.0.log"
 
@@ -70,30 +73,6 @@ ERROR_RE = re.compile(
     r"|attempted to (?:call|access)",
     re.IGNORECASE,
 )
-
-
-def documents_dir() -> Path:
-    """The real 'Documents' folder, honouring OneDrive Known Folder Move.
-
-    OneDrive relocates Documents to %USERPROFILE%\\OneDrive\\Documents and records
-    the new path in the registry, so %USERPROFILE%\\Documents no longer exists.
-    The authoritative location is the 'Personal' shell-folder value; fall back to
-    the classic path only when that cannot be read (non-Windows, locked registry).
-    """
-    try:
-        import winreg  # Windows-only; import lazily so the module loads elsewhere
-
-        with winreg.OpenKey(
-            winreg.HKEY_CURRENT_USER,
-            r"Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders",
-        ) as key:
-            raw, _ = winreg.QueryValueEx(key, "Personal")
-        expanded = os.path.expandvars(raw)
-        if expanded and Path(expanded).is_dir():
-            return Path(expanded)
-    except OSError:
-        pass
-    return Path(os.environ.get("USERPROFILE", Path.home())) / "Documents"
 
 
 def log_dir() -> Path:

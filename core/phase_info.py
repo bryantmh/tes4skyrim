@@ -17,6 +17,7 @@ PHASE_INFO = {
     'skyrim_patch': ("Phase 10: PATCH SKYRIM (BODY SLOTS)", 'modify_body_meshes',
                      'global'),
     'pack_bsa': ("Phase 11: PACK BSA ARCHIVES", 'pack', 'all'),
+    'remaster': ("REMASTERED ITEMS", 'remaster', 'plugin'),
     'pack_zip': ("Phase 12: PACK ZIP ARCHIVES", 'pack_zip', 'all'),
 }
 

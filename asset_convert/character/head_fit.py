@@ -1133,7 +1133,7 @@ _CACHE: dict = {}
 
 def field_of(destination, female: bool):
     """The field npz holding the head fit onto `destination`'s head; None for Skyrim's (the default)."""
-    return None if destination is None else destination.fields(female, False)
+    return None if destination is None else destination.fields(female, 'oblivion')
 
 
 def _get(female: bool, field=None):

@@ -8,6 +8,8 @@
 #include <cstdlib>
 #include <cstring>
 
+#include "paths.h"
+#include "perk_trees.h"
 #include "scope.h"
 #include "store.h"
 
@@ -150,13 +152,18 @@ LayeredTable<FormRef> g_statFactions{false};
 // `<kind>.<name>=Plugin|FormID` rows (each form that moves one).
 // See: docs/commentary/tes_runtime_custom_skills.md#books-and-effects
 constexpr const char* kSkillFactionPrefix = "skill.";
-constexpr const char* kSkillItemKinds[] = {"weapon", "book", "fortify", "damage"};
+constexpr const char* kSkillItemKinds[] = {"weapon", "book", "fortify", "damage", "heal", "limb", "radiation",
+                                          "withdrawal"};
 LayeredTable<FormRef> g_skillFactions{false};
 std::vector<SkillItem> g_skillItems;
 // And its `name.<skill>` / `desc.<skill>` rows: the skill's own text; and
 // `govern.<skill>`: its governing attribute.
 constexpr const char* kSkillTextPrefixes[] = {"name.", "desc.", "govern."};
 LayeredTable<std::string> g_skillText{false};
+// And its perks' rows (perk_trees.h).
+constexpr const char* kPerkPrefix = "perk.";
+constexpr const char* kPerkBase = "perkbase";
+constexpr const char* kPerkForm = "perkform.";
 
 // Its `karma.<key>` rows: the karma globals, forms, settings and notice texts.
 // See: docs/commentary/tes_runtime_karma.md#settings
@@ -164,6 +171,14 @@ constexpr const char* kKarmaPrefix = "karma.";
 std::vector<FormRef> g_karmaGlobals;
 LayeredTable<FormRef> g_karmaForms{false};
 LayeredTable<std::string> g_karmaText{false};
+// Its `reputation.<key>` rows, and the reputations in the order they came.
+constexpr const char* kReputationPrefix = "reputation.";
+constexpr const char* kRadioPrefix = "radio.";
+constexpr const char* kMovedPrefix = "moved.";
+std::map<int, Radio> g_radios;
+constexpr const char* kReputationName = "name.";
+LayeredTable<std::string> g_reputationText{false};
+std::vector<std::string> g_reputations;
 
 
 // The SNDR a TES3 sound id names, for PlaySound3D and its kin.
@@ -192,6 +207,10 @@ LayeredTable<FormRef> g_factionForms;
 std::vector<StateRow> g_states;
 constexpr const char* kFileOwnerGates = "owner_gates.txt";
 std::vector<OwnerGateRow> g_ownerGates;
+constexpr const char* kFileTraps = "traps.txt";
+constexpr const char* kFileProbes = "probes.txt";
+std::unordered_map<std::uint32_t, std::vector<TrapRow>> g_traps;
+std::vector<ProbeRow> g_probes;
 LayeredTable<FormRef> g_realmCrime{false};
 
 // The conversion-owned records runtime effects act through, by name: today
@@ -357,6 +376,94 @@ FormRef ParseFormRef(const std::string& value) {
     out.formId = static_cast<std::uint32_t>(
         std::strtoul(value.c_str() + bar + 1, nullptr, 16));
     return out;
+}
+
+void AddReputationRow(int layer, const std::string& key, const std::string& value) {
+    g_reputationText.Add(layer, key, Unescape(value));
+    if (key.rfind(kReputationName, 0) == 0) g_reputations.push_back(key.substr(std::strlen(kReputationName)));
+}
+
+// `radio.line.<INFO>=<files>|<number>+<number>|<topic>,<topic>`.
+void AddRadioLine(Radio& radio, const std::string& id, const std::string& value) {
+    const std::vector<std::string> fields = Split(value, '|');
+    if (fields.size() < 2) return;
+    RadioLine& line = radio.lines[static_cast<std::uint32_t>(std::strtoul(id.c_str(), nullptr, 16))];
+    line.files = fields[0];
+    for (const std::string& number : Split(fields[1], '+')) {
+        line.responses.push_back({std::atoi(number.c_str()), number.find('s') != std::string::npos});
+    }
+    if (fields.size() < 3 || fields[2].empty()) return;
+    for (const std::string& topic : Split(fields[2], ',')) {
+        line.next.push_back(static_cast<std::uint32_t>(std::strtoul(topic.c_str(), nullptr, 16)));
+    }
+}
+
+// What a station says and which world radios play it.
+void AddRadioTalkRow(RadioStation& station, const std::string& field, const std::string& value) {
+    if (field == "hello") station.hello = ParseFormRef(value);
+    if (field == "endless") station.endless = value == "1";
+    if (field == "hidden") station.hidden = value == "1";
+    if (field == "model") station.speakerModel = ParseFormRef(value);
+    if (field == "sound") std::sscanf(value.c_str(), "%f,%f", &station.speakerReach, &station.speakerVolume);
+    if (field.rfind("speaker.", 0) == 0) station.radios.push_back({ParseFormRef(value), false});
+    if (field.rfind("playing.", 0) == 0) station.radios.push_back({ParseFormRef(value), true});
+}
+
+// `<x>,<y>,<z>,<walked>;...`, the ways into the station's cell `index`.
+void AddRadioWays(RadioStation& station, std::size_t index, const std::string& value) {
+    for (const std::string& way : Split(value, ';')) {
+        RadioWay out;
+        if (std::sscanf(way.c_str(), "%f,%f,%f,%f", &out.at[0], &out.at[1], &out.at[2], &out.walked) == 4) {
+            station.ways[index].push_back(out);
+        }
+    }
+}
+
+// `radio.static=<file>|<loudness>`.
+void AddRadioStatic(Radio& radio, const std::string& value) {
+    const std::vector<std::string> fields = Split(value, '|');
+    if (fields.size() < 2) return;
+    radio.staticFile = fields[0];
+    radio.staticVolume = static_cast<float>(std::atof(fields[1].c_str()));
+}
+
+// One field of a station: what it is and who hears it.
+void AddStationRow(RadioStation& station, const std::string& field, const std::string& value) {
+    AddRadioTalkRow(station, field, value);
+    if (field == "name") station.name = Unescape(value);
+    if (field == "ref") station.ref = ParseFormRef(value);
+    if (field == "on") station.onAir = ParseFormRef(value);
+    if (field == "world") station.world = ParseFormRef(value);
+    if (field == "everywhere") station.everywhere = true;
+    if (field.rfind("cell.", 0) == 0) station.cells.push_back(ParseFormRef(value));
+    if (field.rfind("way.", 0) == 0) AddRadioWays(station, std::strtoul(field.c_str() + 4, nullptr, 10), value);
+    if (field == "static") station.staticShare = static_cast<float>(std::atof(value.c_str())) / 100.0f;
+    if (field == "place") {
+        std::sscanf(value.c_str(), "%f,%f,%f,%f", &station.place[0], &station.place[1], &station.place[2],
+                    &station.radius);
+    }
+}
+
+void AddRadioRow(int layer, const std::string& key, const std::string& value) {
+    Radio& radio = g_radios[layer];
+    if (key.rfind("line.", 0) == 0) return AddRadioLine(radio, key.substr(std::strlen("line.")), value);
+    if (key == "last") radio.last = ParseFormRef(value);
+    if (key == "tuned") radio.tuned = ParseFormRef(value);
+    if (key == "found") radio.foundSound = ParseFormRef(value);
+    if (key == "lost") radio.lostSound = ParseFormRef(value);
+    if (key == "click") radio.clickSound = ParseFormRef(value);
+    if (key == "static") AddRadioStatic(radio, value);
+    const bool moves = key.rfind(kMovedPrefix, 0) == 0;
+    const std::string row = moves ? key.substr(std::strlen(kMovedPrefix)) : key;
+    const std::size_t dot = row.find('.');
+    const int number = std::atoi(row.c_str());
+    if (number <= 0 || dot == std::string::npos) return;
+    const std::string field = row.substr(dot + 1);
+    if (!moves) return AddStationRow(radio.stations[number], field, value);
+    MovedStation& moved = radio.moved[number];
+    if (field == "reach") moved.reach = ParseFormRef(value);
+    if (field == "listened") moved.listened = ParseFormRef(value);
+    AddStationRow(moved.station, field, value);
 }
 
 void AddKarmaRow(int layer, const std::string& key, const std::string& value) {
@@ -539,6 +646,7 @@ char ScriptLocals::TypeOf(const std::string& name) const {
 }
 
 void ClearScriptTables() {
+    ClearGamePerks();
     g_watchList.clear();
     g_watchBuilt = false;
     g_globals.clear();
@@ -577,6 +685,8 @@ void ClearScriptTables() {
     g_factionForms.clear();
     g_states.clear();
     g_ownerGates.clear();
+    g_traps.clear();
+    g_probes.clear();
     g_realmCrime.clear();
     g_effectForms.clear();
     g_gmsts.clear();
@@ -592,6 +702,9 @@ void ClearScriptTables() {
     g_karmaGlobals.clear();
     g_karmaForms.clear();
     g_karmaText.clear();
+    g_reputationText.clear();
+    g_reputations.clear();
+    g_radios.clear();
 }
 
 // The sidecar folder's own name, which is the plugin stem the placements in
@@ -776,6 +889,21 @@ void LoadMagicRows(int layer, const std::string& pluginDir) {
                });
 }
 
+// The trapped doors and containers, and the probes that disarm them.
+void LoadTrapRows(int layer, const std::string& pluginDir) {
+    ForEachRow(pluginDir + kFileTraps, [layer](const std::string& key, const std::string& value) {
+        const std::vector<std::string> f = Split(value, '|');
+        const FormRef ref = ParseFormRef(key);
+        if (f.size() < 2 || f[0].empty()) return;
+        g_traps[ref.formId & 0x00FFFFFF].push_back({ref, f[0], Number(f[1]), layer});
+    });
+    ForEachRow(pluginDir + kFileProbes, [](const std::string& id, const std::string& value) {
+        const std::vector<std::string> f = Split(value, '|');
+        if (f.size() < 4) return;
+        g_probes.push_back({id, ParseFormRef(value), Number(f[2]), std::atoi(f[3].c_str())});
+    });
+}
+
 // The AI package quest, factions, crime, published state, GMSTs and skills.
 void LoadWorldRows(int layer, const std::string& pluginDir) {
     ForEachRow(pluginDir + kFileAiAliases,
@@ -846,9 +974,29 @@ void LoadWorldRows(int layer, const std::string& pluginDir) {
                        AddKarmaRow(layer, key.substr(std::strlen(kKarmaPrefix)), value);
                        return;
                    }
+                   if (key.rfind(kRadioPrefix, 0) == 0) {
+                       AddRadioRow(layer, key.substr(std::strlen(kRadioPrefix)), value);
+                       return;
+                   }
+                   if (key.rfind(kReputationPrefix, 0) == 0) {
+                       AddReputationRow(layer, key.substr(std::strlen(kReputationPrefix)), value);
+                       return;
+                   }
                    if (key.rfind(kSkillFactionPrefix, 0) == 0) {
                        g_skillFactions.Add(layer, key.substr(std::strlen(kSkillFactionPrefix)),
                                            ParseFormRef(value));
+                       return;
+                   }
+                   if (key.rfind(kPerkPrefix, 0) == 0) {
+                       AddGamePerk(key.substr(std::strlen(kPerkPrefix)), value);
+                       return;
+                   }
+                   if (key == kPerkBase) {
+                       AddGamePerk("", value);
+                       return;
+                   }
+                   if (key.rfind(kPerkForm, 0) == 0) {
+                       AddPerkForm(key.substr(std::strlen(kPerkForm)), ParseFormRef(value));
                        return;
                    }
                    for (const char* prefix : kSkillTextPrefixes) {
@@ -882,6 +1030,7 @@ void LoadScriptTables(const std::string& pluginDir) {
     LoadRecordRows(layer, pluginDir);
     LoadMagicRows(layer, pluginDir);
     LoadWorldRows(layer, pluginDir);
+    LoadTrapRows(layer, pluginDir);
 }
 
 const FactionDef* FindFaction(const std::string& faction) {
@@ -895,10 +1044,35 @@ const FormRef* FindFactionForm(const std::string& faction) {
 const std::vector<StateRow>& StateRows() { return g_states; }
 const std::vector<OwnerGateRow>& OwnerGateRows() { return g_ownerGates; }
 
+const std::vector<TrapRow>* TrapRows(std::uint32_t localFormId) {
+    const auto it = g_traps.find(localFormId);
+    return it == g_traps.end() ? nullptr : &it->second;
+}
+
+std::size_t TrapCount() { return g_traps.size(); }
+const std::vector<ProbeRow>& ProbeRows() { return g_probes; }
+
 const FormRef* RealmCrimeFaction() { return g_realmCrime.Find(kCrimeRow); }
 
+namespace {
+
+// The packaged chargen.txt's rows named `<prefix><key>`, parsed, by lowercase key.
+template <typename Parse>
+auto SharedRows(const std::string& prefix, Parse parse) {
+    std::map<std::string, decltype(parse(prefix))> out;
+    ForEachRow(SidecarFile("chargen.txt"), [&](const std::string& name, const std::string& value) {
+        if (name.rfind(prefix, 0) == 0) out[Lower(name.substr(prefix.size()))] = parse(value);
+    });
+    return out;
+}
+
+}  // namespace
+
 const FormRef* EffectForm(const std::string& name) {
-    return g_effectForms.Find(Lower(name));
+    static const std::map<std::string, FormRef> copies = SharedRows("signform.", ParseFormRef);
+    if (const FormRef* own = g_effectForms.Find(Lower(name))) return own;
+    const auto row = copies.find(Lower(name));
+    return row == copies.end() ? nullptr : &row->second;
 }
 
 const GmstDef* FindGmst(const std::string& name) {
@@ -938,6 +1112,23 @@ const std::vector<FormRef>& KarmaGlobals() { return g_karmaGlobals; }
 
 const FormRef* KarmaForm(const std::string& key) { return g_karmaForms.Find(key); }
 
+const std::map<int, Radio>& Radios() { return g_radios; }
+
+std::string ReputationText(const std::string& key) {
+    const std::string* text = g_reputationText.Find(key);
+    return text ? *text : "";
+}
+
+std::vector<Reputation> Reputations() {
+    std::vector<Reputation> out;
+    for (const std::string& id : g_reputations) {
+        out.push_back({ReputationText(kReputationName + id), ParseFormRef(ReputationText("fame." + id)),
+                       ParseFormRef(ReputationText("infamy." + id)),
+                       static_cast<float>(std::atof(ReputationText("max." + id).c_str()))});
+    }
+    return out;
+}
+
 std::string KarmaText(const std::string& key) {
     const std::string* text = g_karmaText.Find(key);
     return text ? *text : std::string();
@@ -952,10 +1143,29 @@ const FormRef* StatFaction(int attribute) {
     return g_statFactions.Find(std::to_string(attribute));
 }
 
+namespace {
+
+// The shared menus' game's races: for a player in games that have none of their own (Fallout).
+const std::map<std::string, RaceDef>& SharedRaces() {
+    static const std::map<std::string, RaceDef> races = SharedRows("race.", ParseRace);
+    return races;
+}
+
+}  // namespace
+
 const RaceDef* FindRaceStart(std::uint32_t skyrimRace) {
     char key[9];
     std::snprintf(key, sizeof(key), "%08x", skyrimRace);
-    return g_races.Find(key);
+    if (const RaceDef* own = g_races.Find(key)) return own;
+    const std::map<std::string, RaceDef>& shared = SharedRaces();
+    const auto row = shared.find(key);
+    return row == shared.end() ? nullptr : &row->second;
+}
+
+const FormRef* SignSpellCopy(const std::string& spell) {
+    static const std::map<std::string, FormRef> copies = SharedRows("signspell.", ParseFormRef);
+    const auto row = copies.find(Lower(spell));
+    return row == copies.end() ? nullptr : &row->second;
 }
 
 std::size_t FactionCount() { return g_factions.size(); }
@@ -1129,6 +1339,7 @@ void ForEachTeleportEffect(
         [&fn](const std::string& effect, const RuntimeEffect& row, int) {
             fn(ParseFormRef(effect), row);
         });
+    for (const auto& [effect, row] : SharedRows("signeffect.", ParseRuntimeEffect)) fn(ParseFormRef(effect), row);
 }
 
 void ForEachWorldParent(

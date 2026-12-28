@@ -1,0 +1,269 @@
+# Rescue Iszara. The boatman again, and this time the Isle of N'Gasta's obstacles on foot: the skull lever, the crypt's
+# crow bar, the locked gate, the eye wheel, and the stone figure it turns into a bridge to the tower.
+
+case tower_boat
+run
+cow RGISLAND -5 4
+wait 60
+# The boat sails from its place in the map to its dock as its script starts; met before that, it left him behind.
+until 1800 0061455D.GetPos x > -15440
+# He turns the boat about and waits before he looks for a fare.
+wait 30
+approach 0061455D
+activate 0061455D
+until 1800 player.GetInWorldspace RGNECRISLE == 1
+until 1800 GetGlobalValue RGFlagatisle == 1
+wait 60
+# The boat has carried him to the pier: up its steps.
+expect player.GetPos x < -1800
+shot pier -- the boat lies at the pier with Cyrus in it
+# Over the hull: its ribs stand 53 over the floor on the pier side. A jump without a run came down among them.
+run
+player.setangle z 270
+wait 3
+press 20 Forward!x<-2250+Jump@x<-1975
+until 60 player.GetPos x < -2200
+steer -2600 24440 156
+end
+
+# "On the western end is a lever shaped like a skull, which opens a door to the crypt."
+case isle_crypt
+defend
+place -13828 18420 934
+wait 2
+approach 0070B3DE
+activate 0070B3DE
+until 600 005EA46D.GetAngle z != 0
+wait 60
+approach 0084877E
+activate 0084877E
+until 600 player.GetItemCount RGItem14CrowBar >= 1
+end
+
+# "The locked gate here can be opened with the crow bar."
+case isle_gate
+defend
+approach 00225D0F
+equip RGItem14CrowBar
+activate 00225D0F
+until 900 player.GetItemCount RGItem14CrowBar == 0
+wait 60
+place -11880 15100 1012
+wait 2
+end
+
+# "Turn the wheel to rotate the eye and the large statue": the figure then bears him over the gap to the tower.
+case isle_figure
+defend
+place -8298 11680 1248
+wait 2
+activate 00CE9FAC
+until 900 GetGlobalValue RGFlagnchead == 1
+wait 300
+end
+
+# "Once rotated, the large stone figure here acts as a makeshift bridge over the gap to N'Gasta's Tower." Cyrus
+# climbed from its shoulders onto its head; a Potion of Leaping takes him there from the bank, and off the snout's tip.
+case isle_head
+defend
+place -10080 10470 858
+wait 2
+shot snout -- the figure's snout points over the gap at the tower
+console player.additem RGJumpPotion 1
+equip RGJumpPotion
+run
+player.setangle z 270
+wait 3
+press 20 Forward!x<-10900+Jump@x<-10335
+until 60 player.GetPos z > 1000 && player.GetPos x < -10900 && player.GetPos x > -11110
+run
+player.setangle z 180
+steer -11003 10200 975
+steer -11003 10120 945
+press 20 Forward!y<9500+Jump
+until 60 player.GetPos z > 780 && player.GetPos y < 9700
+expect player.GetPos z < 900
+wait 20
+shot tower -- Cyrus stands on the tower's islet, before its gate
+end
+
+# "This time, however, the gate will open and N'Gasta's voice is heard": the Flask is with him.
+case tower_gate
+defend
+steer -11206 9290 868
+until 600 006CCC2C.GetAngle z > 260
+shot gate -- the tower gate has opened
+wait 60
+steer -11206 8800 850
+steer -11290 7700 800
+activate 00D0CA19
+until 600 player.GetInCell RGNECRTOWR == 1
+wait 60
+end
+
+# "Search the western room for a glass vial and fill it with elixir from the cauldron in that room." Two vermai first.
+case tower_elixir
+defend
+until 1800 0033FBF9.GetDead == 1 && 0022CEF5.GetDead == 1
+approach 006A21DB
+activate 006A21DB
+until 600 player.GetItemCount RGItem29GlassVial >= 1
+equip RGItem29GlassVial
+approach 00602E80
+activate 00602E80
+until 600 player.GetItemCount RGItem30GlassVial >= 1
+end
+
+# "Pour the elixir into the pit ... wait about five seconds then take a running jump over the pit in the direction of the
+# ledge": the explosion throws him up to the broken stairs' upper part.
+# It takes him within 256 of the pit's middle, across and along added up: the edge on the stairs' side is, its corners
+# are not. He steers on in the air.
+case tower_blast
+defend
+equip RGItem30GlassVial
+place 260 170 -1399
+wait 2
+steer 55 302 -1411
+run
+player.setangle z 51
+activate 00A5211B
+until 600 GetGlobalValue RGFlagncpourelixir == 1
+press 5 Forward@z>-1380
+until 60 player.GetPos z > -1080 && player.GetPos y > 500
+wait 20
+expect player.GetPos z > -1080
+shot ledge -- he stands on the upper stairs
+end
+
+# Up the stairs; the door opens by itself and Iszara is there. N'Gasta's scene plays through to the fight.
+case tower_top
+defend
+place 32 192 1232 86
+wait 2
+until 900 GetGlobalValue RGFlagscene6door == 1
+hear 1800 00A3C3C9 Iszara is just another entry
+until 3600 GetGlobalValue RGFlagNgastaFight == 1
+until 60 GetStageDone RGQuestIszara 47730 == 1
+end
+
+# "Ready the Flask of Lillandril ... Aim the flask at incoming spells and they will be reflected back at him. After five
+# successful hits, he dissolves into a blue puddle."
+case ngasta_fight
+# The raised Flask catches what comes within 45 degrees of where he looks.
+place 32 192 1232 86
+equip RGItem51FlaskofLillandril
+wait 60
+clip fight 8 look 00A3C3C9 front 230 -- N'Gasta rears back, holds the spell and throws it with both hands
+until 3600 00A3C3C9.GetDead == 1
+equip RGItem51FlaskofLillandril
+until 900 GetStageDone RGQuestIszara 47020 == 1
+end
+
+# "Amber + Orc's Blood, Unicorn's Horn + Hist Sap, Daedra's Heart + Ectoplasm ... drip each mixture onto the symbol in
+# order." With more than one bottle carried an ingredient asks which (Orc's Blood 0, then the new one).
+case vile_portal
+place -40 450 1236
+wait 2
+activate 00BD35F8
+until 600 player.GetItemCount RGItem19OrcsBlood >= 1
+wait 40
+place 195 -150 1236
+wait 2
+activate 0064C547
+until 600 player.GetItemCount RGItem20OrcsBlood >= 1
+wait 40
+place 129 5 1236
+wait 2
+activate 00898ED7
+until 600 player.GetItemCount RGItem20OrcsBlood == 0
+wait 40
+place 150 450 1236
+wait 2
+activate 00AD6A33
+until 600 player.GetItemCount RGItem25HistSap >= 1
+wait 40
+place 375 250 1236
+wait 2
+activate 00447B1C
+wait 5
+button 1
+until 600 player.GetItemCount RGItem26HistSap >= 1
+wait 40
+place 129 5 1236
+wait 2
+activate 00898ED7
+until 600 player.GetItemCount RGItem26HistSap == 0
+wait 40
+place -100 460 1236
+wait 2
+activate 0078DFD2
+wait 60
+place 375 290 1236
+wait 2
+activate 006A0A9F
+wait 5
+button 1
+until 600 player.GetItemCount RGItem24Ectoplasm >= 1
+wait 40
+place 129 5 1236
+wait 2
+activate 00898ED7
+until 600 player.GetItemCount RGItem24Ectoplasm == 0
+wait 40
+steer 130 85 1224
+until 900 player.GetInCell RGVILE == 1
+until 60 GetStageDone RGQuestIszara 47010 == 1
+end
+
+# "Ask him about Daedra and then Why Are You Doing This? ... Vile prefers the idea of a wager."
+case vile_wager
+wait 60
+approach 002D8DFA
+talk 002D8DFA
+shot talk -- Vile speaks his own lines and offers his own topics
+ask "Daedra"
+ask "Why are you doing this?"
+ask "I feel no guilt"
+ask "Yes, I left"
+ask "Vile. I don't care whether"
+ask "You like presents, eh?"
+ask "I'll give you this priceless Flask"
+ask "All right. You've got the Flask"
+ask "For the last time, Vile"
+ask "You're bored, Vile?"
+ask "Your name is well-chosen"
+ask "Fine, Vile. I am scared"
+ask "I understand, Vile"
+ask "Ulll... Lord..."
+ask "...Humbly beg"
+ask "Ready for riddle"
+ask "You're talking to yourself"
+until 3600 GetGlobalValue RGFlagvrgard2activate == 1
+expect player.GetItemCount RGItem51FlaskofLillandril == 0
+end
+
+# "Which Door Would the Other Say is Correct?" ... "The left door", meaning the right door is the correct one.
+case vile_riddle
+wait 120
+approach 0090E8ED
+talk 0090E8ED
+ask "Which door would the other one say is correct?"
+wait 60
+# The door is an arch, its sigil hanging in it: from straight before it, up to the stone. Pressed on against it, he slid
+# off the round stone to its side, out of its reach.
+attempt
+steer -30 364 45
+run
+player.setangle z 235
+wait 3
+press 5 Forward!x<-68
+wait 20
+again 6 GetGlobalValue RGFlagvilechooseright == 1 || GetGlobalValue RGFlagendvile == 1 || player.GetItemCount RGItem09GoldKey >= 1
+until 3600 player.GetItemCount RGItem09GoldKey >= 1
+until 3600 player.GetInWorldspace RGISLAND == 1
+until 60 GetStageDone RGQuestIszara 47710 == 1
+until 60 GetStageDone RGQuestIszara 47720 == 1
+wait 120
+expect player.GetPos z > 0
+shot docks -- back on the docks by day with the gold key
+end

@@ -579,9 +579,9 @@ before the gate existed: TR_Mainland, whose chain is four long, took byte
 where Bloodmoon's belong. The refusal names each missing master and the command
 that converts it.
 
-**Morroblivion mode builds dependent mods only** (`morroblivion_allowed`).
-Morrowind.esm, Tribunal.esm and Bloodmoon.esm, and any plugin with no masters
-(a standalone TES3 game such as Arktwend), REFUSE the export in that mode. A
+**Morroblivion mode builds add-ons only** (`morroblivion_allowed`).
+Morrowind.esm, Tribunal.esm and Bloodmoon.esm, and a standalone TES3 game such
+as Arktwend, REFUSE the export in that mode. A
 standalone game owns every object it names, so bolting Morroblivion on as its
 master swaps its authored records for Morroblivion's (Arktwend's starting
 `common_shirt_01` became Morroblivion's `0commonUshirtU01`). The three vanilla
@@ -745,6 +745,20 @@ The value travels as `Model.OriginShift` on the base record; the importer
 subtracts it from every placed reference through the same `_BASE_ORIGIN_SHIFT`
 path the furniture re-origin uses, which already handles scale and rotation
 (see [asset_convert_nif.md](asset_convert_nif.md#master-owned-furniture)).
+
+### <a id="masterless-add-ons"></a>An add-on may name no master
+
+**Code:** `morrowind_cell.is_masterless_add_on`, `converted_master_dirs`
+
+Morrowind finds every object and cell by name across the load order, so an add-on may ship an empty master list:
+Aesthesia's Grass Vanilla 1 and 2 and Grass Bloodmoon define their own statics and place them on Morrowind's ground
+(issue #115). What tells such a file apart is that it **places objects in exterior cells and has no `LAND`** under them,
+so it stands on another file's ground. No `LAND` alone is not enough: `ma_script_base.esm`, the base of the German Myar
+Aranath, is masterless, has neither terrain nor exterior placements, and belongs to a game of its own.
+
+An add-on builds in Morroblivion mode like any dependent mod. In the other modes it takes whichever of Morrowind.esm,
+Tribunal.esm and Bloodmoon.esm are converted as its masters. Before, it had none, so it defined a second `WrldMorrowind`
+with no land in it: Grass Bloodmoon's 24 grasses met 0 textured cells, and all 95,878 clumps stayed statics over water.
 
 ## <a id="hybrid-mode"></a>Hybrid mode: authored Morrowind wearing Morroblivion's reviewed meshes
 
@@ -929,7 +943,7 @@ grass mod's export take minutes, and was reconverted by every hybrid game under 
 Morroblivion mode never copies either: its dependents name Morroblivion's paths and Morrowind_ob.esm
 converts them once. Hybrid cannot use Morrowind_ob's output, whose archives load only with
 Morrowind_ob.esm active. So each hybrid plugin's Meshes step converts the borrowed files the shared mod
-lacks into `output/Morroblivion Hybrid Assets/`, loose, under the `morroblivion` namespace:
+lacks into `output/Morroblivion Hybrid Assets/`, [packed with a dummy plugin](asset_convert_bsa.md#shared-mods), under the `morroblivion` namespace:
 
 - **Paths route by namespace.** `game_paths.asset_namespace` answers `morroblivion` for a path the
   plugin's chain borrows (the lists of the plugin and its hybrid masters) and the plugin's namespace
@@ -1481,6 +1495,33 @@ A REFR whose base is an actor is not a valid Skyrim record, and a placed
 leveled creature stays a REFR because the importer's Phase 0h turns those into
 shell ACHRs itself.
 
+### <a id="a-deleted-placement-is-not-a-deleted-cell"></a>A deleted placement is not a deleted cell
+
+**Code:** `tes3_reader._is_deleted`
+
+A `DELE` subrecord marks whatever it follows. In a CELL, one after the first `FRMR` belongs to that placement; only one
+before it deletes the cell. The reader took any `DELE` as the record's, so a cell with one deleted object was skipped
+whole, with all the mod put in it (issue #113). Live placements lost, 2026-12-27: Lake Fjalding Anti-Suck 98 of 98, the
+DDD Ghostfence 66 of 67, DDD Telvanni strongholds 133 of 133, Vurt's Grazelands trees 110 of 191, Patch for Purists 286
+of 1,052. Morrowind.esm, Tribunal, Bloodmoon, Tamriel_Data and TR_Mainland have no such cell.
+
+### <a id="edited-master-placements"></a>A master's placement that a plugin edits or deletes
+
+**Code:** `tes4_export/morrowind_master_refs.py`, called by `_emit_refs` and `_collect_cell`
+
+A TES3 plugin names a master's placement by the master (the top byte of `FRMR`) and that file's reference number. The
+export dropped every deletion and wrote every edit as a new placement, so the master's object stayed, beside its edited
+copy when it was moved. A deletion holds no position, and Morroblivion kept no reference numbers. So the placement is
+looked up by what it IS: the object and position the master's own `.esm` gives that number, among the converted
+masters' placements of that object at that X and Y, the nearest height first, each given out once. Height is not part
+of the key because hybrid mode and Morroblivion shift some models. The plugin's record then takes that FormID, which
+the importer already turns into an override or a deletion.
+
+Measured on five mods (2026-12-27): with Morrowind's own masters all 1,743 edited or deleted placements were found, none
+twice. With Morroblivion as the source, Patch for Purists finds 811 of 981 and Vurt's trees 166 of 170, but none of the
+66 Ghostfence sections, which Morroblivion places elsewhere; the export prints how many have no converted placement.
+Placement FormIDs count the plugin's placements per cell; an override still uses up its number, so no other id moves.
+
 ## <a id="ai-packages"></a>AI packages
 
 **Code:** `tes4_export/record_types/morrowind_packages.py`.
@@ -1701,6 +1742,17 @@ gaps. Until they are added, the patch extracts each one's
 `x<name>.nif`/`.kf` pair beside the model and runs the creature stage, so it
 owns those projects once and every dependent plugin inherits them.
 
+### <a id="resting-emitters"></a>A puff keyed to one animation is off the rest of the time
+
+Morrowind gives a creature's puffs a `NiVisController` on the animation's own timeline, on the particle node or on
+the node it emits from. The flame atronach's three are on for 0.7 s of `Attack1`..`Attack3`, the frost atronach's for
+2 s of `Attack3`, the kwama forager's for its attacks, dagoth_ur_1's for `SpellCast` and `Death1`. The split drops the
+controller, so every one of them burned all the time: the flame atronach wore a yellow ball on its hip.
+`_rest_emitters` hides a particle system whose gate is off through the whole `Idle` group. One that is on during Idle
+(a centurion_projectile steam jet) keeps burning. A bipedal creature has no Idle group of its own (the dremora, whose
+puff belongs to `Death5`): the node's authored hidden bit decides there. The puff inside the attack is not played: no vanilla creature graph
+drives a NIF sequence (`BGSGamebryoSequenceGenerator` is only in clutter, critter and effect graphs).
+
 ### <a id="creature-particle-emitters"></a>The split must upgrade particle emitters before it strips controllers
 
 `NiAutoNormalParticles` has no Skyrim RTTI, and an actor skeleton carrying one
@@ -1815,6 +1867,21 @@ The guard is the pose at `block hit`, held for one frame.
 The same cutting fixes non-bipedal casters: the storm atronach's `spellcast`
 group has no plain `start`/`stop`, so it never produced a cast clip; it now
 yields `castself`, `casttarget` and `casttouch`.
+
+<a id="cast-without-a-cast-group"></a>**A rig with no `spellcast` group casts with an attack.** The TES3 engine
+plays a random `attack1`..`attack3` for a creature that is not bipedal and lacks the group it wants, and since those
+have no release key it casts the spell the moment the swing starts (OpenMW `character.cpp`,
+`chooseRandomAttackAnimation` and "No release text key to use, so cast immediately"). Bonewalkers, scribs, shalks,
+hungers, daedroths, bull netches and centurion spheres all know spells and have no such group. For a TES3 plugin
+`behavior_clips.cast_with_a_swing` gives every rig without a cast clip its first plain attack as one, fired at its
+start. The rule sits in the graph build, not in the splitter, because hybrid mode plays Morroblivion's KF folders for
+many of these creatures (alit, bonewalkers) and those never pass through the split.
+
+<a id="rigid-part-bone"></a>**A rigid part binds to the nearest ancestor with a name of its own.** Morrowind's exporter
+wraps every multi-material part in a node called `__NDL_MultiMtl_Node`, so one NIF holds several of them. A skin names
+its bones, and all those parts landed on the first node with that name: the pack rat's pack lay in front of its nose,
+both of Almalexia's pauldrons sat on one shoulder, and Barilzar's right calf and forearm went to his head. Affected:
+the shalk (Morrowind.esm), the raider bear (Bloodmoon.esm) and 7 Tribunal creatures.
 
 Two more defects surfaced here:
 
@@ -2959,9 +3026,9 @@ cost is TES3's own computed one: Morrowind.esm's 695 autocalc spells all store a
 non-zero cost. So the export always sets Manual Spell Cost, and PCStart becomes
 Player Start Spell. Always Succeeds has no counterpart; no Skyrim spell fails.
 
-### <a id="bound-items"></a>A bound effect's item is named by a GMST
+### <a id="bound-items"></a>What a bound or summon effect conjures is named by a GMST
 
-**Code:** `record_types/morrowind_magic.py` (`_emit_bound_item`, `game_settings`)
+**Code:** `record_types/morrowind_magic.py` (`_emit_conjured`, `game_settings`)
 
 A TES3 bound effect (indices 120-125 weapons, 127-131 armor) carries no item.
 The engine reads the item's ID from a GMST: `sMagicBoundDaggerID` through
@@ -2973,6 +3040,15 @@ bound effect converted as a Bound Weapon with a null item, and casting one
 crashed in `BoundItemEffect` (`cmp byte ptr [rcx+0x1A], 0x29`, the WEAP form
 type, on a null form). Bound Gloves takes the right gauntlet: both pieces land
 in Skyrim's one Hands slot, so only one can be worn.
+
+The 22 summons (102-116, 134, 137-142) name their creature the same way:
+`sMagicScampID` = `Scamp_summon`, `sMagicSkeletalMinionID` = `Skeleton_summon`
+(OpenMW `mwmechanics/summoning.cpp`). Morrowind.esm sets 16; Tribunal adds the
+Fabricant and Bloodmoon the wolf, the bear and the bone wolf
+(`sMagicCreature01ID` to `03`). `sMagicCreature04ID` and `05` name themselves
+and resolve to nothing. A summon without a creature conjures nothing, and one
+without hit art shows nothing
+([why](tes5_import_magic.md#summons-need-hit-art)).
 
 The patch reads the GMSTs from the vanilla masters in `collect_magic_effects`;
 an authored-masters export reads its own.

@@ -46,4 +46,7 @@ float KarmaValue();
 // call, applies it, notices and sounds through the hooks, and writes back.
 void SyncKarma();
 
+// Starts the player's karma over at 0, with no notice. Game thread.
+void ResetKarma();
+
 }  // namespace tesruntime::mw

@@ -7,6 +7,10 @@ planned swap option. FormIDs are verified against references/Skyrim.esm.
 See: docs/reference/creature_race_equivalence.md#0-intended-use-a-vanilla-creature-swap-option
 """
 
+from ..base.equivalents import resolve_creature_race
+from ..base.text_reader import get_str
+from .creature_projects import folder_of
+
 EXACT = 'exact'
 NEAR = 'near'
 
@@ -194,6 +198,17 @@ def resolve(edid: str, folder: str, allow_near: bool = False):
     if swap is None:
         return None
     return swap if (allow_near or swap.quality == EXACT) else None
+
+
+def stand_in_race(rec: dict) -> int:
+    """The Skyrim race of a CREA with no converted body: its folder's exact match, else one picked by its name.
+
+    See: docs/commentary/asset_convert_creature.md#rig-bodies
+    """
+    swap = BY_FOLDER.get(folder_of(rec))
+    if swap is not None and swap.quality == EXACT:
+        return swap.race
+    return resolve_creature_race(get_str(rec, 'EditorID'), get_str(rec, 'FULL'))[0]
 
 
 def stats(allow_near: bool = False) -> str:

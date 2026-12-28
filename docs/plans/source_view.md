@@ -200,17 +200,15 @@ to a subprocess or native exe.
 |---|---|---|
 | A, enumerate | 23 | `nif_batch`, `_copy_tree`, `spt_converter`, `audio_converter`, `music_convert`, `creature_pipeline`, `furniture_markers`, `say_durations`, GUI `eta.py`/`config.py` |
 | B, named lookup | 32 | `shaders.resolve_source_texture`, `morroblivion_hybrid`, `hair_plan`, `book_inam`, `npc_face_morrowind`, `weather_effect`, `collision_extract.scan_door_axes`, `note_falloutnv` |
-| C, real file needed | 5 | `spt_engine_dump.exe` (`.spt`), ffmpeg/xWMAEncode/lip generator on sound, voice and music |
+| C, real file needed | 4 | ffmpeg/xWMAEncode/lip generator on sound, voice and music |
 
-The only native code that opens a source asset is `spt_engine_dump.cpp`.
-`nifgeom`, `navgrow` and the launcher open no mesh or texture path.
+No native code opens a source asset.
 
 **Writes into the extracted trees outside the extract stage** (each needs a new
 home before the trees can go):
 
 - `creature_split_morrowind.split_creatures`: writes split skeletons, bodies
   and `.kf` into the source mesh tree, and runs `rmtree` there.
-- `spt_engine_geom`: dump cache in `trees/spt_engine_dumps/`.
 - `morrowind_patch._extract_one`, `_stage_bark_voices`, `_copy_gap_sounds`:
   stage the compatibility patch's assets.
 - `hand_pairs.split_models`: writes split halves into the patch's meshes.
@@ -247,15 +245,20 @@ Consequences:
   copies `assemble_armor` unlinks) need review: after phase 6 there is nothing
   to delete.
 - **Worker pools** get the views built once in the parent, never rebuilt per
-  worker. No pool needs a change: the process that builds a view pickles every
-  view it holds to one snapshot file and names it in `TES_SOURCE_VIEWS`, which
-  spawned workers inherit; a worker missing a view loads the snapshot
+  worker. No pool needs a change: the process that builds a view stores every
+  view it holds in one file ([shared index](../commentary/performance.md#shared-source-index)) and names it in `TES_SOURCE_VIEWS`, which
+  spawned workers inherit; a worker missing a view maps the file
   (`source_view._load_snapshot`). `forget()` deletes it. The parent must hold
   the view before a pool starts, or each worker builds its own (and a worker
   cannot start the defect check's pool: "daemonic processes are not allowed to
   have children", every Nehrim mesh failed): `convert._run_phase` builds the
   plugin's view before each step in `SOURCE_STEPS`, and `_corrupt_keys` checks
   serially inside a pool worker.
+- <a id="listing-a-few-folders"></a>**Listing a few folders needs no view.** `source_files.own_files`
+  names what every layer holds under the folders asked for: each archive table filtered, only those loose
+  folders walked. The GUI's Shared mods read asks for four LOD folders of all 43 plugins. Through full views
+  that took 64 s cold: every asset of every plugin was indexed, and each new view rewrote the snapshot of all
+  the views before it (50 s of an 87 s profile was that pickling).
 - **Names keep their authored case.** Keys are lowercase, but every view keeps
   the name its source spells (the archive's stored name, the loose file's real
   name), and `files_under`/`listdir` return those, merged case-insensitively
@@ -398,8 +401,6 @@ Docs: `docs/reference/pipeline.md` (export layout, extract stage),
   had gone stale: 201 of its 375 files no longer matched the installed archives. The humanoid-graph
   work folders that lived inside it are now `export/humanoid_graph*/`.
 - **Referenced sounds** another archive of the Data folder holds (`referenced_sounds`) are pointers too.
-- **Caches keyed by a source path** sit beside the source folders, never inside one (the next export
-  wipes those): the SpeedTree engine dumps are `<asset root>/spt_engine_dumps/<tree folder>/`.
 
 ### <a id="ledger"></a>Output holds only the mod; its bookkeeping is in export
 

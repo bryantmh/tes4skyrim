@@ -25,11 +25,17 @@ ground-model fallback changes there, change it here too.
 """
 
 import os
+from collections import Counter
+from functools import reduce
+from operator import and_, or_
 from pathlib import Path
 
 from asset_convert.character.morrowind_coverage import (SkinFill, covered_partitions, head_slots,
                                                         hidden_skin, part_slots, sided_slot)
-from asset_convert.character.wearable_plan_falloutnv import biped_bit_body_parts, cap_bodies, uses_weight_slider
+from asset_convert.character.skyrim_overrides import SBP_35_AMULET, SBP_36_RING
+from asset_convert.character.wearable_plan_falloutnv import (biped_bit_body_parts, cap_bodies, uses_weight_slider,
+                                                             with_childrens)
+from asset_convert.character.worn_flags import worn_flags
 from tes5_import.record_types.world_falloutnv import is_fallout_export_dir
 from asset_convert.havok.gun_vocabulary_falloutnv import ANIM_TYPE_CLASS, HAND_TO_HAND_TYPE, HOLSTER_NODE
 
@@ -63,7 +69,7 @@ def build_skin_fill(export_dir) -> dict:
         if not slots:
             continue
         sided = sided_slot(rec)
-        flags = int(rec.get('BMDT.BipedFlags', '0') or 0)
+        flags = worn_flags(rec)
         own = {sided} if sided else set(body_parts_for_flags(flags)) | head_slots(flags)
         hidden = hidden_skin(covered_partitions(slots) | frozenset(own))
         for model in _worn_models(rec) if hidden else ():
@@ -92,6 +98,8 @@ FEMALE = 16
 MALE = 32
 #: Named as an AMMO model: hangs on the QUIVER node when its NIF carries no Prn.
 QUIVER = 64
+#: Worn by children alone: fitted flat, its own skin kept.
+CHILD = 128
 
 #: Morrowind WPDT type -> Prn (Oblivion's vocabulary). See: docs/commentary/asset_convert_armor.md#morrowind-weapons
 MORROWIND_WEAPON_PRN = {0: 'WeaponDagger', 1: 'WeaponSword', 2: 'BackWeapon',
@@ -105,33 +113,16 @@ FALLOUT_WEAPON_PRN = HELD_PRN
 #: The WPDT type of a thrown weapon, whose Prn never displaces another weapon's on a shared model.
 _THROWN_KIND = '11'
 
-# TES4 BMDT biped bit -> the Skyrim body part the geometry belongs in.  This is
-# the plugin's OWN statement of what the item is, so it replaces guessing the
-# slot from the filename ('helm' in the stem) or from the geometry name.
-# Bit 0 Head, 1 Hair, 2 UpperBody, 3 LowerBody, 4 Hand, 5 Foot.
+#: Skyrim slots of worn gear; helmets ride the hair slot.
 _SBP_131_HAIR = 131
 _SBP_32_BODY = 32
 _SBP_49_LOWER_BODY = 49
 _SBP_33_HANDS = 33
 _SBP_37_FEET = 37
-_SBP_36_RING = 36
-_SBP_40_NECK = 40
-_BIPED_BIT_BODY_PART = [
-    (0, _SBP_131_HAIR),        # Head  -> helmets ride Skyrim's hair slot
-    (1, _SBP_131_HAIR),        # Hair
-    (2, _SBP_32_BODY),
-    (3, _SBP_49_LOWER_BODY),
-    (4, _SBP_33_HANDS),
-    (5, _SBP_37_FEET),
-    # Jewellery.  Bit meanings per xEdit wbBipedFlags (wbDefinitionsTES4.pas):
-    # 6 Right Ring, 7 Left Ring, 8 Amulet -- NOT 7=amulet/8=tail (tail is 15).
-    # Slots measured from vanilla Skyrim: goldring_1.nif partitions as 36,
-    # amulet.nif as 40.  Listed last so a ring that also claims a body slot is
-    # still slotted by the body one.
-    (6, _SBP_36_RING),         # Right Ring
-    (7, _SBP_36_RING),         # Left Ring
-    (8, _SBP_40_NECK),         # Amulet
-]
+
+#: BMDT bit (head, hair, upper, lower, hand, foot, right ring, left ring, amulet: xEdit wbBipedFlags) -> slot, in rank.
+_BIPED_BIT_BODY_PART = [(0, _SBP_131_HAIR), (1, _SBP_131_HAIR), (2, _SBP_32_BODY), (3, _SBP_49_LOWER_BODY),
+                        (4, _SBP_33_HANDS), (5, _SBP_37_FEET), (6, SBP_36_RING), (7, SBP_36_RING), (8, SBP_35_AMULET)]
 
 
 def body_part_for_flags(biped_flags: int):
@@ -176,25 +167,29 @@ def iter_records(txt: Path):
             yield rec
 
 
+def _shared_claim(counts: Counter) -> int:
+    """The bits every claim holds, else the commonest claim, equally common ones OR-ed."""
+    top = max(counts.values())
+    return reduce(and_, counts) or reduce(or_, (bits for bits, n in counts.items() if n == top))
+
+
 def build_biped_flags(export_dir) -> dict:
     """Map mesh-relative NIF path -> the BMDT biped flags of the record wearing it.
 
     The authored answer to 'what slot is this?', which the converter previously
-    guessed from the filename stem.  A mesh worn by several records ORs their
-    flags together; in practice they agree.
+    guessed from the filename stem.  A mesh several records wear takes the bits
+    every one of them claims, else the commonest claim.
+    See: docs/commentary/asset_convert_armor.md#worn-jewelry
     """
     export_dir = Path(export_dir)
-    flags: dict = {}
+    claims: dict = {}
     for rec in _wearables(export_dir):
-        try:
-            bf = int(rec.get('BMDT.BipedFlags', '0') or 0)
-        except ValueError:
-            continue
+        bf = worn_flags(rec)
         if not bf:
             continue
         for k in _worn_models(rec):
-            flags[k] = flags.get(k, 0) | bf
-    return flags
+            claims.setdefault(k, Counter())[bf] += 1
+    return {k: _shared_claim(counts) for k, counts in claims.items()}
 
 
 #: Biped-flag sub-map key; norm_model_path never emits it, so it cannot collide with a mesh entry.
@@ -291,7 +286,8 @@ def build_weapon_prns(export_dir) -> dict:
     """Mesh-relative NIF path -> the Prn a Morrowind or FO3/FNV weapon record gives it.
 
     A 4.0.0.2 weapon carries no Prn; the WPDT type is the authored answer, and
-    a staff is the one keyword Oblivion's own refinement keeps. A model a
+    a staff is the one keyword Oblivion's own refinement keeps. A probe
+    (MISC) is held as a dagger. A model a
     thrown weapon shares with another weapon keeps the other's sheath.
     See: docs/commentary/asset_convert_armor.md#morrowind-weapons
     """
@@ -306,6 +302,9 @@ def build_weapon_prns(export_dir) -> dict:
             prn = 'WeaponStaff'
         if prn and not (kind == _THROWN_KIND and norm_model_path(model) in out):
             out[norm_model_path(model)] = prn
+    for rec in iter_records(Path(export_dir) / 'MISC.txt'):
+        if rec.get('MorrowindTool') == 'PROB' and rec.get('Model.MODL', '').strip():
+            out.setdefault(norm_model_path(rec['Model.MODL']), MORROWIND_WEAPON_PRN[0])
     return out
 
 
@@ -333,11 +332,11 @@ def merge_sibling(plan: dict, sibling: dict) -> None:
             plan[k] = plan.get(k, 0) | v
 
 
-def _want_wearable(rec: dict, want) -> None:
+def _want_wearable(rec: dict, want, childs: bool = False) -> None:
     """Ask `want` for one wearable record's meshes.
 
     Worn models get `_0`/`_1` when the slider applies, else the plain mesh, always with WORN and
-    the gender; the ground model is the plain mesh, falling back across genders to the worn one
+    the gender, or CHILD for a child's (`childs`); the ground model is the plain mesh, falling back across genders to the worn one
     exactly as `convert_ARMO` picks it.
     """
     male_biped = rec.get('Male.BipedModel.MODL', '').strip()
@@ -345,8 +344,9 @@ def _want_wearable(rec: dict, want) -> None:
     male_world = rec.get('Male.WorldModel.MODL', '').strip()
     female_world = rec.get('Female.WorldModel.MODL', '').strip()
     worn_flags = WORN | ((W0 | W1) if uses_weight_slider(rec) else BASE)
-    want(male_biped, worn_flags | MALE)
-    want(female_biped or male_biped, worn_flags | FEMALE)
+    male, female = (CHILD, CHILD) if childs else (MALE, FEMALE)
+    want(male_biped, worn_flags | male)
+    want(female_biped or male_biped, worn_flags | female)
     want(male_world or male_biped or female_world or female_biped, BASE)
     want(female_world, BASE)
 
@@ -399,8 +399,8 @@ def build_plan(export_dir, _seen=None) -> dict:
             key = norm_model_path(path)
             plan[key] = plan.get(key, 0) | flags
 
-    for rec in _wearables(export_dir):
-        _want_wearable(rec, want)
+    for rec, childs in with_childrens(_wearables(export_dir)):
+        _want_wearable(rec, want, childs)
 
     _want_ammo(export_dir, want)
     _want_cap_bodies(export_dir, want)
@@ -491,6 +491,11 @@ def mesh_is_female(src_path) -> bool:
     v = _LATCH[0]
     female = bool(v & FEMALE) and not v & MALE
     return female or '/f/' in str(src_path).replace(chr(92), '/').lower()
+
+
+def mesh_is_childs() -> bool:
+    """True if only children wear the NIF being converted."""
+    return bool(_LATCH[0] & CHILD) and not _LATCH[0] & (MALE | FEMALE)
 
 
 def mesh_is_ammo() -> bool:

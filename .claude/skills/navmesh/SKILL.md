@@ -15,10 +15,14 @@ The hard rules come first, then the how-to.
 
 ## Hard rules
 
+- **Navmesh changes are very targeted, or they are pins.** Avoid large changes:
+  each one regenerates cells nobody asked to change. Collision extraction
+  (`asset_convert/collision/collision_extract.py`) is part of the generator.
 - 🛑 **Protected cells never change without explicit consent:** Oblivion
   `ImperialDungeon*`, Nehrim `SchattenrufMine*` (Morrowind has none). Check them
-  on every change (`tools/navmesh/navmesh_ab.py build` + `protected`); any
-  differs → stop and ask.
+  on every change (`tools/navmesh/navmesh_ab.py build` + `protected`). A
+  difference means the change isn't targeted enough or should have been a pin:
+  narrow it or pin the cell until they match, rather than asking to accept it.
 - 🛑 **Pinned cells are a separate by-name check, not protected cells.** Your own
   pins must be clean (no overlaps, holes, slivers), proven by the walk, and
   shipped via `tools.cellview.bake.mesh_to_esm`, never a reimport.
@@ -42,7 +46,7 @@ published as a GitHub Release asset.
 python tools/navmesh/navmesh_cache.py verify  --plugin Oblivion.esm   # publishable?
 python tools/navmesh/navmesh_cache.py install --plugin Oblivion.esm   # get the cache
 python tools/navmesh/navmesh_cache_hook.py --install                  # gate pushes
-python tools/navmesh/navmesh_cache_hook.py --run                      # publish manually
+python tools/navmesh/navmesh_cache_hook.py --run                      # publish (the user only)
 ```
 
 - **Never ship `collision_cache.bin`**: it holds Bethesda's Havok triangles keyed
@@ -51,7 +55,8 @@ python tools/navmesh/navmesh_cache_hook.py --run                      # publish 
   machine-local, so every downloader misses.
 - **The cache tag is a SHA-1 over the bytes of every `tes5_import/navmesh/*.py`**
   (`navmesh/pool.py:navmesh_geom_cache`). Any edit to a top-level navmesh file,
-  whitespace included, invalidates everyone's cache: republish when you touch it.
+  whitespace included, invalidates everyone's cache. Publishing is the user's
+  decision: don't publish or suggest it.
   The experimental `lattice/` package feeds only its own local
   `navmesh_geom_cache_lattice/` and never gates a push.
 - `NAVMESH_PATHS`/`NAVMESH_FUNCS` in `navmesh_cache_hook.py` gate the push; a
@@ -161,7 +166,8 @@ subcommands compare the two pickles.
 
 1. **Protected cells** (Oblivion `ImperialDungeon*`, Nehrim `SchattenrufMine*`):
    `build --cells protected` on each side (about 20 s, mostly parsing the export),
-   then `protected --plugin P before.pkl after.pkl`. Any difference: stop and ask.
+   then `protected --plugin P before.pkl after.pkl`. Any difference: the change is too
+   broad, so narrow it or use a pin (see Hard rules), then compare again.
 2. **Pinned cells**: the same `protected` run prints them on their own line.
 3. **Every health trait** on the changed cells: `build --cells all` (or the cells
    the change can touch) on each side, then `compare`, plus

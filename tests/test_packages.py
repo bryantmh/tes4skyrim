@@ -15,7 +15,7 @@ from tes5_import.base.conditions import (
     papyrus_var_name,
 )
 from tes5_import.record_types import world_falloutnv
-from tes5_import.packages.aliases import PackagePlan, build_script_var_map
+from tes5_import.packages.aliases import PackagePlan, build_script_var_map, keyless_locks
 from tes5_import.packages.converter import (
     PackContext,
     SPEED_RUN,
@@ -29,6 +29,7 @@ from tes5_import.packages.converter import (
 )
 from tes5_import.packages.use_weapon_command import write_use_weapon_quest
 from tes5_import.packages.templates import (
+    ACTIVATE,
     ESCORT,
     FOLLOW,
     PKDT_TYPE_PACKAGE,
@@ -177,6 +178,15 @@ def test_flags_are_remapped_not_copied():
 
     flags, _ = convert_flags(0x00000004, 6)      # must complete: same bit
     assert flags & T5_MUST_COMPLETE
+
+
+def test_skip_fallout_behavior_keeps_an_actor_out_of_random_conversations():
+    """Interrupt bit 0x02 is clear exactly when the TES4 package has flag 0x1000."""
+    def interrupts(flags):
+        """The interrupt flags of a Travel package with these TES4 flags."""
+        return struct.unpack_from('<H', _first(_subrecords(convert_PACK(_pack(6, **{'PKDT.Flags': str(flags)}))), 'PKDT'), 8)[0]
+    assert interrupts(0x0004) & 0x0002
+    assert interrupts(0x1004) == interrupts(0x0004) & ~0x0002
 
 
 def test_unlock_doors_at_location_opens_the_shop():
@@ -631,7 +641,7 @@ def test_hunt_chain_runs_ahead_of_its_source_on_alias_and_pkid_lists():
 
 
 def test_quest_only_actor_holds_in_place():
-    """An NPC whose every package is quest-owned stands where it is; others keep the sandbox list.
+    """An NPC with no package, or whose every package is quest-owned, stands where it is; others keep the sandbox list.
 
     See: docs/commentary/tes5_import_package.md#quest-only-actors-hold-in-place
     """
@@ -642,7 +652,7 @@ def test_quest_only_actor_holds_in_place():
     try:
         assert default_package_list([0x011EF2D5], DPLT_NPC_LIST) == 0x01ABCDEF
         assert default_package_list([0x011EF2D5, 0x01000D95], DPLT_NPC_LIST) == DPLT_NPC_LIST
-        assert default_package_list([], DPLT_NPC_LIST) == DPLT_NPC_LIST
+        assert default_package_list([], DPLT_NPC_LIST) == 0x01ABCDEF
     finally:
         set_quest_packages(())
         set_stand_still_list(0)
@@ -665,18 +675,36 @@ def test_an_armed_force_greet_drops_once_per_day():
     assert not _pkdt_flags(rec, armed) & 0x400
 
 
+def test_a_force_greet_never_holds_its_actor():
+    """Melvin's MQ09MelvinAnsprechenSpieler drops Continue If PC Near; a Find of another actor keeps it.
+
+    See: docs/commentary/tes5_import_package.md#a-force-greet-never-holds-its-actor
+    """
+    find = {'PKDT.Flags': 0x604, 'PTDT.Type': 0, 'PTDT.Count': 0}
+    assert not _pkdt_flags(_pack(0, **find, **{'PTDT.Target': '00000014'}), PackContext()) & 0x200
+    assert _pkdt_flags(_pack(0, **find, **{'PTDT.Target': '00001234'}), PackContext()) & 0x200
+
+
+def test_a_script_variable_ends_the_package_it_picks():
+    """MQ09MelvinBeiWolff (own state == 18) drops Continue If PC Near; one picked by a stage keeps it."""
+    by_state = {'ConditionCount': 1, 'Condition[0].Raw': '00000000000090413500000082331d000100000000000000'}
+    by_stage = {'ConditionCount': 1, 'Condition[0].Raw': '00000000000020423a000000c93b1d000000000000000000'}
+    assert not _pkdt_flags(_pack(6, **{'PKDT.Flags': 0x206}, **by_state), PackContext()) & 0x200
+    assert _pkdt_flags(_pack(6, **{'PKDT.Flags': 0x206}, **by_stage), PackContext()) & 0x200
+
+
 def _pkdt_interrupt(rec: dict) -> int:
     """The PKDT interrupt flags convert_PACK writes for `rec`."""
     return struct.unpack_from('<H', _first(_subrecords(convert_PACK(rec, PackContext())), 'PKDT'), 8)[0]
 
 
 def test_a_fallout_package_writes_its_authored_behavior_flags(monkeypatch):
-    """CG02AmataGreetPlayerBeginning (behavior 0000) allows no speech; combat bits and TES4 stay as before.
+    """CG02AmataGreetPlayerBeginning (behavior 0000) allows no speech; TES4 skips random conversations.
 
     See: docs/commentary/tes5_import_package.md#fallout-behavior-flags
     """
     fields = {'PKDT.Flags': 4096, 'PTDT.Type': 0, 'PTDT.Target': '00000014', 'PTDT.Count': 150}
-    assert _pkdt_interrupt(_pack(0, **fields)) == 0xFEF3
+    assert _pkdt_interrupt(_pack(0, **fields)) == 0xFEF1
     monkeypatch.setattr(world_falloutnv, '_IS_FALLOUT_SOURCE', [True])
     assert _pkdt_interrupt(_pack(0, **fields, **{'PKDT.Behavior': 0})) == 0xFE4C
     assert _pkdt_interrupt(_pack(6, **{'PKDT.Behavior': 0xCD03})) == 0x47
@@ -706,14 +734,14 @@ def test_a_fallout_use_weapon_package_fires_at_its_target_two(monkeypatch):
 
 
 class _PoolWriter:
-    """Just enough PluginWriter for a generated pool: one id per derive, every record kept."""
+    """Just enough PluginWriter for a generated pool: one id per key, every record kept."""
 
     def __init__(self):
-        self.records = []
+        self.records, self.ids = [], {}
 
     def derive_formid(self, site: str, key) -> int:
-        """A stand-in id per derive."""
-        return 0x01000100 + len(self.records)
+        """A stand-in id per (site, key)."""
+        return self.ids.setdefault((site, repr(key)), 0x01000100 + len(self.ids))
 
     def add_record(self, sig: str, data: bytes) -> None:
         """Keep the record."""
@@ -773,6 +801,22 @@ def test_a_force_greet_holds_the_exit_on_begin():
     vmad = _vmad(convert_PACK(greet, PackContext()))
     assert b'TES4_ForceGreetHold' in vmad and b'Fragment_0' in vmad
     assert _vmad(convert_PACK(walk, PackContext())) == b''
+
+
+def test_a_find_around_the_player_seeks_anywhere():
+    """No location, or one around the player, puts the trigger on the player; a place elsewhere keeps the default."""
+    from tes5_import.packages.converter import NPC_NEAR_RADIUS
+    anywhere = struct.pack('<iIi', 0, 0x14, int(NPC_NEAR_RADIUS))
+
+    def seeks(**place):
+        """Does a Find of the player with this location carry the anywhere trigger?"""
+        rec = _pack(0, **{'PTDT.Type': 0, 'PTDT.Target': '00000014', 'PTDT.Count': 0, **place})
+        return anywhere in convert_PACK(rec, PackContext())
+
+    assert seeks()
+    assert seeks(**{'PLDT.Type': 0, 'PLDT.Location': '00000014', 'PLDT.Radius': 200})
+    assert not seeks(**{'PLDT.Type': 0, 'PLDT.Location': '00019AB0', 'PLDT.Radius': 2048})
+    assert not seeks(**{'PLDT.Type': 2, 'PLDT.Location': '00000000', 'PLDT.Radius': 4000})
 
 
 def test_hold_fragment_sits_beside_the_done_fragment():
@@ -892,3 +936,134 @@ def test_a_gun_creature_routes_its_attack_press_to_the_gun_leaf():
     assert len(gun) == 1
     assert struct.unpack_from('<f', _first(gun[0], 'CTDA'), 4)[0] == 12.0
     assert not [subs for subs in leaves if ('ENAM', b'bowAttackStart\0') in subs]
+
+
+def test_a_caster_that_blocks_casts_with_the_left_hand():
+    """One ActionLeftAttack root holds the cast branch, then the guard; the right hand casts only a staff.
+
+    See: docs/commentary/asset_convert_creature.md#cast-idle-tree
+    """
+    from tes5_import.actors.creature_idles import build_creature_idles
+    writer = _PoolWriter()
+    build_creature_idles(writer, 'wraith', {'behavior_hkx': 'Actors/x/Behaviors/b.hkx', 'has_cast': True,
+                                            'has_block': True})
+    idles = {_first(subs, 'EDID').rstrip(b'\0').decode(): subs for subs in
+             (_subrecords(d) for _sig, d in writer.records)}
+    events = {name: _first(subs, 'ENAM') for name, subs in idles.items() if ('EDID', name.encode() + b'\0') in subs
+              and any(sig == 'ENAM' for sig, _d in subs)}
+    assert events['TES4wraithMagicFireForget'] == b'Spell_FireForget_LH\0'
+    staff = struct.pack('<fHHI', 8.0, 597, 0, 1)
+    for leaf in ('AttackMagic', 'Release', 'Ready', 'Interrupt'):
+        assert _first(idles[f'TES4wraithRight{leaf}'], 'CTDA')[4:16] == staff, leaf
+    assert events['TES4wraithRightMagicFireForget'] == b'Spell_FireForget_RH\0'
+    root, previous = struct.unpack('<II', _first(idles['TES4wraithLeftAttackBlock'], 'ANAM'))
+    magic_root, first = struct.unpack('<II', _first(idles['TES4wraithLeftAttackMagic'], 'ANAM'))
+    assert root == magic_root and first == 0
+    assert previous == writer.derive_formid('CREA_IDLE', 'TES4wraithLeftAttackMagic')
+    assert 'TES4wraithLeftAttackBlockRoot' not in idles
+
+
+def _idle_events(clips):
+    """{idle suffix: ENAM event} of a goblin rig with these clips."""
+    from tes5_import.actors.creature_idles import build_creature_idles
+    writer = _PoolWriter()
+    build_creature_idles(writer, 'goblin', {'behavior_hkx': 'Actors/x/Behaviors/b.hkx', 'clips': clips})
+    rows = [_subrecords(d) for _sig, d in writer.records]
+    return {_first(subs, 'EDID').rstrip(b'\0').decode()[len('TES4goblin'):]:
+            b''.join(d for sig, d in subs if sig == 'ENAM').rstrip(b'\0').decode() for subs in rows}
+
+
+def test_a_weapon_is_drawn_sheathed_and_swapped_by_its_own_clip():
+    """Draw, sheathe and force-equip each reach the held weapon's clip; the bare stance follows the armed one.
+
+    See: docs/commentary/asset_convert_creature.md#equip-clips
+    """
+    got = _idle_events(['Equip_OneH', 'Unequip_OneH', 'Equip_Bow', 'Unequip_Bow'])
+    for swap, verb in (('Draw', 'equipStart'), ('Sheathe', 'unequipStart'), ('Swap', 'equipStart')):
+        assert [got[f'{swap}{leaf}'] for leaf in ('OneH', 'Bow', 'Spare')] == [f'{verb}_OneH', f'{verb}_Bow', f'{verb}_OneH']
+    assert (got['CombatStance'], got['DrawBare']) == ('', 'combatStanceStart')
+    assert (got['CombatStanceStop'], got['SheatheBare']) == ('', 'combatStanceStop')
+
+
+def test_a_bare_handed_rig_takes_its_stance_at_the_root():
+    """No armed equip clip: the stance event stays on the root, with no weapon node under it."""
+    got = _idle_events(['Equip_H2H', 'Unequip_H2H'])
+    assert got['CombatStance'] == 'combatStanceStart' and 'DrawBare' not in got
+
+
+def test_a_caster_with_a_bow_shares_the_right_hand_roots():
+    """The bow leaves follow the staff leaves under one ActionRightAttack and one ActionRightRelease root."""
+    from tes5_import.actors.creature_idles import build_creature_idles
+    writer = _PoolWriter()
+    build_creature_idles(writer, 'goblin', {'behavior_hkx': 'Actors/x/Behaviors/b.hkx', 'has_cast': True,
+                                            'has_bow': True})
+    rows = [_subrecords(d) for _sig, d in writer.records]
+    names = [_first(subs, 'EDID').rstrip(b'\0').decode() for subs in rows]
+    assert len(names) == len(set(names))
+    idles = dict(zip(names, rows))
+    for leaf, root, staff in (('BowAttack', 'RightAttackRoot', 'RightAttackMagic'),
+                              ('BowRelease', 'RightReleaseRoot', 'RightRelease')):
+        assert struct.unpack('<II', _first(idles[f'TES4goblin{leaf}'], 'ANAM')) == tuple(
+            writer.derive_formid('CREA_IDLE', f'TES4goblin{name}') for name in (root, staff))
+
+
+def _find_at_a_door(key: str, **more):
+    """The template of a Find, at a marker, of a door locked at 100 with `key`."""
+    door = {'FormID': '001CF72F', 'NAME': '00025E23', 'XLOC.Level': 100, 'XLOC.Key': key}
+    ctx = PackContext(ref_base_sig={0x1CF72F: 'DOOR'}, plan=PackagePlan())
+    ctx.plan.keyless_locks = keyless_locks({'REFR': [door]})
+    rec = _pack(0, **{'PTDT.Type': 0, 'PTDT.Target': '001CF72F', 'PTDT.Count': 500, **more})
+    b = convert_PACK(rec, ctx)
+    return struct.unpack('<I', _first(_subrecords(b), 'PKCU')[4:8])[0]
+
+
+def test_a_find_at_a_keyless_lock_goes_to_its_location():
+    """A lock with a key, or a Find with no location, stays an Activate."""
+    place = {'PLDT.Type': 0, 'PLDT.Location': '001D3380', 'PLDT.Radius': 0}
+    assert _find_at_a_door('00000000', **place) == TRAVEL.formid
+    assert _find_at_a_door('0001F14C', **place) == ACTIVATE.formid
+    assert _find_at_a_door('00000000') == ACTIVATE.formid
+
+
+def test_a_cast_package_without_count_or_place_casts_once_on_the_spot():
+    """Nehrim's Arantheal: PTDT.Count 0 and no PLDT cast the teleport where he stands."""
+    subs = _subrecords(convert_PACK(_pack(11, **{
+        'PTDT.Type': 1, 'PTDT.Target': '001DB261', 'PTDT.Count': 0,
+    }), PackContext()))
+    assert struct.unpack('<iIi', _first(subs, 'PLDT')) == (12, 0, 500)
+    ints = [subs[i + 1][1] for i, (sig, data) in enumerate(subs) if sig == 'ANAM' and data.rstrip(b'\0') == b'Int']
+    assert [struct.unpack('<I', value)[0] for value in ints] == [1, 1]
+
+
+def test_a_cast_package_is_not_held_past_an_evp():
+    """A held package is reset by every `evp`, and a script that repeats it never lets the cast finish."""
+    subs = _subrecords(convert_PACK(_pack(11, **{
+        'PKDT.Flags': 0x200, 'PTDT.Type': 1, 'PTDT.Target': '001DB261',
+    }), PackContext()))
+    assert not struct.unpack_from('<I', _first(subs, 'PKDT'))[0] & 0x200
+
+
+def test_a_follow_located_at_its_leader_has_no_destination():
+    """The leader as the location is no place to arrive at (docs/commentary/tes5_import_package.md#a-follower-left-in-another-cell-travels)."""
+    from tes5_import.packages.converter import PackContext, T4_FOLLOW, _choose
+    from tes5_import.packages.templates import FOLLOW_TO
+
+    rec = {'Signature': 'PACK', 'FormID': '001DBBC4', 'EditorID': 'Follow01', 'PKDT.Type': str(T4_FOLLOW),
+           'PKDT.Flags': '0', 'PLDT.Type': '0', 'PLDT.Location': '00000014', 'PLDT.Radius': '180',
+           'PTDT.Type': '0', 'PTDT.Target': '00000014', 'PTDT.Count': '180'}
+    assert _choose(rec, PackContext(), 0x001DBBC4).t is not FOLLOW_TO
+
+
+def test_a_follow_of_reference_alias_zero_travels_to_its_leader():
+    """Alias 0 is a real target (docs/commentary/tes5_import_package.md#a-follower-left-in-another-cell-travels)."""
+    from tes5_import.packages import ambush_near
+    from tes5_import.packages.converter import _follow_across, build_alias_target
+
+    ambush_near.set_ambush_template_fid(0x01000ABC)
+    try:
+        root, place = _follow_across(build_alias_target(0))
+    finally:
+        ambush_near.set_ambush_template_fid(0)
+    assert root.edid == ambush_near.AMBUSH_NEAR_EDID
+    assert place[8:12] == bytes(4)
+    assert ambush_near.place_reference(place)[:8] == build_alias_target(0)[:8]

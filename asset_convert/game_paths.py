@@ -20,7 +20,7 @@ import os
 import unicodedata
 from pathlib import Path
 
-from core.plugin_masters import master_dir, masters_from_export_header
+from core.plugin_masters import is_redguard_export, master_dir, masters_from_export_header
 from asset_convert.sources.hybrid_assets import NAMESPACE as HYBRID_NAMESPACE, asset_key, borrowed_keys, owner_dirs, owner_roots
 
 __all__ = ["win_join", "find_nocase", "folder_names", "DEFAULT_NAMESPACE",
@@ -46,7 +46,7 @@ _BORROWED = {}
 
 
 def _chain_root(export_dir: Path) -> Path:
-    """The masterless plugin at the root of this plugin's master chain.
+    """The masterless plugin at the root of this plugin's master chain; Redguard is its own, whatever its masters.
 
     See: docs/reference/pipeline.md#master-resolution
     """
@@ -55,7 +55,7 @@ def _chain_root(export_dir: Path) -> Path:
     while cur is not None and cur.name.lower() not in seen:
         seen.add(cur.name.lower())
         masters = masters_from_export_header(str(cur))
-        if not masters:
+        if not masters or is_redguard_export(str(cur)):
             break
         dirs = [Path(master_dir(cur, m)) for m in masters]
         nxt = next((d for d in dirs

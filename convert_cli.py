@@ -5,11 +5,13 @@ Split out of convert.py.  Nothing here runs a phase.
 
 import argparse
 
-from core.collision_options import TWO_SIDED_DEFAULT_PLUGINS
+from asset_convert.remaster import install as remaster
+from core import gauntlet_option
+from core.collision_options import OBLIVION_PLUGINS
+from core.morrowind_options import MORROWIND_SOURCE_KEY, SOURCE_HYBRID, SOURCE_MORROBLIVION, SOURCE_VANILLA
 from core.navmesh_options import DEFAULT_GENERATOR, GENERATORS
+from core.redguard_options import MODELS_KEY, MODELS_OVERHAUL, MODELS_VANILLA
 from tes4_export import text_encoding
-from tes4_export.export_morrowind import (MORROWIND_SOURCE_KEY, SOURCE_HYBRID,
-                                          SOURCE_MORROBLIVION, SOURCE_VANILLA)
 
 #: Pipeline steps in run order, with the `--*-only` flag that selects each alone.
 STEP_FLAGS = (
@@ -23,6 +25,7 @@ STEP_FLAGS = (
     ('lod', 'lod_only'),
     ('skyrim_patch', 'modify_body_meshes'),
     ('pack_bsa', 'pack_only'),
+    ('remaster', 'remaster_only'),
     ('pack_zip', 'pack_zip_only'),
 )
 
@@ -51,12 +54,15 @@ _ONLY_FLAGS = (
     ("--modify-body-meshes", "Write the body-slot patch over a Skyrim load order"),
     ("--scripts-only", "Convert TES4 scripts to Papyrus .psc source"),
     ("--pack-only", "Pack output assets into Skyrim SE BSA archives"),
+    ("--remaster-only", "Redraw Oblivion's or Nehrim's items, furniture and clutter with "
+                        "Oblivion Remastered's models, or undo it (--item-models)"),
     ("--pack-zip-only", "Zip converted plugin/BSA files for distribution"),
 )
 
 
 def selected_steps(args) -> list:
-    """The steps this run executes, in run order; any `PACKED_OUTPUT_STEPS` step brings the pack.
+    """The steps this run executes, in run order; any `PACKED_OUTPUT_STEPS` step brings the pack, and Meshes the
+    remastered items, which carry the converted models' collision.
 
     See: docs/commentary/asset_convert_bsa.md#archive-only-output
     """
@@ -67,12 +73,15 @@ def selected_steps(args) -> list:
                   or {step for step, _flag in STEP_FLAGS if step not in NOT_DEFAULT})
     if chosen & PACKED_OUTPUT_STEPS:
         chosen.add('pack_bsa')
+    if 'meshes' in chosen:
+        chosen.add('remaster')
     return [step for step, _flag in STEP_FLAGS if step in chosen]
 
 
 def unscoped_steps(args, steps: list) -> list:
-    """The selected steps `--only` cannot narrow; empty when it was not given. The pack is incremental."""
-    return [step for step in steps if step not in SCOPED_STEPS | {'pack_bsa'}] if args.only else []
+    """The selected steps `--only` cannot narrow; empty without it. The pack is incremental."""
+    fine = SCOPED_STEPS | {'pack_bsa'} | ({'remaster'} if 'meshes' in steps else set())
+    return [step for step in steps if step not in fine] if args.only else []
 
 
 def confirm_mode_change(args, config: dict) -> None:
@@ -99,13 +108,23 @@ def confirm_mode_change(args, config: dict) -> None:
 def apply_config_overrides(args, config: dict) -> None:
     """Let this run's flags override conversion_config.json, without saving it,
     and hand the source text encoding setting to every stage."""
-    if args.no_engine_branches:
-        config["speedtreeEngineBranches"] = False
     if args.keep_loose:
         config["deleteLooseAfterPack"] = False
     if args.morrowind_source:
         confirm_mode_change(args, config)
         config[MORROWIND_SOURCE_KEY] = args.morrowind_source
+    if args.redguard_models:
+        config[MODELS_KEY] = args.redguard_models
+    if args.split_gauntlets is not None:
+        config[gauntlet_option.CONFIG_KEY] = args.split_gauntlets
+    if args.split_skyrim_gauntlets is not None:
+        config[gauntlet_option.SKYRIM_KEY] = args.split_skyrim_gauntlets
+    if args.item_models:
+        config[remaster.ITEMS_KEY] = args.item_models
+    if args.remaster_groups:
+        config[remaster.GROUPS_KEY] = args.remaster_groups
+    if args.remaster_dir:
+        config[remaster.ROOT_KEY] = args.remaster_dir
     if args.source_encoding:
         config[text_encoding.CONFIG_KEY] = args.source_encoding
     text_encoding.configure(config.get(text_encoding.CONFIG_KEY))
@@ -153,12 +172,6 @@ def _add_run_args(parser) -> None:
                         help="After packing, keep the loose copies of the packed "
                              "files (default: deleted, unless "
                              "\"deleteLooseAfterPack\": false in the config)")
-    parser.add_argument("--no-engine-branches", action="store_true",
-                        help="Force the pure-Python SpeedTree generator. "
-                             "Engine branches (from the game's own code) are "
-                             "the DEFAULT and already fall back to Python per "
-                             "tree when no Oblivion.exe is configured or the "
-                             "native harness is missing.")
     parser.add_argument("--morrowind-source",
                         choices=(SOURCE_VANILLA, SOURCE_MORROBLIVION, SOURCE_HYBRID),
                         help="Export Morrowind-engine plugins in this mode for "
@@ -168,6 +181,25 @@ def _add_run_args(parser) -> None:
                              "one asks for confirmation first.")
     parser.add_argument("--confirm-mode-change", action="store_true",
                         help="Answer yes to the --morrowind-source confirmation.")
+    parser.add_argument("--redguard-models",
+                        choices=(MODELS_VANILLA, MODELS_OVERHAUL),
+                        help="Redguard's own models or the visual overhaul's (downloaded), for this run only, "
+                             "instead of the choice made in the window.")
+    parser.add_argument("--split-gauntlets", action=argparse.BooleanOptionalAction, default=None,
+                        help="Export step: make each of Oblivion's and Nehrim's two-handed gauntlets a left and a right "
+                             "item, for this run only, instead of the choice made in the window.")
+    parser.add_argument("--split-skyrim-gauntlets", action=argparse.BooleanOptionalAction, default=None,
+                        help="With --modify-body-meshes: do the same to the gauntlets of the patched Skyrim plugins, for "
+                             "this run only, instead of the choice made in the window.")
+    parser.add_argument("--item-models", choices=(remaster.ITEMS_ORIGINAL, remaster.ITEMS_REMASTER),
+                        help="Oblivion's and Nehrim's own items, furniture and clutter, or Oblivion Remastered's, "
+                             "for this run only, instead of the choice made in the window.")
+    parser.add_argument("--remaster-groups", nargs="+", choices=[key for key, _ in remaster.GROUPS],
+                        help="The groups of items that get Oblivion Remastered's models, for this run only (default: those "
+                             "ticked in the window, else all).")
+    parser.add_argument("--remaster-dir", metavar="PATH",
+                        help="Oblivion Remastered's install folder, for this run only (default: the one "
+                             "chosen in the window, else Steam's)")
     parser.add_argument("--source-encoding",
                         choices=(text_encoding.AUTO,) + text_encoding.CODECS,
                         help="Code page the source plugins' text is in, for "
@@ -180,8 +212,8 @@ def _add_run_args(parser) -> None:
                              "--creatures-only: creature folder names "
                              "(e.g. rat mudcrab). Any other stage refuses it.")
     parser.add_argument("--patch-plugins", nargs="+", metavar="PLUGIN",
-                        help="Skyrim plugin filenames to generate a slot-44 "
-                             "patch for (e.g. Skyrim.esm Dawnguard.esm). "
+                        help="Skyrim plugin filenames, in load order, to write the "
+                             "body-slot patch over (e.g. Skyrim.esm Dawnguard.esm). "
                              "Default: Skyrim.esm only.")
 
 
@@ -242,8 +274,8 @@ def _add_mesh_args(parser) -> None:
                            action="store_true", default=None,
                            help="Build mesh collision two-sided: every triangle "
                                 "written both ways, welding NONE, as FNV and "
-                                "Oblivion collide mesh triangles. Default: on only for "
-                                + ", ".join(sorted(TWO_SIDED_DEFAULT_PLUGINS)))
+                                "Oblivion collide mesh triangles. Default: on except for "
+                                + ", ".join(OBLIVION_PLUGINS))
     two_sided.add_argument("--no-two-sided-collision", dest="two_sided_collision",
                            action="store_false", default=None,
                            help="Build mesh collision one-sided, as the source wound it.")

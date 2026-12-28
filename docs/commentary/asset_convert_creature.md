@@ -1232,7 +1232,8 @@ correct and ship unchanged:
    units × `OB_TO_GAME`(7) = 3.8 game units).
 
 **Frame contracts (the traps that made both wrong fixes easy to write):**
-- Blend body `rb.translation`/`rotation` are BIND WORLD; capsule
+- Blend body `rb.translation`/`rotation` are BIND WORLD in Skyrim, and
+  [ignored on a plain Oblivion body](#ragdoll-body-frame); capsule
   vertexA/B are BODY-local (== bone-local on these rigs).  Never write
   bone-local values into `rb.translation`.
 - `extract_ragdoll` reads the SOURCE (Oblivion) skeleton.nif; skeleton.hkx
@@ -2394,6 +2395,30 @@ animation-driven actor cannot turn by itself while the AI faces its target
 before releasing — falmerbehavior keeps `bAllowRotation` on for ranged
 (hand type 7), as does our own attack modifier. *Unconfirmed.*
 
+<a id="hold-carry"></a>
+**A hold nobody ends is carried, not frozen (2026-12-21).** The AI charges a
+spell or draws a bow first and lets go only when it has the target in its
+aim. If the target runs off meanwhile, the pin kept the creature standing
+there: scamp, ghost, spriggan, atronachs, minotaur, grummite and goblin
+archers stood 16-20 s with 0-5 units walked, in every one of the repeated
+fights. The same fight with vanilla actors: a flame atronach also holds its
+spell for 9-17 s but walks 420-1924 units after the player with it, and a
+skeleton archer walks with its bow drawn. Vanilla's `Mag_FF_LH_Loop2`
+state blends the hold clip with the whole `LocomotionBlend`, and the falmer
+bow state pins nothing.
+
+Ours stays planted for `HOLD_SECONDS` (1.5 s; the longest aimed hold in 507
+measured casts was 1.3 s, so an ordinary cast never changes), then a
+`hkbTimerModifier` raises `holdTimeout` and the machine moves to a Carry
+state: DefaultBehavior's own locomotion, which pins nothing. `Spell_Release`/
+`attackRelease` leave it for the release clip as they leave the hold. The
+charge, hold and release states each hold the pin themselves; a pin around
+the whole chain cannot be undone from inside, because an outer
+`BSIsActiveModifier` rewrites its variables every frame (tried first with a
+`bInvertActive` in the Carry state: `bAnimationDriven` stayed 1). They hold
+`bAllowRotation` with it, never the whole chain: with that left on in the
+Carry state the AI commanded no movement at all.
+
 <a id="attack-pin"></a>
 **Melee attacks are pinned the same way (2026-10-08, pending in-game
 confirmation).** `IsAttacking` stops the combat controller's steering but
@@ -2444,6 +2469,44 @@ fixup tables can be walked directly — section headers at 0x40 (19-byte name
 = strings/arrays, **global fixups = object pointers**, virtual fixups =
 object starts with class names. That is enough to print every
 `hkbModifierGenerator`'s modifier/generator by name.
+
+### <a id="cast-idle-tree"></a>The cast IDLE tree: every caster casts with the left hand
+
+**Code:** `tes5_import/actors/creature_idles.py` `_build_cast_idles`, `_build_block_idles`
+
+Without this tree the AI's cast actions reach no graph event and the creature never casts, however
+correct the graph and records are.
+
+**The conditions are load-bearing.** The engine walks the same tree for an ordinary MELEE left attack.
+Vanilla gates the magic branch with `HasEquippedSpell(Left) == 1` and the FireForget root with
+`GetCurrentCastingType(Left) == 1`, so a melee swing falls through. Shipped unconditioned (2026-08-22),
+every melee left attack went into the cast chain and the actor parked waiting for a release. The
+concentration branch is omitted: every converted TES4 spell is FireForget.
+
+**A caster that also blocks still casts with the left hand.** The guard is raised by the left-hand
+actions, so until 2026-12-21 such a creature got the tree on the right hand, after the vanilla wisp.
+But the AI equips a spell in the left hand whenever that hand is free, and its cast then ran
+ActionLeftAttack into a tree that held only the guard: the caster sat in state 4 with `IsCasting` 0
+forever. In the 2026-12-21 sweep all 12 parked Oblivion casters were blockers (minotaur lord, elytra,
+gnarl, wraith, xivilai, spider daedra, goblin shaman). Vanilla's draugr is the model: one
+ActionLeftAttack root, the magic branch first, `blockStart` as its later sibling.
+
+**Not both hands.** The AI usually equips the spell in both. With a tree per hand the two casts overlap,
+and the graph has one cast state: the first hand's release ends it and the other hand waits in state 4
+for a fire event that never comes (minotaur lord, after 10 casts). Without a right-hand tree the right
+caster's request is dropped and the left hand casts on.
+
+**A staff casts with the right hand.** Oblivion's staves become right-hand weapons whose cast comes from
+the right caster, so without a right tree a staff carrier did nothing: the grummite shaman (staff
+`05E236`) went from 17 casts to 0 in two fights. The right tree is therefore built too, but every leaf
+of it (release, ready and interrupt included) asks `GetEquippedItemType(Right) == 8`, a staff. A spell
+the AI also holds in the right hand still finds no leaf and cannot cut into the left hand's cast.
+
+<a id="cast-exit"></a>**Leaving the cast state raises InterruptCast.** The engine's caster waits in state 4 for the spell
+fire event of the release clip. A stagger, a swing or a re-equip in that moment takes the graph out of
+`FireForgetState` before the event, and the caster then waited forever: every later cast needs state 0. Seen in 1 of
+48 fights of a centurion spider, and on demand by sending `Spell_Stop` during a release. Vanilla's flame atronach has
+`InterruptCast` as the exit notify event of `FireForgetState` and `ConcentrationState` for this; so does our graph now.
 
 <a id="cast-engine-protocol"></a>
 ### 7b-iii. WHY THE SCAMP RARELY CASTS — the engine side, measured live (2026-08-26)
@@ -2991,6 +3054,15 @@ Oblivion ships `blockidle` (the held guard) and `blockhit` (the impact flinch)
 for ~20 creatures; without these states the events fell into the dead `extra`
 bucket and those creatures could never block at all.
 
+**A guard must lead into the attacks (2026-12-21).** The AI does not lower its
+guard before it swings: it sends `attackStart_*` while `iWantBlock` is still 1.
+Vanilla's armed blockers (`draugrbehavior`, `falmerbehavior`) repeat every
+attack transition on their block state. Ours left it on `blockStop` alone, so
+the event was dropped, and the AI kept asking for the attack instead of asking
+for `blockStop`: skeletons stood behind their guard for up to 35 s, 79-86% of
+the fight, with 0-2 swings. `build_block` now takes DefaultState's attack
+transitions.
+
 Generic names come first, then the stance-prefixed variants — census across all
 exports: `blockhit` 39, `handtohandblockhit` 31, `onehandblockhit` 26. Creatures
 block in ONE stance, so the first authored guard wins.
@@ -3058,10 +3130,17 @@ the record, that arms an actor.
 
 Vanilla proves the point: the weapon-using creature graphs carry equip states
 and `iRightHandType` (`draugrbehavior` 436 KB, `falmerbehavior` 276 KB), while
-the bare-handed ones do not (`wolfbehavior` 7 KB, `chaurusbehavior` 98 KB). Our
-generated graph had `weaponDraw`/`weaponSheathe` EVENTS but no equip STATE, so
-nothing ever reparented the weapon: it stayed on the sheath node — or, before
-those nodes existed, on the actor root, sliding around at the creature's feet.
+the bare-handed ones do not (`wolfbehavior` 7 KB, `chaurusbehavior` 98 KB).
+
+Each `Equip_<stance>` state fires `combatStanceStart` and `weaponDraw` at its clip's authored `Attach` key, and
+`Unequip_<stance>` fires `combatStanceStop` and `weaponSheathe` at `Detach` (`hkx_anim.equip_moments`); both fire
+again when the state exits, so a clip cut short still arms the actor. The engine's `weaponDraw` handler moves the
+weapon to the hand every time it is raised, not only on the first draw.
+
+The idle tree routes them (`creature_idles._build_weapon_idles`): ActionDraw and ActionSheath pick the stance's equip
+event by the right-hand item, and ActionForceEquip, which the engine performs when an actor changes weapons by itself,
+picks the draw of the new weapon when one is already out. Before that route existed a weapon swapped in mid-fight stayed
+on its sheath node: 5 of 7 armed creatures fought with an empty hand, and 6 of 6 hold the weapon now.
 
 ### <a id="equip-node-synthesis"></a>The sheath nodes are synthesised, at the anchor's origin
 
@@ -3086,9 +3165,10 @@ at the creature's feet and no draw animation could reparent it.
 
 Each entry names the anchor to hang under (first that exists on this rig wins)
 and the node whose LOCAL transform is copied, so the new node lands somewhere
-sensible for a rig of any size rather than at a hardcoded human offset.
+sensible for a rig of any size rather than at a hardcoded human offset. A rig with none of the anchors (Morroblivion's
+riekling names its bones `B_Bip01 Pelvis`) takes them on its root bone: without them a second blade lay at its feet.
 
-**A synthesized sheath node is HIDDEN (fixed 2026-12-02).** Oblivion creatures
+**A synthesized sheath node is shrunk to nothing.** Oblivion creatures
 do not sheathe: all 41 armed creature folders ship equip/unequip clips whose
 text keys are `attach`/`detach` (the AnimObject mechanism). The weapon is
 created in the hand and destroyed, never parked on the body, and 38 of those 41
@@ -3096,19 +3176,11 @@ rigs carry no Quiver/Shield/BackWeapon node at all. Morrowind creatures never
 sheathe either. An earlier version left the node visible at the anchor's
 origin, assuming nothing renders there, but Skyrim draws a sheathed weapon on
 its sheath node, and the user reported creatures showing a sheath in the wrong
-place. `add_creature_equip_nodes` now sets the NIF hidden flag on every sheath
-node the rig has no authored counterpart for: the sheathed weapon is invisible,
-as in the source game, and drawing still moves it to `WEAPON`. It runs after
-the node walk (`nif_converter._finish_creature`), because `_walk_ninode`
-resets every node's flags to `NIF_FLAGS`; the first build of this fix ran
-before the walk and shipped every sheath node visible.
-
-**Not confirmed in game.** On the headless instance, `GoblinCook` (club
-equipped, sheathed) looked the same with the shipped skeleton and with a copy
-whose sheath nodes were un-hidden: no club shows in either, so the club at the
-pelvis origin sits inside the body or is not drawn. The report has not been
-reproduced; a back-mounted weapon (`WeaponBack`, spine origin) is the next case
-to try.
+place. `add_creature_equip_nodes` scales every sheath node the rig has no authored
+counterpart for to `_UNSEEN_SCALE` (0.001): the sheathed weapon is not seen, as in the
+source game, and drawing still moves it to `WEAPON`. The NIF hidden flag does not work
+here: the engine clears it on the sheath node when it equips the weapon, and the weapon
+then showed sideways through the body. Confirmed in game on both sides of the change.
 
 An even earlier pass synthesised "proportionate" offsets from vanilla Skyrim
 ratios. That was wrong twice over: the placements disagreed with vanilla anyway
@@ -3242,6 +3314,119 @@ SwimState split. Telling the two apart needs a stem test that ignores spelling
 — grummite spells its land gait `forwardwalk`, horker `walkforward` — so
 `_LAND_GAIT_MARKERS` matches ANY spelling containing the marker.
 
+### <a id="ascii-project-names"></a>Project folders and files are named in ASCII
+
+Nehrim's `CreatureGoblinwueste01` has its model in `Wüstengoblin`. Its project shipped under that name, spelled
+alike (cp1252) in the archive and the RACE, and the archive's name hash agrees with the six umlaut names in Nehrim's own
+archives, yet the actor got no animation graph in game. An hkx and the animation cache are text the engine compares
+byte for byte, and hkxcmd and the JSON sidecar write UTF-8. `project_layout` therefore writes each non-ASCII letter as its
+hex code (`wfcstengoblin`), which cannot meet the sibling folder `wuestegoblin`. Only that one folder of the official
+games is affected.
+
+### <a id="cast-origin"></a>A rig without hands still needs its cast nodes
+
+**Code:** `equipment_rig._CREATURE_MAGIC_NODES`, `_add_launch_nodes`,
+`nif_converter._carry_bsbound`
+
+Skyrim casts from `NPC L/R MagicNode`. A rig with no `Bip01 L/R Hand` got neither, and
+the engine then aimed from the actor's feet. The combat cast node releases a charged
+spell only within 30 degrees of the target
+([the same check](#caster-strafe-speeds)); from the floor to a player's chest that fails
+inside about 170 units. Nehrim's spider Amanta held her charged paralyze spell for 33 s
+beside the player, never casting and never biting, and let go the moment the player was
+moved away.
+
+- A rig with an authored `magicNode` (Oblivion's cast node: spider, land dreugh,
+  will-o-the-wisp, scrib) gets both nodes on it.
+- Otherwise they go 0.75 of the bound's height up, on the `NonAccum` node. That is the
+  height Morrowind launches a creature's spell from (OpenMW
+  `projectilemanager.cpp`, `TorsoHeight`) and the height Skyrim itself aims from
+  ([embedded guns](asset_convert_falloutnv.md#embedded-gun-origin)).
+
+Morrowind-format rigs had no bound to measure: Morrowind writes the box on a
+`Bounding Box` node (center and half size, exactly BSBound's fields), which is now
+carried across as the rig's BSBound.
+
+### <a id="baked-normals"></a>A scaled part's normals stay unit length
+
+**Code:** `prn_skin.bake_into_verts`
+
+A head, helmet or pauldron hung on a bone is baked into the bone's space before it is
+skinned, and its normals used to be multiplied by the same scaled matrix as its
+vertices. 71 shapes of Oblivion's creatures shipped with normals off unit length: the
+bear's head at 71.12, the goblins' pauldrons, horns and helmets at 0.85 to 1.39. In game
+the bear's face was dark green with a hard seam at the neck. Normals now take the
+transform's rotation only. The three copies of the bake (creature part, root-only and
+per-shape for armor) share this function.
+
+### <a id="rider-bodies"></a>A dependent's own parts on a master's rig get their own body
+
+**Code:** `asset_convert/havok/creature_bodies.py` `convert_rider_bodies`,
+`tes5_import/actors/creature_projects.py` `_add_rider_bodies`
+
+Skyrim renders a creature's single BODY ARMA, so every NIFZ part set is merged into one NIF. Only the plugin
+that owns the rig's folder did that, for the sets its OWN creatures wear. A dependent that hangs new meshes on
+a master's rig ships no skeleton and no `.kf`, so it has no project, and `bodies_of` fell back to the master's
+first body. Counted 2026-12-21, creatures wearing the wrong animal: ElsweyrAnequina 164 of 255 (leopards,
+zebras, red wolves, cod), Knights 32 of 51 (every Auroran was a Xivilai), TWMP Valenwood 7 of 7,
+Morrowind_ob 8 of 307 (goblin officers, the pack rat).
+
+The creature stage now merges each part set no master has built. A part comes from the plugin's own model
+folder first, then its masters', the last first; the rig is the owner's source skeleton, converted into
+staging. The bodies land in the plugin's own `actors/<game>/<namespace>/<folder>`, and
+`creature_bodies.json` maps set to path. The importer overlays that map on the master's project, a master's
+file before the plugin's own, so a third plugin sees them too. A set none of whose parts exist anywhere
+keeps the fallback.
+
+### <a id="skeleton-part"></a>`skeleton.nif` is the rig even when a CREA wears it
+
+**Code:** `creature_pipeline._convert_parts`
+
+A `skeleton*` NIF that a CREA lists in NIFZ is a body part (Morrowind's
+`skeleton_body.nif`). Nehrim's 33UNILarius and NQGerInius list `skeleton.nif` itself, as
+does Oblivion's SQ07CreatureStormAtronach02, and treating it as a part only left the
+whole project with no rig: every creature of Nehrim's `skeleton variants` stood
+invisible. `skeleton.nif` is always converted as the rig, and also as a part when named.
+
+### <a id="named-rigs"></a>A folder without `skeleton.nif` uses the rig its creatures name
+
+**Code:** `rig_file` and `rig_names_by_folder` in `asset_convert/havok/creature_bodies.py`
+
+A CREA's MODL names its skeleton file. Nehrim's `Imp Variants`, `Atronach Frost`, `Skeleton Standard` and `Skeleton Paladin`
+ship `Skeleton Imp.nif`, `Skeleton Frost.nif` or `Skeleton Human.nif` and no `skeleton.nif`. The folder scan asked for
+that one name, so they had no project and 32 creatures fell back to Skyrim's skeleton race. Such a folder now takes the
+file its CREA records name most (the two frost skeletons have the same 58 bones in the same pose), and it ships as
+`character assets/skeleton.nif` like every other rig. Where a folder has a `skeleton.nif`, it still serves the whole folder.
+
+### <a id="rig-bodies"></a>A rig that carries the body itself
+
+**Code:** `split_rig_body` in `asset_convert/havok/creature_mesh.py`; `stand_in_race` in `tes5_import/actors/vanilla_creature_swap.py`
+
+A few creatures list no NIFZ part: their meshes hang on the bones of `skeleton.nif`. With no body there was no race, and
+the import picked a Skyrim race from words in the creature's name, SkeletonRace when none matched.
+
+- Morroblivion's scribs (43 rigid shapes) showed as skeletons. The shapes are now split into one part per bone, attached
+  by `Prn` like any authored rigid part, and merged into the usual body.
+- The will-o-the-wisp is particle clouds, which a merged body cannot carry. `BY_FOLDER` already named WispRace as its
+  exact match, but only the creature's name was asked: Nehrim's Ahnenlicht and Lichtfunke and Elsweyr's four winds became
+  draugr, Eliath and Summon7Sonne skeletons. The folder's exact match is now asked first.
+
+### <a id="close-lunges"></a>A creature whose every attack lunges is planted
+
+The combat AI predicts where an attack leaves the attacker, from the clip's root motion in animationdata at its
+hit frame, and refuses one that would carry it into (or past) its target. Oblivion's AI does not predict: the
+creature lunges and is stopped by the target. So a rig with only lunges hardly attacked at arm's length. Measured on
+1.6.1170, player beside the creature for 12 s: the rat (332 units at the hit on land, 140 in water) started 13 attacks
+on land, all from range, and none in water; the slaughterfish (60, 60, 65) none. With the travel taken out of the
+cached motion: 86, and both swimmers bite. Travel up to 30 was accepted, 60 refused.
+
+`close_lunges` therefore drops the travel of an attack group (land or swim, by weapon stance) in which **every**
+ordinary attack covers 40 units or more by its hit. A group with one shorter attack keeps all its lunges, since the AI
+picks the short one up close. A forward power attack is authored to be made from a run, so it does not decide, but in
+a planted group it is planted too: with its lunge kept, the AI settled on it and waited, and the swimming rat attacked
+in only 1 run of 3 (2 of 2 with it planted). The horse and donkey ship nothing else, keep it, and use it (49 starts in
+12 s).
+
 ### <a id="swim-attacks"></a>Swim attacks live in the swim state
 
 **Code:** `behavior_clips.swim_attacks`, `behavior_attacks.swim_attack_states`,
@@ -3299,7 +3484,7 @@ Two things differ from the horker on purpose:
   water was not measured.
 
 `swim_attacks` picks the clips: the `swim*` attacks of a creature that keeps a
-SwimState, has at most one weapon stance and ships a land attack too. Each
+SwimState and ships a land attack too. Each
 becomes a state of `SwimBehavior` (ids from `SWIM_ATTACK_FIRST_ID`, after the
 five gait ids), every swim gait state carries the transitions into them, and
 `_attack_specs` leaves them out of the root. `state_defs` gives those clips the
@@ -3307,15 +3492,11 @@ five gait ids), every swim gait state carries the transitions into them, and
 fires. The events, the RACE list and the clip files are unchanged.
 
 Oblivion.esm, by this rule: baliwog (5 land + 5 swim), dog (5 + 3),
-murkdweller (7 + 6), rat (2 + 2). Built for the 45 animated folders of its
+murkdweller (7 + 6), rat (2 + 2), and since the attack sets the grummite (9 + 4). Built for the 45 animated folders of its
 export, the graph XML of the other 41 is identical with and without it.
 
 **Left as they were:**
 
-- **A creature with weapon stances** (grummite: four stances, swim attacks for
-  two). Its swim attacks stay inside the stance machines, reachable on land
-  and not in water. Nesting them by stance inside the swim machine is the
-  missing piece.
 - **A creature with swim attacks and no land attack** keeps them at the root:
   with nothing else to play on land, the old wiring is the safer guess. No
   folder of the official files is like that.
@@ -3328,9 +3509,8 @@ export, the graph XML of the other 41 is identical with and without it.
   creatures there are seven: `recoilStart`, `recoilLargeStart`,
   `staggerStart`, the equip and unequip events, the aware vocal and
   `returnToDefault`. All end in `DefaultState`; only `swimStart` enters
-  `SwimState`. The equip pair's dispatch never fires
-  ([Attacks are gated by NESTING](#attacks-are-gated-by-nesting)), which
-  leaves five. If the engine sends `swimStart` on the change only (not
+  `SwimState`. The idle tree does not send the equip pair to a
+  swimmer, which leaves five. If the engine sends `swimStart` on the change only (not
   measured), a creature that is hit or calls out while swimming stays on its
   land states in the water, and there it answers its land attack events.
   That was so before this rule. A look at a creature fighting in water
@@ -3550,41 +3730,44 @@ It is held over the whole DefaultState, so the creature is ready whenever it
 is not attacking, casting, staggering, blocking or swimming — each of those is
 a sibling state.
 
-### <a id="attacks-are-gated-by-nesting"></a>Attacks are gated by NESTING, not conditions
+### <a id="attack-sets-gate-the-stance"></a>Attack sets gate the stance; the graph's attack states are flat
 
-Oblivion ships one clip per weapon class under the SAME AnimGroup and the
-engine picks by what is equipped: minotaur `handtohandattackleft` and
-`twohandattackleft` BOTH declare AnimGroup `AttackLeft`. A flat graph that
-transitions straight off the engine's `attackStart_*` event cannot honour
-that, so an armed minotaur could play a bare-handed swing — and the H2H clips
-park the animated `Weapon` node ~70 units off the hand, dragging the held
-warhammer out of its grip as they play.
+**Code:** `behavior_clips.attack_sets`, `animation_data.setdata_block_lines`,
+`behavior_attacks.add_attacks`
 
-Vanilla gates this by nesting: draugrbehavior holds a parent state per stance
-(`H2H_Readied_State` / `1HM_Sword_Readied_State` / `2HM_Readied_State` /
-`Bow_Readied_State`) and each stance's `*_Attack_State` children live INSIDE
-it. A child state is only reachable while its parent is active, so an H2H
-attack cannot be entered from the 2HM branch. Which parent is active comes
-from binding the wrapper machine's `startStateId` to the engine-written
-weapon-class variable.
+Oblivion ships one clip per weapon class under the SAME AnimGroup and the engine picks by what is
+equipped: minotaur `handtohandattackleft` and `twohandattackleft` BOTH declare AnimGroup
+`AttackLeft`. An armed minotaur that plays a bare-handed swing drags the held warhammer out of its
+grip, because the H2H clips park the animated `Weapon` node ~70 units off the hand.
 
-**Two alternatives were tried and do not work:**
+**How the engine chooses (SkyrimSE 1.6.1170).** When a race loads, 0x3e1b20 walks every pair of
+right and left hand type (0-12), skips the types whose RACE VNAM bit (race+0x428) is clear, sets
+`iRightHandType` / `iLeftHandType` to the pair and asks the animation set manager (0x53c0e0) for the
+FIRST animationsetdata set whose conditions hold. That set's attacks become the pair's list in the
+race's table (race+0x2D0). The combat AI picks from the list for what the actor holds. A pair with no
+list has no attack at all. No swap event is involved. Vanilla ships one set per weapon class
+(`Draugr_1HMSword.txt`, `Draugr_2HM.txt`, ...).
 
-- `hkbExpressionCondition` on the transition — hkxcmd cannot serialize the
-  class; it drops the objects and leaves dangling pointers.
-- `EVENT if ((otherEvent) && (iRightHandType == n))` — an expression can only
-  read VARIABLES, never event names, so the guard is always false and nothing
-  fires. The equip dispatch inherits this and is dead for the same reason.
+`attack_sets` writes the same: one set per run of right-hand types that play the same stance,
+conditioned on `iRightHandType`, with unprefixed attacks in every set. A type the creature has no clips
+for gets the nearest armed stance's (a minotaur with a mace swings two-handed), and a spell in the
+right hand counts as bare-handed. A creature with one stance keeps the single unconditional
+`FullCharacter.txt`. An unconditional set works only when it is the project's ONLY set: as the last of
+several it was never matched (minotaur, 2026-12-21: no row for a mace), so every type 0-12 is covered
+by a range.
 
-Hand types are the Skyrim WEAP DNAM 'Animation Type' enum
-(`wbWeaponAnimTypeEnum`: 0 HandToHandMelee, 1-4 one-handed, 5 TwoHandSword,
-6 TwoHandAxe, 7 Bow, 8 Staff), so binding to it indexes stances directly.
-**Every hand type the engine can write must resolve to a state**, or the actor
-has no attack at all while holding that weapon class — a selector whose bound
-`startStateId` names no state selects nothing. Uncovered types fall back to
-the nearest armed stance, else H2H: a converted actor can be handed a weapon
-class Oblivion never animated for it, and playing the wrong swing beats
-standing inert.
+**The table is shared by every race on one behavior project.** 0x3e1b20 caches it by project path, so
+the FIRST race loaded decides which pairs exist
+([race flags](tes5_import_actors.md#one-attack-table-per-project)).
+
+**What it replaced (wrong until 2026-12-21).** One unconditional set offered every stance's attacks,
+and the graph gated them by nesting: one sub-machine per stance inside a selector bound to
+`iRightHandType`. The attack event reached the ROOT transition into the selector and was not
+delivered to the nested machine it entered, so the machine stayed in its start state and **every
+attack played the stance's alphabetically first clip**. Measured on the minotaur: clips of 1.0, 1.27
+and 1.63 s, every recorded swing 1.0-1.2 s, the `backpower` clip. A skeleton or minotaur holding a
+weapon only ever stepped backward out of its swing, from 200-350 units, and never landed a hit.
+Creatures whose first clip was an ordinary swing looked healthy.
 
 ### <a id="morrowind-synthetic-ragdolls"></a>Morrowind rigs get SYNTHESIZED ragdoll bodies
 
@@ -3703,6 +3886,51 @@ first build and 0.28 with clip-fitted cones, now 0.02-0.05. Nix-hound,
 guar, cliff racer, kwama worker and alit all lie at 0.01-0.04, the same as an
 empty scene.
 
+### <a id="rig-root-by-name"></a>The rig root is found by name
+
+**Code:** `asset_convert/havok/hkx_skeleton.py` `find_skeleton_root`
+
+Four Morroblivion rigs (plague wolf, bone wolf, Hircine's Aspects of Strength and Speed) hang a small
+`Foothold` / `Foothold NonAccum` chain beside `Bip01`, before it. The root used to be the first child
+with children of its own, so those four shipped a two-bone skeleton: they slid, bit and died in one
+frozen standing pose (2026-12-21). The root is now the child `BONE_RENAMES` names as a rig root
+(`Bip01`, `Bip02`, `Root Bone`); the first-child rule remains for a rig that names none. Of 284 rigs in
+Morrowind_ob, Oblivion, Nehrim, FalloutNV, Morrowind, Tribunal and Bloodmoon, only those four change.
+`equipment_rig._add_launch_nodes` looks for the `NonAccum` bone under the same root.
+
+### <a id="mesh-shaped-bodies"></a>A ragdoll body shaped as a triangle mesh gets a capsule
+
+**Code:** `asset_convert/havok/hkx_ragdoll_morrowind.py` `capsule_mesh_bodies`
+
+Morroblivion's spider centurion authors its `Bip01 Pelvis` body as a `bhkNiTriStripsShape`; it is the only
+such body on any creature rig of Oblivion, Nehrim, Morroblivion, FalloutNV or Anequina. The nif stage turned
+it into static mesh collision (a MOPP, Oblivion mass 40 beside limbs of 2 to 6). Both files now read the body
+as the capsule along the mesh's longest side.
+
+The same bone, and the bone lord's `Attachments`, hang on a plain `bhkCollisionObject`; the nif stage shipped
+them as world collision, so the skeleton.nif held one blend body fewer than the hkx and the engine never
+started the ragdoll: a dead spider stayed standing on its legs (capsule and body frame alone did not
+change that). `blend_ragdoll_bodies` makes them blend objects before the conversion.
+
+### <a id="ragdoll-body-frame"></a>Only a bhkRigidBodyT's transform moves its shape
+
+**Code:** `asset_convert/havok/hkx_ragdoll.py` `body_offset`
+
+nif.xml: "The T suffix marks this body as active for translation and rotation." A plain `bhkRigidBody`
+sits on its bone whatever its two fields say; a `bhkRigidBodyT`'s are an offset FROM the bone. Until
+2026-12-21 the hkx stage read both kinds as the body's bind WORLD transform. That is harmless on most
+vanilla rigs, whose plain bodies repeat the bone's world position, and wrong on every other:
+
+- **stale plain bodies** (a rig resized or rebuilt after its Havok export): 26 Morroblivion rigs, both
+  land dreughs, Nehrim's `spinne` and Anequina's spider;
+- **T bodies**: Morroblivion's spider centurion and 18 FalloutNV rigs (cazador, robobrain, sentry bot,
+  securitron, Mister Gutsy, dog, deathclaw's brain, ...).
+
+Mean distance from a capsule's middle to its own bone, old -> new, in game units: cliff racer 179 -> 18,
+kagouti 92 -> 7, spinne 75 -> 4 (overlapping pairs 710 -> 0), kwama warrior 66 -> 5, dreugh 51 -> 2
+(367 -> 0), robobrain 52 -> 9, cazador 14 -> 5. No rig's mean got worse. In game a cliff racer's corpse
+stood crumpled on end and now lies flat. The nif stage already dropped the plain fields (`collision.py`), so the two files disagreed.
+
 ### <a id="ragdoll-less-creatures"></a>Ragdoll-less creatures keep their death animation
 
 A ghost, wraith or spectre has no bhk bodies in its source skeleton, so
@@ -3731,6 +3959,27 @@ witchlight simply lacks — and the visibility channels recovered by `kf_decode`
 make it end on a hidden body plus a visible ectoplasm puddle rather than an
 upright corpse. The state itself stays exactly as vanilla builds a single-play
 state: no enter notify, no exit notify, no end trigger.
+
+### <a id="csdt-to-clip"></a>CSDT slots become triggers on clips
+
+**Code:** `asset_convert/havok/creature_sounds.py` `CSDT_TO_CLIP`
+
+Skyrim voices a creature from ANIMATION ANNOTATIONS, not from the actor record: all 5118 vanilla NPC_ records
+hold 36 CSDT entries (31 Hit, 4 Attack, 1 Left Foot) and no Idle, Aware or Death, and 23 of the 33 wolf/bear
+voice SNDRs are referenced by no record, only by name from `SoundPlay.<SNDR EditorID>` triggers in
+animationdata. Oblivion keeps the whole voice on the CREA, and its .kf files carry almost no sound keys (1 of
+the goblin's 56). Each slot therefore becomes a trigger on the clip it stands for: 0-3 (feet) on locomotion,
+6 (Attack) on attacks, 8 (Death) on the death clip where there is one.
+
+Footfalls do not use SoundPlay: vanilla projects fire the engine's footstep events (wolf 140 of 142
+FootFront/FootBack, bear 56 of 59), which go through the race's footstep set. The event must be exactly a tag
+`creature_footsteps` wrote in FSTP.ANAM, so both come from `foot_tags`. A clip with authored `Enum:` keys keeps
+them; any other gets two contacts per cycle placed from its duration.
+
+Slots 4 (Idle) and 5 (Aware) must NOT go on the Idle/CombatStance clips: those loop, so the sound fires every
+cycle, in life and in the ragdoll states after death (the "same squeak over and over" bug). They are
+single-play vocal states instead ([below](#idlestop-is-local)). Slot 7 (Hit) is driven by the engine's own hit
+event and stays on the record, as vanilla writes it.
 
 ### <a id="idlestop-is-local"></a>IdleStop is LOCAL to the vocal idle states
 
@@ -3763,6 +4012,14 @@ wildcard killed every FireForget/Attack state the moment the AI wanted to
 move: the actor snapped back to Default while the engine stayed in its casting
 state waiting for a SpellFire / Spell_Stop that could no longer come (the
 2026-08-23 "IsCasting=1, graph in DefaultState, never casts" readback).
+
+### <a id="hkxcmd-paths"></a>hkxcmd and long paths
+
+hkxcmd copies a path into a fixed buffer. Measured 2026-12-26 with one small file: 252 characters work, 256 fail in
+`convert -v:AMD64` and 270 in `-v:WIN32`, with exit code 0xC0000417 or 0xC0000409 and no text. A Morroblivion patch
+build in a 66-character folder lost 4 of its 9 creatures to it. `hkx_xml.run_hkxcmd` is the only caller of the exe:
+it copies files past 240 characters through a short temporary folder. hkxcmd also crashes on `/` in a path
+(0xC0000417), and takes an output that does not end in `.hkx`, `.xml` or `.hkt` for a folder.
 
 ### <a id="getup-from-ragdoll"></a>Getting up from a knockdown (2026-09-25, unconfirmed in game)
 
@@ -3928,3 +4185,23 @@ now write 32 when no record states a slot (ported from the ThyMrMan fork, `3f8d1
 Gutsy/Handy body and most of New Vegas's Super Mutant armor (boots 37,
 greaves 49, gauntlets 33, headgear 131).
 
+## <a id="gestures"></a>Gestures made while speaking
+
+A kf whose stem starts with `gesture_` is a motion a creature makes while it says a line. Each becomes a single-play state
+of the root machine (`add_gestures`), entered by its name and `Start`, left when it ends or on `IdleStop`. The importer
+writes one IDLE per state (`_build_gestures`: parent, sibling and DATA verbatim from vanilla `Dragon_PerchRoar`), and an
+export's `Response[i].Gesture=<folder>:<state>` puts it in the response's `SNAM`. That is how Skyrim itself moves a
+creature that talks: 37 responses in Skyrim.esm name `Dragon_PerchRoar` (Paarthurnax), 316 name an idle of people's.
+
+No Oblivion, Nehrim, Morrowind or Fallout creature has a kf of that name; Redguard's N'Gasta is the one that uses it
+([his rig](assets_redguard_visual_overhaul.md#ngasta-motion)).
+
+### <a id="folders-that-add-to-a-masters"></a>Folders that add to a master's
+
+**Code:** `asset_convert/havok/creature_masters.py`.
+
+Old World Blues ships `creatures/dog` with its own rig (`skeleton_SonicBark.nif`), two bodies and eight `1hp` gun
+clips, and nothing else: the game overlays it on New Vegas's `creatures/dog`. Converted alone it had no idle clip and
+failed, its creatures fell back to the master's project, and the sonic bark was lost; the roboscorpion's laser went
+the same way with `creatures/radscorpion`. A folder with no idle of its own now gets the files it lacks from its
+masters' folder as aliases (`_ALIASES.txt`), except rigs, and converts whole. A folder with its own idle is untouched.

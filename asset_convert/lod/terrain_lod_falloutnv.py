@@ -10,28 +10,14 @@ See: docs/commentary/asset_convert_terrain.md#fo3fnv-keys-lod-by-editorid
 """
 
 from collections import Counter
-from pathlib import Path
-
-from asset_convert.sources import source_files
 
 #: FO3/FNV LOD roots, each holding one directory per worldspace EditorID.
-_LOD_ROOTS = ('meshes/landscape/lod', 'textures/landscape/lod')
+LOD_ROOTS = ('meshes/landscape/lod', 'textures/landscape/lod')
 
 
-def edid_keyed_lod_tiles(export_dir) -> Counter:
-    """{worldspace edid (lowercase): tile count} from a FO3/FNV export tree.
-
-    Empty for an Oblivion-style tree, whose LOD roots hold files rather than
-    per-worldspace directories.
-    """
-    export_dir = Path(export_dir)
-    counts = Counter()
-    for sub in _LOD_ROOTS:
-        root = export_dir / sub
-        for name in source_files.listdir(root):
-            if not source_files.exists(root / name) and source_files.is_dir(root / name):
-                counts[name.lower()] += len(source_files.files_under(root / name))
-    return counts
+def edid_keyed_lod_tiles(tiles: dict) -> Counter:
+    """{lowercase worldspace edid: tile count} from `tiles` (`own_files` of `LOD_ROOTS`)."""
+    return Counter(name.split('\\', 1)[0] for sub in LOD_ROOTS for name in sorted(tiles[sub]) if '\\' in name)
 
 
 def resolve_edid_keyed(by_edid, edid_by_fid, to_converted, already):

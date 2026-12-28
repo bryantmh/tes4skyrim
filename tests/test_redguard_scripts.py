@@ -1,20 +1,31 @@
 """Redguard scripts: SOUP programs as Papyrus blocks, the export's ready-made Papyrus, and `Papyrus.*` keys as VMAD."""
 
 import struct
+from collections import defaultdict
+from types import SimpleNamespace
 
 from script_convert.context_setup import EXPORT_PAPYRUS, deploy_export_papyrus
-from tes4_export.redguard_attach import does_something
+from tes4_export import redguard_menus, redguard_scripts, redguard_talkers
+from tes4_export.redguard_attach import does_something, start_angles
+from tes4_export.redguard_door_faces import door_sound
 from tes4_export.redguard_menus import Menus
+from tes4_export.redguard_doors import renew_references
+from tes4_export.redguard_talkers import export_talkers
 from tes4_export.redguard_model import Face, Model
 from tes4_export.redguard_movement import rope_model
 from tes4_export.redguard_pictures import read_gxa
+from tes4_export.redguard_scene import Placed
 from tes4_export.redguard_script import papyrus_lines
-from tes4_export.redguard_papyrus import Translator, load_library
-from tes4_export.redguard_soup import TASK, AssignStmt, CallStmt, Flag, IfStmt, JumpStmt, Num, Other, Program
+from tes4_export.redguard_papyrus import Translator, load_library, steady
+from tes4_export.redguard_scripts import SceneContext
+from tes4_export.redguard_sealed import ASKS, never_opens
+from tes4_export.redguard_soup import TASK, AssignStmt, CallStmt, Flag, FnValue, IfStmt, JumpStmt, Num, Other, Program
 from tes5_import.base.object_scripts import authored_vmad
+from tes5_import.base.obstacles import LEADS_NOWHERE
 from tes5_import.base.owned_records import WELL_KNOWN_PROPERTIES
 from tes5_import.dialogue.say_topics import build_force_greet_slots
 from tes5_import.base.text_reader import get_formid
+from tes5_import.pipeline_records import without_marker_doors
 
 NAMES = ['NullFunction', 'Wait', 'Light']
 WAIT, LIGHT = 1, 2
@@ -29,11 +40,41 @@ class _Context:
     """The context a translation asks; these programs ask nothing of it."""
     acts_on_player = False
 
+    def log_mark(self, _function):
+        """No call of theirs marks a quest."""
+        return None
+
 
 def _translate(body: list) -> str:
     """The Papyrus source of a program of `body`."""
     tr = Translator(NAMES, {'wait'}, [], load_library(LIBRARY))
     return tr.translate('TMRgTest_A', 'test', Program('A', body, [], [5], 0), _Context(), False, ()).source
+
+
+def _speaks(*more) -> bool:
+    """`never_opens` of a script that waits, says "It's locked." and does `more`."""
+    names = ['NullFunction', 'Wait', 'RTXp', 'LoadWorld']
+    body = [CallStmt(0, 2, (Num(int.from_bytes(b'cloc', 'little')),)), *more]
+    calls = [SimpleNamespace(actor='Door', function=st.function, args=tuple(n.v for n in st.args))
+             for st in body if isinstance(st, CallStmt)]
+    known = names + [name for name in ASKS if name not in names]
+    library = SimpleNamespace(function_id=known.index, calls=lambda _scene: calls,
+                              scripts=lambda _scene: ({'DOOR': Program('DOOR', body, [], [], 0)}, calls))
+    return never_opens(library, 'TOWN', 'DOOR')
+
+
+def test_a_door_that_only_says_it_is_locked_never_opens():
+    """One that also loads a map, or sets a flag, is some other door."""
+    assert _speaks() and _speaks(CallStmt(4, 1, (Num(8),)))
+    assert not _speaks(CallStmt(4, 3, (Num(2),))) and not _speaks(AssignStmt(4, Flag(2), [(Num(1), 0)]))
+
+
+def test_a_door_leading_nowhere_is_no_door_for_the_navmesh():
+    """Its base is left out of the navmesh build's doors; a real one stays."""
+    doors = [{'FormID': '01000801', 'EditorID': 'Way'}, {'FormID': '01000802', 'EditorID': 'Wall', LEADS_NOWHERE: '1'}]
+    refs = [{'NAME': '01000801', 'XTEL.Door': 'x'}, {'NAME': '01000802'}]
+    seen = without_marker_doors({'DOOR': doors, 'REFR': refs})
+    assert seen['DOOR'] == doors[:1] and seen['REFR'] == refs
 
 
 def test_a_wait_ends_its_block_and_names_the_next():
@@ -100,6 +141,37 @@ def test_a_shot_runs_its_projectile_program():
     assert 'S_OpenShell(3)' in source and 'S_shootPlayer(' in source
 
 
+def _pushes(actor: str, group: int) -> str:
+    """The source of `actor`'s program that only pushes `group`."""
+    context = SceneContext(SimpleNamespace(use_scripts=(), dialogue=SimpleNamespace(log=SimpleNamespace(script_mark=lambda *_: None)),
+                                          run=SimpleNamespace(library=None)), 'SCENE', actor, None)
+    tr = Translator(['NullFunction', 'PushAnimation'], set(), [], load_library(''))
+    return tr.translate(f'TMRgSCENE_{actor}', 'test', Program('P', [CallStmt(0, 1, (Num(group), Num(1)))], [], [], 0),
+                        context, False, ()).source
+
+
+def test_only_those_with_motions_of_their_own_play_a_pushed_group(monkeypatch):
+    """The boatman plays the clip, N'Gasta casts with his casting group alone, and nobody else acts."""
+    monkeypatch.setattr(redguard_scripts, 'clips', lambda *_: {'Push157': SimpleNamespace(seconds=2.5)})
+    assert 'S_PushAnimation("Push157", 2.50)' in _pushes('BOATMAN', 157)
+    assert 'S_PushCast(-1)' in _pushes('NGASTATW', 102)
+    assert 'S_None() ; PushAnimation' in _pushes('NGASTATW', 5) and 'S_None() ; PushAnimation' in _pushes('DRAM', 102)
+
+
+def test_a_person_casts_with_the_group_he_changes_cyrus_with():
+    """The archmage's spell is the group pushed just before PushPlayer (13), not his gesture on entering (10)."""
+    assert 'S_PushCast(0)' in _pushes('JAGANVIR', 13) and 'S_PushCast' not in _pushes('JAGANVIR', 10)
+    assert 'S_PushCast(1)' in _pushes('DRAM', 10)
+
+
+def test_blocks_that_only_move_are_steady():
+    """Two strokes that follow each other run ahead; a block that does anything else does not."""
+    stroke = '  Task(S_RotateByAxis(1, 20, 5), {})'
+    swing = ['Function B0()', stroke.format(1), 'EndFunction', '', 'Function B1()', stroke.format(0), 'EndFunction', '']
+    assert '  Return b == 0 || b == 1' in steady(swing)
+    assert steady(swing[:5] + ['  S_Sound(1, 127, 0)', stroke.format(0), 'EndFunction', '']) == []
+
+
 def test_a_talker_opens_its_own_conversation_and_follows_the_picks():
     """A talker's own line-up opens the conversation; its menu waits for the dialogue's pick; an item its response
     gives is not given again."""
@@ -108,6 +180,48 @@ def test_a_talker_opens_its_own_conversation_and_follows_the_picks():
     out = tr.translate('TMRgTest_T', 'test', Program('T', body, [], [], 0), _Context(), True, ())
     assert 'S_Converse()' in out.source and 'S_TalkMenu(0)' in out.source and out.talk_menus == [4]
     assert 'AddItem: its response does it' in out.source
+
+
+def test_a_menu_is_never_a_message_box():
+    """A menu no talk reaches still waits for the dialogue's pick; one of a script without a talk does nothing."""
+    names = ['NullFunction', 'menuNew', 'menuAddItem', 'menuProc']
+    body = [CallStmt(0, 1, ()), CallStmt(4, 2, (Num(5), Num(0), Num(0))), CallStmt(8, 3, ())]
+    talker, other = (Translator(names, set(), [], load_library('')).translate(
+        'TMRgTest_M', 'test', Program('M', body, [], [], 0), _Context(), talks, ()).source for talks in (True, False))
+    assert 'S_TalkMenu(0)' in talker and 'S_TalkMenu' not in other
+    assert 'S_None() ; menuNew' in other and 'S_None() ; menuProc' in other
+
+
+def test_a_prop_with_a_menu_becomes_a_talking_activator(monkeypatch):
+    """The parrot's prop stands on a TACT of its model that the dialogue knows as a speaker; a mute prop stays."""
+    monkeypatch.setattr(redguard_talkers, 'activate_labels', lambda *_: ['TALK TO PARROT'])
+    model = f'Model.MODL=g{chr(92) * 2}prrta001.nif'
+    out = defaultdict(list, REFR=[('r0', ['NAME=stat']), ('r1', ['NAME=stat'])], STAT=[('stat', [model])])
+    library = SimpleNamespace(
+        function_id=lambda name: 7, calls=lambda _s: [SimpleNamespace(actor='Parrot', function=7)],
+        scene=lambda _s: SimpleNamespace(objects=[SimpleNamespace(script='PARROT'), SimpleNamespace(script='BOX')]))
+    run = SimpleNamespace(out=out, library=library, derived={'shop:mpob:0': 'r0', 'shop:mpob:1': 'r1'}, form_id=lambda key: key)
+    people = SimpleNamespace(made={}, voices={})
+    export_talkers(run, people, ['SHOP'])
+    assert people.made == {'PARROT': 'tact:PARROT'} and people.voices['PARROT'] == ('redguard', False)
+    assert out['REFR'] == [('talk:SHOP:PARROT', ['NAME=tact:PARROT']), ('r1', ['NAME=stat'])]
+    assert run.derived['shop:mpob:0'] == 'talk:SHOP:PARROT'
+    assert out['TACT'][0][1][1:3] == ['FULL=Parrot', model]
+
+
+def test_a_renewed_reference_is_followed_by_all_that_names_it():
+    """The door back and a script's property name the new FormID; the other references keep theirs."""
+    out = {'REFR': [('01AA0001', ['NAME=01BB0000']), ('01AA0002', ['XTEL.Door=01AA0001', 'Papyrus.Prop[0].Value=01AA0002,01AA0001'])]}
+    renew_references(SimpleNamespace(out=out, renewed={'01AA0001': 'load-door:X'}, form_id=lambda key: '01CC0003'))
+    assert out['REFR'] == [('01CC0003', ['NAME=01BB0000']),
+                           ('01AA0002', ['XTEL.Door=01CC0003', 'Papyrus.Prop[0].Value=01AA0002,01CC0003'])]
+
+
+def test_a_door_sounds_like_what_it_is_made_of():
+    """Cloth and stone replace the wooden sound, a silent plank door gets it, and a script's own effect stays."""
+    assert door_sound('133/4', {35}).startswith('Skyrim:') and door_sound('191/0', {35}) == 17
+    assert door_sound('133/3', set()) == 35 and door_sound('133/3', {35}) is None
+    assert door_sound('191/0', {17}) is None and door_sound('133/6', {35}) is None and door_sound(None, set()) is None
 
 
 def test_a_generated_value_names_the_importers_record(monkeypatch):
@@ -127,6 +241,27 @@ def test_an_if_goes_to_its_body_or_past_it():
                          CallStmt(8, LIGHT, (Num(4), Num(5)))])
     assert 'If (Flag(1) == 1)\n    Go(1)\n  Else\n    Go(2)' in source
     assert 'S_Light(2, 3)' in source and 'S_Light(4, 5)' in source
+
+
+def _count_test(cmp: int, limit: int, body: list, after: list) -> str:
+    """The first condition of a program testing `HaveItem(2) <cmp> <limit>` over `body`, then `after`."""
+    names = ['NullFunction', 'HaveItem', 'RTXp', 'AddItem']
+    context = SimpleNamespace(acts_on_player=False, log_mark=lambda _f: None, line=lambda *_a: (0, 'Said.', 1.0))
+    tr = Translator(names, {'rtxp'}, [], load_library('Int Function S_HaveItem(Int n)\nInt Function S_AddItem(Int n, Int c)\n'))
+    test = IfStmt(0, [(FnValue(1, (Num(2),)), cmp, Num(limit), 0)], body)
+    source = tr.translate('TMRgTest_A', 'test', Program('A', [test, *after], [], [], 0), context, False, ()).source
+    return source.split('Function B0()', 1)[1].split('  If ', 1)[1].split('\n', 1)[0]
+
+
+def test_a_carry_limit_always_lets_him_take_it_and_a_price_stays():
+    """A count whose one side only has Cyrus refuse goes the other way; one with another line there is asked."""
+    refusal = CallStmt(4, 2, (Num(struct.unpack('<i', b'cxgp')[0]),), kind=TASK)
+    remark = CallStmt(4, 2, (Num(struct.unpack('<i', b'cmg3')[0]),), kind=TASK)
+    give = [CallStmt(4, 3, (Num(2), Num(5))), JumpStmt(6, 'end', 0)]
+    later = [CallStmt(8, refusal.function, refusal.args, kind=TASK)]
+    assert _count_test(2, 496, give, later) == 'True'
+    assert _count_test(5, 500, [refusal], give) == 'False'
+    assert _count_test(5, 500, [remark], give) == '(S_HaveItem(2) >= 500)'
 
 
 def test_does_something():
@@ -210,25 +345,16 @@ class _Run:
         return f'{abs(hash(key)) % 0xFFFFFF:08X}'
 
 
-class _Dialogue:
-    """No text for any tag."""
-    items, rtx = {}, {}
-
-    def text(self, _tag):
-        """No RTX text."""
-        return None
-
-
-def test_menu_pages_of_nine_with_more():
-    """Ten items make two pages: nine buttons and "More..." (its RGMenuShow9 condition), then one; a page is made once."""
-    run = _Run()
-    menus = Menus(run, _Dialogue(), {}, [f'{i:08X}' for i in range(10)])
-    tags = list(range(0x61616161, 0x61616161 + 10))
-    pages = menus.menu(tags)
-    assert len(pages) == 2 and menus.menu(tags) == pages and len(run.out['MESG']) == 2
+def test_use_menu_pages_of_nine_with_more(monkeypatch):
+    """Ten items make two pages: nine buttons and "More...", then one and "Nothing"; a set of items is asked once."""
+    run, dialogue = _Run(), SimpleNamespace(items={i: (f'{i:08X}', '') for i in range(10)}, rtx={})
+    monkeypatch.setattr(redguard_menus, 'item_names', lambda *_: {i: f'Rune {i}' for i in range(10)})
+    menus, asked = Menus(run, dialogue, {}), list(range(10))
+    pages = menus.use_menus(asked)
+    assert len(pages) == 2 and menus.use_menus(asked) == pages and len(run.out['MESG']) == 2
     first = run.out['MESG'][0][1]
     assert 'Button[9].Text=More...' in first and not any(ln.startswith('Button[10]') for ln in first)
-    assert sum(ln.startswith('Button[') and '.Text=' in ln for ln in run.out['MESG'][1][1]) == 1
+    assert sum(ln.startswith('Button[') and '.Text=' in ln for ln in run.out['MESG'][1][1]) == 2
 
 
 def test_rope_links_stack_downwards():
@@ -237,5 +363,15 @@ def test_rope_links_stack_downwards():
     model, length = rope_model(link, 3)
     assert length == 30 and len(model.vertices) == 9 and len(model.faces) == 3
     assert min(v[1] for v in model.vertices) == 0 and max(v[1] for v in model.vertices) == 30
-    assert model.faces[2].vertices == [6, 7, 8]
+    assert model.faces[2].vertices == [6, 7, 8] and model.piece == 2
 
+
+def test_an_object_carries_its_redguard_angles_when_the_placed_ones_are_ambiguous():
+    """One angle reads back from the placed reference; two, or an upside-down pitch, do not."""
+    def placed(*angles):
+        """An object with these angles, in 2048ths."""
+        return Placed('A', 'B', (0, 0, 0), (), False, angles=angles)
+    assert start_angles(placed(0, 512, 0)) == []
+    assert start_angles(placed(128, 0, 0)) == []
+    assert start_angles(placed(1024, 0, 0)) == [('Angles', 'floats', '180.0000,0.0000,0.0000')]
+    assert start_angles(placed(15, 192, 0)) == [('Angles', 'floats', '2.6367,33.7500,0.0000')]

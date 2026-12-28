@@ -94,3 +94,25 @@ class SharedRecord(MutableMapping):
     def __repr__(self) -> str:
         """As the dict it stands for."""
         return f'SharedRecord({dict(self.items())!r})'
+
+
+def matching_values(records, wanted):
+    """Yield each record's values, in order, of the fields whose name `wanted` accepts.
+
+    A name is asked about once, and so is a shared layout: a million references take one lookup each.
+    """
+    names, spots = {}, {}
+    for rec in records:
+        if isinstance(rec, SharedRecord):
+            at = spots.get(id(rec._index))
+            if at is None:
+                at = spots[id(rec._index)] = [i for i, key in enumerate(rec._index.keys_order) if wanted(key)]
+            for i in at:
+                yield rec._vals[i]
+            continue
+        for key, value in rec.items():
+            hit = names.get(key)
+            if hit is None:
+                hit = names[key] = bool(wanted(key))
+            if hit:
+                yield value

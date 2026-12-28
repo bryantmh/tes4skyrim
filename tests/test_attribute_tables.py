@@ -88,7 +88,7 @@ def test_missing_globals_are_created_in_a_dependent(monkeypatch):
                                                                  'TES4GoldFenced': 3,
                                                                  'TES4ControlsDisabled': 4})
     writer = _Writer()
-    assert owned_records.create_missing_globals(writer) == 8
+    assert owned_records.create_missing_globals(writer) == 9
     assert all(edid in owned_records.WELL_KNOWN_PROPERTIES
                for edid in owned_records.PLAYER_ATTRIBUTE_GLOBALS)
 
@@ -214,23 +214,34 @@ def _export(root, name: str, files: dict) -> None:
                                            '---RECORD_END---\n')
 
 
-def test_one_shared_table_from_the_chosen_game(tmp_path):
-    """The chosen game's classes; a menu it lacks comes from the next game; a
-    Fallout export is never offered."""
-    _export(tmp_path, 'A.esm', {'CLAS': 'FormID=00000C01\nFULL=Mage\nDATA.Flags=1\n'})
-    _export(tmp_path, 'B.esm', {'BSGN': 'FormID=00000A01\nFULL=The Lady\n',
-                                'CLAS': 'FormID=00000C01\nFULL=Rogue\nDATA.Flags=1\n'})
-    _export(tmp_path, 'C.esm', {'BSGN': 'FormID=00000A01\nFULL=The Lord\n',
-                                'CLAS': 'FormID=00000C01\nFULL=Monk\nDATA.Flags=1\n'
-                                        'DATA.PrimaryAttribute1=3\nDATA.PrimaryAttribute2=4\n'})
-    _export(tmp_path, 'F.esm', {'CLAS': 'FormID=00000C01\nFULL=Gun\nDATA.Flags=1\n',
-                                'TERM': 'FormID=00000D01\n'})
-    assert chargen_source.candidates(tmp_path) == ['A.esm', 'B.esm', 'C.esm']
-    source, lines, _icons = chargen_source.shared_lines(tmp_path, 'a.esm')
-    assert source == 'A.esm'
-    assert [line.split('|')[0] for line in lines] == ['class.0=Mage', 'sign.0=The Lady']
-    assert chargen_source.shared_lines(tmp_path, 'Gone.esm')[0] == 'C.esm', \
-        'unset, the first game whose table is complete'
+_FULL_CLASS = ('FormID=00000C01\nFULL=%s\nDATA.Flags=1\n'
+               'DATA.PrimaryAttribute1=3\nDATA.PrimaryAttribute2=4\n')
+
+
+def test_the_signs_are_oblivions_unless_morrowinds_are_picked(tmp_path):
+    """Unset, and for any other game an older config names, the set is Oblivion's; both have 21 classes and 13 signs."""
+    assert [chargen_source.chosen_set(v) for v in (None, 'Nehrim.esm', 'Morrowind.esm', 'morrowind')] \
+        == ['oblivion', 'oblivion', 'morrowind', 'morrowind']
+    for name in chargen_source.SETS:
+        lines = chargen_source.shared_lines(tmp_path, name)[1]
+        assert [sum(line.startswith(kind) for line in lines) for kind in ('class.', 'sign.')] == [21, 13]
+
+
+def test_an_exported_game_supplies_its_own_words(tmp_path):
+    """A set's own export is read when its table is complete; another game's never is."""
+    _export(tmp_path, 'Other.esm', {'BSGN': 'FormID=00000A01\nFULL=Krieger\n', 'CLAS': _FULL_CLASS % 'Paladin'})
+    assert len(chargen_source.shared_lines(tmp_path, 'Other.esm')[1]) == 34
+    _export(tmp_path, 'Oblivion.esm', {'BSGN': 'FormID=00000A01\nFULL=Die Frau\n', 'CLAS': _FULL_CLASS % 'Schurke'})
+    chargen_source.shared_plan.cache_clear()
+    chargen_source.shared_lines.cache_clear()
+    assert [line.split('|')[0] for line in chargen_source.shared_lines(tmp_path)[1]] == ['class.0=Schurke', 'sign.0=Die Frau']
+
+
+def test_the_two_sets_signs_stand_side_by_side():
+    """Every sign has its effects in both sets; the Lady's are Oblivion's 10 and Morrowind's 25 points."""
+    signs = dict(chargen_source.sign_comparison())
+    assert len(signs) == 13 and all(sets['oblivion'] and sets['morrowind'] for sets in signs.values())
+    assert '10 pts' in signs['The Lady']['oblivion'] and '25 pts' in signs['The Lady']['morrowind']
 
 
 def test_a_sign_reads_as_openmw_writes_it():
@@ -400,25 +411,25 @@ def test_fallout_skill_rows_carry_fallouts_governing_attributes():
     assert rows['5'] == '0|-1|0,0' and rows['23'] == '3|-1|0,0' and rows['25'] == '6|-1|0,0'
     assert rows['18'] == '3|-1|0,0', 'Lockpick: Perception, cut to Agility'
     assert special_falloutnv.custom_governing_rows() == [
-        'govern.explosives=3', 'govern.guns=3', 'govern.science=1']
+        'govern.energyweapons=3', 'govern.explosives=3', 'govern.guns=3', 'govern.medicine=1', 'govern.science=1']
 
 
 def test_fallout_custom_skills_rank_every_npc():
-    """A FO3/FNV source makes the three custom skill factions; Guns is the highest gun skill.
+    """A FO3/FNV source makes a faction per custom skill; Guns is the higher of Guns and Big Guns.
 
     See: docs/commentary/tes_runtime_custom_skills.md#design
     """
     made = stat_factions.create_stat_factions(_Writer(), None, wanted=False, fallout=True)
     assert sorted(edid for edid in made if edid.startswith('TES4Skill')) == [
-        'TES4SkillExplosives', 'TES4SkillGuns', 'TES4SkillScience']
+        'TES4SkillEnergyWeapons', 'TES4SkillExplosives', 'TES4SkillGuns', 'TES4SkillMedicine', 'TES4SkillScience']
     npc = {'DNAM.Skill.Science': '40', 'DNAM.Skill.Explosives': '12', 'DNAM.Skill.Guns': '30',
            'DNAM.Skill.EnergyWeapons': '55', 'DNAM.Skill.BigGuns': '200'}
     ranks = dict(stat_factions.stat_memberships(npc))
     assert ranks[made['TES4SkillScience']] == 40 and ranks[made['TES4SkillExplosives']] == 12
-    assert ranks[made['TES4SkillGuns']] == 127
+    assert ranks[made['TES4SkillGuns']] == 127 and ranks[made['TES4SkillEnergyWeapons']] == 55
     rows = stat_factions.faction_rows('FalloutNV.esm', [])
     assert any(row.startswith('skill.science=FalloutNV.esm|') for row in rows)
-    assert stat_factions.fallout_skill_faction(34) == made['TES4SkillGuns']
+    assert stat_factions.fallout_skill_faction(34) == made['TES4SkillEnergyWeapons']
     stat_factions.create_stat_factions(_Writer(), None, wanted=False)
 
 
@@ -489,7 +500,7 @@ def test_fallout_skill_effect_rows(monkeypatch):
 
 def test_fallout_effect_keeps_its_conditions(monkeypatch):
     """Each FO3/FNV effect is followed by its own CTDAs, so a magazine applies one of its four gated variants."""
-    monkeypatch.setattr(equipment, '_slot_mgef', lambda rec, i, code, *args: 0x1031D71)
+    monkeypatch.setattr(equipment, 'slot_mgef', lambda rec, i, code, *args: 0x1031D71)
     gated = '200000000000803FC10100009EF01000000000000000000000000000'
     rec = {'EffectCount': '2', 'Effect[0].EFID': 'IncreaseSkillScience', 'Effect[0].Magnitude': '10',
            'Effect[0].ConditionCount': '1', 'Effect[0].Condition[0].Raw': gated,
@@ -497,6 +508,15 @@ def test_fallout_effect_keeps_its_conditions(monkeypatch):
     subs = equipment._pack_effects(rec)
     assert subs.count(b'EFID') == 2 and subs.count(b'CTDA') == 1
     assert subs.index(b'CTDA') < subs.rindex(b'EFID')
+
+
+def test_fallout_limb_condition_reads_skyrims_own():
+    """A limb condition gate keeps its test: dropped, the concussion's Perception penalty never ended."""
+    crippled = bytes.fromhex('A0000000000000000E00000019000000000000000000000000000000')
+    out = conditions.convert_ctda(crippled, 0)
+    assert out[0] == 0xA0 and struct.unpack_from('<fHHI', out, 4) == (0.0, 14, 0, 46)
+    brain = crippled[:12] + struct.pack('<I', 31) + crippled[16:]
+    assert struct.unpack_from('<I', conditions.convert_ctda(brain, 0), 12) == (52,)
 
 
 #: A FO3 export's karma pieces: the KarmaEvil global, a notice GMST and the Karma AVIF.

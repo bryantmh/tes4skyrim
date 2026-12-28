@@ -1,26 +1,48 @@
 # MQ02 "Die Pilgerreise": Vanmiria sends the player to Narathzul Arantheal's shrine (cell AranthealSchrein, south of the
 # Sanktum). Reading the inscription (MQ02SchreinScn on MQ03Inschrift) shows a message box, then moves the player into the
-# shadow world (MQ02SchattenweltMarker, MQ02Schicksalshallen); the trigger script MQ02TriggerSaranthaSCN speaks and sets
-# MQ02 6, and Sarantha02's greeting (INFO 001EE24D) sets MQ02 10. Stages are TES4 numbers.
-# Not drafted: the way back to Vanmiria (MQ02 14/15 and MQ03 5) because nothing in the export shows how the player leaves
-# the shadow world.
+# shadow world (MQ02SchattenweltMarker, MQ02Schicksalshallen); the trigger script MQ02TriggerSaranthaSCN speaks as
+# Sarantha02 from the trigger (`say MQ02SaranthaOff 1 "Sarantha02" 1`) 2 s after arrival and sets MQ02 6 7 s later,
+# and Sarantha02's greeting (INFO 001EE24D) sets MQ02 10. Stages are TES4 numbers.
+# Leaving the shadow world: SaranthaSCN (on Sarantha02) moves the player to MQ02EndeMarker at the shrine once MQ02 is 10.
 
-# The shrine is a long walk from the Sanktum; moveto the inscription (placed ref 001A3DC3) stands in for it.
+# The shrine is a long walk from the Sanktum; `cow` into its cell (AranthealSchrein, NehrimWorldspace -2 -5) and a
+# moveto the inscription (001A3DC3, not persistent: it resolves only once its cell is loaded) stand in for it.
 # The inscription reacts only while MQ02 is exactly at stage 5; its box is a one-button Debug.MessageBox.
 case pilgrimage_inscription
 expect GetStage MQ02 == 5
+run
+cow NehrimWorldspace -2 -5
+wait 90
 console player.moveto 001A3DC3
 activate 001A3DC3
 wait 30
 button 0
+hear 900 any Willkommen, Schattengeborener
 until 900 GetStageDone MQ02 6
 end
 
-# The trigger zone's voice, then Sarantha02 in the shadow world; her greeting sets MQ02 10 and lets teleporting work again.
+# Sarantha02 in the shadow world; her greeting sets MQ02 10 and lets teleporting work again. It is a Goodbye line
+# (INFO 001EE24D flags 5: Goodbye + Say Once), so its ten responses play with no topic list, as Merre's do.
+# The wait lets her fade in first: the engine ignores a click on someone the player has only just turned to (full4).
 case pilgrimage_shadow_world
-hear 900 Sarantha02 Willkommen, Schattengeborener
-talk Sarantha02
+approach Sarantha02
+wait 30
+activate Sarantha02
 hear 300 Sarantha02 Na, ein wenig
-bye
-expect GetStageDone MQ02 10
+until 1800 GetStageDone MQ02 10
+end
+
+# SaranthaSCN returns the player to MQ02EndeMarker (Nehrim world, by the shrine) as soon as MQ02 is 10.
+# The walk back north to the Sanktum is long; moveto Vanmiria stands in for it. Her stage-10 greeting (INFO 001A6F76)
+# offers two answers: "(Vom seltsamen Erlebnis berichten)" sets MQ02 15, the lie "Ja, und es war alles ruhig." sets 14;
+# both set MQ03 5. The case tells the truth.
+case pilgrimage_report_vanmiria
+until 600 player.GetDistance MQ02EndeMarker < 1000
+console player.moveto AuVanmiriaRef
+talk AUVanmiria
+hear 300 AuVanmiriaRef Konntet Ihr den Schrein finden
+ask "(Vom seltsamen Erlebnis berichten)"
+hear 300 AuVanmiriaRef Eine Art Vision
+until 600 GetStageDone MQ02 15
+until 600 GetStageDone MQ03 5
 end

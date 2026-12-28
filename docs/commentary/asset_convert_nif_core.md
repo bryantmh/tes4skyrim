@@ -167,9 +167,23 @@ BS Max Vertices at runtime). Values that are not copied from the block:
   picks an atlas frame with `rand % count`, an integer divide by zero in the
   emitter update. No vanilla block pairs 1 with a count of 0 (atlas blocks have
   1..128).
-- Reading takes only the fixed prefix (matching `get_size`); the block-size check
-  skips a vanilla Subtexture Offsets array after it. The Additional Data ref is
-  pushed on the link stack so link fixing stays aligned.
+- The Additional Data ref is pushed on the link stack when reading, so link
+  fixing stays aligned.
+
+<a id="particle-texture-windows"></a>**Texture windows and rotation are the source's
+own.** Fallout cuts a particle texture into a sheet: NiPSysData lists one
+(x, width, y, height) window per picture ("UV Quadrants" in our nif.xml,
+"Subtexture Offsets" in the newer ones), and each particle draws one of them.
+Skyrim's array has the same layout. Until 2026-12-26 the rebuilt block dropped it,
+so every particle drew the whole sheet: a severed limb sprayed little grids of
+eight drops. 479 of the 925 particle systems in New Vegas's effect, gore,
+projectile and weapon meshes have windows; Oblivion has none.
+
+Has Rotation Angles is copied too, and Has Rotation Speeds follows it. The engine
+keeps a particle's spin in those arrays, so without the flags NiPSysRotationModifier
+does nothing. Vanilla sets both exactly when the system has that modifier (192 of
+192 with it, 0 of 109 without), and the source games author the first the same way
+(948 of 948 with, 0 of 184 without). Until 2026-12-26 both were always 0.
 
 ### Old blend interpolators
 

@@ -30,9 +30,11 @@ _PSYS_NAMES = (
     'group_id', 'bs_max_vertices', 'keep_flags', 'compress_flags', 'has_vertices', 'bs_data_flags',
     'material_crc', 'has_normals', 'cx', 'cy', 'cz', 'radius', 'has_vertex_colors', 'consistency_flags',
     'additional_data', 'has_radii', 'num_active', 'has_sizes', 'has_rotations', 'has_rotation_angles',
-    'has_rotation_axes', 'has_texture_indices', 'num_subtexture_offsets', 'aspect_ratio', 'aspect_flags',
-    's2a_a2', 's2a_s1', 's2a_s2', 'has_rotation_speeds',
+    'has_rotation_axes', 'has_texture_indices', 'num_subtexture_offsets',
 )
+
+#: NiPSysData after its windows: aspect ratio, aspect flags, three speed-to-aspect floats, has rotation speeds.
+_PSYS_TAIL = '<fHfffB'
 
 #: BSStripPSysData's fields after its NiPSysData part, as PyFFI names them, and their packing (11 bytes).
 _STRIP_LAYOUT = (('unknown_short_5', '<h'), ('unknown_byte_6', '<B'), ('unknown_int_7', '<i'),
@@ -61,22 +63,40 @@ def is_sse(data):
 
 
 def _psys_fields(block):
-    """(value, format) of the Skyrim NiPSysData layout with an empty particle pool.
+    """(value, format) of the Skyrim NiPSysData layout with an empty particle pool, up to the texture windows.
 
     See: docs/commentary/asset_convert_nif_core.md#skyrim-nipsysdata-layout
     """
     flags = int(getattr(block, 'num_uv_sets', 0)) & 0x3F
     c = block.center
     pool = max(int(getattr(block, 'num_vertices', 0)), int(getattr(block, 'bs_max_vertices', 0)), 75)
+    windows = len(block.subtexture_offset_u_vs)
     return [
         (0, '<i'), (pool, '<H'), (int(getattr(block, 'keep_flags', 0)), '<B'),
         (int(getattr(block, 'compress_flags', 0)), '<B'), (1, '<B'), (flags, '<H'), (0, '<I'), (0, '<B'),
         (float(c.x), '<f'), (float(c.y), '<f'), (float(c.z), '<f'), (float(block.radius), '<f'),
         (1, '<B'), (0, '<H'), (-1, '<i'), (1, '<B'), (int(getattr(block, 'num_active', 0)), '<H'),
         (1 if getattr(block, 'has_sizes', True) else 0, '<B'), (0, '<B'),
-        (1 if getattr(block, 'has_rotation_angles', True) else 0, '<B'), (0, '<B'), (0, '<B'),
-        (0, '<I'), (1.0, '<f'), (0, '<H'), (0.0, '<f'), (0.0, '<f'), (0.0, '<f'), (0, '<B'),
+        (1 if block.has_rotation_angles else 0, '<B'), (0, '<B'), (1 if windows else 0, '<B'), (windows, '<I'),
     ]
+
+
+def _psys_tail(block):
+    """The packed Skyrim NiPSysData fields from the texture windows on; angles and speeds of rotation go together.
+
+    See: docs/commentary/asset_convert_nif_core.md#particle-texture-windows
+    """
+    windows = b''.join(struct.pack('<4f', w.x, w.y, w.z, w.w) for w in block.subtexture_offset_u_vs)
+    return windows + struct.pack(_PSYS_TAIL, 1.0, 0, 0.0, 0.0, 0.0, 1 if block.has_rotation_angles else 0)
+
+
+def set_texture_windows(block, windows):
+    """Give a NiPSysData the (x, width, y, height) `windows` of its texture sheet."""
+    block.has_subtexture_offset_u_vs = bool(windows)
+    block.num_subtexture_offset_u_vs = len(windows)
+    block.subtexture_offset_u_vs.update_size()
+    for own, (x, width, y, height) in zip(block.subtexture_offset_u_vs, windows):
+        own.x, own.y, own.z, own.w = x, width, y, height
 
 
 def _restore_psys(block, vals, data):
@@ -92,13 +112,9 @@ def _restore_psys(block, vals, data):
     block.num_active = vals['num_active']
     block.has_sizes = bool(vals['has_sizes'])
     block.has_rotation_angles = bool(vals['has_rotation_angles'])
-    if hasattr(block, 'has_subtexture_offset_u_vs'):
-        block.has_subtexture_offset_u_vs = bool(vals['has_texture_indices'])
-        block.num_subtexture_offset_u_vs = int(vals['num_subtexture_offsets'])
     if getattr(data, '_link_stack', None) is not None:
         add = vals['additional_data']
         data._link_stack.append(add if add >= 0 else -1)
-    block._sk_subtex_offsets = []
 
 
 def install_psys_serializer(NifFormat):
@@ -112,7 +128,7 @@ def install_psys_serializer(NifFormat):
     def get_size(self, data=None):
         """The fixed Skyrim prefix size, else PyFFI's."""
         if is_skyrim(data):
-            return sum(struct.calcsize(fmt) for _v, fmt in _psys_fields(self))
+            return sum(struct.calcsize(fmt) for _v, fmt in _psys_fields(self)) + len(_psys_tail(self))
         return base_size(self, data=data)
 
     def write(self, stream, data=None):
@@ -122,16 +138,20 @@ def install_psys_serializer(NifFormat):
             return
         for value, fmt in _psys_fields(self):
             stream.write(struct.pack(fmt, value))
+        stream.write(_psys_tail(self))
 
     def read(self, stream, data=None):
-        """Read only the fixed Skyrim prefix (the block size check skips the rest)."""
+        """Read the Skyrim layout of a system saved with no particles, else PyFFI's."""
         if not is_skyrim(data):
             base_read(self, stream, data=data)
             return
         vals = {}
         for name, (_v, fmt) in zip(_PSYS_NAMES, _psys_fields(self)):
             vals[name] = struct.unpack(fmt, stream.read(struct.calcsize(fmt)))[0]
+        windows = stream.read(16 * vals['num_subtexture_offsets'])
+        stream.read(struct.calcsize(_PSYS_TAIL))
         _restore_psys(self, vals, data)
+        set_texture_windows(self, list(struct.iter_unpack('<4f', windows)))
 
     psys.get_size, psys.write, psys.read = get_size, write, read
 
@@ -162,6 +182,41 @@ def install_strip_psys(NifFormat):
             setattr(self, name, struct.unpack(fmt, stream.read(struct.calcsize(fmt)))[0])
 
     strip.get_size, strip.write, strip.read = get_size, write, read
+
+
+def install_mesh_psys(NifFormat):
+    """Give NiMeshPSysData its pool size, fill flag, generations and meshes' node after the Skyrim NiPSysData prefix.
+
+    See: docs/commentary/asset_convert_nif.md#mesh-particles
+    """
+    mesh = NifFormat.NiMeshPSysData
+    base_size, base_write, base_read = mesh.get_size, mesh.write, mesh.read
+
+    def get_size(self, data=None):
+        """The prefix, plus the mesh fields in a Skyrim NIF."""
+        return base_size(self, data=data) + (13 + 4 * len(self.unknown_ints_1) if is_skyrim(data) else 0)
+
+    def write(self, stream, data=None):
+        """Write the prefix, then the mesh fields in a Skyrim NIF."""
+        base_write(self, stream, data=data)
+        if is_skyrim(data):
+            counts = list(self.unknown_ints_1)
+            node = -1 if self.unknown_node is None else data._block_index_dct[self.unknown_node]
+            stream.write(struct.pack('<IBI%dIi' % len(counts), self.unknown_int_2, self.unknown_byte_3,
+                                     len(counts), *counts, node))
+
+    def read(self, stream, data=None):
+        """Read the prefix, then the mesh fields in a Skyrim NIF."""
+        base_read(self, stream, data=data)
+        if is_skyrim(data):
+            self.unknown_int_2, self.unknown_byte_3, count = struct.unpack('<IBI', stream.read(9))
+            self.num_unknown_ints_1 = count
+            self.unknown_ints_1.update_size()
+            for i, value in enumerate(struct.unpack('<%dI' % count, stream.read(4 * count))):
+                self.unknown_ints_1[i] = value
+            data._link_stack.append(struct.unpack('<i', stream.read(4))[0])
+
+    mesh.get_size, mesh.write, mesh.read = get_size, write, read
 
 
 # ---------------------------------------------------------------------------
@@ -366,6 +421,7 @@ def apply_behavior_patches(NifFormat):
     """Install every read/write override on `NifFormat`."""
     install_psys_serializer(NifFormat)
     install_strip_psys(NifFormat)
+    install_mesh_psys(NifFormat)
     install_blend_interpolator_read(NifFormat)
     install_sse_shape_readers(NifFormat)
     install_sse_skin_partition(NifFormat)

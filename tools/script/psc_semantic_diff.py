@@ -41,6 +41,8 @@ import zipfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
+from asset_convert.sources import output_files
+
 ROOT = Path(__file__).resolve().parent.parent.parent
 sys.path.insert(0, str(ROOT))
 
@@ -239,7 +241,7 @@ def plugin_dirs(names=None, use_all=False):
     out = []
     for child in sorted(OUTPUT_DIR.iterdir()):
         src = child / 'scripts' / 'source'
-        if child.is_dir() and src.is_dir() and (
+        if child.is_dir() and output_files.is_dir(src) and (
                 use_all or not names or child.name in names):
             out.append((child.name, src))
     if names and not use_all:
@@ -251,19 +253,19 @@ def plugin_dirs(names=None, use_all=False):
     return out
 
 
-def _model_file(path):
-    return model(path.read_text(encoding='utf-8', errors='replace'))
+def _model_file(src):
+    """The model of one `output_files` source: a loose path or an archive member."""
+    return model(output_files.read_source(src).decode('utf-8', errors='replace'))
 
 
 def scan_plugin(src_dir, workers):
-    """{relative_name: model} for every .psc under src_dir."""
-    files = sorted(src_dir.rglob('*.psc'))
+    """{relative_name: model} for every .psc under src_dir, loose or archived."""
+    files = sorted(output_files.files_under(src_dir, '.psc').items())
     if not files:
         return {}
     with ThreadPoolExecutor(max_workers=workers) as ex:
-        models = list(ex.map(_model_file, files))
-    return {str(p.relative_to(src_dir)).replace('\\', '/'): m
-            for p, m in zip(files, models, strict=True)}
+        models = list(ex.map(_model_file, [src for _rel, src in files]))
+    return {rel.replace('\\', '/'): m for (rel, _src), m in zip(files, models, strict=True)}
 
 
 def baseline_paths(baseline, plugin):
@@ -271,13 +273,15 @@ def baseline_paths(baseline, plugin):
     return Path(baseline) / f'{safe}.json.zip'
 
 
-def _write(archive, payload):
+def write_models(archive, payload):
+    """Writes a baseline archive holding `payload` as models.json."""
     archive.parent.mkdir(parents=True, exist_ok=True)
     with zipfile.ZipFile(archive, 'w', zipfile.ZIP_DEFLATED) as zf:
         zf.writestr('models.json', json.dumps(payload))
 
 
-def _read(archive):
+def read_models(archive):
+    """The payload of a baseline archive; exits when there is none."""
     if not archive.is_file():
         raise SystemExit(f'no baseline at {archive} -- run `snapshot` first')
     with zipfile.ZipFile(archive) as zf:
@@ -288,7 +292,7 @@ def cmd_snapshot(args):
     total = 0
     for plugin, src in plugin_dirs(args.plugin, args.all):
         models = scan_plugin(src, args.workers)
-        _write(baseline_paths(args.baseline, plugin),
+        write_models(baseline_paths(args.baseline, plugin),
                {'plugin': plugin, 'models': models})
         print(f'  {plugin:32} {len(models):6} scripts')
         total += len(models)
@@ -330,7 +334,7 @@ def cmd_compare(args):
     gated_hits = []
 
     for plugin, src in plugin_dirs(args.plugin, args.all):
-        old = _read(baseline_paths(args.baseline, plugin))['models']
+        old = read_models(baseline_paths(args.baseline, plugin))['models']
         new = scan_plugin(src, args.workers)
 
         changed = sorted(n for n in old.keys() & new.keys() if old[n] != new[n])

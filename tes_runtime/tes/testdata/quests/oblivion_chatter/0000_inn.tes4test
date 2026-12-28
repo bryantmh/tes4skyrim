@@ -1,0 +1,11 @@
+# Flavor chatter: the patrons of the Roxey Inn talk among themselves in the evening, when the inn is full. The Story
+# Manager picks the pair and the topic, so any speaker will do; three lines are more than one greeting or bark.
+case inn_patrons_talk
+run
+set GameHour to 19
+approach ClaudeMaricRef
+hear 3600 any
+hear 3600 any
+hear 3600 any
+wait 600
+end

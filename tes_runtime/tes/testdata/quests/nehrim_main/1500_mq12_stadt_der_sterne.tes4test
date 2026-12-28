@@ -1,0 +1,113 @@
+# MQ12 "Die Stadt der Sterne": out of the besieged monastery through the star folk's city. Stages are TES4 numbers: 5/10
+# Callisto sends the player down the well; 15 the conductor lets them on the train, 16 its door unlocks; 20/25 the
+# ride, slept away; 30 Haimon in the hall; 35 to 40 to the king; 45/50 the star map; 55/56 to the cart; 57 the ride;
+# 58 to 60 the lift; 65/70 the secret path.
+
+# In the cellar Callisto explains (5) and unlocks the well (10).
+case mq12_the_well
+until 5400 GetStageDone MQ12 5
+hear 1800 CalistoRef Es geht ziemlich tief runter
+until 900 GetStageDone MQ12 10
+until 300 MQ12Brunnenschacht.GetLocked == 0
+approach MQ12Brunnenschacht
+activate MQ12Brunnenschacht
+until 900 player.GetInCell BergklosterAlterHoehlenpassPart01
+end
+
+# Through the old pass and the dwarves' tunnels to the platform of the dead; its conductor comes to a player within 400.
+case mq12_conductor
+approach 001ADB8D
+activate 001ADB8D
+until 900 player.GetInCell DaromithstollenPart02
+approach SchaffnerRef
+hear 1800 SchaffnerRef in den Zug steigen
+ask "Was ist dies für ein Ort?"
+ask "Aber ich bin nicht tot!"
+ask "Aus der Bibliothek Treomars."
+until 900 GetStageDone MQ12 15
+hear 900 SchaffnerRef den Fahrplan
+until 1800 GetStageDone MQ12 16
+until 300 MQ12Zugtuer01.GetLocked == 0
+end
+
+# The ride takes half a day (MQ12ZugBettenSCN): slept away in a bunk. 11 sleeps are about 14 hours, so a ride of 18 fails. Then the other door leads out into Anku.
+case mq12_train
+approach MQ12Zugtuer01
+activate MQ12Zugtuer01
+until 900 player.GetInCell DaromithZug
+until 900 GetStageDone MQ12 20
+rest 11 00221619 GetStageDone MQ12 25 == 1
+until 900 GetStageDone MQ12 25
+until 300 MQ12DaromithZugtuer1A.GetDisabled == 0
+approach MQ12DaromithZugtuer1A
+activate MQ12DaromithZugtuer1A
+until 900 player.GetInCell ZwergenHalle
+until 900 GetStageDone MQ12 30
+end
+
+# Haimon greets the player (35), walks to the king ahead of them (36, 37) and says how to address him (40, 45).
+case mq12_to_the_king
+hear 3600 Haimon2Ref Selten trifft es sich
+ask "Ich habe etwas für den König."
+until 900 GetStageDone MQ12 35
+follow Haimon2Ref
+until 7200 GetStageDone MQ12 37
+until 5400 GetStageDone MQ12 40
+follow
+hear 1800 Haimon2Ref Dort vorn sitzt der
+until 900 GetStageDone MQ12 45
+end
+
+# The star map to the king (50), who has Haimon show the player the way up (55).
+case mq12_star_map
+approach KoenigRef
+talk KoenigRef
+hear 900 KoenigRef Lasst mich Euch anschauen
+ask "Sternenkarte zeigen"
+ask "Ich muss nach Cahbaet."
+until 900 GetStageDone MQ12 50
+until 60 player.GetItemCount Sternenkarte == 0
+hear 1800 KoenigRef He, Haimon
+hear 1800 Haimon2Ref mein K
+hear 1800 Haimon2Ref Na, dann kommt
+until 900 GetStageDone MQ12 55
+end
+
+# Behind Haimon to the mine cart (56); the player takes the seat beside his, and the cart rides past the star ship (57).
+case mq12_mine_cart
+follow Haimon2Ref
+until 5400 Haimon2Ref.GetInCell ZwergenMinenLuftschiff
+follow
+approach MQ12TuerBahnhof
+activate MQ12TuerBahnhof
+until 900 player.GetInCell ZwergenMinenLuftschiff
+walk 8000 1900 6070
+until 1800 GetStageDone MQ12 56
+approach MQ12StuhlLore01
+activate MQ12StuhlLore01
+until 5400 GetStageDone MQ12 57
+until 900 GetStageDone MQ12 58
+end
+
+# Down the lift together (59, 60), out into the snow and to the hidden path, where Haimon takes his leave (65, 70).
+case mq12_hidden_path
+follow Haimon2Ref
+until 3600 Haimon2Ref.GetInCell ZwergenMinenLuftschiff == 0
+follow
+approach 001F3C01
+activate 001F3C01
+until 900 player.GetInCell ZwergenMinenLuftschiff == 0
+follow Haimon2Ref
+until 5400 Haimon2Ref.GetInCell ZwergenMine == 0
+follow
+approach 0019E8A5
+activate 0019E8A5
+until 900 player.GetInWorldspace NehrimWorldspace
+follow Haimon2Ref
+until 3600 GetStageDone MQ12 59
+until 1800 GetStageDone MQ12 60
+until 7200 GetStageDone MQ12 65
+follow
+hear 1800 Haimon2Ref Der König hat gesagt
+until 900 GetStageDone MQ12 70
+end

@@ -39,8 +39,11 @@ from collections import defaultdict
 from core.spawn_guard import init_once_pool
 
 from .registry import IMPORT_DISPATCH, TYPE_MAP
+from .overrides.fragment_edits import merged_quest
 from .overrides.nested import (build_nested_overrides)
 from .dialogue.quest import compute_quest_priorities, convert_QUST, package_host
+from .dialogue.player_voice import write_player_voice_sidecar
+from .dialogue.quest_markers import write_marker_sidecar
 from .packages.converter import convert_PACK_records, forces_greet, latches_when_done
 from .record_types.items import is_engine_form
 from .packages.done_latch import create_latch, latch_condition, latch_vmad, rest_vmad, rests_after_greeting
@@ -65,11 +68,13 @@ from .base.owned_records import (
 from .navmesh.navi import NAVI_SINGLETON_FID, build_navi_record
 from .navmesh import geom_cache, pool as navm_pool
 from .navmesh.phase import build_navmeshes
+from .actors.interior_water import InteriorWater
 from .actors.lava_placement import LavaPlanner
 from .record_types.region import record_default_water
 from asset_convert.sources.skyrim_assets import find_skyrim_data
 from .base.locations import build_marker_locations
 from .base.master_export import values_of
+from .base.obstacles import LEADS_NOWHERE
 from .record_types.world import (
     convert_ACHR,
     convert_CELL,
@@ -98,6 +103,10 @@ from output_layout import asset_cache_chain, assets_for, root_ledger_file
 from asset_convert.game_paths import borrowed_roots
 from core.plugin_masters import master_dirs
 from .record_types import weather_effect
+from .record_types.enchanted_items import write_enchanted_sidecar
+from .record_types.spellmaking import write_spellmaking_sidecar
+from .record_types.weapon_condition import source_game, write_condition_sidecar
+from .record_types.land import write_land_sidecar
 from .packages.own_copies import own_copy_records
 from .packages.continue_in_combat_falloutnv import combat_copy_records
 
@@ -129,7 +138,7 @@ _SEPARATE_TYPES = frozenset({'CELL', 'WRLD', 'DIAL', 'INFO', 'REFR', 'ACHR', 'AC
 #: Record types whose converter takes the plugin writer.
 _WRITER_TYPES = frozenset({'ARMO', 'CLOT', 'WEAP', 'AMMO', 'NPC_', 'CREA', 'BOOK',
                            'ENCH', 'SPEL', 'SGST', 'ALCH', 'INGR', 'HAIR', 'PROJ', 'IPCT',
-                           'IPDS', 'EXPL', 'ADDN', 'MUSC', 'NOTE', 'LVSP'})
+                           'IPDS', 'EXPL', 'ADDN', 'MISC', 'MUSC', 'NOTE', 'LVSP'})
 
 
 def _record_climates(st) -> None:
@@ -153,12 +162,22 @@ def _stage_runtime_sidecars(st, export_dir: str) -> None:
         writer=st.writer,
         master_index=getattr(st.ctx, 'master_index', None) if st.ctx else None)
     tes3 = is_tes3_export(export_dir)
+    staged += write_marker_sidecar(st.output_path, st.writer.masters)
+    staged += write_player_voice_sidecar(export_dir, st.output_path)
+    staged += write_condition_sidecar(st.by_type, st.writer, st.output_path, tes3, is_fallout_source(),
+                                      getattr(st.ctx, 'master_export', None))
+    gmsts = values_of(getattr(st.ctx, 'master_export', None), 'GMST') + st.by_type.get('GMST', [])
+    staged += write_land_sidecar(st.by_type, st.output_path, export_dir, st.writer.masters,
+                                 source_game(st.by_type, tes3, is_fallout_source(), gmsts)[0])
+    staged += write_enchanted_sidecar(st.by_type, st.writer, st.output_path, getattr(st.ctx, 'master_export', None))
+    staged += write_spellmaking_sidecar(st.by_type.get('MGEF', []), st.writer, st.output_path, tes3,
+                                        is_fallout_source())
     if not tes3 and not is_fallout_source():
         staged += write_attribute_tables(st.by_type, st.writer, st.output_path,
                                          persuasion=bool(disposition_faction()))
     if tes3 or is_fallout_source():
         staged += write_skill_table(st.by_type, st.writer, st.output_path, is_fallout_source(),
-                                    getattr(st.ctx, 'master_export', None))
+                                    getattr(st.ctx, 'master_export', None), export_dir)
     if not is_fallout_source():
         staged += write_chargen_table(st.chargen_plan, st.writer, st.output_path, export_dir)
         staged += write_stats_table(st.by_type, st.writer, st.output_path, export_dir)
@@ -240,6 +259,7 @@ def _convert_ltex(st, export_dir: str, phase_done, skip_types) -> None:
 def _convert_wthr(st, export_dir: str) -> None:
     """WTHR, creating its IMGS and its precipitation's visual effect."""
     from .record_types.weather import convert_WTHR
+    from .record_types.weather_template import templated_weather
     wthr_records = st.by_type.get('WTHR', [])
     if not wthr_records:
         return
@@ -254,7 +274,8 @@ def _convert_wthr(st, export_dir: str) -> None:
                     st.writer.add_record('WTHR', ov.record_bytes)
                     st.converted += 1
                 continue
-            wthr_bytes, imgs_list = convert_WTHR(rec, st.writer)
+            wthr_bytes, imgs_list = ((templated_weather(rec), []) if get_str(rec, 'Template')
+                                     else convert_WTHR(rec, st.writer))
             for imgs_bytes in imgs_list:
                 st.writer.add_record('IMGS', imgs_bytes)
             st.writer.add_record('WTHR', wthr_bytes)
@@ -316,7 +337,7 @@ def _convert_qust(st, export_dir: str, phase_done, skip_types) -> None:
         for rec in qust_records:
             try:
                 ov = st.ctx.build(rec, 'QUST') if st.ctx else None
-                if ov is not None:
+                if ov is not None and ov.status != 'reconvert':
                     if ov.record_bytes:
                         st.writer.add_record('QUST', ov.record_bytes)
                         st.converted += 1
@@ -328,6 +349,8 @@ def _convert_qust(st, export_dir: str, phase_done, skip_types) -> None:
                                           unlock_globals=st.unlock_globals,
                                           pack_plan=st.pack_plan, xref=st.xref,
                                           script_vars=st._script_vars)
+                if ov is not None:
+                    qust_bytes = merged_quest(qust_bytes, ov.record_bytes)
                 st.writer.add_record('QUST', qust_bytes)
                 st.converted += 1
             except Exception as e:
@@ -350,12 +373,14 @@ def _write_forced_lists(st) -> None:
 
 
 def without_marker_doors(by_type: dict) -> dict:
-    """`by_type` for the navmesh build: engine-form DOOR bases out, their references without a teleport.
+    """`by_type` for the navmesh build: engine-form DOOR bases and those leading nowhere out, their references without
+    a teleport.
 
     A reference counts as a door there by its base or by its XTEL alone.
+    See: docs/commentary/tes4_export_redguard.md#sealed-doors
     See: docs/commentary/tes5_import_world.md#nameless-doors
     """
-    doors = [r for r in by_type.get('DOOR', []) if not is_engine_form(r)]
+    doors = [r for r in by_type.get('DOOR', []) if not is_engine_form(r) and not r.get(LEADS_NOWHERE)]
     markers = {r.get('FormID') for r in by_type.get('DOOR', [])} - {r.get('FormID') for r in doors}
     refs = [{k: v for k, v in r.items() if not k.startswith('XTEL.')} if r.get('NAME') in markers else r
             for r in by_type.get('REFR', [])]
@@ -519,8 +544,10 @@ def run_record_phases(st, export_dir: str, phase_done,
 def _build_groups(st, by_type: dict, land_cache: dict, phase_done, label: str) -> None:
     """The CELL then WRLD groups of `by_type`, sharing one index of each cell's children."""
     children = _children_by_cell(by_type)
+    water = InteriorWater(st.by_type, getattr(st.ctx, 'master_export', None), st.writer)
     _build_cell_groups(by_type, st.writer, st.navm_metas, st.base_model_by_fid,
-                       st.door_fids, st.navm_cache, land_cache, children)
+                       st.door_fids, st.navm_cache, land_cache, children, water)
+    print(f"    Water planes placed (interior): {water.placed}")
     phase_done(f'{label}CELL groups')
     _build_world_groups(by_type, st.writer, st.navm_metas, st.base_model_by_fid,
                         st.door_fids, st.navm_cache, land_cache, ctx=st.ctx,
@@ -567,18 +594,18 @@ def _children_by_cell(by_type: dict) -> tuple:
 
 
 def _pack_cell_children(cell_fid, refr_by_cell, achr_by_cell,
-                        leading=(), trailing=()):
+                        leading=(), trailing=(), placed=()):
     """Pack one cell's children as (group 6 payload, records converted).
 
-    Persistent REFR/ACHR go in a type-8 group, everything else in a type-9
-    group.  The type-9 order is fixed and load-bearing: `leading` (LAND) comes
+    Persistent REFR/ACHR go in a type-8 group after the generated ones in
+    `placed`, everything else in a type-9 group.  The type-9 order is fixed and load-bearing: `leading` (LAND) comes
     first, then the non-persistent refs, then `trailing` (lava, navmeshes).
 
     See: docs/commentary/tes5_import_pipeline.md#cell-world-group-builders
     """
     converted = 0
     children_parts = []
-    persistent = []
+    persistent = list(placed)
     for refr_rec in refr_by_cell.get(cell_fid, []):
         if _is_persistent(refr_rec):
             persistent.append(convert_REFR(refr_rec))
@@ -645,10 +672,11 @@ def _cell_temporaries(cell_rec, cell_fid, lava, land_cache, land_by_cell,
 def _build_cell_groups(by_type: dict, writer: PluginWriter,
                        navm_metas: list = None, base_model_by_fid: dict = None,
                        door_fids: set = None, navm_cache: dict = None,
-                       land_cache: dict = None, children: tuple = None):
+                       land_cache: dict = None, children: tuple = None, water=None):
     """Build CELL group hierarchy (interior cells only — exterior in WRLD).
 
-    `children` is `_children_by_cell(by_type)` when the caller already has it.
+    `children` is `_children_by_cell(by_type)` when the caller already has it;
+    `water` (an `InteriorWater`) adds each wet cell's plane.
     """
     if navm_metas is None:
         navm_metas = []
@@ -693,7 +721,8 @@ def _build_cell_groups(by_type: dict, writer: PluginWriter,
                         pgrd_by_cell, navm_cache, navm_metas)
                     child_bytes, n = _pack_cell_children(
                         cell_fid, refr_by_cell, achr_by_cell,
-                        leading, trailing)
+                        leading, trailing,
+                        water.refrs_for(cell_rec, refr_by_cell.get(cell_fid, [])) if water else ())
                     converted += n
                     if child_bytes:
                         sub_block_parts.append(child_bytes)

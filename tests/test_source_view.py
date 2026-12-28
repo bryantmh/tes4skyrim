@@ -5,7 +5,6 @@ See: docs/plans/source_view.md
 
 import multiprocessing
 import os
-import pickle
 import shutil
 import struct
 from concurrent.futures import ProcessPoolExecutor
@@ -13,8 +12,8 @@ from pathlib import Path
 
 from asset_convert.nif import nif_converter_morrowind
 from tests.test_bsa_extract_parallel import build_v104
-from asset_convert.sources import (asset_refs, export_sources, mod_ingest, source_files, source_registry,
-                                   source_view)
+from asset_convert.sources import (asset_refs, export_sources, mod_ingest, shared_index, source_files,
+                                   source_registry, source_view)
 
 BS = chr(92)
 
@@ -177,6 +176,26 @@ def test_pointers_and_generated_files_read_through_the_view(tmp_path):
     source_files.forget()
 
 
+def test_own_files_lists_every_layer_without_building_a_view(tmp_path):
+    """Archived, owned loose, aliased, generated and real files under the folder; nobody's loose file and others not."""
+    data, export = _registered(tmp_path)
+    rec = export / 'Mod.esm'
+    source_view.write_owned(rec, ['meshes' + BS + 'a.nif', 'meshes' + BS + 'c.nif'])
+    source_view.add_aliases(rec, {'meshes' + BS + 'x.nif': (str(data / 'Mod.bsa'), 'meshes' + BS + 'b.nif'),
+                                  'sound' + BS + 'v.wav': (str(data / 'Meshes' / 'd.nif'), '')})
+    for path in (rec / source_view.GENERATED / 'meshes' / 'Sub' / 'g.nif', rec / 'meshes' / 'R.nif'):
+        path.parent.mkdir(parents=True)
+        path.write_bytes(b'made')
+    source_files.forget()
+    listed = source_files.own_files(rec, ('meshes', 'textures'))
+    got = {folder: set(files) for folder, files in listed.items()}
+    assert source_view.SNAPSHOT_ENV not in os.environ
+    assert got == {'meshes': {'a.nif', 'b.nif', 'c.nif', 'x.nif', 'r.nif', 'sub' + BS + 'g.nif'}, 'textures': set()}
+    assert source_files.read_source(listed['meshes']['b.nif']) == b'archived b'
+    assert got['meshes'] == {name.lower() for name in source_files.files_under(rec / 'meshes')}
+    source_files.forget()
+
+
 def test_listings_keep_the_case_the_source_spells(tmp_path):
     """An archived name keeps its stored case and a loose override its real one, as extraction wrote them."""
     _data, export = _registered(tmp_path)
@@ -262,8 +281,7 @@ def test_warm_builds_the_views_a_pool_will_read(tmp_path):
     """`warm` builds the view behind a root here, and leaves the snapshot workers take."""
     _data, export = _registered(tmp_path)
     source_files.warm([export / 'Mod.esm' / 'meshes'])
-    with open(os.environ[source_view.SNAPSHOT_ENV], 'rb') as fh:
-        held = pickle.load(fh)
+    held = shared_index.read(os.environ[source_view.SNAPSHOT_ENV], source_view.SourceView)
     assert [view.plugin for view in held.values()] == ['Mod.esm']
     source_files.forget()
 
@@ -284,3 +302,17 @@ def test_each_real_path_copy_of_an_archived_source_is_its_own_file(tmp_path):
     first, second = (source_files.real_path(path, tmp_path / 'scratch') for _ in range(2))
     assert first != second and first.read_bytes() == second.read_bytes() == b'archived b'
     source_files.forget()
+
+
+def test_a_shipped_file_passes_over_its_loose_replacer():
+    """`source` gives the mod's file, `shipped` the archive's; a master's archive is found the same way."""
+    master = source_view.SourceView('Base.esm', {'meshes\\head.tri': 'loose'}, [], None, {'meshes\\head.tri': 'archived'})
+    view = source_view.SourceView('Add.esp', {}, [master])
+    assert (view.source('meshes/head.tri'), view.shipped('meshes/head.tri')) == ('loose', 'archived')
+    assert view.shipped('meshes/other.tri') is None
+
+
+def test_the_first_pointer_makes_the_record_folder(tmp_path):
+    """The Morroblivion patch writes its pointers before any record; without the folder its first build crashed."""
+    source_view.add_aliases(tmp_path / 'New.esp', {'meshes' + BS + 'x.nif': ('Morrowind.bsa', 'meshes' + BS + 'x.nif')})
+    assert (tmp_path / 'New.esp' / source_view.ALIASES_NAME).is_file()

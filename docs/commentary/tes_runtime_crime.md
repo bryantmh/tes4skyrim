@@ -4,7 +4,12 @@
 `tes5_import/dialogue/arrest.py`, `script_convert/static_scripts/TES4Polyfill.psc`
 (`CrimeFaction`, `CrimeRealm`, `SetCrimeRealm`).
 
-Not yet confirmed in game.
+Confirmed in game on Redguard (2026-12-22): assault, challenge, jail, sentence and release
+(`redguard_crime/0100_jail.tes4test`).
+
+Two things look like a broken arrest and are Skyrim's own behavior, measured on Whiterun's guards: a guard who sees the
+fight goes on fighting while the player's fists or weapon are up, and challenges the moment they are lowered; and a
+bounty set with `SetCrimeGold`, with no crime seen, brings no guard (30 s, face to face).
 
 ## <a id="bounty-realms"></a>One bounty per realm
 
@@ -37,6 +42,10 @@ plugin's own main realm when it has one. Measured on the exports:
 | Morrowind_ob.esm | main | 11,850 | 3,019 | (all main) |
 | TR_Mainland.esm | Morrowind_ob's | 11,252 | 8,522 | 16 |
 | Arktwend_English.esm | main ("Arktwend") | 946 | -- | 0 (none authored) |
+
+The bounty is named after the realm's biggest root worldspace; between equals, one with a jail (Redguard's worlds are
+all 256 cells, and the first was the Iliac Bay's). Oblivion, Nehrim, New Vegas, Fallout 3, Morroblivion and Arktwend
+have no tie.
 
 Every NPC_ joins and reports to the realm of its first placement's cell, except
 one that attacks the player on sight (aggression tier 2+), which is no victim.

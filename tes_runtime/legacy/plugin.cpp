@@ -16,15 +16,19 @@
 #include <vector>
 
 #include "addresses.h"
+#include "chargen_menu.h"
 #include "engine.h"
 #include "karma_notice.h"
 #include "log.h"
+#include "menu_style.h"
 #include "movement_queue.h"
 #include "old_cosave.h"
 #include "part.h"
 #include "paths.h"
 #include "peers.h"
 #include "radiation.h"
+#include "radio.h"
+#include "radio_talk.h"
 #include "settings.h"
 #include "skse_abi.h"
 
@@ -32,11 +36,7 @@ namespace tesruntime {
 
 namespace {
 
-constexpr UInt32 kPluginVersion = 1;
-
-// The co-save id: MorrowindRuntime's, kept so the state of every save made
-// with it loads as before.
-constexpr UInt32 kSerializationId = 'MWRT';
+constexpr UInt32 kPluginVersion = 2;
 
 // The id TESRuntime saved its journal records under, read back from the file
 // of a save made before LegacyRuntime (old_cosave.h).
@@ -46,12 +46,18 @@ constexpr UInt32 kOldTesId = 'TES4';
 std::string g_saveName;
 
 const std::vector<const Part*>& Parts() {
-    static const std::vector<const Part*> parts = {&TesPart(), &FalloutPart(), &MorrowindPart()};
+    static const std::vector<const Part*> parts = {&TesPart(), &FalloutPart(), &MorrowindPart(),
+                                                &ConditionPart(), &SpellmakingPart(), &LockSpellsPart(),
+                                                &QuestMarkersPart(), &PlayerVoicePart(), &BattleMusicPart()};
     return parts;
 }
 
 void OnMessage(SKSEMessagingInterface::Message* msg) {
     if (!msg) return;
+    if (msg->type == SKSEMessagingInterface::kMessage_DataLoaded) {
+        MakeDeferredFixedStrings();
+        ReadLandLooks();
+    }
     if (msg->type == SKSEMessagingInterface::kMessage_PreLoadGame && msg->data) {
         g_saveName.assign(static_cast<const char*>(msg->data), msg->dataLen);
     }
@@ -62,6 +68,7 @@ void OnMessage(SKSEMessagingInterface::Message* msg) {
 
 bool CaptureVm(void* vm) {
     g_api.vm = vm;
+    MakeDeferredFixedStrings();
     Log("papyrus: VM %p", vm);
     for (const Part* part : Parts()) {
         if (part->vm) part->vm(vm);
@@ -111,6 +118,7 @@ void OnLoad(SKSESerializationInterface* intfc) {
 }
 
 void OnRevert(SKSESerializationInterface*) {
+    mw::QuietRadios();
     for (const Part* part : Parts()) {
         if (part->revert) part->revert();
     }
@@ -139,7 +147,7 @@ void QueryInterfaces(const SKSEInterface* skse) {
     g_api.task = static_cast<SKSETaskInterface*>(skse->QueryInterface(kInterface_Task));
     auto* ser = static_cast<SKSESerializationInterface*>(skse->QueryInterface(kInterface_Serialization));
     if (ser) {
-        ser->SetUniqueID(handle, kSerializationId);
+        ser->SetUniqueID(handle, kRuntimeCoSaveId);
         ser->SetSaveCallback(handle, OnSave);
         ser->SetLoadCallback(handle, OnLoad);
         ser->SetRevertCallback(handle, OnRevert);
@@ -211,6 +219,8 @@ __declspec(dllexport) bool SKSEPlugin_Load(const SKSEInterface* skse) {
     QueryInterfaces(skse);
     start.messaging = static_cast<SKSEMessagingInterface*>(skse->QueryInterface(kInterface_Messaging));
     start.engine = ResolveEngine();
+    DeferFixedStrings();
+    InstallMenuStyle();
     PeerCalls().karmaNotice = ShowKarmaNotice;
     PeerCalls().karmaNoticeTick = TickKarmaNotice;
     for (const Part* part : Parts()) {
@@ -218,8 +228,10 @@ __declspec(dllexport) bool SKSEPlugin_Load(const SKSEInterface* skse) {
         part->load(start);
     }
     mw::StartRadiation(start.messaging);
+    mw::StartRadio();
     InstallMovementQueue();
     Log("settings: MCM events %s", InstallSettingsEvents(start.messaging) ? "installed" : "NOT installed");
+    Log("chargen: opening events %s", mw::InstallChargenEvents(start.messaging) ? "installed" : "NOT installed");
     return true;
 }
 

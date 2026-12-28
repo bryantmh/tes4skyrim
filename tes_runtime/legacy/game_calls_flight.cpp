@@ -115,11 +115,13 @@ void FlightTick(void* player) {
 void EffectTick() {
     void* player = PlayerRef();
     FlightTick(player);
-    TickJump(player);
     TickStillActors(player);
     TickSanctuary(player);
     TickOwnerGates();
     TickAttributeEffects(player);
+    TickWearEffects(player);
+    TickDetection(player);
+    TickUsedItems(player);
     TickPlayerFollowers();
 }
 
@@ -199,9 +201,9 @@ std::uintptr_t OnGroundHook(void* state, void* controller) {
     return result;
 }
 
-// OpenMW's getSwimSpeed: the stroke, not the buoyancy, grows by 1% a point.
-// The stroke is scaled for the original's read and put back, so it never
-// compounds whether or not the engine rewrites it next step.
+// OpenMW's getSwimSpeed: the swim, not the buoyancy, grows by 1% a point. The
+// state takes only its direction from the stroke and its speed from the wanted
+// velocity, which is scaled for that read and put back, so it never compounds.
 std::uintptr_t SwimmingHook(void* state, void* controller) {
     const float swiftSwim = g_swiftSwim.load();
     if (swiftSwim <= 0.0f) return g_swimming(state, controller);
@@ -212,17 +214,17 @@ std::uintptr_t SwimmingHook(void* state, void* controller) {
         }
         return g_swimming(state, controller);
     }
-    float* stroke = &At<float>(controller, ids::kOffControllerStroke);
+    float* wanted = &At<float>(controller, ids::kOffControllerWanted);
     float saved[4];
-    std::memcpy(saved, stroke, kVec4Bytes);
+    std::memcpy(saved, wanted, kVec4Bytes);
     const float scale = 1.0f + kSwiftSwimPerPoint * swiftSwim;
-    for (int i = 0; i < 3; ++i) stroke[i] *= scale;
+    for (int i = 0; i < 3; ++i) wanted[i] *= scale;
     const std::uintptr_t result = g_swimming(state, controller);
-    std::memcpy(stroke, saved, kVec4Bytes);
+    std::memcpy(wanted, saved, kVec4Bytes);
     const bool stroking = saved[0] != 0.0f || saved[1] != 0.0f || saved[2] != 0.0f;
     if (stroking && g_swimReport.exchange(false)) {
         const float* velocity = &At<float>(controller, ids::kOffControllerVelocity);
-        Log("flight: swim stroke (%.3f, %.3f, %.3f) x%.2f -> velocity (%.3f, %.3f, %.3f)",
+        Log("flight: swim speed (%.3f, %.3f, %.3f) x%.2f -> velocity (%.3f, %.3f, %.3f)",
             saved[0], saved[1], saved[2], scale, velocity[0], velocity[1], velocity[2]);
     }
     return result;
@@ -350,6 +352,7 @@ float ActiveMagnitude(void* actor, int tes3Index, int attribute) {
 void InstallFlightCalls(GameHooks& hooks) {
     if (hooks.effectTick) return;
     hooks.effectTick = EffectTick;
+    InstallJump();
     g_controllerOf = Native<ControllerFn>("Actor::GetCharController",
                                           ids::kActorGetCharController);
     g_playerControls = reinterpret_cast<void**>(Resolve(

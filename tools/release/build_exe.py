@@ -30,6 +30,7 @@ from tes5_import.navmesh import pool as navmesh_pool
 
 #: Modules other TESRACT processes start by name (`core.python_cmd.python_cmd` call sites).
 RUN_MODULES = ("convert", "convert_pipeline", "tools.release.package_start_mod", "tools.release.package_runtime_dll",
+               "tools.release.make_enderal_select_esp", "tools.release.make_enderal_nehrim_esp",
                "tools.release.pack_lod", "tools.release.create_lod", "tools.misc.convert_ui", "tools.esm.make_master",
                "tools.creature.patch_body_slots", "tools.cellview.server", "tools.cellview.world",
                "tools.navmesh.rescan_mesh_caches", "core.gui.exe_update", "core.gui.eta")
@@ -38,8 +39,9 @@ NOT_FOLLOWED = ("matplotlib", "tkinter", "pytest", "IPython", "pandas", "sympy",
 #: Packages imported by name at run time, included whole.
 WHOLE_PACKAGES = ("tes5_import.navmesh",)
 #: The tracked files and folders the app reads at run time; nothing else ships (folders end in "/").
-SHIPPED = ("TESGameSelect/scripts/source/", "asset_convert/generated/", "asset_convert/nif/nif.xml",
-           "asset_convert/nif/PYFFI_LICENSE.rst", "core/gui/ui/", "docs/assets/banner.png",
+SHIPPED = ("TESGameSelect/scripts/source/", "EnderalGameSelect/", "EnderalNehrim/", "asset_convert/generated/", "asset_convert/nif/nif.xml",
+           "asset_convert/nif/PYFFI_LICENSE.rst", "asset_convert/remaster/retoc.json", "asset_convert/ui/more_perks_sky.jpg",
+           "asset_convert/ui/more_perks_steed.json", "core/gui/ui/", "docs/assets/banner.png",
            "docs/assets/favicon.ico", "external/", "native/dist/", "navmesh_pins/", "script_convert/data/",
            "script_convert/papyrus_reserved.txt", "script_convert/static_scripts/", "tes4_export/",
            "tes5_import/generated/", "tes_runtime/dist/", "tes_runtime/havok_world_size/HavokWorldSize.ini",
@@ -159,7 +161,7 @@ def main() -> int:
                     help="where this build reads and writes export/, output/ and logs/ (default: this checkout); "
                          f"'{RELEASE_DATA_ROOT}' is the TESRACT folder itself, as in a release")
     args = ap.parse_args()
-    out = Path(args.out)
+    out = Path(args.out).resolve()
     version = args.version or version_info.current_version()
     count = stage(out / "data", version)
     print(f"Staged {count} data files for {version}", flush=True)

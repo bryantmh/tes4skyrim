@@ -9,6 +9,8 @@ import numpy as np
 
 
 from asset_convert.havok import hkx_ragdoll_morrowind as rig
+from asset_convert.havok.hkx_ragdoll import body_offset
+from asset_convert.nif.nifcore import NifFormat
 
 
 def _tree(parents):
@@ -83,3 +85,39 @@ def test_mass_falls_off_down_the_joint_tree_within_the_ratio_cap():
     assert all(a >= b for a, b in zip(masses, masses[1:]))
     assert abs(masses[1] / masses[0] - rig._MASS_DECAY) < 1e-9
     assert abs(max(masses) / min(masses) - rig._MASS_RATIO_MAX) < 1e-9
+
+
+def test_only_a_t_body_is_offset_from_its_bone():
+    """A plain body's leftover transform is ignored; a bhkRigidBodyT's is its offset, in game units."""
+    for kind, offset in ((NifFormat.bhkRigidBody, [0.0, 0.0, 0.0]), (NifFormat.bhkRigidBodyT, [0.0, 0.0, 14.0])):
+        body = kind()
+        body.translation.z, body.rotation.w = 2.0, 1.0
+        rotation, moved = body_offset(body)
+        assert np.allclose(rotation, np.eye(3)) and np.allclose(moved, offset)
+
+
+def test_mesh_shaped_body_becomes_a_capsule():
+    """A triangle-mesh body reads as the capsule along its longest side, in Oblivion's Havok units."""
+    data, body, strips = NifFormat.Data(), NifFormat.bhkRigidBody(), NifFormat.NiTriStripsData()
+    strips.num_vertices, strips.has_vertices = 2, True
+    strips.vertices.update_size()
+    strips.vertices[1].x, strips.vertices[1].y, strips.vertices[1].z = 70.0, 14.0, 14.0
+    body.shape = NifFormat.bhkNiTriStripsShape()
+    body.shape.num_strips_data = 1
+    body.shape.strips_data.update_size()
+    body.shape.strips_data[0] = strips
+    data.blocks = [body]
+    rig.capsule_mesh_bodies(data)
+    assert isinstance(body.shape, NifFormat.bhkCapsuleShape)
+    assert np.allclose([body.shape.radius, body.shape.first_point.x, body.shape.second_point.x], [1.0, 1.0, 9.0])
+
+
+def test_plain_collision_becomes_blend_only_on_a_ragdoll_rig():
+    """One plain collision object among blend ones is promoted; a lone one (a ghost's) is not."""
+    for others, expected in ((1, NifFormat.bhkBlendCollisionObject), (0, NifFormat.bhkCollisionObject)):
+        data, node = NifFormat.Data(), NifFormat.NiNode()
+        node.collision_object = NifFormat.bhkCollisionObject()
+        node.collision_object.body = body = NifFormat.bhkRigidBody()
+        data.blocks = [node, node.collision_object, body] + [NifFormat.bhkBlendCollisionObject()] * others
+        rig.blend_ragdoll_bodies(data)
+        assert type(node.collision_object) is expected and node.collision_object.body is body

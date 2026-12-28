@@ -22,7 +22,11 @@ constexpr IdRva kBuild1597[] = {
     {17201, 0x2130f0},  // kLookupByHandle
     {23896, 0x33a7c0},  // kQuestInstanceText
     {25659, 0x391310},  // kInfoChoices
+    {34396, 0x54bfd0},  // kLockCheck
+    {34723, 0x55a8b0},  // kOpenCheck
     {35182, 0x56b600},  // kAddEventSink
+    {35283, 0x56f8b0},  // kStartTopic
+    {35290, 0x570440},  // kSkipResponse
     {37476, 0x5e2b60},  // kActorGetHandle
     {37792, 0x5ff590},  // kActorMovementController
     {39301, 0x64dea0},  // kDialogueIdleLeft
@@ -38,12 +42,17 @@ constexpr IdRva kBuild1597[] = {
     {51242, 0x866e20},  // kEnchantMenuCtor
     {51289, 0x868ec0},  // kEffectivenessApply
     {51377, 0x86ebb0},  // kAlchemyMenuUserEvent
+    {51379, 0x86ee80},  // kEnchantMenuUserEvent
+    {51508, 0x8761b0},  // kDialogueSkipText
+    {51509, 0x8761f0},  // kDialogueTopicClicked
     {51850, 0x88db20},  // kInventoryMenuAccept
     {51855, 0x88e1a0},  // kInventoryCloseTween
     {51856, 0x88e1f0},  // kInventoryItemSelect
     {52279, 0x8ab9e0},  // kMessageBoxButtonPress
     {52692, 0x8cfea0},  // kCraftingHelpId
+    {52849, 0x8d5710},  // kInventoryUpdate
     {54778, 0x94dd60},  // kActorStartSneaking
+    {54930, 0x958390},  // kActorGetRace
     {54945, 0x958480},  // kActorIsInCombat
     {55377, 0x96ddb0},  // kDebugNotification
     {55465, 0x972e10},  // kGetFormFromFile
@@ -69,9 +78,20 @@ constexpr IdRva kBuild1597[] = {
     {56639, 0x9ae9a0},  // kRefIsDisabled
     {56740, 0x9b4620},  // kSoundPlay
     {56742, 0x9b48c0},  // kSoundStopInstance
+    {67616, 0xbed530},  // kSoundHandlePlay
+    {67619, 0xbed600},  // kSoundHandleStop
+    {67623, 0xbed6f0},  // kSoundHandleCategory
+    {67624, 0xbed740},  // kSoundHandleModel
+    {67626, 0xbed7b0},  // kSoundHandleVolume
+    {67630, 0xbed8f0},  // kSoundHandleDuration
+    {67631, 0xbed920},  // kSoundHandlePosition
+    {67638, 0xbedb90},  // kSoundHandleSeek
+    {67652, 0xbee580},  // kAudioManager
+    {67664, 0xbeef00},  // kBuildSoundFromFile
     {68221, 0xc06570},  // kFixedStringHash
     {69161, 0xc28bf0},  // kFixedStringCtor
     {69164, 0xc28d40},  // kFixedStringDtor
+    {69971, 0xc4a420},  // kResourceIdFromPath
     {72463, 0xcc7cb0},  // kSequenceActivate
     {72464, 0xcc7df0},  // kSequenceDeactivate
     {82074, 0xebe150},  // kMenuManagerIsMenuOpen
@@ -83,6 +103,7 @@ constexpr IdRva kBuild1597[] = {
     {190265, 0x1569fc8},  // kRefGraphHolderVtable
     {208040, 0x16635e0},  // kPlayerVtable
     {215111, 0x16af780},  // kCraftingMenuVtable
+    {215180, 0x16afed0},  // kEnchantMenuVtable
     {215208, 0x16b00c0},  // kEffectivenessVtable
     {215210, 0x16b00d8},  // kAlchemyMenuVtable
     {215494, 0x16b4600},  // kInventoryMenuVtable
@@ -92,6 +113,7 @@ constexpr IdRva kBuild1597[] = {
     {400327, 0x1ebeb20},  // kMenuManagerSingleton
     {401099, 0x2eff988},  // kMenuTopicManager
     {402638, 0x2f25250},  // kUserEventsSingleton
+    {402940, 0x2f26050},  // kArchetypeChecks
     {403521, 0x2f26ef8},  // kPlayerSingleton
     {404447, 0x2f3c910},  // kMovementQueue
     {404452, 0x2f40920},  // kMovementPool
@@ -112,7 +134,11 @@ constexpr IdRva kBuildVR[] = {
     {17201, 0x224a70},  // kLookupByHandle
     {23896, 0x34a080},  // kQuestInstanceText
     {25659, 0x3a0b90},  // kInfoChoices
+    {34396, 0x5501e0},  // kLockCheck
+    {34723, 0x5607a0},  // kOpenCheck
     {35182, 0x571c00},  // kAddEventSink
+    {35283, 0x575e50},  // kStartTopic
+    {35290, 0x5769e0},  // kSkipResponse
     {37476, 0x5eb200},  // kActorGetHandle
     {37792, 0x607da0},  // kActorMovementController
     {39301, 0x6571f0},  // kDialogueIdleLeft
@@ -128,12 +154,17 @@ constexpr IdRva kBuildVR[] = {
     {51242, 0x8923d0},  // kEnchantMenuCtor
     {51289, 0x894450},  // kEffectivenessApply
     {51377, 0x89a140},  // kAlchemyMenuUserEvent
+    {51379, 0x89a410},  // kEnchantMenuUserEvent
+    {51508, 0x8a1a10},  // kDialogueSkipText
+    {51509, 0x8a1a50},  // kDialogueTopicClicked
     {51850, 0x8bb2a0},  // kInventoryMenuAccept
     {51855, 0x8bb970},  // kInventoryCloseTween
     {51856, 0x8bb9c0},  // kInventoryItemSelect
     {52279, 0x8d8840},  // kMessageBoxButtonPress
     {52692, 0x8fcf60},  // kCraftingHelpId
+    {52849, 0x903370},  // kInventoryUpdate
     {54778, 0x987fc0},  // kActorStartSneaking
+    {54930, 0x992310},  // kActorGetRace
     {54945, 0x992400},  // kActorIsInCombat
     {55377, 0x9a7e90},  // kDebugNotification
     {55465, 0x9acca0},  // kGetFormFromFile
@@ -159,9 +190,20 @@ constexpr IdRva kBuildVR[] = {
     {56639, 0x9e94d0},  // kRefIsDisabled
     {56740, 0x9ef150},  // kSoundPlay
     {56742, 0x9ef3f0},  // kSoundStopInstance
+    {67616, 0xc283e0},  // kSoundHandlePlay
+    {67619, 0xc284b0},  // kSoundHandleStop
+    {67623, 0xc285a0},  // kSoundHandleCategory
+    {67624, 0xc285f0},  // kSoundHandleModel
+    {67626, 0xc28660},  // kSoundHandleVolume
+    {67630, 0xc287a0},  // kSoundHandleDuration
+    {67631, 0xc287d0},  // kSoundHandlePosition
+    {67638, 0xc28a40},  // kSoundHandleSeek
+    {67652, 0xc29430},  // kAudioManager
+    {67664, 0xc29db0},  // kBuildSoundFromFile
     {68221, 0xc413f0},  // kFixedStringHash
     {69161, 0xc6db20},  // kFixedStringCtor
     {69164, 0xc6dc70},  // kFixedStringDtor
+    {69971, 0xc8f4d0},  // kResourceIdFromPath
     {72463, 0xd0e800},  // kSequenceActivate
     {72464, 0xd0e940},  // kSequenceDeactivate
     {82074, 0xf1a3b0},  // kMenuManagerIsMenuOpen
@@ -173,6 +215,7 @@ constexpr IdRva kBuildVR[] = {
     {190265, 0x15e1d48},  // kRefGraphHolderVtable
     {208040, 0x16e2230},  // kPlayerVtable
     {215111, 0x1732e60},  // kCraftingMenuVtable
+    {215180, 0x1733620},  // kEnchantMenuVtable
     {215208, 0x1733810},  // kEffectivenessVtable
     {215210, 0x1733828},  // kAlchemyMenuVtable
     {215494, 0x1738890},  // kInventoryMenuVtable
@@ -182,6 +225,7 @@ constexpr IdRva kBuildVR[] = {
     {400327, 0x1f83200},  // kMenuManagerSingleton
     {401099, 0x2fc4878},  // kMenuTopicManager
     {402638, 0x2fea140},  // kUserEventsSingleton
+    {402940, 0x2feab00},  // kArchetypeChecks
     {403521, 0x2feb9f0},  // kPlayerSingleton
     {404447, 0x3001ba0},  // kMovementQueue
     {404452, 0x3005bb0},  // kMovementPool

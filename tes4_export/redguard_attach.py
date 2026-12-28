@@ -10,21 +10,33 @@ See: docs/commentary/tes4_export_redguard.md#script-attachment
 """
 
 import math
+import re
 from collections import Counter
 
 from script_convert.constants import FORCE_GREET_QUEST
-from tes5_import.base.obstacles import REMOVES_ITSELF
+from tes5_import.base.obstacles import LEADS_NOWHERE, REMOVES_ITSELF
 from tes5_import.base.text_reader import GENERATED_PREFIX
 
 from .record_types.common import escape_value
 from .record_types.morrowind_bark_conditions import ctda
 from .redguard_actors import CYRUS
+from .redguard_casts import SUMMONS, write_casts
+from .redguard_chests import CHESTS, KEY_LOCK, REPLACED
+from .redguard_creatures import manners, speaks
 from .redguard_dialogue import GET_IS_ID, pick_global, place_name, sanitize
+from .redguard_door_faces import door_sound, find_spot
+from .redguard_doors import MODEL_DIR, slab_nif
+from .redguard_footprint import floors, footprint, heights, lies_over, seen_from_above
+from .redguard_gremlin import write_gremlin
+from .redguard_groups import PERFORMERS
 from .redguard_menus import Menus
 from .redguard_movement import MOVEMENT_QUEST
 from .redguard_papyrus import TABLE
 from .redguard_pictures import write_pictures
-from .redguard_script import papyrus_lines, tag_string, title_case, wav_bytes
+from .redguard_scene import to_skyrim_point
+from .redguard_sealed import never_opens
+from .redguard_slaves import slave_properties, slave_scripts
+from .redguard_script import TELLS_BLOWS, activate_labels, papyrus_lines, tag_string, thing_named
 from .redguard_sounds import SoundWriter
 from .redguard_soup import AssignStmt, CallStmt
 from .redguard_world import PERSISTENT, place_point, ref_lines
@@ -32,6 +44,10 @@ from .redguard_world import PERSISTENT, place_point, ref_lines
 SCRIPTS_QUEST, STATE_SCRIPT = 'RGScripts', 'TMRgState'
 #: The quest a new game starts and the marker it starts at (TESGameSelect names both by FormID).
 START_QUEST, START_MARKER = 'RGStart', 'RGStartMarker'
+#: The list of what Cyrus starts in, and what of Skyrim's that is without the visual overhaul.
+START_CLOTHES, CYRUS_WEARS = 'RGStartClothes', ('ClothesBarKeeper', 'ClothesBarKeeperShoes')
+#: ITEM.INI indexes the player can't drop or sell: Orc's Blood, plain and mixed, which has no second source.
+KEPT_ITEMS = (19, 20)
 #: TES4 QUST DATA.Flags: start game enabled.
 START_GAME_ENABLED = 0x01
 #: TES4 marker bases the import maps to Skyrim's XMarker and XMarkerHeading.
@@ -43,8 +59,11 @@ CONTROL_ONLY = frozenset(('if', 'goto', 'end', 'gosub', 'return', 'endint', 'pau
 PLAYER_SCRIPTS = ('COMMON',)
 #: Starting attributes the engine reads (panic group, camera target height and the like); the sync group's.
 ATTR_INIT, SYNC_ATTR = (44, 47, 48, 49), 29
-#: The menu-shown globals TMRgState keeps (nine items and "More...").
-MENU_SHOWS = 10
+#: A read of a global flag in a translated script, and a write.
+FLAG_READ = re.compile(r'\bFlag\((\d+)\)')
+FLAG_WRITE = re.compile(r'\b(?:SetFlag|ModFlag|S_SetGlobalFlag)\((\d+)')
+#: attr_health, attr_combat, attr_weapon, attr_hit_sound and attr_v_weapon (all that hurts it), for blows.
+HEALTH, COMBAT, WEAPON, HIT_SOUND, ONLY_WEAPON = STRUCK_ATTRS = (3, 14, 23, 86, 102)
 #: A script light's color (TamrielMerge's), radius limits, the intensity of fade 1 and the fade limits.
 SCRIPT_LIGHT_RGB, RADIUS_LIMITS, LIGHT_INTENSITY, FADE_LIMITS = (0xFF, 0xD0, 0x90), (64, 2048), 56, (0.25, 2.5)
 #: TES4 LIGH DATA.Flags: flicker; REFR record flag: initially disabled.
@@ -57,13 +76,17 @@ SOUND_FOLDER = 'fx\\rg\\lines\\'
 SOUND_2D = 0x40
 #: Redguard's angles: 2048 to a turn.
 TURN = 2048
+#: How far a person's line carries, in units: past the reach of Skyrim's voices.
+EARSHOT = 3072
+#: SOUP functions that test the model itself against the player.
+OUTLINE_FUNCTIONS = {'PlayerStand', 'PlayerCollide', 'PlayerCollideStatic'}
+#: The script functions that take an object somewhere, with whoever stands on it.
+MOVE_FUNCTIONS = {'MoveByAxis', 'MoveAlongAxis', 'MoveForward', 'MoveObjectAxis', 'MoveToLocation', 'MoveNodeMarker', 'MoveMarker', 'Offset'}
 MARKER_FUNCTIONS = ('MoveMarker', 'MoveNodeMarker', 'AtNodeMarker')
 #: SOUP functions that move or turn the object they run on.
 MOVERS = ('MoveByAxis', 'MoveAlongAxis', 'MoveObjectAxis', 'MoveForward', 'MoveBackward', 'MoveLeft', 'MoveRight',
           'MoveToLocation', 'WanderToLocation', 'MoveMarker', 'MoveNodeMarker', 'MoveNodeLocation', 'RotateByAxis',
           'RotateToAxis', 'ResetPosition', 'ResetRotation', 'ReloadRotation', 'SetObjectLocation')
-LABEL_VERBS = ('Talk to', 'Look at', 'Pick up', 'Put in', 'Put on', 'Climb up', 'Climb down', 'Go to', 'Look in',
-               'Look through')
 
 
 # ----------------------------------------------------------------------------
@@ -87,9 +110,8 @@ class Attach:
         self.carriers, self.activators, self.places, self.marker_lists = {}, {}, {}, {}
         self.shell_list = self.line_list = ''
         self.counts = Counter()
-        self.acted, self.line_topics = {}, {}
-        self.menu_shows = [self.glob(f'RGMenuShow{i}') for i in range(MENU_SHOWS)]
-        self.menus = Menus(self.run, scripts.dialogue, scripts.items, self.menu_shows)
+        self.acted, self.line_topics, self.replaced, self.slaves, self.movers = {}, {}, {}, {}, {}
+        self.menus = Menus(self.run, scripts.dialogue, scripts.items)
 
     def persistent(self, fid: str) -> str:
         """Make a reference persistent (scripts point at it); its FormID."""
@@ -130,11 +152,15 @@ def attach_scripts(scripts) -> Attach:
         scripted = [(i, o) for i, o in enumerate(objects) if o.script and does_something(programs.get(o.script.upper()))]
         for index, obj in scripted:
             att.carriers[(scene, index)] = _carrier(att, scene, index, obj)
-        attached = [p for p in scripted if attached_output(scripts, scene, p[1].script.upper())]
+        att.replaced.update((att.carriers[(scene, i)][0], o.script.upper()) for i, o in scripted
+                            if o.script.upper() in REPLACED or o.script.upper() in CHESTS)
+        attached = [(i, o) for i, o in scripted if att.carriers[(scene, i)][1] != 'sealed'
+                    and attached_output(scripts, scene, o.script.upper())]
         att.counts['idle'] += len(scripted) - len(attached)
         groups = sync_groups(att, scene, attached)
+        watched = _watched_flags(att, scene, attached, groups)
         for placed in attached:
-            _attach(att, scene, placed, groups)
+            _attach(att, scene, placed, groups, watched)
     for place in sorted(scripts.dialogue.places):
         _place(att, *place)
     write_shells(att)
@@ -172,71 +198,152 @@ def attached_output(scripts, scene: str, actor: str):
 # ----------------------------------------------------------------------------
 
 def _carrier(att: Attach, scene: str, index: int, obj) -> tuple:
-    """(reference FormID, kind) carrying an object's script: its actor, its prop as an activator, or a marker."""
+    """(reference FormID, kind) carrying an object's script: its actor, its load door, its prop as an activator, the
+    spot the player uses, a door that never opens, or a marker.
+
+    See: docs/commentary/tes4_export_redguard.md#door-scripts
+    """
     derived = att.run.derived
     actor = derived.get(f'{scene}:mpob-actor:{index}'.lower())
     if actor in att.refs:
         att.counts['actor'] += 1
         return actor, 'actor'
     prop = derived.get(f'{scene}:mpob:{index}'.lower())
+    door, carries = att.run.load_doors.get((scene, obj.script.upper()), ('', False))
+    if carries and door != prop:
+        if prop in att.refs:
+            att.refs[prop].append(f'RecordFlags={INITIALLY_DISABLED}')
+        att.counts['door'] += 1
+        return door, 'door'
     if prop in att.refs:
         lines = att.refs[prop]
         base = lines[0][5:]
-        if base in att.stats and obj.script.upper() in moved_objects(att, scene) and not label_of(
-                att.s, scene, obj.script.upper()):
-            lines.append('ScriptMoved=1')
-        elif base in att.stats:
+        if base in att.stats and unseen_spot(att, scene, obj):
+            lines[:] = [f'NAME={_spot(att, scene, index, obj, label_of(att, scene, obj.script.upper()))}'] + [
+                f'{ln[:5]}0.0' if ln.startswith('Rot') else ln for ln in lines[1:]]
+            att.counts['spot'] += 1
+            return prop, 'spot'
+        talks = obj.script.upper() in att.s.people.made
+        moved = (talks or base in att.stats) and obj.script.upper() in moved_objects(att, scene)
+        named = label_of(att, scene, obj.script.upper()) or breaks(att, scene, obj.script.upper())
+        if base in att.stats and (named or not moved):
             lines[0] = f'NAME={_activator(att, scene, obj, base)}'
-        att.counts['prop' if base in att.stats else 'door'] += 1
+        if moved:
+            lines.append('ScriptMoved=1')
+        att.counts['prop' if talks or base in att.stats else 'door'] += 1
         return prop, 'prop'
+    return _undrawn(att, scene, index, obj)
+
+
+def _undrawn(att: Attach, scene: str, index: int, obj) -> tuple:
+    """(reference FormID, kind) standing for a scripted object without a model: a door that never opens, else a 'marker',
+    which is a spot the player uses where the script names one.
+
+    See: docs/commentary/tes4_export_redguard.md#sealed-doors
+    """
     site = att.s.sites[scene]
     at = place_point(obj.position, site)
-    att.counts['marker'] += 1
-    return att.new_ref(f'{scene}:mpob-script:{index}', XMARKER, site.cell_at(at), at), 'marker'
+    label = label_of(att, scene, obj.script.upper())
+    sealed = label and obj.script.upper() not in CHESTS and never_opens(att.run.library, scene, obj.script.upper())
+    kind = 'sealed' if sealed else 'marker'
+    att.counts['spot' if label and not sealed else kind] += 1
+    base = _spot(att, scene, index, obj, label, 'DOOR' if sealed else 'ACTI') if label else XMARKER
+    fid = att.new_ref(f'{scene}:mpob-script:{index}', base, site.cell_at(at), at)
+    att.refs[fid] += [f'XLOC.Level={KEY_LOCK}'] if sealed else []
+    return fid, kind
+
+
+def _spot(att: Attach, scene: str, index: int, obj, label: str, kind: str = 'ACTI') -> str:
+    """The ACTI or DOOR the player uses at a scripted object without a model: nothing drawn, a pick box named `label`."""
+    shape = find_spot(att.run.library, scene, obj.script, obj.position, (obj.model or '').split('.')[0].strip().upper())
+    center = tuple(a - b for a, b in zip(shape.center, to_skyrim_point(obj.position)))
+    rel = att.run.write_mesh(f'{MODEL_DIR}\\spot_{scene}_{index}.nif'.lower(), slab_nif(shape, center))
+    fid = att.run.form_id(f'{kind.lower()}:spot:{scene}:{index}')
+    att.run.out[kind].append((fid, [f'EditorID=RGSpot{sanitize(scene)}{index}', f'Model.MODL={escape_value(rel)}',
+                                      f'FULL={escape_value(label)}'] + [f'{LEADS_NOWHERE}=1'] * (kind == 'DOOR')))
+    return fid
+
+
+def unseen_spot(att: Attach, scene: str, obj) -> bool:
+    """Whether a script's first statement hides its own object, which it never shows and the player still uses.
+
+    See: docs/commentary/tes4_export_redguard.md#used-spots
+    """
+    actor, library = obj.script.upper(), att.run.library
+    program = library.scripts(scene)[0][actor]
+    first = next(iter(program.body), None)
+    hides = isinstance(first, CallStmt) and first.function == library.function_id('HideMe')
+    shows = actor in _targets(program, actor, {library.function_id('ShowMe')})
+    return hides and not shows and bool(label_of(att, scene, actor))
 
 
 def _activator(att: Attach, scene: str, obj, stat: str) -> str:
     """The ACTI standing for a scripted prop: the STAT's model, named by its activation label; one of its own,
-    flagged Obstacle, for a prop its script removes."""
-    label = label_of(att.s, scene, obj.script.upper())
+    flagged Obstacle, for a prop its script removes; one told of blows for a prop that breaks."""
+    label = label_of(att, scene, obj.script.upper())
     removed = obj.script.upper() in removed_objects(att, scene)
-    key = (stat, label, removed)
+    struck = breaks(att, scene, obj.script.upper())
+    key = (stat, label, removed, struck)
     if key not in att.activators:
         model = [ln for ln in att.stats[stat] if ln.startswith('Model.MODL=')]
         edid = next(ln[9:] for ln in att.stats[stat] if ln.startswith('EditorID='))
-        fid = att.run.form_id(f'acti:{stat}:{label or ""}' + (':removed' if removed else ''))
-        lines = [f'EditorID=RGAct{edid[2:]}{sanitize(label or "")}{"Removed" if removed else ""}'] + model
+        fid = att.run.form_id(f'acti:{stat}:{label or ""}' + (':removed' if removed else '') + (':breaks' if struck else ''))
+        lines = [f'EditorID=RGAct{edid[2:]}{sanitize(label or "")}{"Removed" if removed else ""}'
+                 f'{"Breaks" if struck else ""}'] + model
         lines += [f'FULL={escape_value(label)}'] if label else []
         lines += [f'{REMOVES_ITSELF}=1'] if removed else []
+        lines += TELLS_BLOWS if struck else ()
         att.run.out['ACTI'].append((fid, lines))
         att.activators[key] = fid
     return att.activators[key]
 
 
 def acted_on(att: Attach, scene: str, names: tuple) -> set:
-    """Script names (upper case) of the scene's objects a call to one of `names` acts on, its own or by name."""
+    """Script names (upper case) of the scene's objects a call to one of `names` acts on: its own, or one named by
+    its script or its RANM name."""
     key = (scene, names)
     if key not in att.acted:
         library = att.run.library
         functions = {library.function_id(name) for name in names}
-        found = set()
-        for actor, program in library.scripts(scene)[0].items():
-            work = list(program.body)
-            while work:
-                st = work.pop()
-                work += getattr(st, 'body', [])
-                if isinstance(st, CallStmt) and st.function in functions:
-                    found.add(_target_name(st.target, actor, program.strings))
-        att.acted[key] = found
+        programs, found = library.scripts(scene)[0], set()
+        for actor, program in programs.items():
+            found |= _targets(program, actor, functions) - {''}
+        att.acted[key] = found | {actor for actor, program in programs.items() if program.label.upper() in found}
     return att.acted[key]
 
 
+def _targets(program, actor: str, functions: set) -> set:
+    """Script names (upper case) one script's calls to `functions` (ids) act on."""
+    found, work = set(), list(program.body)
+    while work:
+        st = work.pop()
+        work += getattr(st, 'body', [])
+        if isinstance(st, CallStmt) and st.function in functions:
+            found.add(_target_name(st.target, actor, program.strings))
+    return found
+
+
 def moved_objects(att: Attach, scene: str) -> set:
-    """Script names of the scene's objects a script moves or turns (kept as STAT for an MSTT).
+    """Script names of the scene's objects a script moves or turns, their slaves, and those fastened to another.
 
     See: docs/commentary/asset_convert_collision.md#script-moved-stat-mstt
     """
-    return acted_on(att, scene, MOVERS)
+    if scene not in att.slaves:
+        att.slaves[scene] = slave_scripts(att.run.library, scene)
+    return acted_on(att, scene, MOVERS) | att.slaves[scene] | fastened(att, scene)
+
+
+def fastened(att: Attach, scene: str) -> set:
+    """Script names of the scene's objects whose own script fastens them to another.
+
+    See: docs/commentary/tes4_export_redguard.md#offset
+    """
+    key = (scene, 'fastened')
+    if key not in att.acted:
+        functions = {att.run.library.function_id('Offset')}
+        att.acted[key] = {actor for actor, program in att.run.library.scripts(scene)[0].items()
+                          if _targets(program, actor, functions)}
+    return att.acted[key]
 
 
 def removed_objects(att: Attach, scene: str) -> set:
@@ -255,27 +362,16 @@ def _target_name(target, actor: str, strings: list) -> str:
     return actor.upper() if target in (None, 'Me') else ''
 
 
-def label_of(scripts, scene: str, actor: str):
-    """The name a script's first ACTIVATE label gives its object ("Pull lever" names it "Lever"), None if none."""
-    activate = scripts.run.library.function_id('ACTIVATE')
-    call = next((c for c in scripts.run.library.calls(scene) if c.actor.upper() == actor and c.function == activate
-                 and c.args and c.args[0] is not None), None)
-    entry = call and scripts.rtx.get(tag_string(call.args[0]))
-    if not entry:
-        return None
-    label = title_case(entry.text.strip())
-    verb = next((v for v in LABEL_VERBS if label.lower().startswith(v.lower() + ' ')), None)
-    if verb:
-        return label[len(verb) + 1:]
-    return label.split(' ', 1)[1] if ' ' in label else label
+def label_of(att: Attach, scene: str, actor: str):
+    """The name a script's ACTIVATE labels give its object ("Pull lever" names it "Lever"), None if none."""
+    return thing_named(activate_labels(att.run.library, scene, actor))
 
 
 def sync_groups(att: Attach, scene: str, scripted: list) -> dict:
     """{attr_group: (barrier number, members)} of the scene's objects whose scripts SyncWithGroup."""
     members = Counter()
     for _, obj in scripted:
-        program = att.run.library.scripts(scene)[0][obj.script.upper()]
-        group = program.attributes[SYNC_ATTR] if len(program.attributes) > SYNC_ATTR else 0
+        group = _sync_group(att, scene, obj.script.upper())
         if group and 'SyncWithGroup' in att.s.outputs[(scene, obj.script.upper())].by_function:
             members[group] += 1
     first = att.counts['sync groups']
@@ -287,33 +383,164 @@ def sync_groups(att: Attach, scene: str, scripted: list) -> dict:
 # Properties
 # ----------------------------------------------------------------------------
 
-def _attach(att: Attach, scene: str, placed: tuple, groups: dict) -> None:
+def _sync_group(att: Attach, scene: str, actor: str) -> int:
+    """The attr_group of a scene's script, 0 for none."""
+    attributes = att.run.library.scripts(scene)[0][actor].attributes
+    return attributes[SYNC_ATTR] if len(attributes) > SYNC_ATTR else 0
+
+
+def _watched_flags(att: Attach, scene: str, scripted: list, groups: dict) -> dict:
+    """{flag: barrier number} of the flags the scripts of a scene's synchronisation groups read."""
+    watched = {}
+    for actor in sorted({obj.script.upper() for _, obj in scripted}):
+        output = att.s.outputs[(scene, actor)]
+        if 'SyncWithGroup' in output.by_function and _sync_group(att, scene, actor) in groups:
+            barrier = groups[_sync_group(att, scene, actor)][0]
+            watched.update((int(flag), barrier) for flag in FLAG_READ.findall(output.source))
+    return watched
+
+
+def _group_writes(output, watched: dict) -> list:
+    """The properties of a script outside the groups that writes flags their members read."""
+    if 'SyncWithGroup' in output.by_function:
+        return []
+    written = sorted({int(flag) for flag in FLAG_WRITE.findall(output.source)} & set(watched))
+    return [('WatchedFlags', 'ints', ','.join(map(str, written))),
+            ('WatchedBy', 'ints', ','.join(str(watched[flag]) for flag in written))] if written else []
+
+
+def _attach(att: Attach, scene: str, placed: tuple, groups: dict, watched: dict) -> None:
     """The object's script and properties as `Papyrus.*` keys on its carrier."""
     index, obj = placed
     actor = obj.script.upper()
     fid, kind = att.carriers[(scene, index)]
     output = att.s.outputs[(scene, actor)]
     program = att.run.library.scripts(scene)[0][actor]
-    props = entry_props(att, scene, actor, output, program) + speak_as_props(att, fid, output.cyrus_lines)
-    if kind == 'actor' and output.global_locals:
+    props = entry_props(att, scene, actor, output, program)
+    lines = output.cyrus_lines | _far_lines(att, scene, obj, output)
+    props += speak_as_props(att, _speaking_place(att, scene, placed) if lines else fid, lines)
+    if output.global_locals:
         props.append(('Talks', 'bool', '1'))
+    props += manners(att.run.table, actor, att.refs[fid]) if kind == 'actor' else []
+    door = att.run.load_doors.get((scene, actor))
+    sound = _door_sound(att, scene, actor) if door else []
+    props += [('Exit', 'object', door[0])] + sound if door else []
+    if sound or door and kind == 'marker':
+        att.run.renewed[fid] = f'load-door:{scene}:{actor}'
+    props += [('Unseen', 'bool', '1')] if kind == 'spot' else []
+    props += [('Breaks', 'bool', '1')] if kind == 'prop' and breaks(att, scene, actor) else []
+    props += _striker(att, scene, program.attributes) if kind == 'prop' else []
     light = att.run.derived.get(f'{scene}:mpob-light:{index}:0'.lower())
     light = att.persistent(light) if light in att.refs else _script_light(att, scene, index, obj)
     props += [('MyLight', 'object', light)] if light else []
-    group = program.attributes[SYNC_ATTR] if len(program.attributes) > SYNC_ATTR else 0
+    group = _sync_group(att, scene, actor)
+    props += _group_writes(output, watched)
+    props += start_angles(obj) + _footprint(att, scene, placed, output) if kind == 'prop' else []
     if group in groups:
         props += [('SyncGroup', 'int', str(groups[group][0])), ('SyncMembers', 'int', str(groups[group][1]))]
-    if program.locations:
-        points = [obj.position] + [tuple(a + b for a, b in zip(obj.position, d)) for d in program.locations]
-        values = [v for p in points for v in place_point(p, att.s.sites[scene])]
-        props.append(('Locations', 'floats', ','.join(f'{v:.2f}' for v in values)))
+    props += _locations(att, scene, obj, program) if program.locations else []
     att.refs[fid].extend(papyrus_lines(output.script_name, props))
+
+
+def _door_sound(att: Attach, scene: str, actor: str) -> list:
+    """`DoorSound` of a load door that Redguard's wooden one is wrong for, or that has none.
+
+    See: docs/commentary/tes4_export_redguard.md#door-sounds
+    """
+    library = att.run.library
+    plays = {library.function_id(name) for name in ('Sound', 'FlatSound')}
+    effects = {c.args[0] for c in library.calls(scene) if c.actor.upper() == actor and c.function in plays and c.args}
+    sound = door_sound(att.run.door_pictures.get((scene, actor)), effects)
+    if isinstance(sound, int):
+        sound = att.run.form_id(f'soun:RGSfx{sound:03d}Flat')
+    return [('DoorSound', 'object', sound)] if sound else []
+
+
+def _locations(att: Attach, scene: str, obj, program) -> list:
+    """The Locations property: where the object starts, then its program's locations."""
+    offsets = program.locations if program else []
+    points = [obj.position] + [tuple(a + b for a, b in zip(obj.position, d)) for d in offsets]
+    values = [v for p in points for v in place_point(p, att.s.sites[scene])]
+    return [('Locations', 'floats', ','.join(f'{v:.2f}' for v in values))]
+
+
+def _speaking_place(att: Attach, scene: str, placed: tuple) -> str:
+    """The reference Cyrus's lines in an object's script are said at: its carrier, or a marker by a creature that has no
+    voice of its own (the import makes a speaker of an object only)."""
+    index, obj = placed
+    fid, kind = att.carriers[(scene, index)]
+    if kind != 'actor' or speaks(att.run.table, obj.script.upper()):
+        return fid
+    site = att.s.sites[scene]
+    at = place_point(obj.position, site)
+    return att.new_ref(f'{scene}:mpob-speaker:{index}', XMARKER, site.cell_at(at), at)
+
+
+def _far_lines(att: Attach, scene: str, obj, output) -> set:
+    """The lines a cutscene, which holds the player, has people say too far from it for him to hear.
+
+    See: docs/commentary/tes4_export_redguard.md#far-lines
+    """
+    if 'lockoutPlayer' not in output.by_function:
+        return set()
+    at = {o.script.upper(): place_point(o.position, att.s.sites[scene]) for o in att.run.library.scene(scene).objects}
+    here = place_point(obj.position, att.s.sites[scene])
+    return {line for line, who in output.others_lines.items() if who in at and math.dist(at[who], here) > EARSHOT}
+
+
+def start_angles(obj) -> list:
+    """`Angles`, an object's Redguard angles in degrees, where the placed ones don't tell them: two or more of them
+    set, or a pitch of a quarter turn or more. See: docs/commentary/tes4_export_redguard.md#moves-and-turns
+    """
+    if sum(map(bool, obj.angles)) < 2 and not TURN // 4 <= obj.angles[0] <= TURN - TURN // 4:
+        return []
+    return [('Angles', 'floats', ','.join(f'{angle * 360 / TURN:.4f}' for angle in obj.angles))]
+
+
+def _footprint(att: Attach, scene: str, placed: tuple, output) -> list:
+    """`Footprint`, `Floors` and `Heights` of an object whose script asks whether the player stands on or touches it,
+    or that moves over one that does, which has it in `Above`."""
+    index, obj = placed
+    pairs = _movers_over(att, scene)
+    asked = not OUTLINE_FUNCTIONS.isdisjoint(output.by_function) or any(index in movers for movers in pairs.values())
+    model = asked and _model(att, scene, obj)
+    measures = {'Footprint': footprint, 'Floors': floors, 'Heights': heights} if model else {}
+    shape = {name: measure(model, obj.rotation) for name, measure in measures.items()}
+    above = [att.persistent(att.carriers[(scene, i)][0]) for i in pairs.get(index, ())]
+    return [(name, 'floats', ','.join(f'{v:.1f}' for v in values)) for name, values in shape.items() if values] + (
+        [('Above', 'objects', ','.join(above))] if above else [])
+
+
+def _model(att: Attach, scene: str, obj):
+    """The model an object of the scene is placed with, or None."""
+    return att.run.library.model(scene, obj.model.split('.')[0].strip().upper())
+
+
+def _movers_over(att: Attach, scene: str) -> dict:
+    """{index of an object whose script asks PlayerStand: indexes of the moving objects placed over it}, once per scene.
+
+    See: docs/commentary/tes4_export_redguard.md#standing-on
+    """
+    if scene not in att.movers:
+        outlines = {True: {}, False: {}}
+        for index, obj in enumerate(att.run.library.scene(scene).objects):
+            output = att.s.outputs.get((scene, (obj.script or '').upper()))
+            asks = output is not None and 'PlayerStand' in output.by_function
+            moves = output is not None and not MOVE_FUNCTIONS.isdisjoint(output.by_function)
+            if (asks or moves) and att.carriers.get((scene, index), ('', ''))[1] == 'prop' and (model := _model(att, scene, obj)):
+                outline = seen_from_above(model, obj.position, obj.rotation)
+                outlines[True].update({index: outline} if asks else {})
+                outlines[False].update({index: outline} if moves and floors(model, obj.rotation) else {})
+        att.movers[scene] = {i: over for i, large in outlines[True].items()
+                             if (over := [k for k, small in outlines[False].items() if lies_over(small, large)])}
+    return att.movers[scene]
 
 
 def entry_props(att: Attach, scene: str, actor: str, output, program) -> list:
     """[(name, type, value)] every carrier of a script has (shells too)."""
     props = [('RG', 'object', att.quest), ('EntryPoint', 'int', str(output.entry_block))]
     props += [('Interrupt', 'bool', '1')] if output.interrupt else []
+    props += [('Performs', 'bool', '1')] if actor in PERFORMERS else []
     props += [('ActsOnPlayer', 'bool', '1')] if actor in PLAYER_SCRIPTS or actor in att.s.use_scripts else []
     for v in sorted(output.global_locals):
         edid = att.s.dialogue.global_for(f'L:{actor}:{v}', program.locals)
@@ -327,11 +554,11 @@ def entry_props(att: Attach, scene: str, actor: str, output, program) -> list:
     if output.use_items:
         props.append(('UseItems', 'ints', ','.join(map(str, output.use_items))))
     if len(output.use_items) > 1:
-        props.append(('UseMenu', 'object', att.menus.use_menu(output.use_items)))
-    props += _menu_props(att, output.menus)
+        props.append(('UseMenus', 'objects', ','.join(att.menus.use_menus(output.use_items))))
     props += _pick_props(att, actor, output.talk_menus)
     attrs = program.attributes
-    init = [n for a in ATTR_INIT if a < len(attrs) and attrs[a] for n in (a, attrs[a])]
+    struck = len(attrs) > ONLY_WEAPON and (attrs[ONLY_WEAPON] or breaks(att, scene, actor))
+    init = [n for a in ATTR_INIT + STRUCK_ATTRS * bool(struck) if a < len(attrs) and attrs[a] for n in (a, attrs[a])]
     props += [('AttrInit', 'ints', ','.join(map(str, init)))] if init else []
     props += [('Hangable', 'bool', '1')] if 'PlayerHanging' in output.by_function else []
     offset = att.s.sites[scene].offset
@@ -339,15 +566,23 @@ def entry_props(att: Attach, scene: str, actor: str, output, program) -> list:
     return props
 
 
-def _menu_props(att: Attach, menus: list) -> list:
-    """Menus and MenuStarts: every menu's pages one after another, and where each menu's first page is."""
-    if not menus:
+def breaks(att: Attach, scene: str, actor: str) -> bool:
+    """Whether a prop has health for a blow to take and a script that asks whether it is dead.
+
+    See: docs/commentary/tes4_export_redguard.md#blows
+    """
+    attrs = att.run.library.scripts(scene)[0][actor].attributes
+    mortal = len(attrs) > ONLY_WEAPON and attrs[HEALTH] and attrs[COMBAT]
+    return bool(mortal) and 'isDead' in att.s.outputs[(scene, actor)].by_function
+
+
+def _striker(att: Attach, scene: str, attrs: bytes) -> list:
+    """`Striker` of a prop only one weapon breaks: the scene's fighter with that weapon."""
+    if len(attrs) <= ONLY_WEAPON or not attrs[ONLY_WEAPON]:
         return []
-    pages, starts = [], []
-    for tags in menus:
-        starts.append(len(pages))
-        pages += att.menus.menu(tags)
-    return [('Menus', 'objects', ','.join(pages)), ('MenuStarts', 'ints', ','.join(map(str, starts)))]
+    wielders = [name for name, program in att.run.library.scripts(scene)[0].items()
+                if len(program.attributes) > WEAPON and program.attributes[WEAPON] == attrs[ONLY_WEAPON]]
+    return [('Striker', 'object', _named(att, scene, wielders[0]))] if wielders else []
 
 
 def _pick_props(att: Attach, actor: str, menus: list) -> list:
@@ -401,7 +636,22 @@ def _named(att: Attach, scene: str, name: str) -> str:
     if not carried:
         att.carriers[(scene, named[0])] = _carrier(att, scene, named[0], objects[named[0]])
         carried = named[:1]
+    _keep_places(att, scene, carried[0], objects[carried[0]])
     return att.persistent(att.carriers[(scene, carried[0])][0])
+
+
+def _keep_places(att: Attach, scene: str, index: int, obj) -> None:
+    """RGPlaces on a named object that carries no program: a script sends it to its own locations.
+
+    See: docs/commentary/tes4_export_redguard.md#named-places
+    """
+    fid, kind = att.carriers[(scene, index)]
+    actor = obj.script.upper()
+    if kind != 'prop' or attached_output(att.s, scene, actor) or any(ln.startswith('Papyrus.Script=') for ln in att.refs[fid]):
+        return
+    program = att.run.library.scripts(scene)[0].get(actor)
+    att.refs[fid].extend(papyrus_lines('RGPlaces', _locations(att, scene, obj, program)))
+    att.counts['places'] += 1
 
 
 def _place(att: Attach, the_map, marker, facing) -> str:
@@ -488,15 +738,21 @@ def write_use_items(att: Attach) -> None:
         lines[:] = [ln for ln in lines if not ln.startswith('EffectCount=')] + [
             'EffectCount=1', 'Effect[0].Magnitude=0', 'Effect[0].Area=0', 'Effect[0].Duration=0', 'Effect[0].Type=Self']
         lines += [f'Effect[0].{ln}' for ln in papyrus_lines('TMRgUseItem', [('Shell', 'object', shell),
-                                                                          ('Item', 'object', item[0])])]
+                                                                          ('Item', 'object', item[0]), ('RG', 'object', att.quest)])]
         att.counts['use items'] += 1
+
+
+def line_speaker(att: Attach, index: int) -> str:
+    """The script name of the person who says RGLines entry `index`."""
+    speaker = att.s.line_list[index][1]
+    return next(script for script, fid in att.s.people.made.items() if fid == speaker)
 
 
 def line_topic(att: Attach, index: int) -> dict:
     """The topic its speaker says RGLines entry `index` as (made once)."""
     if index not in att.line_topics:
         tag, speaker, _text = att.s.line_list[index]
-        who = next(script for script, fid in att.s.people.made.items() if fid == speaker)
+        who = line_speaker(att, index)
         topic = att.s.dialogue.topic(f'RGLine{sanitize(tag_string(tag))}{tag & 0xFFFF:04X}{sanitize(who)}', None, 'line')
         topic['infos'].append({'conditions': [(ctda(GET_IS_ID, int(speaker, 16)), '')], 'prompt': None,
                                'lines': [tag], 'script': '', 'choices': [], 'goodbye': False})
@@ -506,8 +762,8 @@ def line_topic(att: Attach, index: int) -> dict:
 
 
 def speak_as_props(att: Attach, fid: str, lines) -> list:
-    """SceneLines and Scenes: Cyrus's lines this carrier's script says, each through the talking activator the
-    import makes at the carrier (in Cyrus's head, as Oblivion's announcer is), and the scene that speaks it.
+    """SceneLines and Scenes: the lines heard in Cyrus's head this carrier's script says (his, and people's out of
+    earshot), each through the talking activator the import makes at the carrier, and the scene that speaks it.
 
     See: docs/commentary/tes5_import_dialogue.md#speaker-activator-construction
     """
@@ -516,12 +772,11 @@ def speak_as_props(att: Attach, fid: str, lines) -> list:
     ref = att.refs[fid]
     edid = next((ln[9:] for ln in ref if ln.startswith('EditorID=')), None)
     if edid is None:
-        edid = f'RGSpeaker{fid}'
+        edid = f'RGSpeaker00{fid[2:]}'
         ref.append(f'EditorID={edid}')
-    voice = f'RG{CYRUS}'
     scenes = []
     for index in sorted(lines):
-        topic = line_topic(att, index)
+        topic, voice = line_topic(att, index), f'RG{line_speaker(att, index)}'
         topic['sites'].add(f'{edid}|{voice}|1')
         scenes.append(f'SpeakAs:{edid}|{voice}|{topic["edid"]}')
     return [('SceneLines', 'ints', ','.join(map(str, sorted(lines)))), ('Scenes', 'objects', ','.join(scenes))]
@@ -532,13 +787,12 @@ def write_lines(att: Attach) -> None:
     members = []
     sounds = att.run.meshes.parent.joinpath('sound', *SOUND_FOLDER.split('\\')[:-1])
     sounds.mkdir(parents=True, exist_ok=True)
-    rtx_bytes = att.run.library.rtx_bytes()
     for index, (tag, speaker, _text) in enumerate(att.s.line_list):
         name = f'{sanitize(tag_string(tag))}{tag & 0xFFFF:04X}'
         if speaker:
             members.append(att.run.form_id(f'dial:{line_topic(att, index)["edid"]}'))
             continue
-        (sounds / f'{name.lower()}.wav').write_bytes(wav_bytes(rtx_bytes, att.s.rtx[tag_string(tag)]))
+        (sounds / f'{name.lower()}.wav').write_bytes(att.run.library.recording(tag_string(tag)))
         fid = att.run.form_id(f'soun:line:{tag}')
         att.run.out['SOUN'].append((fid, [f'EditorID=RGLine{name}', f'FNAM.Filename={escape_value(SOUND_FOLDER + name.lower())}.wav',
                                           f'SNDX.Flags={SOUND_2D}']))
@@ -550,21 +804,23 @@ def write_state(att: Attach) -> None:
     """The quest RGScripts and the lists, globals and Skyrim forms TMRgState reads."""
     s = att.s
     flags = [att.run.form_id(f'glob:{s.dialogue.global_for(f"F{i}", [])}') for i in range(len(s.dialogue.flag_defs))]
+    casts = att.form_list('RGCasts', [*write_casts(att.run), SUMMONS])
+    flags += [casts, att.glob('RGCyrusSilent'), write_gremlin(att.run)]
     items = [s.people.items[i][0] if i in s.people.items else skyrim('XMarker') for i in range(max(s.items) + 1)]
     props = [('Flags', 'object', att.form_list('RGFlags', flags)), ('Items', 'object', att.form_list('RGItems', items)),
+             ('KeptItems', 'objects', ','.join(items[i] for i in KEPT_ITEMS)),
              ('Lines', 'object', att.line_list), ('Shells', 'object', att.shell_list),
              ('Fireball', 'object', skyrim('TrapFirebolt01')), ('Breath', 'object', skyrim('VoiceFireBreath1')),
              ('Zap', 'object', skyrim('TrapSparks01')),
-             ('MenuShow', 'objects', ','.join(att.menu_shows)),
              ('Mover', 'object', att.run.form_id(f'qust:{MOVEMENT_QUEST}')),
              ('Greeters', 'object', f'{GENERATED_PREFIX}{FORCE_GREET_QUEST}'),
-             ('ClockBase', 'object', att.glob('RGClockBase'))]
+             ('ClockBase', 'object', att.glob('RGClockBase')), ('RopeHeld', 'object', att.glob('RGRopeHeld'))]
+    props += slave_properties(att)
     props += SoundWriter(att.run, att.form_list).properties(skyrim('XMarker'))
     pictures, att.counts['unreadable pictures'] = write_pictures(att.run, s.pictures, att.form_list, skyrim('XMarker'))
     props.append(('Pictures', 'object', pictures))
-    if s.dialogue.stages:
-        props.append(('LogQuest', 'object', s.dialogue.log))
-    att.run.out['QUST'].append((att.quest, [f'EditorID={SCRIPTS_QUEST}', 'FULL=Redguard Scripts',
+    props.append(('LogQuests', 'objects', ','.join(s.dialogue.log.form_ids())))
+    att.run.out['QUST'].append((att.quest, [f'EditorID={SCRIPTS_QUEST}', 'FULL=Redguard Scripts', 'KeptItemAlias=Kept',
                                             f'DATA.Flags={START_GAME_ENABLED}', 'DATA.Priority=10']
                                 + papyrus_lines(STATE_SCRIPT, props)))
 
@@ -580,7 +836,9 @@ def write_start(att: Attach) -> None:
     att.refs[marker].append(f'EditorID={START_MARKER}')
     start = [(i, max(1, int(att.s.items.get(i, {}).get('player_total') or 0))) for i in att.s.start_items]
     props = [('RG', 'object', att.quest), ('StartItems', 'ints', ','.join(str(i) for i, _ in start)),
-             ('StartCounts', 'ints', ','.join(str(n) for _, n in start)), ('DefaultWeapon', 'int', str(att.s.default_weapon))]
+             ('StartCounts', 'ints', ','.join(str(n) for _, n in start)), ('DefaultWeapon', 'int', str(att.s.default_weapon)),
+             ('Clothes', 'object', att.form_list(START_CLOTHES, [skyrim(name) for name in CYRUS_WEARS]))]
+    att.run.overhaul.lists[att.run.form_id(f'flst:{START_CLOTHES}')] = att.run.clothes[CYRUS]
     att.run.out['QUST'].append((att.run.form_id(f'qust:{START_QUEST}'), [f'EditorID={START_QUEST}', 'FULL=Redguard Start',
                                                                         'DATA.Flags=0', 'DATA.Priority=10']
                                 + papyrus_lines('TMRgStart', props)))

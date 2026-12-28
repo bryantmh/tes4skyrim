@@ -5,6 +5,7 @@ remains for an imported mod's archives (`mod_ingest`), cached by a manifest.
 Reads TES4, FO3 and Skyrim LE/SE archives natively; Morrowind's are read by
 bsa_extract_morrowind.
 """
+import functools
 import json
 import os
 import struct
@@ -74,15 +75,33 @@ def get_bsa_files(data_path, source_file):
         return []
     data_dir, stem = Path(data_path), Path(source_file).stem
     extra = _EXTRA_BSA_BASES.get(stem.lower(), []) + _MERGED_DLC_BSA_BASES.get(stem.lower(), [])
-    own = _named(data_dir, [stem]) + sorted(p for p in data_dir.glob("*.bsa") if _associates(stem, p.name))
+    own = _named(data_dir, [stem]) + sorted(data_dir / name for name in folder_files(data_dir).values()
+                                            if name.lower().endswith(".bsa") and _associates(stem, name))
     found = _owned(data_dir, Path(source_file).name, own) + _named(data_dir, extra)
     return list({str(p).lower(): p for p in found}.values())
 
 
+def folder_files(folder) -> dict:
+    """{lowercased name: name} of the files right in `folder`, listed again only when the folder changes; {} when
+    it is not there."""
+    try:
+        return _listed(str(folder), os.stat(folder).st_mtime_ns)
+    except OSError:
+        return {}
+
+
+@functools.lru_cache(maxsize=8)
+def _listed(folder: str, _changed: int) -> dict:
+    """`folder_files` of a folder as it was at its modification time `_changed`."""
+    with os.scandir(folder) as entries:
+        return {entry.name.lower(): entry.name for entry in entries if entry.is_file()}
+
+
 def _named(data_dir: Path, bases: list) -> list:
     """The `_NAMED_SUFFIXES` archives of each base that exist in `data_dir`, in probe order."""
+    present = folder_files(data_dir)
     return [data_dir / f"{base}{suffix}.bsa" for base in bases for suffix in _NAMED_SUFFIXES
-            if (data_dir / f"{base}{suffix}.bsa").is_file()]
+            if f"{base}{suffix}.bsa".lower() in present]
 
 
 def _associates(stem: str, archive: str) -> bool:
@@ -96,7 +115,9 @@ def _owned(data_dir: Path, plugin: str, archives: list) -> list:
 
     See: docs/commentary/asset_convert_mod_ingest.md#archive-association
     """
-    plugins = {p.name for p in data_dir.glob("*.es[mp]")} | {plugin}
+    if not archives:
+        return []
+    plugins = {name for low, name in folder_files(data_dir).items() if low.endswith((".esm", ".esp"))} | {plugin}
 
     def owner(archive: str) -> str:
         """The plugin of `data_dir` that owns `archive`."""
@@ -194,10 +215,11 @@ _FILE_COMPRESS = 0x40000000
 _EXT_HASH_BITS = {'.kf': 0x80, '.nif': 0x8000, '.dds': 0x8080, '.wav': 0x80000000}
 
 
-def read_bsa_directory(fh):
+def read_bsa_directory(fh, under: tuple = ()):
     """Parse the directory of an open TES4/FO3/Skyrim LE/SE BSA (v103/104/105).
 
-    Returns (version, archive_flags, [(path, size, offset, compressed)]).
+    Returns (version, archive_flags, [(path, size, offset, compressed)]), of the
+    folders `under` alone (lowercase, each ending in a backslash) when given.
     Folder records are 24 bytes in v105 (64-bit offset) and 16 before it; file
     records are 16 in every version (xEdit wbBSArchive.pas).
     """
@@ -211,13 +233,19 @@ def read_bsa_directory(fh):
     records = []
     for count in counts:
         folder = fh.read(fh.read(1)[0]).rstrip(b'\x00').decode('latin-1')
-        records += [(folder, *struct.unpack('<8xII', fh.read(16))) for _ in range(count)]
+        table = fh.read(16 * count)
+        if under and not (folder.lower().replace('/', '\\') + '\\').startswith(under):
+            records += [None] * count
+            continue
+        records += [(folder, size, offset) for size, offset in struct.iter_unpack('<8xII', table)]
+    if under and not any(records):
+        return version, flags, []
     names = fh.read(names_len).decode('latin-1').split('\x00')
     default = bool(flags & _ARCH_COMPRESS)
     return version, flags, [
         ('\\'.join(filter(None, (folder, name))), size & ~_FILE_COMPRESS, offset,
          default ^ bool(size & _FILE_COMPRESS))
-        for (folder, size, offset), name in zip(records, names)]
+        for (folder, size, offset), name in ((r, n) for r, n in zip(records, names) if r)]
 
 
 class BsaHashIndex:
@@ -409,13 +437,16 @@ _CHUNK_FILES = 1500
 _POOL_MIN_BYTES = 16 * 1024 * 1024
 
 
-def list_entries(bsa_path):
-    """(codec, embedded names, [(path, size, offset, compressed)]) for a BSA of any generation."""
+def list_entries(bsa_path, under: tuple = ()):
+    """(codec, embedded names, [(path, size, offset, compressed)]) for a BSA of any generation.
+
+    `under` lets the reader skip every other folder (`read_bsa_directory`); a Morrowind table is always whole.
+    """
     if is_morrowind_bsa(bsa_path):
         table = read_morrowind_table(bsa_path)
         return 'zlib', False, [(name, size, start, False) for name, start, size in table]
     with open(bsa_path, 'rb') as fh:
-        version, flags, entries = read_bsa_directory(fh)
+        version, flags, entries = read_bsa_directory(fh, under)
     return ('lz4' if version >= 105 else 'zlib',
             bool(version >= 104 and flags & _ARCH_EMBED_NAME), entries)
 

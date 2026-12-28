@@ -317,6 +317,43 @@ def extract_death_pile(src_skeleton_path, dst_path, reveal_holders=None,
     return True
 
 
+def _bone_shapes(node) -> list:
+    """The visible triangle shapes hanging directly on `node`."""
+    return [child for child in node.children
+            if isinstance(child, NifFormat.NiTriBasedGeom) and not int(child.flags) & 1]
+
+
+def split_rig_body(src_skeleton_path, folder) -> list:
+    """The body a SOURCE rig carries itself, as one Prn-attached part NIF per bone in `folder`; their paths.
+
+    Empty for a rig without visible shapes, and for one with particle clouds, which a merged body cannot carry.
+    See: docs/commentary/asset_convert_creature.md#rig-bodies
+    """
+    blocks = [b for root in _read_nif(src_skeleton_path).roots if root is not None for b in root.tree()]
+    if any(isinstance(b, NifFormat.NiParticleSystem) for b in blocks):
+        return []
+    bones = {id(b): b for b in blocks if isinstance(b, NifFormat.NiNode) and not int(b.flags) & 1 and _bone_shapes(b)}
+    os.makedirs(folder, exist_ok=True)
+    return [_write_bone_part(src_skeleton_path, bone, os.path.join(folder, f'body{i:02d}.nif'))
+            for i, bone in enumerate(bones.values())]
+
+
+def _write_bone_part(src_skeleton_path, bone, dst_path) -> str:
+    """Writes `bone`'s shapes as a source-format part attached to it by `Prn`; `dst_path`."""
+    root, prn = NifFormat.NiNode(), NifFormat.NiStringExtraData()
+    root.name, root.flags = os.path.basename(dst_path).encode('latin-1'), NIF_FLAGS
+    prn.name, prn.string_data = b'Prn', bone.name
+    root.num_extra_data_list = 1
+    root.extra_data_list.update_size()
+    root.extra_data_list[0] = prn
+    for shape in _bone_shapes(bone):
+        append_child(root, shape)
+    data = _read_nif(src_skeleton_path)
+    data.roots = [root]
+    write_nif(data, dst_path)
+    return dst_path
+
+
 def source_hidden_attachment_nodes(src_skeleton_path):
     """Attachment nodes the SOURCE skeleton hides at rest.
 

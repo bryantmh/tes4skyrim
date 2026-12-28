@@ -17,6 +17,7 @@ See: docs/commentary/tes5_import_navmesh.md#patching-a-navmesh-into-a-built-esm
 """
 
 import argparse
+import math
 import os
 import struct
 import sys
@@ -29,6 +30,7 @@ from scipy.spatial import cKDTree
 
 from core.plugin_masters import masters_from_export_header
 from output_layout import plugin_esm
+from tes5_import.base.navmesh_islands import NVMI_FLAG_ISLAND, island_data_end, island_fids, outline_of, pack_outline
 from tes5_import.base.tes5_reader import (
     FLAG_COMPRESSED, GRP_HDR, REC_HDR, SUB_HDR, masters, subrecords, walk,
 )
@@ -37,7 +39,7 @@ from tes5_import.navmesh.edge_links import (
     CELL_SIZE, NavMeshView, border_edges, extract_nvnm, match_seam,
 )
 from tes5_import.navmesh.from_pgrd import (
-    TRI_FLAG_WATER, compute_adjacency, compute_water_flags, pack_navm_record, pack_nvnm,
+    PATHING_DOOR_CRC, TRI_FLAG_WATER, compute_adjacency, compute_water_flags, pack_navm_record, pack_nvnm,
 )
 from tes5_import.navmesh.split import Nvnm, components, pack_component_nvnm
 
@@ -122,11 +124,10 @@ def carry_water_flags(old, verts, tris):
 
     See: docs/commentary/tes5_import_navmesh.md#patching-a-navmesh-into-a-built-esm
     """
-    wet = [max(old.verts[v][2] for v in t[:3]) for t in old.tris
-           if t[6] & TRI_FLAG_WATER]
+    wet = [centroid(old.verts, t)[2] for t in old.tris if t[6] & TRI_FLAG_WATER]
     if not wet:
         return [0] * len(tris)
-    return compute_water_flags(verts, tris, max(wet))
+    return compute_water_flags(verts, tris, math.nextafter(max(wet), math.inf))
 
 
 def centroid(verts, tri):
@@ -367,35 +368,51 @@ def xndp_edits(raw, placed):
 
 
 def reached_meshes(raw, fids):
-    """`{NAVM FormID: set of other NAVMs its NVNM edge links reach}` for the records in `fids`."""
+    """`{NAVM FormID: its NAVI meta}` for the records in `fids`: the other NAVMs its NVNM edge links reach and
+    its door references, both sorted, its outline and its pathing cell."""
     out = {}
     for rec, _stack in walk(raw, b'NAVM', bodies=()):
         if rec.form_id in fids:
-            out[rec.form_id] = {lk[1] for lk in Nvnm(extract_nvnm(raw[rec.offset:rec.end])[0]).links} - {rec.form_id}
+            nv = Nvnm(extract_nvnm(raw[rec.offset:rec.end])[0])
+            out[rec.form_id] = {
+                'fid': rec.form_id, 'edge_link_fids': sorted({lk[1] for lk in nv.links} - {rec.form_id}),
+                'door_refs': sorted({fid for _t, fid in nv.doors}), 'outline': outline_of(nv.verts, nv.tris),
+                'is_exterior': bool(nv.wrld), 'wrld_fid': nv.wrld, 'cell_fid': nv.cell, 'grid_x': nv.cell, 'grid_y': 0}
     return out
 
 
-def nvmi_relinked(data, reach):
-    """One NVMI subrecord body with its Edge Links set to `reach[navmesh]`, unchanged if not listed.
+def nvmi_relinked(data, reach, islands):
+    """One NVMI subrecord body with the Edge Links, Door Links and outline of `reach[navmesh]`, unchanged if not
+    listed. An interior mesh is an island if `islands` names it, an exterior one if it already was.
 
-    Layout (tes5_import/navmesh/navi.py): FormID, flags, centroid, preferred %, Edge Link count + FormIDs.
+    Layout (tes5_import/navmesh/navi.py): FormID, flags, centroid, preferred %, Edge Link count + FormIDs,
+    Preferred Edge Link count + FormIDs, Door Link count + (door type, FormID), island byte and data.
     """
     fid = struct.unpack_from('<I', data, 0)[0]
     if fid not in reach:
         return data
-    n = struct.unpack_from('<I', data, 24)[0]
-    links = sorted(reach[fid])
-    return data[:24] + struct.pack('<I%dI' % len(links), len(links), *links) + data[28 + 4 * n:]
+    meta = reach[fid]
+    links, doors = meta['edge_link_fids'], meta['door_refs']
+    preferred = 28 + 4 * struct.unpack_from('<I', data, 24)[0]
+    old_doors = preferred + 4 + 4 * struct.unpack_from('<I', data, preferred)[0]
+    tail = old_doors + 4 + 8 * struct.unpack_from('<I', data, old_doors)[0]
+    island = bool(data[tail]) if meta['is_exterior'] else fid in islands
+    return (data[:4] + struct.pack('<I', NVMI_FLAG_ISLAND if island else 0) + data[8:24]
+            + struct.pack('<I%dI' % len(links), len(links), *links) + data[preferred:old_doors]
+            + struct.pack('<I', len(doors)) + b''.join(struct.pack('<II', PATHING_DOOR_CRC, d) for d in doors)
+            + struct.pack('<B', island) + (pack_outline(meta['outline']) if island else b'')
+            + data[island_data_end(data, tail):])
 
 
 def navi_edits(raw, reach, gone=frozenset()):
-    """`(offset, end, bytes)` rewriting the NAVI's NVMI Edge Links of the meshes in `reach` (vanilla rule:
-    Edge Links = the distinct meshes the NVNM edge links reach), dropping the NVMI of each deleted mesh in
-    `gone`. The record is written uncompressed.
+    """`(offset, end, bytes)` rewriting the NAVI's NVMI entries of the meshes in `reach` (vanilla rule: the distinct
+    meshes the NVNM edge links reach, the doors of its Door Triangles, one main mesh per cell), dropping the NVMI
+    of each deleted mesh in `gone`. The record is written uncompressed.
     """
     out = []
+    islands = island_fids(list(reach.values()))
     for rec, _stack in walk(raw, b'NAVI'):
-        body = b''.join(pack_subrecord(tag.decode('latin1'), nvmi_relinked(data, reach) if tag == b'NVMI' else data)
+        body = b''.join(pack_subrecord(tag.decode('latin1'), nvmi_relinked(data, reach, islands) if tag == b'NVMI' else data)
                         for tag, data in subrecords(rec.body)
                         if tag != b'NVMI' or struct.unpack_from('<I', data, 0)[0] not in gone)
         head = bytearray(raw[rec.offset:rec.offset + REC_HDR])

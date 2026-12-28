@@ -1,9 +1,9 @@
-"""What Setup shows: Skyrim and its version, SKSE and the Address Library, the tools each step
+"""What Dependencies shows: Skyrim and its version, SKSE and the Address Library, the tools each step
 needs, the output folder and the mod managers. Every check reads the disk; none runs anything.
 
 Every Skyrim build is supported: 1.6 and 1.7, and SE 1.5.97 and VR 1.4.15 with the ESL-support mod
 that loads converted plugins.
-See: docs/commentary/core_gui.md#setup
+See: docs/commentary/core_gui.md#dependencies
 """
 
 import shutil
@@ -14,13 +14,14 @@ from pathlib import Path
 import preflight
 from asset_convert.paths import XWMAENCODE
 from asset_convert.sources.archive import SEVENZIP_EXE
-from core.gui import install
+from core.gui import disk, install
+from core.gui.destinations import ENDERAL
 from core.gui.exe_update import download
 from core.subprocess_flags import POPEN_FLAGS
 from core.setup_check import (ADDRESS_LIBRARY_URL, CK_URL, ENGINE_FIXES_URL, ESL_SUPPORT, SKSE_URL,
                               address_library_name, esl_support, exe_version)
 from papyrus_compile import find_skse_source_scripts
-from tes4_export.export_morrowind import MORROWIND_SOURCE_KEY
+from core.morrowind_options import MORROWIND_SOURCE_KEY
 
 #: The SDK installer itself, its size, and xWMAEncode's path inside it (as TES Auto-Convert.cmd).
 DXSDK_DOWNLOAD = ("https://download.microsoft.com/download/A/E/7/AE743F1F-632B-4809-87A9-AA1BB3458E31/"
@@ -29,12 +30,12 @@ DXSDK_SIZE = 599455936
 DXSDK_MEMBER = r"DXSDK\Utilities\bin\x86\xWMAEncode.exe"
 #: Where a located xWMAEncode.exe is copied, so every step finds it.
 XWMA_TARGET = XWMAENCODE
-#: The phases whose tools Setup reports, in run order.
+#: The phases whose tools Dependencies reports, in run order.
 PHASES = ("export", "meshes", "speedtrees", "creatures", "import", "sounds", "scripts", "lod",
-          "pack_bsa", "pack_zip")
+          "pack_bsa", "remaster", "pack_zip")
 #: Face Discoloration Fix: converted NPCs ship no FaceGen, and without it the engine draws their faces dark.
 FACE_FIX_URL = "https://www.nexusmods.com/skyrimspecialedition/mods/42441"
-#: (Setup key, title, SKSE plugin glob, why) of each recommended SKSE plugin, in display order.
+#: (line key, title, SKSE plugin glob, why) of each recommended SKSE plugin, in display order.
 RECOMMENDED = (
     ("enginefixes", "SSE Engine Fixes", "EngineFixes*.dll",
      "without its memory patch a large converted game (Fallout 3, New Vegas) can freeze on a loading screen."),
@@ -48,7 +49,7 @@ RECOMMENDED = (
 # ---------------------------------------------------------------------------
 
 def item(key, title, detail="", status="", tone="idle", action="", action2="", highlight=False, mono=False) -> dict:
-    """One Setup line, in the shape the window's CheckItem takes."""
+    """One line, in the shape the window's CheckItem takes."""
     return {"key": key, "title": title, "detail": detail, "status": status, "tone": tone, "action": action,
             "action2": action2, "highlight": highlight, "mono": mono}
 
@@ -149,7 +150,7 @@ def skyrim_items(session, mo2) -> list:
     return out
 
 
-#: Setup line key -> the page its download button opens.
+#: Line key -> the page its download button opens.
 PAGES = {"skse": SKSE_URL, "addresslib": ADDRESS_LIBRARY_URL, "enginefixes": ENGINE_FIXES_URL,
          "facefix": FACE_FIX_URL, "ck": CK_URL, **{dll: url for _name, dll, url in ESL_SUPPORT.values()}}
 
@@ -210,23 +211,42 @@ def place_xwma(path: str) -> bool:
 
 
 # ---------------------------------------------------------------------------
+#  Enderal
+# ---------------------------------------------------------------------------
+
+def enderal_item(data: str, mo2) -> dict:
+    """Enderal Special Edition's line: never a blocker, since converted games play in Skyrim without it."""
+    title = "Enderal Special Edition"
+    if not data:
+        return item("enderal", title, "Optional: converted games can be played inside it too.", "Not found", "idle", "Locate…")
+    game, folder = skyrim_folders(data)
+    library = address_library_name(skyrim_version(game))
+    missing = [name for name, there in (("SKSE64", (game / "skse64_loader.exe").is_file()),
+                                        ("Address Library", _skse_plugin_file(folder, library, mo2))) if not there]
+    if missing:
+        return item("enderal", title, f"{game} · needs {' and '.join(missing)}", "Incomplete", "warn", "Change", mono=True)
+    return item("enderal", title, str(game), "Found", "good", "Change", mono=True)
+
+
+def enderal_places(session, mo2, vortex: str) -> list:
+    """Enderal's own MO2 instance and Vortex staging folder."""
+    out = [item("mo2-enderal", "Mod Organizer 2 for Enderal", mo2.describe() if mo2 else "No Enderal instance found.",
+                "Found" if mo2 else "Not found", "good" if mo2 else "idle", "Change" if mo2 else "Locate…",
+                mono=bool(mo2))]
+    if vortex:
+        folder = install.vortex_staging(session.cfg.get(ENDERAL.staging_key, ""), ENDERAL.vortex)
+        out.append(item("staging-enderal", "Vortex staging folder for Enderal", folder or "Not set",
+                        "" if folder else "Not set", "idle", "Change", "Open" if folder else "", mono=bool(folder)))
+    return out
+
+
+# ---------------------------------------------------------------------------
 #  Output and mod managers
 # ---------------------------------------------------------------------------
 
-def _free(path) -> str:
-    """Free space on `path`'s drive, in GB."""
-    probe = Path(path)
-    while not probe.exists() and probe.parent != probe:
-        probe = probe.parent
-    try:
-        return f"{shutil.disk_usage(probe).free / 1024 ** 3:.0f} GB free"
-    except OSError:
-        return ""
-
-
 def place_items(session, mo2, vortex: str) -> list:
     """The output folder, Mod Organizer 2 and Vortex with its staging folder."""
-    out = [item("output", "Output", f"{session.out_root()} · {_free(session.out_root())}", "", "idle", "Change",
+    out = [item("output", "Output", f"{session.out_root()} · {disk.free_gb(session.out_root()):.0f} GB free", "", "idle", "Change",
                 "Open", mono=True)]
     out.append(item("mo2", "Mod Organizer 2", mo2.describe() if mo2 else "Not found. Point to its folder if you use it.",
                     "Found" if mo2 else "Not found", "good" if mo2 else "idle", "Change" if mo2 else "Locate…",

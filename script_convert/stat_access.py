@@ -31,6 +31,7 @@ KEPT_SKILL_NAMES = frozenset(name.lower() for name in KEPT_SKILLS.values())
 #: FO3/FNV actor-value name (lowercase) -> the custom skill it reads.
 CUSTOM_SKILL_NAMES = {'bigguns': FALLOUT_SKILL_AVS[33], 'energyweapons': FALLOUT_SKILL_AVS[34],
                       'explosives': FALLOUT_SKILL_AVS[35], 'science': FALLOUT_SKILL_AVS[40],
+                      'medicine': FALLOUT_SKILL_AVS[37],
                       'guns': FALLOUT_SKILL_AVS[41], 'smallguns': FALLOUT_SKILL_AVS[41]}
 
 
@@ -86,7 +87,7 @@ def special_call(ctx, call, raw: str, modding: bool) -> 'str | None':
 
 
 def custom_skill_call(ctx, call, raw: str, modding: bool, player_only: bool) -> 'str | None':
-    """A FO3/FNV custom skill (Science, Explosives, Guns) as any actor's stat
+    """A FO3/FNV custom skill (Guns, Science, Medicine...) as any actor's stat
     faction rank, the player's included; None for any other name.
 
     See: docs/commentary/tes_runtime_custom_skills.md#design

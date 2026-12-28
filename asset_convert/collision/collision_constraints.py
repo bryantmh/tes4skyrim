@@ -116,6 +116,20 @@ def _demote_malleable_constraints(data):
     return new_blocks
 
 
+def drop_liquid_action(body) -> None:
+    """Unlinks a bhkLiquidAction from its rigid body.
+
+    See: docs/commentary/asset_convert_collision.md#liquid-action
+    """
+    keep = [c for c in body.constraints if not isinstance(c, NifFormat.bhkLiquidAction)]
+    if len(keep) == len(body.constraints):
+        return
+    body.num_constraints = len(keep)
+    body.constraints.update_size()
+    for i, constraint in enumerate(keep):
+        body.constraints[i] = constraint
+
+
 def _fix_limited_hinge(d, clamp_friction=True, friction_target=0.01):
     """Derive perp_2_axle_in_b_1 and clamp friction (pivots already scaled).
 

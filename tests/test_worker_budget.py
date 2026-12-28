@@ -1,5 +1,7 @@
 """Worker counts and the memory gate: fewer tasks at once when commit runs short, never none."""
 
+import pytest
+
 from core import worker_budget
 
 
@@ -7,6 +9,16 @@ def _commit(monkeypatch, mb):
     """Pretend the machine has `mb` of commit free."""
     monkeypatch.setattr(worker_budget, "free_commit_mb", lambda: mb)
     monkeypatch.setattr(worker_budget, "GATE_WAIT", 0)
+
+
+@pytest.mark.parametrize("cpus, workers", [(1, 1), (2, 1), (4, 3), (8, 6), (12, 9), (32, 29), (64, 61), (128, 61)])
+def test_the_default_worker_count_fits_small_and_very_large_pcs(monkeypatch, cpus, workers):
+    """A quad core runs several at once, and no PC asks for a pool Windows refuses, whatever the setting."""
+    monkeypatch.setattr(worker_budget.os, "cpu_count", lambda: cpus)
+    monkeypatch.delenv(worker_budget.WORKERS_ENV_VAR, raising=False)
+    assert worker_budget.worker_count() == workers
+    monkeypatch.setenv(worker_budget.WORKERS_ENV_VAR, "500")
+    assert worker_budget.worker_count() == min(cpus, worker_budget.MAX_WORKERS)
 
 
 def test_short_commit_holds_new_tasks_until_one_finishes(monkeypatch, capsys):

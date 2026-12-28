@@ -28,10 +28,11 @@ from scipy.sparse.csgraph import connected_components
 from asset_convert.character.body_wrap import field_path
 from asset_convert.character.mesh_cut import LabeledSurface, cut
 from asset_convert.character.morrowind_coverage import SKIN_FILES
-from asset_convert.character.skyrim_overrides import (SBP_32_BODY, SBP_33_HANDS, SBP_49_LOWER_BODY,
-                                                      SBP_59_RIGHT_HAND)
+from asset_convert.character.skyrim_overrides import (SBP_32_BODY, SBP_33_HANDS, SBP_34_FOREARMS, SBP_49_LOWER_BODY,
+                                                      SBP_59_RIGHT_HAND, SBP_60_RIGHT_FOREARM)
 from asset_convert.character.wrap_mesh import (block_name, geom_triangles, geom_world,
                                                iter_skinned_geoms, read_nif, weld_groups)
+from asset_convert.nif.render_shapes import nif_bytes
 from asset_convert.nif.sse_nif import NifFormat
 from asset_convert.sources.skyrim_assets import get_asset_bytes, get_body_nif_bytes
 
@@ -119,7 +120,7 @@ def _shape_arrays(shape) -> dict:
     return {**vertex_arrays(shape), 'weights': skin_weights(shape)}
 
 
-def _triangle_parts(shape, tris) -> np.ndarray:
+def triangle_parts(shape, tris) -> np.ndarray:
     """Each triangle's body part, read from the skin partition holding it."""
     skin = shape.skin_instance
     lookup = {}
@@ -136,7 +137,7 @@ def _slot_shape(shape) -> SlotShape:
     """A vanilla skin shape with its own partitions."""
     tris = geom_triangles(shape)
     return SlotShape(shape, [block_name(b) for b in shape.skin_instance.bones],
-                     _shape_arrays(shape), tris, _triangle_parts(shape, tris))
+                     _shape_arrays(shape), tris, triangle_parts(shape, tris))
 
 
 @lru_cache(maxsize=2)
@@ -184,7 +185,7 @@ def _waist_cuts(stem: str) -> tuple:
     for shape, skel in iter_skinned_geoms(read_nif(raw)):
         verts, tris = geom_world(shape, skel)[0], geom_triangles(shape)
         field = waist.field(verts, (SBP_49_LOWER_BODY,))
-        if set(_triangle_parts(shape, tris).tolist()) == {SBP_32_BODY}:
+        if set(triangle_parts(shape, tris).tolist()) == {SBP_32_BODY}:
             field = _whole_pieces(verts, tris, field)
         cuts.append(cut(tris, field))
     return tuple(cuts)
@@ -197,7 +198,8 @@ def _apply_cut(ss: SlotShape, c) -> SlotShape:
         if attr in arrays:
             arrays[attr] /= np.maximum(np.linalg.norm(arrays[attr], axis=1, keepdims=True), 1e-12)
     w = arrays['weights']
-    w[w < -np.sort(-w, axis=1)[:, [_BONES_PER_VERTEX - 1]]] = 0.0
+    if w.shape[1] > _BONES_PER_VERTEX:
+        w[w < -np.sort(-w, axis=1)[:, [_BONES_PER_VERTEX - 1]]] = 0.0
     arrays['weights'] = w / np.maximum(w.sum(axis=1, keepdims=True), 1e-12)
     parts = ss.parts[c.src]
     parts[c.side & (parts == SBP_32_BODY)] = SBP_49_LOWER_BODY
@@ -210,24 +212,56 @@ def right_triangles(bones, weights, tris) -> np.ndarray:
     return right_bone[np.argmax(weights, axis=1)][tris].sum(axis=1) >= 2
 
 
-def _split_hands(ss: SlotShape) -> SlotShape:
-    """`ss` with the triangles weighted to right-side bones made the right hand."""
+#: Body part both arms share in vanilla -> the right arm's own.
+_RIGHT_PARTS = {SBP_33_HANDS: SBP_59_RIGHT_HAND, SBP_34_FOREARMS: SBP_60_RIGHT_FOREARM}
+
+
+def split_arms(ss: SlotShape) -> SlotShape:
+    """`ss` with the hand and forearm triangles weighted to right-side bones given the right arm's body parts."""
     parts = ss.parts.copy()
     right = right_triangles(ss.bones, ss.arrays['weights'], ss.tris)
-    parts[right & (parts == SBP_33_HANDS)] = SBP_59_RIGHT_HAND
+    for both, own in _RIGHT_PARTS.items():
+        parts[right & (ss.parts == both)] = own
     return ss._replace(parts=parts)
+
+
+def split_sleeves(raw: bytes):
+    """A worn model's file with its right forearm in the right arm's body part, its geometry untouched; None without one.
+
+    See: docs/commentary/asset_convert_armor.md#forearm-slots
+    """
+    data = read_nif(raw)
+    shapes = [shape for shape, _skel in iter_skinned_geoms(data)]
+    if not any(part.body_part == SBP_34_FOREARMS for shape in shapes for part in getattr(shape.skin_instance, 'partitions', ())):
+        return None
+    split = [split_arms(_slot_shape(shape)).parts if hasattr(shape.skin_instance, 'partitions') else None for shape in shapes]
+    if not any(parts is not None and (parts == SBP_60_RIGHT_FOREARM).any() for parts in split):
+        return None
+    for shape, parts in zip(shapes, split):
+        _partition(shape, parts)
+    return nif_bytes(data)
 
 
 def write_hand_side(source, target, right: bool) -> bool:
     """Write one hand of the two-handed skinned wearable `source` to `target`; False if that hand is empty.
 
-    Each triangle goes to the side of the bones it is weighted to, exactly as
-    the split skin hands do; a shape with none of that side's triangles is
-    dropped.
     See: docs/commentary/asset_convert_armor.md#split-pair-gauntlets
     """
     side = SBP_59_RIGHT_HAND if right else SBP_33_HANDS
     data = read_nif(source)
+    shapes = hand_shapes(data)
+    if not any((ss.parts == side).any() for ss in shapes):
+        return False
+    _write_shapes(data, shapes, {side}, target)
+    return True
+
+
+def hand_shapes(data) -> list:
+    """The skinned shapes of a two-handed wearable, each triangle labeled left (33) or right (59).
+
+    A triangle goes to the side of the bones it is weighted to, exactly as the split skin hands do.
+    See: docs/commentary/asset_convert_armor.md#split-pair-gauntlets
+    """
     shapes = []
     for shape, _skel in iter_skinned_geoms(data):
         arrays, tris = _shape_arrays(shape), geom_triangles(shape)
@@ -235,10 +269,13 @@ def write_hand_side(source, target, right: bool) -> bool:
         parts = np.where(right_triangles(bones, arrays['weights'], tris),
                          SBP_59_RIGHT_HAND, SBP_33_HANDS)
         shapes.append(SlotShape(shape, bones, arrays, tris, parts))
-    if not any((ss.parts == side).any() for ss in shapes):
-        return False
-    _write_shapes(data, shapes, {side}, target)
-    return True
+    return shapes
+
+
+def keep_hand(data, shapes: list, right: bool) -> bytes:
+    """`data`'s file with its `hand_shapes` cut down to one hand, shapes without any of it removed."""
+    _keep_sections(data, shapes, {SBP_59_RIGHT_HAND if right else SBP_33_HANDS})
+    return nif_bytes(data)
 
 
 def skin_bytes(name: str):
@@ -272,11 +309,11 @@ def _slotted(basename: str) -> tuple:
     shapes = [_slot_shape(shape) for shape, _skel in iter_skinned_geoms(data)]
     kind = SPLIT_STEMS.get(_stem(basename))
     if kind == 'hands':
-        return data, tuple(_split_hands(ss) for ss in shapes)
+        return data, tuple(split_arms(ss) for ss in shapes)
     cuts = _waist_cuts(_stem(basename)) if kind == 'body' else ()
     if len(cuts) != len(shapes):
-        return data, tuple(shapes)
-    return data, tuple(_apply_cut(ss, c) for ss, c in zip(shapes, cuts))
+        return data, tuple(split_arms(ss) for ss in shapes)
+    return data, tuple(split_arms(_apply_cut(ss, c)) for ss, c in zip(shapes, cuts))
 
 
 @lru_cache(maxsize=16)
@@ -285,7 +322,7 @@ def slot_shapes(basename: str) -> tuple:
     return _slotted(basename)[1]
 
 
-def _set_vectors(items, values, fields, resize: bool = True) -> None:
+def set_vectors(items, values, fields, resize: bool = True) -> None:
     """Write (n, len(fields)) values into a NIF vector array; `resize` False for a nested row."""
     if resize:
         items.update_size()
@@ -297,15 +334,15 @@ def _set_vectors(items, values, fields, resize: bool = True) -> None:
 def _write_arrays(d, arrays: dict, used) -> None:
     """Fill a shape's NiTriShapeData with the `used` rows of `arrays`."""
     d.num_vertices = len(used)
-    _set_vectors(d.vertices, arrays['verts'][used], 'xyz')
+    set_vectors(d.vertices, arrays['verts'][used], 'xyz')
     if 'uvs' in arrays:
         d.uv_sets.update_size()
-        _set_vectors(d.uv_sets[0], arrays['uvs'][used], 'uv', resize=False)
+        set_vectors(d.uv_sets[0], arrays['uvs'][used], 'uv', resize=False)
     for attr in UNIT_ATTRS:
         if attr in arrays:
-            _set_vectors(getattr(d, attr), arrays[attr][used], 'xyz')
+            set_vectors(getattr(d, attr), arrays[attr][used], 'xyz')
     if 'colors' in arrays:
-        _set_vectors(d.vertex_colors, arrays['colors'][used], 'rgba')
+        set_vectors(d.vertex_colors, arrays['colors'][used], 'rgba')
 
 
 def write_weights(sd, weights) -> None:
@@ -328,6 +365,16 @@ def write_geometry(shape, arrays: dict, tris) -> np.ndarray:
     return used
 
 
+def _partition(shape, parts) -> None:
+    """Rebuild a shape's skin partitions, a dismember skin's with each triangle's body part from `parts` (else None)."""
+    skin = shape.skin_instance
+    skin.skin_partition = None
+    shape.update_skin_partition(maxbonesperpartition=_BONES_PER_PARTITION, maxbonespervertex=_BONES_PER_VERTEX,
+                                trianglepartmap=None if parts is None else parts.tolist())
+    for part in getattr(skin, 'partitions', ()):
+        part.part_flag.pf_editor_visible = 1
+
+
 def _write_section(ss: SlotShape, sections) -> bool:
     """Rewrite `ss.shape` to hold only the triangles in `sections`; False if none are.
 
@@ -338,16 +385,10 @@ def _write_section(ss: SlotShape, sections) -> bool:
     keep = np.isin(ss.parts, list(sections))
     if not keep.any():
         return False
-    shape, skin = ss.shape, ss.shape.skin_instance
+    shape = ss.shape
     used = write_geometry(shape, ss.arrays, ss.tris[keep])
-    write_weights(skin.data, ss.arrays['weights'][used])
-    skin.skin_partition = None
-    dismember = hasattr(skin, 'partitions')
-    shape.update_skin_partition(maxbonesperpartition=_BONES_PER_PARTITION,
-                                maxbonespervertex=_BONES_PER_VERTEX,
-                                trianglepartmap=ss.parts[keep].tolist() if dismember else None)
-    for part in getattr(skin, 'partitions', ()):
-        part.part_flag.pf_editor_visible = 1
+    write_weights(shape.skin_instance.data, ss.arrays['weights'][used])
+    _partition(shape, ss.parts[keep] if hasattr(shape.skin_instance, 'partitions') else None)
     if 'tangents' not in ss.arrays:
         shape.update_tangent_space()
     return True
@@ -382,12 +423,17 @@ def _write_file(source: str, target, sections) -> bool:
 
 def _write_shapes(data, shapes, sections, target) -> None:
     """Write `data` to `target` with each of `shapes` cut to its `sections`, empty ones removed."""
-    for ss in shapes:
-        if not _write_section(ss, sections):
-            _detach(data, ss.shape)
+    _keep_sections(data, shapes, sections)
     os.makedirs(os.path.dirname(str(target)), exist_ok=True)
     with open(target, 'wb') as f:
         data.write(f)
+
+
+def _keep_sections(data, shapes, sections) -> None:
+    """Cut each of `shapes` of `data` to its `sections`, taking out those left empty."""
+    for ss in shapes:
+        if not _write_section(ss, sections):
+            _detach(data, ss.shape)
 
 
 def split_mesh_path(stem: str, weight: int, suffix: str) -> str:

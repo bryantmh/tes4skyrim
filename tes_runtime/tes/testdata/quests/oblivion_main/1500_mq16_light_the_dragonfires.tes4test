@@ -11,7 +11,9 @@
 # in the Chamber. MQ16Script sets 9 with Martin in ICPalaceElderCouncilChambers and 10 with Martin and the player
 # within 600 of MQ16MartinElderCouncilMarker. Ocato's greeting at 10 ("I have been expecting you. ...", INFO
 # 000146ED) sets 14; his word to Martin sets 15, the messenger arrives (16) and the exchange runs to 20 and 21.
-case mq16_elder_council
+# One case with the walk out: Martin sets off at 21 by himself, and a checkpoint there left the player 800 to 1,500
+# units behind. His escort waits past 500, his companions closed round him, and he froze (12-22).
+case mq16_to_temple_district
 until 300 GetStage MQ16 >= 5
 defend MartinRef
 run
@@ -24,21 +26,17 @@ until 600 GetStage MQ16 >= 10
 until 1800 GetStage MQ16 >= 14
 until 1800 GetStage MQ16 >= 15
 until 1800 GetStage MQ16 >= 16
-until 3600 GetStage MQ16 >= 20
-until 300 GetStageDone MQ16 21
-end
-
 # Out of the Palace: MQ16Script sets 25 when the player has left the Chamber and 26 when Martin has; Martin going
 # through MQ16PalaceToTempleDistrictDoor sets 27. In the Temple District the player crosses the trigger boxes that
 # set 29 and 30 (Mehrunes Dagon). The fight through the Palace district is the player's, beside Martin.
-case mq16_to_temple_district
-defend MartinRef
 # Martin ESCORTS the player (MQ16MartinEscortPCToTempleDistrict, stages 21 .. 29) and walks only with the player
 # beside him (37p, 37q): the player keeps to him, through the one door out of the Chamber
-# (ICPalaceInteriorToMQ16ExteriorDoor) and across the Palace district. The checkpoint leaves the player beside
-# him and his escort sets off at once; an `approach` then put the player in front of a walking Martin nine times
-# in 10 s, and he walked on toward the player, past the trigger planes, into Mehrunes Dagon (fight60 run 2).
-follow MartinRef
+# (ICPalaceInteriorToMQ16ExteriorDoor) and across the Palace district, 200 behind him: any closer, the player stood
+# on the door spot Martin had overrun and he froze (4 of 25; 1 of 55 otherwise). An `approach` put the player in
+# front of him, and he walked on past the trigger planes into Mehrunes Dagon (fight60 run 2).
+follow MartinRef 200
+until 3600 GetStage MQ16 >= 20
+until 300 GetStageDone MQ16 21
 until 3600 MartinRef.GetInCell ICPalaceElderCouncilChambers == 0
 approach MartinRef
 until 600 GetStageDone MQ16 25
@@ -58,6 +56,10 @@ wait 10
 # The two trigger boxes are thin planes across the way west (TrigZone02 at scale 4, turned 103 degrees): 0000CF24
 # (MQ16LeginoAttackTriggerZoneSCRIPT, 29) at x 24873 and 00094167 (MQ16MehrunesDagonTriggerZoneSCRIPT, 30) at x 24264.
 # Their centres are above the ground, so the walk goes to a marker on the ground past both.
+# Ralsa Norvalo stops the player on the way with her own quest (MS23RalsaFindPlayer: fame 5 and up, any ICTemple cell),
+# as in Oblivion: the player says goodbye and walks on. Martin's own greeting (stage 30) stays open.
+walk MQ16Gate1SpawnMarker
+bye if not MartinRef
 walk MQ16Gate1SpawnMarker
 until 1800 GetStage MQ16 >= 29
 until 1800 GetStage MQ16 >= 30

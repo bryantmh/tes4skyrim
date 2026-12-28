@@ -360,5 +360,5 @@ PATROL = Template(
     index_list=(0, 1, 2, 4, 6, 8),
     inputs=(T_SINGLEREF, T_FLOAT, T_BOOL, T_BOOL, T_BOOL, T_BOOL),
     defaults={1: 0.0, 2: 1, 3: 1, 4: 0, 5: 0},
-    slots={'target': 0, 'radius': 1},
+    slots={'target': 0, 'radius': 1, 'repeatable': 2, 'start_nearest': 3},
 )

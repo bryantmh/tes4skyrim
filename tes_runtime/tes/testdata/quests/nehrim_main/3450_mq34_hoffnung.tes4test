@@ -1,0 +1,289 @@
+# MQ33 begins with Arkt's warning (10, 15); then Arantheal's voice leads the player down from Tyr's hall (MQ34 10 to 50)
+# and opens the door of the gods' council.
+case mq34_council
+talk ArktRef
+bye if open
+until 300 GetStageDone MQ33 15
+until 300 GetStageDone MQ34 10
+wait 120
+place -4005 6690 30684
+until 300 GetStageDone MQ34 30
+wait 60
+place 832 3599 28833
+until 300 GetStageDone MQ34 50
+until 900 MQ34KonzilhalleDoor.GetLocked == 0
+end
+
+# Through the council's hall and the garden into the great library (60), where the portal chamber opens.
+case mq34_library
+console player.moveto MQ34KonzilhalleDoor
+activate MQ34KonzilhalleDoor
+until 300 player.GetInCell InodanKonzilhalle == 1
+console player.moveto 0020E89E
+activate 0020E89E
+until 300 player.GetInCell InodanGartendesSchpfers == 1
+console player.moveto 00214FB9
+activate 00214FB9
+until 300 player.GetInCell InodanBibliothek == 1
+until 300 GetStageDone MQ34 60
+until 900 MQ34DoorPortalkammer.GetLocked == 0
+end
+
+# The portal to Erothin (70), and the book of predestination in Arantheal's chamber (80).
+case mq34_book
+console player.moveto MQ34DoorPortalkammer
+activate MQ34DoorPortalkammer
+until 300 player.GetInCell InodanPortalkammer == 1
+console player.moveto 0021EA46
+activate 0021EA46
+until 300 player.GetInCell ErothinPortalkammer == 1
+until 600 GetStageDone MQ34 70
+console player.moveto MQ34TeleportraumAusgangTuer
+activate MQ34TeleportraumAusgangTuer
+until 300 player.GetInCell ErothinPortalkammer == 0
+console player.moveto AranthealsKammerTuer
+activate AranthealsKammerTuer
+until 300 player.GetInCell ErothinAranthealsKammer == 1
+console player.moveto 0021E0F5
+activate 0021E0F5
+close Book Menu
+take 0021E0F5
+until 300 GetStageDone MQ34 80
+end
+
+# Back in the library Arantheal explains the way to the heart of the world and opens the crypt (90, 100).
+case mq34_return
+console player.moveto 0021E0F4
+activate 0021E0F4
+until 300 player.GetInCell ErothinAranthealsKammer == 0
+console player.moveto 00212EA0
+activate 00212EA0
+until 300 player.GetInCell ErothinPortalkammer == 1
+console player.moveto 0021E6B8
+activate 0021E6B8
+until 300 player.GetInCell InodanPortalkammer == 1
+console player.moveto 00214562
+activate 00214562
+until 300 player.GetInCell InodanBibliothek == 1
+place 8595 -8030 22923
+until 300 GetStageDone MQ34 90
+until 1200 GetStageDone MQ34 100
+until 300 MQ34GruftDoor.GetLocked == 0
+end
+
+# Through the crypt into the great shaft; its lift goes down only when its lever, outside the cage, is hit from
+# inside it (105, 110), so the player shoots an arrow at it. The way down takes two lifts.
+case mq34_shaft
+console player.moveto MQ34GruftDoor
+activate MQ34GruftDoor
+until 300 player.GetInCell InodanSeraphimgruft == 1
+console player.moveto 002179C6
+activate 002179C6
+until 300 player.GetInCell InodanDergroeSchacht == 1
+console player.moveto 0021E009
+console 0021DFF4.kill
+take 0021E009
+activate 0021E00B
+wait 5
+console 0021E00B.removeallitems player
+close ContainerMenu
+until 300 player.GetItemCount Arrow2Steel >= 1
+equip 1LederbeschlagenerBogen
+equip Arrow2Steel
+place 2496 2106 6140
+until 300 GetStageDone MQ34 105
+press 2 Right Attack/Block
+wait 90
+console player.setpos x 2515
+console player.setpos y 2170
+console player.setangle z 18.2
+console player.setangle x 15
+press 60 Right Attack/Block
+until 600 GetStageDone MQ34 110
+until 6000 player.GetInCell HerzDerWeltSchacht == 1
+wait 600
+end
+
+# The deep sea is crossed in the star deep-sea helmet; without it the player dies at once.
+case mq34_deep_sea
+console player.moveto 0021DEAF
+take 0021DEAF
+equip MQ34Sternentiefseehelm
+until 300 player.GetEquipped MQ34Sternentiefseehelm == 1
+console player.moveto 0021DE81
+activate 0021DE81
+until 300 player.GetInWorldspace Tiefsee == 1
+wait 60
+place -1462 4728 -5283
+wait 60
+expect player.GetDead == 0
+console player.moveto 00220678
+activate 00220678
+until 300 player.GetInCell HerzDerWeltPart02 == 1
+end
+
+# Arantheal stops the player before the Eliath (120), whose body must be hit 20 times with the soul blade (130); then
+# it brings the player down, who wakes in the soul keeper's sphere.
+case mq34_eliath
+equip SeelenbewahrerKlinge
+place 6350 80 6330
+until 6000 GetStageDone MQ34 120
+until 600 MQ34EliathKoeperRef.GetDisabled == 0
+wait 120
+strike 22 MQ34EliathKoeperRef
+until 300 GetStageDone MQ34 130
+dies
+console tgm
+until 6000 player.GetInWorldspace SeelenschinderWorldspace == 1
+console tgm
+end
+
+# In the soul keeper's sphere Arantheal's soul waits (140) and leads the player to the well of souls (150, 160), where
+# he hands over the flask (170).
+case mq34_soul_keeper
+defend
+talk AranthealSeelenschinderRef
+bye if open
+until 300 GetStageDone MQ34 140
+follow AranthealSeelenschinderRef
+until 6000 GetStageDone MQ34 150
+until 1200 GetStageDone MQ34 160
+wait 30
+talk AranthealSeelenschinderRef
+bye if open
+until 300 GetStageDone MQ34 170
+end
+
+# The flask fills (180) only at z 12 or lower: in the channel along the pool's near edge, as the pool itself has a
+# solid cover. It is picked up again (190) and Arantheal takes it (200).
+case mq34_soul_well
+place 9130 -14185 45 180
+console player.drop Seelenwasserflasche 1
+until 300 player.GetItemCount Seelenwasserflasche == 0
+until 1200 GetStageDone MQ34 180
+take Seelenwasserflasche
+until 300 GetStageDone MQ34 190
+talk AranthealSeelenschinderRef
+bye if open
+until 300 GetStageDone MQ34 200
+end
+
+# He leads on into the obsidian fortress (205, 210), pours the water over the Eliath's image (220 to 241) and teaches
+# the player to catch the soul fragments (242).
+case mq34_fortress
+follow AranthealSeelenschinderRef
+until 12000 AranthealSeelenschinderRef.GetInCell Obsidianfestung == 1
+follow
+wait 10
+activate ObsidianfestungEingang
+until 300 player.GetInCell Obsidianfestung == 1
+follow AranthealSeelenschinderRef
+until 3000 GetStageDone MQ34 205
+until 3000 GetStageDone MQ34 210
+wait 30
+talk AranthealSeelenschinderRef
+bye if open
+until 300 GetStageDone MQ34 220
+until 3000 GetStageDone MQ34 230
+until 3000 GetStageDone MQ34 241
+wait 30
+talk AranthealSeelenschinderRef
+bye if open
+until 300 GetStageDone MQ34 242
+end
+
+# The 15 soul fragments are caught with the spell Arantheal taught, one cast each (the catching is the quest's own
+# way); then he sends the player back into their body (243, 244).
+case mq34_fragments
+attempt
+approach Seelenfragment01
+console player.cast MQ34SeelenfragmentEinfangen Seelenfragment01 right
+wait 5
+again 8 Seelenfragment01.GetDisabled == 1
+attempt
+approach Seelenfragment02
+console player.cast MQ34SeelenfragmentEinfangen Seelenfragment02 right
+wait 5
+again 8 Seelenfragment02.GetDisabled == 1
+attempt
+approach Seelenfragment03
+console player.cast MQ34SeelenfragmentEinfangen Seelenfragment03 right
+wait 5
+again 8 Seelenfragment03.GetDisabled == 1
+attempt
+approach Seelenfragment04
+console player.cast MQ34SeelenfragmentEinfangen Seelenfragment04 right
+wait 5
+again 8 Seelenfragment04.GetDisabled == 1
+attempt
+approach Seelenfragment05
+console player.cast MQ34SeelenfragmentEinfangen Seelenfragment05 right
+wait 5
+again 8 Seelenfragment05.GetDisabled == 1
+attempt
+approach Seelenfragment06
+console player.cast MQ34SeelenfragmentEinfangen Seelenfragment06 right
+wait 5
+again 8 Seelenfragment06.GetDisabled == 1
+attempt
+approach Seelenfragment07
+console player.cast MQ34SeelenfragmentEinfangen Seelenfragment07 right
+wait 5
+again 8 Seelenfragment07.GetDisabled == 1
+attempt
+approach Seelenfragment08
+console player.cast MQ34SeelenfragmentEinfangen Seelenfragment08 right
+wait 5
+again 8 Seelenfragment08.GetDisabled == 1
+attempt
+approach Seelenfragment09
+console player.cast MQ34SeelenfragmentEinfangen Seelenfragment09 right
+wait 5
+again 8 Seelenfragment09.GetDisabled == 1
+attempt
+approach Seelenfragment10
+console player.cast MQ34SeelenfragmentEinfangen Seelenfragment10 right
+wait 5
+again 8 Seelenfragment10.GetDisabled == 1
+attempt
+approach Seelenfragment11
+console player.cast MQ34SeelenfragmentEinfangen Seelenfragment11 right
+wait 5
+again 8 Seelenfragment11.GetDisabled == 1
+attempt
+approach Seelenfragment12
+console player.cast MQ34SeelenfragmentEinfangen Seelenfragment12 right
+wait 5
+again 8 Seelenfragment12.GetDisabled == 1
+attempt
+approach Seelenfragment13
+console player.cast MQ34SeelenfragmentEinfangen Seelenfragment13 right
+wait 5
+again 8 Seelenfragment13.GetDisabled == 1
+attempt
+approach Seelenfragment14
+console player.cast MQ34SeelenfragmentEinfangen Seelenfragment14 right
+wait 5
+again 8 Seelenfragment14.GetDisabled == 1
+attempt
+approach Seelenfragment15
+console player.cast MQ34SeelenfragmentEinfangen Seelenfragment15 right
+wait 5
+again 8 Seelenfragment15.GetDisabled == 1
+until 600 GetStageDone MQ34 243
+# He speaks by himself and the player is back in their body at once: no `talk` here, it would walk back to him.
+until 1200 GetStageDone MQ34 244
+until 600 player.GetInCell HerzDerWeltPart02 == 1
+until 300 AusgangHerzPart02.GetLocked == 0
+end
+
+# The door behind the Eliath leads up to the sanctum; its lift carries the player to the grate (245), where the writing
+# of predestination falls into the fire (246), and on to the edge of fate.
+case mq34_sanctum
+console player.moveto AusgangHerzPart02
+activate AusgangHerzPart02
+until 300 player.GetInCell InodanSanktum == 1
+place 3813 3032 10260
+until 300 GetStageDone MQ34 245
+until 6000 GetStageDone MQ34 246
+end

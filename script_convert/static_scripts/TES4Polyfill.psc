@@ -66,18 +66,25 @@ Bool Function SafeGameModeGate(ObjectReference akRef) Global
   If (akRef == None)
     Return False
   EndIf
-  ; No parent cell => in a container / not placed in the world.  Never call
-  ; Is3DLoaded() on such a reference.
+  ; No parent cell => in a container / not placed in the world.
   Cell parentCell = akRef.GetParentCell()
   If (parentCell == None)
     Return False
   EndIf
-  ; Cell-scoped, matching TES4: an attached cell ticks its refs whether or not
-  ; they are visible.  Is3DLoaded() is checked first only as a fast path.
-  If (akRef.Is3DLoaded())
+  ; Cell-scoped, matching TES4: an attached cell ticks its refs whether or not they
+  ; are visible.  Loaded 3D counts only where the player is (a cell still attaching):
+  ; the street keeps its 3D while the player is indoors.
+  If parentCell.IsAttached()
     Return True
   EndIf
-  Return parentCell.IsAttached()
+  Return akRef.Is3DLoaded() && WithPlayer(akRef, parentCell)
+EndFunction
+
+; Whether `akRef`, in `akCell`, is in the player's interior or worldspace.
+Bool Function WithPlayer(ObjectReference akRef, Cell akCell) Global
+  Actor player = Game.GetPlayer()
+  WorldSpace world = akRef.GetWorldSpace()
+  Return akCell == player.GetParentCell() || (world && world == player.GetWorldSpace())
 EndFunction
 
 ; ==========================================================================
@@ -258,6 +265,102 @@ Function SetAngle(ObjectReference akRef, String axis, Float afValue) Global
   akRef.SetAngle(x, y, z)
 EndFunction
 
+; JIP LN's GetDistance2D: how far apart two references of one worldspace or interior are on the map, height left out;
+; farther than any test asks when they share neither.
+Float Function GetDistance2D(ObjectReference akRef, ObjectReference akTarget) Global
+  If !akRef || !akTarget || akRef.GetWorldSpace() != akTarget.GetWorldSpace()
+    Return 1000000000.0
+  EndIf
+  If !akRef.GetWorldSpace() && akRef.GetParentCell() != akTarget.GetParentCell()
+    Return 1000000000.0
+  EndIf
+  Float x = akRef.GetPositionX() - akTarget.GetPositionX()
+  Float y = akRef.GetPositionY() - akTarget.GetPositionY()
+  Return Math.sqrt(x * x + y * y)
+EndFunction
+
+; A script's own `GetDistance akTarget`, for a "farther than" test.  A pass spans
+; frames: its owner can walk through a door into a cell that is not loaded before
+; the test runs, and the distance to anything outside is then infinite.  TES4 runs
+; no GameMode there, so that answer reads as 0 (not far).
+; See: docs/commentary/script_convert.md#own-distance-after-a-door
+Float Function OwnDistance(ObjectReference akSelf, ObjectReference akTarget) Global
+  Float d = akSelf.GetDistance(akTarget)
+  If d > 1000000000.0
+    Cell own = akSelf.GetParentCell()
+    If own && !own.IsAttached()
+      Return 0.0
+    EndIf
+  EndIf
+  Return d
+EndFunction
+
+; `akRef.GetDistance(akTarget) <= R` inside a converted poll that moves things.
+; TES4 tested it every frame; a pass samples, so a ref gliding between passes
+; can skip past a marker the source never missed.  This answers the distance
+; from akTarget to the straight path akRef covered since this site last ran,
+; from the two distances and the step (one GetDistance per site: each native
+; costs the pass a frame).  afMemo holds five floats per site: x, y, z, the
+; distance and the pass it ran in.  aiShare is the first site testing the same
+; ref; once it ran this pass, its position is reused.  Only a check made in the
+; previous pass (aiPass - 1) starts a path; a ref that did not move answers its
+; plain distance, and a jump longer than a cell (a MoveTo) is no path.
+; See: docs/commentary/script_convert.md#a-moving-ref-is-tested-along-its-path
+Float Function SweptDistance(ObjectReference akRef, ObjectReference akTarget, Float[] afMemo, Int aiSite, Int aiShare, Int aiPass) Global
+  Float d = akRef.GetDistance(akTarget)
+  If akRef == None || akTarget == None || !afMemo || d > 1000000000.0
+    Return d
+  EndIf
+  Int i = aiSite * 5
+  Int s = aiShare * 5
+  Float x
+  Float y
+  Float z
+  If aiShare != aiSite && afMemo[s + 4] as Int == aiPass
+    x = afMemo[s]
+    y = afMemo[s + 1]
+    z = afMemo[s + 2]
+  Else
+    x = akRef.GetPositionX()
+    y = akRef.GetPositionY()
+    z = akRef.GetPositionZ()
+  EndIf
+  Float now = d
+  If afMemo[i + 4] >= 1.0 && afMemo[i + 4] as Int == aiPass - 1
+    Float ux = x - afMemo[i]
+    Float uy = y - afMemo[i + 1]
+    Float uz = z - afMemo[i + 2]
+    Float len2 = ux * ux + uy * uy + uz * uz
+    If len2 > 1.0 && len2 < 16777216.0
+      Float len = Math.sqrt(len2)
+      Float was = afMemo[i + 3]
+      Float along = (was * was - now * now + len2) / (2.0 * len)
+      If along > 0.0 && along < len
+        Float h2 = was * was - along * along
+        Float swept = 0.0
+        If h2 > 0.0
+          swept = Math.sqrt(h2)
+        EndIf
+        If swept < d
+          d = swept
+        EndIf
+      EndIf
+    EndIf
+  EndIf
+  afMemo[i] = x
+  afMemo[i + 1] = y
+  afMemo[i + 2] = z
+  afMemo[i + 3] = now
+  afMemo[i + 4] = aiPass
+  Return d
+EndFunction
+
+; Whether LegacyRuntime moves akRef on its own tick; an actor keeps the glides.
+; See: docs/commentary/script_convert.md#gamemode-steps-are-rates
+Bool Function RuntimeMoves(ObjectReference akRef) Global
+  Return !(akRef as Actor) && SKSE.GetPluginVersion("LegacyRuntime") >= 1
+EndFunction
+
 ; A SetPos/SetAngle inside a converted GameMode poll.  TES4 moved objects by
 ; calling them every frame; Skyrim's SetPosition/SetAngle reload the 3D, which
 ; fades back in, so called every poll the object never finishes fading.  Each
@@ -271,14 +374,14 @@ EndFunction
 ; aiAxis: 0-2 position, 3-5 angle.  afSeconds is the measured gap since the
 ; last pass, so the glide ends as the next one begins even when the VM is late;
 ; a near-zero gap (two passes armed at once) floors at half the fastest poll.
-; With TESRuntime 6 or later a non-actor's target goes to its 30 Hz tick
+; With LegacyRuntime a non-actor's target goes to its 30 Hz tick
 ; instead ("TES4Track"), which reaches it over 1.5 pass gaps.
 ; See: docs/commentary/script_convert.md#gamemode-steps-are-rates
 Function GlideAxis(ObjectReference akRef, Int aiAxis, Float afValue, ObjectReference[] akRefs, Float[] afGoals, Float afSeconds) Global
   If akRef == None
     Return
   EndIf
-  If !(akRef as Actor) && SKSE.GetPluginVersion("TESRuntime") >= 6
+  If RuntimeMoves(akRef)
     akRef.SendModEvent("TES4Track", aiAxis as String, afValue)
     Return
   EndIf
@@ -346,20 +449,87 @@ EndFunction
 
 ; A SetPos/SetAngle that steps from the object's own pose, inside a converted
 ; GameMode poll: TES4 turned or moved it that much every frame.  afRate is the
-; step as a rate per second.  TESRuntime turns it at that rate on its own 30 Hz
+; step as a rate per second.  LegacyRuntime turns it at that rate on its own 30 Hz
 ; tick, re-aimed each tick like MorrowindRuntime's Rotate, so the motion does
-; not wait on the next Papyrus pass; each pass renews the rate and TESRuntime
+; not wait on the next Papyrus pass; each pass renews the rate and LegacyRuntime
 ; stops the object once passes stop.  An actor (the player's view in a
-; cutscene) and a game without TESRuntime take a GlideAxis glide instead.
+; cutscene) and a game without LegacyRuntime take a GlideAxis glide instead.
 ; See: docs/commentary/script_convert.md#gamemode-steps-are-rates
 Function SpinAxis(ObjectReference akRef, Int aiAxis, Float afValue, Float afRate, ObjectReference[] akRefs, Float[] afGoals, Float afSeconds) Global
   If akRef == None
     Return
   EndIf
-  If !(akRef as Actor) && SKSE.GetPluginVersion("TESRuntime") >= 5
+  If RuntimeMoves(akRef)
     akRef.SendModEvent("TES4Spin", aiAxis as String, afRate)
   Else
     GlideAxis(akRef, aiAxis, afValue, akRefs, afGoals, afSeconds)
+  EndIf
+EndFunction
+
+; Seconds until a spin or a move at afRate ends: when akRef's axis is above (or
+; below) afLimit, plus the frame's step TES4 took beyond it; negative when it has
+; run past.  9999 when it moves away from the limit.
+; See: docs/commentary/script_convert.md#a-spin-ends-at-its-limit
+Float Function SpinLeft(ObjectReference akRef, Int aiAxis, Float afRate, Bool abAbove, Float afLimit) Global
+  If akRef == None || afRate == 0.0
+    Return 9999.0
+  EndIf
+  Bool turns = aiAxis > 2
+  Bool rises = afRate > 0.0
+  Float now = AxisOf(akRef, aiAxis)
+  Bool past = (abAbove && now > afLimit) || (!abAbove && now < afLimit)
+  Float togo = afLimit - now
+  If abAbove != rises
+    If !turns && !past
+      Return 9999.0
+    EndIf
+    togo = 0.0 - now
+  EndIf
+  If !rises
+    togo = 0.0 - togo
+  EndIf
+  If turns
+    togo = togo - Math.Floor(togo / 360.0) * 360.0
+    If past
+      togo -= 360.0
+    EndIf
+  EndIf
+  Float seconds = togo / Math.abs(afRate)
+  If past && (seconds > 0.0 || seconds < -1.5)
+    seconds = 0.0 ; it began beyond the limit: TES4 moved it one frame
+  EndIf
+  Return seconds + 1.0 / 30.0
+EndFunction
+
+; A position (0-2) or an angle (3-5), the angle within 0 to 360 as TES4 gave it: Skyrim's
+; counts on when an object is turned past a full turn.
+; See: docs/commentary/script_convert.md#an-angle-stays-within-a-turn
+Float Function AxisOf(ObjectReference akRef, Int aiAxis) Global
+  If akRef == None
+    Return 0.0
+  ElseIf aiAxis == 0
+    Return akRef.GetPositionX()
+  ElseIf aiAxis == 1
+    Return akRef.GetPositionY()
+  ElseIf aiAxis == 2
+    Return akRef.GetPositionZ()
+  EndIf
+  Float angle = akRef.GetAngleZ()
+  If aiAxis == 3
+    angle = akRef.GetAngleX()
+  ElseIf aiAxis == 4
+    angle = akRef.GetAngleY()
+  EndIf
+  Return angle - Math.Floor(angle / 360.0) * 360.0
+EndFunction
+
+; SpinAxis for a move that ends in afLeft seconds (SpinLeft): once that is within
+; three passes, a glide to the very spot it ends at.
+Function SpinFor(ObjectReference akRef, Int aiAxis, Float afValue, Float afRate, Float afLeft, ObjectReference[] akRefs, Float[] afGoals, Float afSeconds) Global
+  If akRef == None || afLeft > 3.0 * afSeconds
+    SpinAxis(akRef, aiAxis, afValue, afRate, akRefs, afGoals, afSeconds)
+  Else
+    GlideAxis(akRef, aiAxis, AxisOf(akRef, aiAxis) + afRate * afLeft, akRefs, afGoals, afSeconds)
   EndIf
 EndFunction
 
@@ -411,8 +581,12 @@ EndFunction
 ;
 ; The memberships persist until death or an explicit stopcombat, matching
 ; TES4 StartCombat (fight until someone dies or a script stands them down).
-; Cross-pair contamination (attacker A hostile to victim B forced in a
-; different scene) is accepted between NPCs, but NEVER for the player: the
+; The shared pair made every forced attacker hostile to every forced victim
+; (Nehrim's soldiers turned on Tate, a victim of the dead mages), so the
+; TES4CombatApproaches queue passes its attacker's own slot pair instead; the
+; shared pair is only its fallback.
+; See docs/commentary/script_convert.md#a-forced-attacker-fights-only-its-own-targets
+; The player never joins either pair: the
 ; Nehrim intro forces trolls onto the player and Celebro onto the trolls, so
 ; a player in Victims made the ally Celebro (an Attacker) turn on them.  A
 ; fight involving the player instead puts the other actor in vanilla's
@@ -922,6 +1096,73 @@ Function EvaluatePackage(Actor akActor) Global
   akActor.EvaluatePackage()
 EndFunction
 
+; TES4 `evp` drops the running package and picks afresh; Skyrim's EvaluatePackage
+; keeps a Continue If PC Near package (`akHeld`) while the player is in the cell,
+; so an actor on one is reset (SKSE ResetAI) unless it fights or talks to the player.
+; A Fallout evp ends Must Complete only: a package on `akNear` still holds its actor
+; while the player shares its cell, and it picks again once they part. An actor whose
+; package just ended is already on the next one, so a plain re-check goes first.
+; See docs/commentary/tes5_import_package.md#an-evp-ends-a-continue-if-pc-near-hold
+Function PickAgain(Actor akActor, FormList akHeld) Global
+  PickAgainUnlessNear(akActor, akHeld, None)
+EndFunction
+
+Function PickAgainUnlessNear(Actor akActor, FormList akHeld, FormList akNear) Global
+  If !akActor
+    Return
+  EndIf
+  Package running = akActor.GetCurrentPackage()
+  If running && akNear && akHeld && akHeld.HasForm(running)
+    akActor.EvaluatePackage()
+    Utility.Wait(0.2)
+    If akActor.GetCurrentPackage() != running
+      Return
+    EndIf
+  EndIf
+  Bool near = KeptNear(akActor, akNear)
+  If running && akHeld && akHeld.HasForm(running) && !near && !akActor.IsInCombat() && !akActor.IsInDialogueWithPlayer()
+    akActor.ResetAI()
+  Else
+    akActor.EvaluatePackage()
+    If akHeld && (near || akActor.IsInCombat())
+      Int nearList = 0
+      If akNear
+        nearList = akNear.GetFormID()
+      EndIf
+      akHeld.SendModEvent(PickAfterFightName(akActor), nearList as String)
+    EndIf
+  EndIf
+EndFunction
+
+; Fallout's ResetAI: the actor drops its package, whatever holds it, and picks afresh.
+; Asked for in a fight or its talk with the player, it comes when that is over; now and then one
+; leaves the old package running. The actor's TES4_StagePackageAlias sees to both: it resets an
+; actor that still runs the package this one was to end, and leaves one that moved on alone.
+Function ResetAI(Actor akActor) Global
+  If !akActor
+    Return
+  EndIf
+  Package running = akActor.GetCurrentPackage()
+  If akActor.IsInDialogueWithPlayer() || akActor.IsInCombat()
+    akActor.EvaluatePackage()
+  Else
+    akActor.ResetAI()
+  EndIf
+  If running
+    akActor.SendModEvent(PickAfterFightName(akActor), running.GetFormID() as String)
+  EndIf
+EndFunction
+
+; Whether `akActor` runs a package of `akNear` and the player shares its cell.
+Bool Function KeptNear(Actor akActor, FormList akNear) Global
+  Return akNear && akNear.HasForm(akActor.GetCurrentPackage()) && akActor.GetParentCell() == Game.GetPlayer().GetParentCell()
+EndFunction
+
+; The mod event on which `akActor`'s TES4_StagePackageAlias picks again once its fight is over.
+String Function PickAfterFightName(Actor akActor) Global
+  Return "TES4PickAfterFight" + akActor.GetFormID()
+EndFunction
+
 ; From a package's OnEnd fragment: re-checks `akActor`'s packages once `akEnded`
 ; is no longer its current one (at most 2 s later). A re-check made inside the
 ; end left the next package chosen but never started (Baurus at the sewer gate
@@ -974,29 +1215,105 @@ EndFunction
 ; TES4 `StartConversation Player [topic]`.  Papyrus cannot open dialogue, so the
 ; actor joins one alias of the topic's pool on the importer's TES4ForceGreets
 ; quest; that alias's ForceGreet package walks over and opens the topic.
+; See docs/commentary/tes5_import_package.md#start-conversation-replaces-the-running-package
+; A line of the actor's that is about to end is let end first: its result script may choose the greeting.
+; See docs/commentary/tes5_import_dialogue.md#an-ending-line-comes-first
 Function ForceGreet(Quest akPool, Int aiFirst, Int aiCount, Actor akActor) Global
-  FillPoolSlot(akPool, aiFirst, aiCount, akActor)
+  _Greet(akPool, aiFirst, aiCount, akActor, False)
+EndFunction
+
+; A poll's request, made only outside a talk: one that opened after the poll's own test is the talk it asks for.
+; See docs/commentary/tes5_import_dialogue.md#a-polls-request-loses-to-the-talk
+Function PolledGreet(Quest akPool, Int aiFirst, Int aiCount, Actor akActor) Global
+  _Greet(akPool, aiFirst, aiCount, akActor, True)
+EndFunction
+
+Function _Greet(Quest akPool, Int aiFirst, Int aiCount, Actor akActor, Bool abPolled) Global
+  Bool talking = True
+  If akActor
+    talking = akActor.IsInDialogueWithPlayer()
+    If talking && !PlayerIsInDialogue()   ; their talk is opening, or closing
+      Int waits = 0
+      While waits < 40 && akActor.IsInDialogueWithPlayer() && !PlayerIsInDialogue()
+        Utility.Wait(0.05)
+        waits += 1
+      EndWhile
+      If PlayerIsInDialogue()
+        Return   ; it opened: this is the talk the request asks for
+      EndIf
+      talking = False
+    EndIf
+    If talking && abPolled
+      Return
+    EndIf
+    Float left = akActor.GetActorValue("Variable09")
+    If left > 0.0
+      left = left + akActor.GetActorValue("Variable06") - Utility.GetCurrentRealTime()
+      Float waited = 0.0
+      While left < 2.0 && left > -2.0 && waited < 3.0 && akActor.GetActorValue("Variable09") > 0.0
+        Utility.Wait(0.05)
+        waited += 0.05
+      EndWhile
+    EndIf
+  EndIf
+  ReplacePackage(akPool, aiFirst, aiCount, akActor, !talking)
+EndFunction
+
+; Give `akActor` a pool's package in place of whatever package it runs, as TES4's
+; script commands do.  Skyrim keeps a Must Complete package, and a Continue If PC
+; Near one while the player is in the actor's cell, past EvaluatePackage, so an
+; actor still on the package it had is reset onto the new one (SKSE ResetAI, the
+; console's resetai).  The actor itself is asked last: until a conversation's
+; first line begins, PlayerIsInDialogue still asks the previous speaker.
+; See docs/commentary/tes5_import_package.md#start-conversation-replaces-the-running-package
+Function ReplacePackage(Quest akPool, Int aiFirst, Int aiCount, Actor akActor, Bool abUnlessTalking) Global
+  Package before = None
+  If akActor
+    before = akActor.GetCurrentPackage()
+  EndIf
+  If !_FillSlot(akPool, aiFirst, aiCount, akActor, abUnlessTalking)
+    Return
+  EndIf
+  Utility.Wait(0.1)
+  If akActor.GetCurrentPackage() == before && !PlayerIsInDialogue() && !akActor.IsInDialogueWithPlayer()
+    akActor.ResetAI()
+  EndIf
 EndFunction
 
 ; Hand `akActor` the package of one alias in aiFirst .. aiFirst+aiCount-1 of
 ; `akPool` (TES4ForceGreets, TES4ForceFlees).  The package's OnEnd fragment
 ; (TES4_ForceGreetDone) empties the alias again.  An actor already holding a
-; slot is only re-evaluated; with every slot busy, the first is taken over.
-Function FillPoolSlot(Quest akPool, Int aiFirst, Int aiCount, Actor akActor) Global
+; slot is only re-evaluated, unless its greeting is spent: that slot is emptied
+; for another; with every slot busy, the first is taken over.
+; See docs/commentary/tes5_import_dialogue.md#a-spent-greeting-gives-way
+; True when the actor took a slot it did not already hold.
+Bool Function FillPoolSlot(Quest akPool, Int aiFirst, Int aiCount, Actor akActor) Global
+  Return _FillSlot(akPool, aiFirst, aiCount, akActor, False)
+EndFunction
+
+Bool Function _FillSlot(Quest akPool, Int aiFirst, Int aiCount, Actor akActor, Bool abUnlessTalking) Global
   If !akPool || !akActor
-    Return
+    Return False
   EndIf
   If !akPool.IsRunning()
     akPool.Start()
   EndIf
   ReferenceAlias freeSlot = None
+  Bool emptied = False
   Int i = 0
   While i < aiCount
     ReferenceAlias slot = akPool.GetAlias(aiFirst + i) as ReferenceAlias
     ObjectReference held = slot.GetReference()
+    TES4_ForceGreetDone greeting = None
     If held == akActor
+      greeting = akActor.GetCurrentPackage() as TES4_ForceGreetDone
+    EndIf
+    If greeting && greeting.IsSpent()
+      slot.Clear()
+      emptied = True
+    ElseIf held == akActor
       akActor.EvaluatePackage()
-      Return
+      Return False
     ElseIf !held && !freeSlot
       freeSlot = slot
     EndIf
@@ -1004,9 +1321,33 @@ Function FillPoolSlot(Quest akPool, Int aiFirst, Int aiCount, Actor akActor) Glo
   EndWhile
   If !freeSlot
     freeSlot = akPool.GetAlias(aiFirst) as ReferenceAlias
+    If emptied
+      akActor.EvaluatePackage()
+      Utility.Wait(0.5) ; the spent package's OnEnd empties this very slot
+    EndIf
+  EndIf
+  If abUnlessTalking && akActor.IsInDialogueWithPlayer()
+    Return False   ; the talk this request asks for opened while it looked for a slot
   EndIf
   freeSlot.ForceRefTo(akActor)
   akActor.EvaluatePackage()
+  Return True
+EndFunction
+
+; An actor's scripted touch `Cast`: the actor walks up to akTarget on a slot of `akPool`
+; (TES4TouchCasts), whose OnEnd fragment (TES4_TouchCast) casts, near targets included: TES4
+; casts from a one-time package, and that ends a Continue If PC Near hold.  In combat, or in a
+; save older than the pool, it casts now.
+; See docs/commentary/script_convert.md#a-scripted-touch-cast-walks-to-its-target
+Function CastTouch(Quest akPool, Int aiFirst, Int aiCount, Actor akCaster, Spell akSpell, ObjectReference akTarget) Global
+  If !akCaster || !akSpell || !akTarget
+    Return
+  EndIf
+  If !akPool || akCaster.IsInCombat()
+    akSpell.Cast(akCaster, akTarget)
+  Else
+    ReplacePackage(akPool, aiFirst, aiCount, akCaster, False)
+  EndIf
 EndFunction
 
 ; FO3/FNV `UseWeapon <weapon> <source> <target>`: a slot of `akPool` (TES4UseWeapons) is
@@ -1221,6 +1562,34 @@ Function MoveTo(ObjectReference akRef, ObjectReference akTarget, Float afX, Floa
   EndIf
 EndFunction
 
+; An OnPackageEnd block's MoveTo of its own actor.  Oblivion has dropped the
+; finished package by then; Skyrim keeps it until the actor's next AI update, and
+; an update that still holds it puts the actor back where the package ended.  So
+; the package is dropped first, and the move repeated (at most 60 real seconds)
+; until he has stayed away from that spot for three looks.
+; See docs/commentary/script_convert.md#an-end-block-drops-its-package-before-it-moves-the-actor
+Function MoveOffPackage(Actor akActor, ObjectReference akTarget, Float afX, Float afY, Float afZ, FormList akRestrained) Global
+  If akActor == None || akTarget == None
+    Return
+  EndIf
+  Float fromX = akActor.GetPositionX()
+  Float fromY = akActor.GetPositionY()
+  Bool far = Math.Abs(akTarget.GetPositionX() + afX - fromX) + Math.Abs(akTarget.GetPositionY() + afY - fromY) >= 128.0
+  EvaluateNow(akActor)
+  MoveTo(akActor, akTarget, afX, afY, afZ, akRestrained)
+  Float giveUp = Utility.GetCurrentRealTime() + 60.0
+  Int held = 0
+  While far && held < 3 && Utility.GetCurrentRealTime() < giveUp
+    Utility.WaitMenuMode(0.1)
+    held += 1
+    If Math.Abs(akActor.GetPositionX() - fromX) + Math.Abs(akActor.GetPositionY() - fromY) < 64.0
+      Debug.Trace("TES4 MoveOffPackage: " + akActor + " was put back; moved again")
+      MoveTo(akActor, akTarget, afX, afY, afZ, akRestrained)
+      held = 0
+    EndIf
+  EndWhile
+EndFunction
+
 ; TES4 SetActorRefraction: no refraction control in Papyrus; a translucent
 ; alpha is the closest visual.  0 restores full opacity, anything else fades.
 Function SetActorRefraction(Actor akActor, Float afValue) Global
@@ -1279,6 +1648,25 @@ Function EquipOwned(Actor akActor, Form akItem, Bool abLock = False, Bool abSile
   If akActor && akItem && akActor.GetItemCount(akItem) > 0
     akActor.EquipItem(akItem, abLock, abSilent)
   EndIf
+EndFunction
+
+; Fallout's AddItemHealthPercent: a weapon enters the inventory worn, each through a
+; reference of its own, whose condition LegacyRuntime keeps as it changes hands.
+; See docs/commentary/tes_runtime_condition.md#script-commands
+Function AddWornItem(ObjectReference akTo, Form akItem, Int aiCount, Float afHealth) Global
+  If !akTo || !akItem
+    Return
+  EndIf
+  If !(akItem as Weapon) || afHealth >= 1.0
+    akTo.AddItem(akItem, aiCount)
+    Return
+  EndIf
+  While aiCount > 0
+    ObjectReference worn = Game.GetPlayer().PlaceAtMe(akItem)
+    worn.SendModEvent("LegacyRuntimeSetCondition", "", afHealth * 100.0)
+    akTo.AddItem(worn)
+    aiCount -= 1
+  EndWhile
 EndFunction
 
 ; TES4 re-dressed an NPC whenever its inventory changed: the best wearable per
@@ -1601,6 +1989,16 @@ Function AddScriptPackage(ObjectReference akRef, Package akPackage, FormList akP
   who.EvaluatePackage()
 EndFunction
 
+; TES4 `PickIdle` / `PlayIdle`: an idle on a standing actor.  The event ends the sitting animation of a seated one and
+; leaves him on top of the seat, so he gets none.
+; See: docs/commentary/script_convert.md#an-idle-never-unseats-an-actor
+Function PlayIdle(ObjectReference akRef, String asEvent) Global
+  Actor who = akRef as Actor
+  If !who || who.GetSitState() == 0
+    Debug.SendAnimationEvent(akRef, asEvent)
+  EndIf
+EndFunction
+
 ; TES4 `ref.RemoveScriptPackage`: the actor goes back to its own list.
 Function RemoveScriptPackage(ObjectReference akRef, FormList akArmed) Global
   Actor who = akRef as Actor
@@ -1825,7 +2223,7 @@ Float Function SayLineNoWait(ObjectReference akSpeaker, Topic akTopic, Float afF
   ; Respect a line already in flight exactly as SayLine does: issuing a Say
   ; over a live line drops it AND loses that line's End result.
   If a.IsInDialogueWithPlayer() || _IsSpeaking(a)
-    Return 0.5   ; busy: the caller's poll retries, same as a contended SayLine
+    Return SAY_BUSY()   ; busy: the caller's poll retries, same as a contended SayLine
   EndIf
   a.SetActorValue("Variable09", 0.0)
   a.Say(akTopic)
@@ -1844,7 +2242,7 @@ Float Function SayLine(ObjectReference akSpeaker, Topic akTopic, Float afFallbac
   EndIf
   Float now = Utility.GetCurrentGameTime()
   If a.GetActorValue("Variable07") > 0.0 && now < a.GetActorValue("Variable08")
-    Return 0.5   ; another SayLine already owns this speaker's next line; poll again shortly
+    Return SAY_BUSY()   ; another SayLine already owns this speaker's next line; poll again shortly
   EndIf
   ; Claim the speaker.  SetActorValue lands on the game thread a frame later,
   ; so two callers arriving in the same frame both read "free" above; the
@@ -1861,7 +2259,7 @@ Float Function SayLine(ObjectReference akSpeaker, Topic akTopic, Float afFallbac
   a.SetActorValue("Variable08", now + claimDays)
   Utility.Wait(0.0)
   If a.GetActorValue("Variable07") != token
-    Return 0.5
+    Return SAY_BUSY()
   EndIf
   ; Wait out the player's dialogue menu and any line still playing.
   ; Wait for the speaker to be free.  _IsSpeaking covers BOTH a live line and
@@ -1912,13 +2310,7 @@ Float Function SayLine(ObjectReference akSpeaker, Topic akTopic, Float afFallbac
   ; line now costs ~0.4s instead of 1.5s.  SAY_START_WAIT stays the bound the
   ; pre-charge is sized against, because a caller may still block that long
   ; when the VM is starved -- this only stops us WAITING OUT a refusal.
-  Float t = 0.0
-  While t < SAY_ACCEPT_WAIT() && a.GetActorValue("Variable09") == 0.0
-    Utility.Wait(0.05)
-    t += 0.05
-  EndWhile
-  a.SendModEvent("TES4LineSettled")
-  Float len = a.GetActorValue("Variable09")
+  Float len = _AwaitLineStart(a)
   a.SetActorValue("Variable07", 0.0)
   If len <= 0.0
     Return 0.0   ; dropped: nothing under the topic qualified (or the engine refused it)
@@ -1947,24 +2339,88 @@ EndFunction
 ; A script's `Say Greeting`: akTopic is the greeting of the quest owning the
 ; speaker's lines. Those lines speak only when talked to (a greeting never
 ; plays as a passing hello) unless akScripted is 1, so it is held at 1 while
-; the engine picks the line.
+; the engine picks the line. TES4's Say cut in on a line the actor was
+; speaking (a combat grunt); Skyrim drops it, so an actor's greeting waits for
+; the speaker, and is asked again (SAY_REASKS) until it begins.
 ; See: docs/commentary/tes5_import_dialogue.md#scripted-greetings
 Function SayGreeting(ObjectReference akSpeaker, Topic akTopic, GlobalVariable akScripted) Global
   If akSpeaker == None || akTopic == None
     Return
   EndIf
-  akScripted.SetValue(1.0)
-  akSpeaker.Say(akTopic)
-  Utility.Wait(0.5)
-  akScripted.SetValue(0.0)
+  Actor a = akSpeaker as Actor
+  If a == None || (a as Form).GetFormID() == 0x14
+    akScripted.SetValue(1.0)
+    akSpeaker.Say(akTopic)
+    Utility.Wait(0.5)
+    akScripted.SetValue(0.0)
+    Return
+  EndIf
+  Int asks = 0
+  Float len = 0.0
+  While len == 0.0 && asks <= SAY_REASKS()
+    Float waited = 0.0
+    While waited < SAY_HOLD() && (a.IsInDialogueWithPlayer() || _IsSpeaking(a))
+      Utility.Wait(0.05)
+      waited += 0.05
+    EndWhile
+    a.SetActorValue("Variable09", 0.0)
+    akScripted.SetValue(1.0)
+    a.SendModEvent("TES4LineAsked")
+    a.Say(akTopic)
+    len = _AwaitLineStart(a)
+    akScripted.SetValue(0.0)
+    asks += 1
+  EndWhile
+EndFunction
+
+; Waits up to SAY_ACCEPT_WAIT for the line just asked of `a` to begin, then
+; settles it: its length (Variable09, which LineBegan stores), 0.0 if refused.
+Float Function _AwaitLineStart(Actor a) Global
+  Float t = 0.0
+  While t < SAY_ACCEPT_WAIT() && a.GetActorValue("Variable09") == 0.0
+    Utility.Wait(0.05)
+    t += 0.05
+  EndWhile
+  a.SendModEvent("TES4LineSettled")
+  Return a.GetActorValue("Variable09")
+EndFunction
+
+; What SayLine returns while another SayLine holds the speaker; no measured line is this long.
+Float Function SAY_BUSY() Global
+  Return 0.499
+EndFunction
+
+; SayLine, asked again while the engine refuses the line or another caller
+; holds the speaker: the line's length, 0.0 if it never began.  A busy engine
+; may begin a line just after SayLine gave it up (Variable09 then holds its
+; length), so that is waited for before asking again.
+; See: docs/commentary/tes5_import_dialogue.md#a-refused-line-is-asked-again
+Float Function SayLineUntilBegun(ObjectReference akSpeaker, Topic akTopic, Float afFallbackLength) Global
+  Actor a = akSpeaker as Actor
+  Int asks = 0
+  Float len = SayLine(akSpeaker, akTopic, afFallbackLength)
+  While (len <= 0.0 || len == SAY_BUSY()) && asks < SAY_REASKS()
+    Float t = 0.0
+    While t < 1.0 && (len == SAY_BUSY() || a.GetActorValue("Variable09") == 0.0)
+      Utility.Wait(0.1)
+      t += 0.1
+    EndWhile
+    If len <= 0.0 && a.GetActorValue("Variable09") >= 0.02
+      Return a.GetActorValue("Variable09")
+    ElseIf len <= 0.0 && a.GetActorValue("Variable09") > 0.0
+      Return afFallbackLength
+    EndIf
+    len = SayLine(akSpeaker, akTopic, afFallbackLength)
+    asks += 1
+  EndWhile
+  If len == SAY_BUSY()
+    Return 0.0
+  EndIf
+  Return len
 EndFunction
 
 Function SayUntilBegun(ObjectReference akSpeaker, Topic akTopic) Global
-  Int asks = 0
-  While SayLine(akSpeaker, akTopic, 1.0) <= 0.0 && asks < SAY_REASKS()
-    Utility.Wait(0.5)
-    asks += 1
-  EndWhile
+  SayLineUntilBegun(akSpeaker, akTopic, 1.0)
 EndFunction
 
 ; A poll calling a StartConversation walk stores this before the walk and 0.0
@@ -2018,7 +2474,7 @@ Int Function ConverseLine(Actor akSpeaker, Topic akTopic) Global
   While busy && tries < 40
     akSpeaker.SetActorValue("Variable05", CONVERSE_PENDING())
     len = SayLine(akSpeaker, akTopic, 4.0)
-    busy = len == 0.5 && akSpeaker.GetActorValue("Variable05") == CONVERSE_PENDING()
+    busy = len == SAY_BUSY() && akSpeaker.GetActorValue("Variable05") == CONVERSE_PENDING()
     If !busy && len <= 0.0 && drops < 2
       ; SayLine gave up on the line.  It may still begin (a busy engine starts
       ; it after SayLine's short wait), or it was refused for the moment: the
@@ -2327,6 +2783,18 @@ EndFunction
 ; clock runs on.  A pass the VM delivered late keeps all of its time.  The 1 s
 ; margin absorbs game-time float rounding (0.26 s per pass past day 512).
 ; See docs/commentary/script_convert.md#a-slow-pass-keeps-its-time
+; TES4 tested a GetSecondsPassed timer every frame, so it passed its limit by
+; one frame at most: a pass's step stops at the limit it would cross
+; (docs/commentary/script_convert.md#a-timer-stops-at-its-limit).
+Float Function StepTo(Float afValue, Float afStep, Float afLimit, Bool abRising) Global
+  If abRising && afValue < afLimit && afValue + afStep > afLimit
+    Return afLimit - afValue
+  ElseIf !abRising && afValue > afLimit && afValue - afStep < afLimit
+    Return afValue - afLimit
+  EndIf
+  Return afStep
+EndFunction
+
 Float Function WorldSeconds(Float afReal, Float afGameDays, Float afInterval) Global
   If afGameDays < 0.0
     Return afInterval

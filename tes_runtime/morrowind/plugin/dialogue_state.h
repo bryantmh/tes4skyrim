@@ -96,6 +96,8 @@ struct GameHooks {
     // The test runner's punch: the player faces `npc`, draws its fists and
     // swings once. False when there is no such actor to punch.
     bool (*playerPunch)(const std::string& npc) = nullptr;
+    // `press`: controls (`Forward+Jump`) held down, or let go.
+    bool (*playerPress)(const std::string& controls, bool down) = nullptr;
     // The runtime FormID of an item's base form, or 0.
     std::uint32_t (*itemFormId)(const std::string& item) = nullptr;
     // `attacker` attacks `target`; an empty `target` stops the fight instead.
@@ -215,10 +217,6 @@ struct GameHooks {
     int (*questStageOf)(const std::string& plugin, std::uint32_t formId) = nullptr;
     bool (*factionCrimeGold)(const std::string& plugin, std::uint32_t formId,
                              float* out) = nullptr;
-    // How far the player's Skyrim skill (by actor value name) is toward its
-    // next point, 0..1; negative when it cannot be read.
-    // See: docs/commentary/morrowind_runtime.md#skill-tooltips
-    float (*skillProgress)(const char* skill) = nullptr;
     // The player's experience toward Skyrim's next level and what it takes;
     // false when it cannot be read.
     bool (*levelProgress)(float* points, float* most) = nullptr;
@@ -341,6 +339,7 @@ struct GameHooks {
     // `steer`: the same at the controls, straight there with no navmesh, at a
     // walk when `walking`; `playerWalkStuck` is true once it stops making headway.
     void (*playerSteer)(float x, float y, float z, bool walking) = nullptr;
+    void (*playerSteerThen)(float x, float y, float z) = nullptr;
     bool (*playerWalkStuck)() = nullptr;
     // A `walk` (AI driven) whose player has stopped making headway short of its end.
     bool (*playerWalkStalled)() = nullptr;

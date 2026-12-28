@@ -409,6 +409,14 @@ def _renames() -> dict:
         return {}
 
 
+def _holds(path: Path, text: str, size: int) -> bool:
+    """Whether the file is `text`, `size` bytes encoded; one another session deletes meanwhile is not."""
+    try:
+        return size <= path.stat().st_size <= 2 * size and path.read_text(encoding='utf-8', errors='replace') == text
+    except FileNotFoundError:
+        return False
+
+
 def _donor(path: Path, text: str, read: Path = None) -> Path:
     """The file `text` is an EXACT copy of AS IT NOW STANDS, recording it.
 
@@ -426,9 +434,7 @@ def _donor(path: Path, text: str, read: Path = None) -> Path:
         return ROOT / seen[key]
     size = len(text.encode('utf-8', 'replace'))
     for other in repo_files():
-        if other in (path, read) or not size <= other.stat().st_size <= 2 * size:
-            continue
-        if other.read_text(encoding='utf-8', errors='replace') == text:
+        if other not in (path, read) and _holds(other, text, size):
             seen[key] = other.resolve().relative_to(ROOT).as_posix()
             RENAME_MAP.parent.mkdir(parents=True, exist_ok=True)
             RENAME_MAP.write_text(json.dumps(seen, indent=1), encoding='utf-8')

@@ -1,11 +1,9 @@
-# Redguard Visual Overhaul palms
+# Redguard palms
 
-Edit the four palms in the **Redguard · Game meshes (local origins)** scene in `Redguard Palms.blend`. The gallery links to the same mesh data. The file contains the render meshes, UVs, material assignments, and all four packed texture maps. The exporter reads the local meshes at 70 game units per Blender unit.
-
-Rebuild from the repository root with Blender 4.5 and the project Python environment. The exporter uses the converted `output/Redguard.esm/Redguard.bsa` for the replacement paths and original Havok collision.
+`palmtr01`â€“`palmtr04`, [refined](../../../../docs/commentary/assets_redguard_visual_overhaul.md#foliage) from their own source meshes: the three-sided trunk becomes a scarred round one on the same bends, and each flat source frond a feathered frond with the same outline. Smaller fronds, turned copies of the source's, fill the crown.
 
 ```powershell
-python assets/redguard/visual_overhaul/palms/build.py --blender "C:/path/to/blender.exe"
+python assets/redguard/visual_overhaul/palms/build.py
 ```
 
-The default destination is `output/Redguard Visual Overhaul`. Install its `meshes/` and `textures/` directories as loose overrides for the Redguard conversion.
+`Redguard Palms.blend` (kept out of git) is the earlier from-scratch model; the build does not use it.

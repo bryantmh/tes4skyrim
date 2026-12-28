@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <cstring>
 #include <map>
 #include <mutex>
@@ -13,12 +14,16 @@
 
 #include "activation.h"
 #include "addresses.h"
+#include "hook.h"
 #include "ids.h"
+#include "limbs.h"
 #include "log.h"
 #include "main_thread.h"
 #include "object_script.h"
 #include "object_tick.h"
 #include "peers.h"
+#include "perk_powers.h"
+#include "test_runner.h"
 
 namespace tesruntime::mw {
 namespace gamecalls {
@@ -282,6 +287,7 @@ int SleepStartHook(void* sink, const void* event, void* source) {
 
 int SleepStopHook(void* sink, const void* event, void* source) {
     PostToMainThread(NoteSleepStopped);
+    PostToMainThread(limbs::Rest);
     return g_sleepStop(sink, event, source);
 }
 
@@ -357,9 +363,11 @@ int DeathHook(void* sink, const void* event, void* source) {
         void* killer = *reinterpret_cast<void* const*>(e + ids::kOffDeathKiller);
         Log("death: %08X state %u, killer %08X", FormIdOf(actor), state, killer ? FormIdOf(killer) : 0u);
         if (state == ids::kDeathStateDying) {
+            if (actor == PlayerRef()) tesruntime::test::NotePlayerDied();
             NoteEngineDeath(FormIdOf(actor));
             NoteDeathSpot(actor);
             if (PeerCalls().actorDying) PeerCalls().actorDying(actor);
+            NotePerkKill(actor, killer);
         }
     }
     return g_death(sink, event, source);
@@ -373,7 +381,8 @@ int ContainerHook(void* sink, const void* event, void* source) {
         const auto from = *reinterpret_cast<const std::uint32_t*>(e + ids::kOffContainerFrom);
         const auto to = *reinterpret_cast<const std::uint32_t*>(e + ids::kOffContainerTo);
         if (from == ids::kPlayerRefFormId || to == ids::kPlayerRefFormId) {
-            NoteCarriedChange(*reinterpret_cast<const std::uint32_t*>(e + ids::kOffContainerItem));
+            const auto item = *reinterpret_cast<const std::uint32_t*>(e + ids::kOffContainerItem);
+            NoteCarriedChange(item);
         }
     }
     return g_container(sink, event, source);
@@ -489,9 +498,10 @@ std::uint32_t FrameClockMs() {
 // lower it for an authored game-time window the default outruns.
 constexpr float kPaceDefaultTarget = 25.0f;
 float g_paceTarget = kPaceDefaultTarget;
-// The step's bounds, in ms: 1/10 s is the largest a 38-degree ramp is still climbed at.
+// The step's bounds, in ms. From about 98 on (a real 105) an actor sinks through a moving floor.
+// See: docs/commentary/headless_testing.md#the-longest-step
 constexpr float kPaceMinStep = 1.0f;
-constexpr float kPaceMaxStep = 100.0f;
+constexpr float kPaceMaxStep = 90.0f;
 // Real seconds measured before each adjustment, and between log lines. One
 // adjustment at most halves or doubles the step, so a load's burst of game
 // time cannot stall the game.
@@ -611,6 +621,64 @@ bool PaceHeldForLine(float& step) {
     return LineStillHeld(step);
 }
 
+// Papyrus at a long step. A script stack makes one ObjectReference (delayed) native call per VM
+// round, and a frame runs one round (job-list jobs: SkyrimVM update, then the two delay-functor
+// queues), so at a paced step a script pass spans step/16.7 times the game time it spans at 60 fps.
+// A paced frame's update job runs one more round per further 1/60 s of its step, so scripts get the
+// rounds per game second play gives them, within a quarter of the real time the frame has at the
+// target speed: a VM with more work than that gets what fits, and the game keeps its speed. An
+// unclamped game has no step and runs none.
+// See: docs/commentary/headless_testing.md#papyrus-rounds-follow-the-step
+using VmRoundFn = void (*)(void* skyrimVm, float budget);
+constexpr std::uint64_t kVmUpdateJob = 39074;
+constexpr std::uint64_t kVmUpdate = 53926;
+constexpr std::uint64_t kVmTasklets = 53927;
+constexpr std::uint64_t kVmFunctorsA = 53928;
+constexpr std::uint64_t kVmFunctorsB = 53929;
+constexpr std::size_t kVmScan = 0x100;
+constexpr float kPlayFrameMs = 1000.0f / 60.0f;
+constexpr float kVmRoundShare = 0.25f;
+VmRoundFn g_vmUpdate = nullptr;
+VmRoundFn g_vmTasklets = nullptr;
+VmRoundFn g_vmFunctorsA = nullptr;
+VmRoundFn g_vmFunctorsB = nullptr;
+int g_vmExtraRounds = 0;
+
+void VmUpdateHook(void* vm, float budget) {
+    g_vmUpdate(vm, budget);
+    const float step = g_frameTimer ? *reinterpret_cast<float*>(g_frameTimer + ids::kOffFrameStep) : 0.0f;
+    const int wanted = step > 0.0f ? std::max(0, static_cast<int>(std::lround(step / kPlayFrameMs)) - 1) : 0;
+    const auto start = std::chrono::steady_clock::now();
+    const std::chrono::duration<float, std::milli> share(kVmRoundShare * step / g_paceTarget);
+    g_vmExtraRounds = 0;
+    while (g_vmExtraRounds < wanted && std::chrono::steady_clock::now() - start < share) {
+        g_vmTasklets(vm, 0.0f);
+        g_vmFunctorsA(vm, 0.0f);
+        g_vmFunctorsB(vm, 0.0f);
+        g_vmUpdate(vm, 0.0f);
+        ++g_vmExtraRounds;
+    }
+}
+
+void InstallVmRounds() {
+    const std::uintptr_t job = Resolve("SkyrimVM update job", kVmUpdateJob, nullptr);
+    const std::uintptr_t update = Resolve("SkyrimVM update", kVmUpdate, nullptr);
+    const std::uintptr_t tasklets = Resolve("SkyrimVM tasklets", kVmTasklets, nullptr);
+    const std::uintptr_t a = Resolve("SkyrimVM functors A", kVmFunctorsA, nullptr);
+    const std::uintptr_t b = Resolve("SkyrimVM functors B", kVmFunctorsB, nullptr);
+    const std::uintptr_t site = job && update ? FindCallTo(job, kVmScan, update) : 0;
+    if (!site || !tasklets || !a || !b) {
+        Log("pace: Papyrus rounds NOT hooked (an address is unresolved)");
+        return;
+    }
+    g_vmUpdate = reinterpret_cast<VmRoundFn>(update);
+    g_vmTasklets = reinterpret_cast<VmRoundFn>(tasklets);
+    g_vmFunctorsA = reinterpret_cast<VmRoundFn>(a);
+    g_vmFunctorsB = reinterpret_cast<VmRoundFn>(b);
+    const bool ok = PatchCall(site, reinterpret_cast<void*>(&VmUpdateHook), "SkyrimVM update job");
+    Log("pace: Papyrus rounds %s", ok ? "follow the step" : "NOT hooked");
+}
+
 // Speed is frames per second times the fixed step, but a longer step also
 // costs each frame more (Arktrand: 5.6x at 33 ms, 0.8x at 100 ms), so the step
 // is steered toward g_paceTarget under a learned ceiling. An unclamped game
@@ -630,8 +698,8 @@ void PaceFrames(float gameSeconds, float realSeconds, float tickSeconds) {
     step = NextPaceStep(step, speed);
     g_paceSinceLog += g_paceReal;
     if (g_paceSinceLog >= kPaceLogEvery) {
-        Log("pace: %.1fx real time, step now %.1f ms, runtime ticks %.0f%% of real time", speed, step,
-            100.0f * g_paceTicks / g_paceLogReal);
+        Log("pace: %.1fx real time, step now %.1f ms, runtime ticks %.0f%% of real time, %d extra Papyrus rounds",
+            speed, step, 100.0f * g_paceTicks / g_paceLogReal, g_vmExtraRounds);
         g_paceSinceLog = g_paceTicks = g_paceLogReal = 0.0f;
     }
     g_paceGame = g_paceReal = 0.0f;
@@ -737,6 +805,7 @@ void InstallQueryCalls(GameHooks& hooks) {
         hooks.paceFrames = PaceFrames;
         hooks.setPaceTarget = SetPaceTarget;
         hooks.holdPaceForLine = HoldPaceForLine;
+        InstallVmRounds();
     }
 }
 

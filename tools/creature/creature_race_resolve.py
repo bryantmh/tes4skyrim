@@ -31,6 +31,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 
+from asset_convert.sources.skyrim_assets import find_skyrim_data
 from tools.esm.tes5_esm_reader import read_tes5_file, _get, _zstring
 
 # The plugins the swap table wants ids from, and why.
@@ -50,31 +51,7 @@ ESL_FLAG = 0x00000200
 
 
 def find_data_dir(explicit=None):
-    if explicit:
-        return explicit
-    try:
-        from asset_convert.sources.skyrim_assets import find_skyrim_data
-        d = find_skyrim_data()
-        if d:
-            return str(d)
-    except Exception:
-        pass
-    try:
-        import winreg
-        for root, sub in (
-                (winreg.HKEY_LOCAL_MACHINE,
-                 r'SOFTWARE\WOW6432Node\Bethesda Softworks\Skyrim Special Edition'),
-                (winreg.HKEY_LOCAL_MACHINE,
-                 r'SOFTWARE\Bethesda Softworks\Skyrim Special Edition')):
-            try:
-                k = winreg.OpenKey(root, sub)
-                p = winreg.QueryValueEx(k, 'Installed Path')[0]
-                return os.path.join(p, 'Data')
-            except OSError:
-                continue
-    except Exception:
-        pass
-    return None
+    return explicit or find_skyrim_data()
 
 
 def races_in(path):

@@ -12,8 +12,10 @@ import time
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
+import output_layout
 from core.gui import install, vortex_state
 from core.gui import install_mods as mods
+from core.mo2 import find_mo2
 from output_layout import finished_dir, write_mod_folder
 
 # ---------------------------------------------------------------------------
@@ -106,6 +108,21 @@ def test_a_mod_folder_is_swapped_in_whole_and_retires_the_old_zip(tmp_path):
     assert [e[0] for e in mods.files(_by_name(out)["TESRuntime"])] == ["SKSE/Plugins/TESRuntime.dll", "a.ini"]
     assert (folder / "SKSE" / "Plugins" / "TESRuntime.dll").read_bytes() == b"new"
     assert not stale.exists() and sorted(p.name for p in out.iterdir()) == ["Finished Mods", "TESRuntime"]
+
+
+def test_a_mod_folder_held_open_is_updated_file_by_file(tmp_path, monkeypatch):
+    """A folder Windows will not rename still ends up with exactly the new files."""
+    write_mod_folder(tmp_path, "M", [("a/keep.txt", b"old"), ("a/gone.txt", b"old")])
+
+    def _refuse(source, _target, tries=20):
+        """Windows' answer while a File Explorer window shows a subfolder."""
+        raise PermissionError(source)
+
+    monkeypatch.setattr(output_layout, "_rename_when_free", _refuse)
+    folder = write_mod_folder(tmp_path, "M", [("a/keep.txt", b"new"), ("b/more.txt", b"new")])
+    assert {p.relative_to(folder).as_posix(): p.read_bytes() for p in folder.rglob("*") if p.is_file()} == {
+        "a/keep.txt": b"new", "b/more.txt": b"new"}
+    assert not (tmp_path / "M.part").exists()
 
 
 def test_an_interrupted_mod_folder_leaves_the_old_one(tmp_path):
@@ -334,6 +351,37 @@ def test_manual_install_zips_a_load_order_mod_from_its_folder(tmp_path):
         assert mods._zip_names(mod.zip) == [e[0] for e in entries]
 
 
+def test_a_kept_ini_leaves_its_old_defaults_to_the_converter(tmp_path):
+    """A kept line repeating a default the new ini leaves unset is commented out, once; a changed line stays."""
+    new, kept = tmp_path / "new.ini", tmp_path / "kept.ini"
+    new.write_bytes(b"[Condition]\r\n;Enabled=1\r\n;SkyrimWeapons=0\r\n[Other]\r\nEnabled=1\r\n")
+    kept.write_bytes(b"[Condition]\r\nEnabled=0\r\nSkyrimWeapons=0\r\n[Other]\r\nEnabled=1\r\n")
+    install._place_settings(new, kept)
+    freed = b"[Condition]\r\nEnabled=0\r\n;SkyrimWeapons=0\r\n[Other]\r\nEnabled=1\r\n"
+    assert kept.read_bytes() == freed
+    kept.write_bytes(freed.replace(b"[Other]", b"SkyrimWeapons=0\r\n[Other]"))
+    install._place_settings(new, kept)
+    assert b"\nSkyrimWeapons=0\r\n" in kept.read_bytes()
+
+
+def test_each_install_has_its_own_settings_file(tmp_path):
+    """An SKSE plugin's ini is copied, an old install's hardlink is broken, and a changed one is kept."""
+    out = tmp_path / "output"
+    ini = _write(out / "TESRuntime" / "SKSE" / "Plugins" / "LegacyRuntime" / "LegacyRuntime.ini", b"Enabled=1")
+    _write(out / "TESRuntime" / "SKSE" / "Plugins" / "LegacyRuntime.dll", b"MZ")
+    old = tmp_path / "skyrim" / "TESRuntime" / "SKSE" / "Plugins" / "LegacyRuntime" / "LegacyRuntime.ini"
+    old.parent.mkdir(parents=True)
+    os.link(ini, old)
+    for game in ("skyrim", "enderal"):
+        _install(out, tmp_path / game, ["TESRuntime"])
+    ours = tmp_path / "enderal" / "TESRuntime" / "SKSE" / "Plugins"
+    ours.joinpath("LegacyRuntime", "LegacyRuntime.ini").write_bytes(b"Enabled=0")
+    assert ini.read_bytes() == old.read_bytes() == b"Enabled=1"
+    _install(out, tmp_path / "enderal", ["TESRuntime"])
+    assert ours.joinpath("LegacyRuntime", "LegacyRuntime.ini").read_bytes() == b"Enabled=0"
+    assert os.path.samefile(ours / "LegacyRuntime.dll", out / "TESRuntime" / "SKSE" / "Plugins" / "LegacyRuntime.dll")
+
+
 # ---------------------------------------------------------------------------
 # Setup's drive notice
 # ---------------------------------------------------------------------------
@@ -358,7 +406,7 @@ def test_mo2_install_lists_mods_in_order_and_keeps_the_users_own(tmp_path, monke
     """Ours go on top of modlist.txt, LOD highest; plugins load masters first; the user's own stay."""
     monkeypatch.setattr(install, "mo2_running", lambda: False)
     out = _output(tmp_path)
-    mo2 = install.find_mo2(str(_portable_mo2(tmp_path)))
+    mo2 = find_mo2(str(_portable_mo2(tmp_path)))
     every = mods.list_mods(out)
     install.mo2_install(mo2, [(m, mods.files(m)) for m in every], every, out, lambda _line: None)
     profile = mo2.profile_dir()
@@ -375,7 +423,7 @@ def test_a_later_partial_install_keeps_lod_on_top(tmp_path, monkeypatch):
     """Installing one more mod does not put it above the LOD that was already installed."""
     monkeypatch.setattr(install, "mo2_running", lambda: False)
     out = _output(tmp_path)
-    mo2 = install.find_mo2(str(_portable_mo2(tmp_path)))
+    mo2 = find_mo2(str(_portable_mo2(tmp_path)))
     every = mods.list_mods(out)
     by = _by_name(out)
     for names in (["AutoConvertLOD"], ["Nehrim.esm"]):
@@ -388,7 +436,7 @@ def test_a_partial_install_leaves_the_users_disabled_mods_off(tmp_path, monkeypa
     """Switching Nehrim off in MO2 survives installing another mod; the installed one is switched on."""
     monkeypatch.setattr(install, "mo2_running", lambda: False)
     out = _output(tmp_path)
-    mo2 = install.find_mo2(str(_portable_mo2(tmp_path)))
+    mo2 = find_mo2(str(_portable_mo2(tmp_path)))
     every, by = mods.list_mods(out), _by_name(out)
     install.mo2_install(mo2, [(m, mods.files(m)) for m in every], every, out, lambda _line: None)
     profile = mo2.profile_dir()
@@ -407,7 +455,7 @@ def test_mo2_uninstall_of_one_mod_removes_only_its_folder_and_lines(tmp_path, mo
     """Uninstalling Tamriel Rebuilt drops its folder, its modlist line and both its plugins' lines; the rest stay."""
     monkeypatch.setattr(install, "mo2_running", lambda: False)
     out = _output(tmp_path)
-    mo2 = install.find_mo2(str(_portable_mo2(tmp_path)))
+    mo2 = find_mo2(str(_portable_mo2(tmp_path)))
     every = mods.list_mods(out)
     install.mo2_install(mo2, [(m, mods.files(m)) for m in every], every, out, lambda _line: None)
     profile = mo2.profile_dir()
@@ -425,7 +473,7 @@ def test_mo2_uninstall_removes_only_what_tesract_installed(tmp_path, monkeypatch
     """Every mod of ours uninstalled one by one: the user's own mod folder, list line and plugin line survive."""
     monkeypatch.setattr(install, "mo2_running", lambda: False)
     out = _output(tmp_path)
-    mo2 = install.find_mo2(str(_portable_mo2(tmp_path)))
+    mo2 = find_mo2(str(_portable_mo2(tmp_path)))
     every = mods.list_mods(out)
     install.mo2_install(mo2, [(m, mods.files(m)) for m in every], every, out, lambda _line: None)
     for mod in every:
@@ -440,7 +488,7 @@ def test_mo2_uninstall_removes_only_what_tesract_installed(tmp_path, monkeypatch
 def test_mo2_install_refuses_while_mo2_runs(tmp_path, monkeypatch):
     """MO2 rewrites its lists when it exits, so writing under it would be lost."""
     monkeypatch.setattr(install, "mo2_running", lambda: True)
-    mo2 = install.find_mo2(str(_portable_mo2(tmp_path)))
+    mo2 = find_mo2(str(_portable_mo2(tmp_path)))
     try:
         install.mo2_install(mo2, [], [], tmp_path, lambda _line: None)
     except RuntimeError as exc:
@@ -539,6 +587,16 @@ def test_staging_folder_reads_the_newest_write_and_fills_placeholders(tmp_path):
         str(tmp_path / "Vortex" / "skyrimse" / "mods"))
 
 
+def test_staging_folder_never_changed_is_vortexs_default(tmp_path):
+    """A game with no saved staging folder uses <Vortex>/<game>/mods once Vortex has made it."""
+    state = tmp_path / "Vortex" / "state.v2"
+    state.mkdir(parents=True)
+    assert vortex_state.staging_folder("enderalspecialedition", state) == ""
+    default = tmp_path / "Vortex" / "enderalspecialedition" / "mods"
+    default.mkdir(parents=True)
+    assert vortex_state.staging_folder("enderalspecialedition", state) == str(default)
+
+
 def test_staging_folder_is_empty_without_vortex(tmp_path):
     """No state folder means no staging folder, not an error."""
     assert vortex_state.staging_folder("skyrimse", tmp_path / "missing") == ""
@@ -622,7 +680,7 @@ def test_a_hybrid_run_drops_the_shared_mods_summary_and_an_install_saves_a_fresh
     assert not (shared / SUMMARY_NAME).is_file()
 
     (shared / "a.dds").write_bytes(b"x")
-    mod = SimpleNamespace(folder=shared)
+    mod = mods.Mod(shared.name, shared, out / "x.zip")
     saved = mods.save_summary(mod, mods.files(mod))
     assert saved["count"] == 1 and mods.summary(mod) == saved
 
@@ -648,11 +706,11 @@ def test_the_rail_counts_what_the_button_installs_and_an_install_unticks_its_mod
 def _vortex_setup(monkeypatch, listed: set, open_: bool) -> list:
     """Vortex owning the staging, listing `listed`, open or closed; returns the registered names."""
     registered = []
-    monkeypatch.setattr(install, "vortex_owns", lambda _staging: True)
+    monkeypatch.setattr(install, "vortex_owns", lambda _staging, _game: True)
     monkeypatch.setattr(install, "running", lambda _image: open_)
     monkeypatch.setattr(install.vortex_state, "read_setting",
                         lambda key: key.split("###")[3] if key.split("###")[3] in listed else None)
-    monkeypatch.setattr(install, "vortex_register", lambda _exe, names, _log: registered.extend(names))
+    monkeypatch.setattr(install, "vortex_register", lambda _exe, names, _log, _game: registered.extend(names))
     return registered
 
 

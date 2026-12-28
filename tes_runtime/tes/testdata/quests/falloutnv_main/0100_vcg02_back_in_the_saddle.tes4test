@@ -1,0 +1,181 @@
+# VCG02 "Back in the Saddle". Stages (FNV numbers): 5 talk to Sunny Smiles (Doc's farewell shows objective 3), 10 she
+# leaves for the back of the saloon, 20 she is there, 25 off to the geckos, 30 at the first well, 35 sneaking closer,
+# 40 in position, 45 the player hunts, 50 both geckos dead, 100 Sunny is dead.
+
+# The player leaves by Doc's front door (00103E61), which opens into DocHouseTriggerREF (0011E660). Its script gives the
+# controls back, turns the radio stations on and stops VCG02 until Sunny starts it again: with it running she
+# would greet the player with its "Everything all right?" (0010B755, VCG02's lines go before the town's).
+case vcg02_leave_doc
+until 600 GetObjectiveDisplayed VCG02 3 == 1
+approach 00103E61
+activate 00103E61
+walk -72900 1360 8686
+until 600 GetQuestRunning VCG02 == 0
+expect GetStage VCG02 == 5
+end
+
+# Sunny (SunnyRef 00104E85) is in the Prospector Saloon. Her answer's script sets 10; she walks out to
+# VCG02SunnyPatrolTriggerREF (0010A206 at -68299 5918 8569), whose script sets 20 when she is in it.
+# The player goes out by the back door (00107C78) and joins her: the trigger runs only near the player, and with
+# both in it she gives the rifle and shows objective 10 (VCG02SunnyBark 0010A1E6).
+case vcg02_meet_sunny
+approach 00104E85
+talk SunnyRef
+hear 600 SunnyRef Cheyenne, stay
+wait 60
+shot sunny_menu -- Sunny's first menu
+ask Doc Mitchell said you could teach me to survive in the desert.
+until 900 GetStage VCG02 >= 10
+activate 00107C78
+until 3600 GetStage VCG02 >= 20
+approach 00104E85
+until 900 GetObjectiveDisplayed VCG02 10 == 1
+# Seven bottles (VCG02TargetSCRIPT) stand on the fence along y 5055. The player stands 200 north of them and shoots
+# three: each hit with a drawn gun counts one, and the third completes objective 10. Only the bottles that are hit fall.
+# Sunny answers each hit with the next of her three say-once lines (topic 0010A1DF).
+run
+player.setpos x -68328
+player.setpos y 5255
+wait 30
+press 5 Ready Weapon
+wait 120
+run
+player.sight 0010A204 7
+wait 60
+shot bottles -- the crosshair on a bottle, the rifle up
+press 5 Right Attack/Block
+until 300 VCG02.nTargetCount >= 1
+hear 300 SunnyRef That's the right idea
+shot sunny_reacts -- the bottle is down and Sunny says "That's the right idea."
+run
+player.sight 0010A202 7
+wait 60
+press 5 Right Attack/Block
+until 300 VCG02.nTargetCount >= 2
+hear 600 SunnyRef Try crouching down
+run
+player.sight 0010A209 7
+wait 60
+press 5 Right Attack/Block
+until 300 VCG02.nTargetCount >= 3
+hear 600 SunnyRef Nice shot
+until 300 GetObjectiveCompleted VCG02 10 == 1
+# With 10 done Sunny comes up and talks (package 0010A21A, greeting 0010A1EC).
+hear 1200 SunnyRef Well, that's a start
+ask Okay, I'm in.
+until 600 GetStage VCG02 >= 25
+end
+
+# She leads the player to the first well (0010A21B, 30 when she is there), greets there (0010A1ED, 35) and creeps on
+# to the ridge above the geckos (0010A217, 40), where she sends the player off (45).
+case vcg02_first_well
+follow SunnyRef
+until 9000 GetStage VCG02 >= 30
+follow
+hear 900 SunnyRef Hear that up on the ridge
+until 600 GetStage VCG02 >= 35
+bye if open
+follow SunnyRef
+hear 1800 SunnyRef Go give 'em hell
+until 3600 GetStage VCG02 >= 45
+follow
+expect GetObjectiveCompleted VCG02 20 == 1
+expect GetObjectiveDisplayed VCG02 30 == 1
+end
+
+# The two geckos (0010A1FD, 0010A1FE) dead give 50 (VCG02GeckoDeathSCRIPT); Sunny greets the player who comes back to her
+# on the ridge (0010A219, 0010A1EE), and the player goes with her to the other wells.
+case vcg02_geckos
+approach 0010A1FE
+run
+VCG02Gecko1REF.kill player
+VCG02Gecko2REF.kill player
+until 600 GetStage VCG02 >= 50
+expect GetObjectiveDisplayed VCG02 40 == 1
+approach 00104E85
+hear 1800 SunnyRef getting the hang of it
+until 300 GetObjectiveCompleted VCG02 40 == 1
+ask Sure, I'll come with you.
+until 600 GetObjectiveDisplayed VCG02 50 == 1
+bye if open
+end
+
+# The other two wells: three geckos at each (0010A1F8, 0010A1F9). Both cleared give objective 60.
+case vcg02_other_wells
+approach 0010A20F
+run
+VFreeformGoodspringsWell2Gecko1REF.kill player
+VFreeformGoodspringsWell2Gecko2REF.kill player
+VFreeformGoodspringsWell2Gecko3REF.kill player
+until 600 VFreeformGoodsprings.bWell2Cleared == 1
+approach 0010A212
+run
+VFreeformGoodspringsWell3Gecko1REF.kill player
+VFreeformGoodspringsWell3Gecko2REF.kill player
+VFreeformGoodspringsWell3Gecko3REF.kill player
+until 600 VFreeformGoodsprings.bWell3Cleared == 1
+until 600 GetObjectiveCompleted VCG02 50 == 1
+expect GetObjectiveDisplayed VCG02 60 == 1
+end
+
+# Sunny pays 50 caps and, unasked, goes on to the healing powder (0015D97F, 0015F507). Accepting ends VCG02 and
+# starts VCG03.
+case vcg02_reward
+approach 00104E85
+talk SunnyRef
+hear 900 SunnyRef Now that was some good work
+hear 900 SunnyRef One more thing I wanted to show you
+hear 900 SunnyRef living off the land
+ask Couldn't hurt.
+hear 900 SunnyRef couple ingredients to get started
+until 600 GetQuestCompleted VCG02 == 1
+until 600 GetObjectiveDisplayed VCG03 10 == 1
+bye if open
+end
+
+# VCG03 By a Campfire on the Trail. The broc flower (0015D981) grows in the cemetery, the xander root (0015D982) by the
+# schoolhouse road; both in hand give objective 20.
+case vcg03_ingredients
+approach 0015D981
+activate 0015D981
+until 300 player.GetItemCount BrocFlower > 0
+approach 0015D982
+activate 0015D982
+until 300 player.GetItemCount XanderRoot > 0
+until 600 GetObjectiveCompleted VCG03 10 == 1
+until 300 GetObjectiveDisplayed VCG03 20 == 1
+end
+
+# Sunny walks to the campfire (0015D9F1) and is spoken to there; then the campfire (000CDB95) opens
+# the recipes. The run block is what making the Healing Powder does; Sunny then comes to the player.
+case vcg03_campfire
+approach 0015D9F1
+until 3600 SunnyRef.GetDistance 0015D9F1 < 300
+approach 00104E85
+talk SunnyRef
+hear 900 SunnyRef Let me see what you got
+until 600 GetObjectiveDisplayed VCG03 30 == 1
+bye if open
+approach 000CDB95
+activate 000CDB95
+wait 120
+shot recipes -- the campfire's recipes, Healing Powder among them
+close Crafting Menu
+run
+player.RemoveItem XanderRoot 1
+player.RemoveItem BrocFlower 1
+player.AddItem NVHealingPowder 1
+hear 1800 SunnyRef that's not bad
+shot sunny_praises -- Sunny speaks up by herself once the Healing Powder is made
+until 900 GetObjectiveDisplayed VCG03 40 == 1
+bye if open
+end
+
+# Trudy's greeting in the Prospector Saloon ends the quest.
+case vcg03_trudy
+approach 00104C6D
+talk TrudyRef
+hear 1800 TrudyRef causing quite a stir
+until 600 GetQuestCompleted VCG03 == 1
+bye if open
+end

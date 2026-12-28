@@ -110,8 +110,12 @@ SBP_57_LEFT_PAULDRON = 57
 SBP_58_RIGHT_PAULDRON = 58
 #: Right hand; slot 33 is the left once the hands mesh is split.
 SBP_59_RIGHT_HAND = 59
+#: Right forearm; slot 34 is the left once a mesh's forearm ring is split.
+SBP_60_RIGHT_FOREARM = 60
 #: Head slot: an item claiming it hides the actor's whole head mesh, the neck included.
 SBP_30_HEAD = 30
+#: Vanilla's necklaces and rings.
+SBP_35_AMULET, SBP_36_RING = 35, 36
 SBP_130_HEAD     = 130  # Head skin (character's head mesh)
 SBP_131_HAIR     = 131  # Hair / headwear (helmets, hoods, circlets)
 

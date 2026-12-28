@@ -194,6 +194,26 @@ void* LookupForm(std::uint32_t formId) {
     return form;
 }
 
+// The reference with this id, or null with the reason in `err`. A deleted
+// reference's temporary id goes to the next form made, often the Script of a
+// console command: a `markfordelete` aimed at it queues that Script for the
+// reference collector, which crashes on it.
+void* LookupReference(std::uint32_t formId, std::string* err) {
+    constexpr std::size_t kFormTypeOffset = 0x1A;
+    constexpr std::uint8_t kFirstReferenceType = 61, kLastReferenceType = 70;  // REFR .. PHZD
+    auto* form = static_cast<const std::uint8_t*>(LookupForm(formId));
+    if (!form) {
+        if (err) *err = "could not resolve reference (unknown form id)";
+        return nullptr;
+    }
+    const std::uint8_t type = form[kFormTypeOffset];
+    if (type < kFirstReferenceType || type > kLastReferenceType) {
+        if (err) *err = "could not resolve reference (the id now belongs to a form of type " + std::to_string(type) + ")";
+        return nullptr;
+    }
+    return const_cast<std::uint8_t*>(form);
+}
+
 // Runs one command line against an optional target reference.
 //
 // 🛑 `target` is NOT optional decoration -- it is the ONLY way a command acts
@@ -335,9 +355,8 @@ bool ScriptInject(const std::string& body,
     // nothing (see ExecOne).
     void* target = nullptr;
     if (refFormId) {
-        target = LookupForm(refFormId);
+        target = LookupReference(refFormId, err);
         if (!target) {
-            if (err) *err = "could not resolve reference (unknown form id)";
             if (failedIndex) *failedIndex = 0;
             return false;
         }
@@ -427,11 +446,8 @@ bool ConsoleExecute(const std::string& cmd, std::uint32_t refFormId, std::string
     // engine's own LookupByID hands back the pointer.
     void* target = nullptr;
     if (refFormId) {
-        target = LookupForm(refFormId);
-        if (!target) {
-            if (err) *err = "could not resolve reference (unknown form id)";
-            return false;
-        }
+        target = LookupReference(refFormId, err);
+        if (!target) return false;
     }
 
     return ExecOne(cmd, err, target);

@@ -42,16 +42,6 @@ until 600 GetStage CG01 >= 40
 activate 0002ECC0
 until 300 GetStage CG01 >= 50
 wait 120
-pick Strength
-pick Strength
-pick Strength
-pick Strength
-pick Strength
-pick Strength
-pick Endurance
-pick Endurance
-pick Endurance
-pick Endurance
 pick -Luck
 pick -Luck
 pick -Luck
@@ -61,11 +51,12 @@ pick Agility
 wait 60
 pick OK
 wait 120
-until 300 GetGlobalValue TES4PlayerStrength == 46
-expect GetGlobalValue TES4PlayerEndurance == 44
-expect GetGlobalValue TES4PlayerAgility == 43
+until 300 GetGlobalValue TES4PlayerAgility == 33
 expect GetGlobalValue TES4PlayerLuck == 37
-expect GetGlobalValue TES4PlayerPersonality == 40
+expect GetGlobalValue TES4PlayerStrength == 50
+expect GetGlobalValue TES4PlayerIntelligence == 30
+# 50 and The Lady's 25
+expect GetGlobalValue TES4PlayerEndurance == 75
 end
 
 case cg01_follow_dad

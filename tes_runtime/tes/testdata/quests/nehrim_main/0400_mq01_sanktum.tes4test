@@ -11,10 +11,10 @@ talk HohepriesterAratornias
 ask "[Aratornias den Brief zeigen]"
 hear 300 HohepriesterAratornias zur Armee
 bye
-expect GetStageDone MQ00 65
-expect GetStageDone MQ01 5
-expect GetStageDone NQ05 5
-expect player.GetItemCount MQ00Brief == 0
+until 600 GetStageDone MQ00 65
+until 600 GetStageDone MQ01 5
+until 600 GetStageDone NQ05 5
+until 60 player.GetItemCount MQ00Brief == 0
 end
 
 # The way to the Sanktum is a long road east (Giliad, then the eastern mountains): moveto Vanmiria's ref stands in for
@@ -24,6 +24,6 @@ console player.moveto AuVanmiriaRef
 talk AUVanmiria
 hear 300 AuVanmiriaRef Neuank
 bye
-expect GetStageDone MQ01 10
-expect GetStageDone MQ02 5
+until 600 GetStageDone MQ01 10
+until 600 GetStageDone MQ02 5
 end

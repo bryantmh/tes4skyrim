@@ -21,6 +21,7 @@ from __future__ import annotations
 from script_convert.constants import HALTED_VAR, safe_property_name
 from script_convert.stage_latch import guard_stage_timer
 from script_convert.emit import stmt as S
+from script_convert.emit.loops import settled_loop
 from script_convert.tes4 import nodes as N
 from script_convert.tes5.blocks import hoist_quest_start_above_writes
 
@@ -77,7 +78,8 @@ def emit_stmt(conv, st: N.Stmt, extends: str, depth: int) -> list[str]:
     if isinstance(st, N.If):
         return _if(conv, st, extends, depth)
     if isinstance(st, N.While):
-        return ([pad + _text(conv, st, extends)]
+        st, before = settled_loop(st)
+        return (emit_body(conv, before, extends, depth) + [pad + _text(conv, st, extends)]
                 + emit_body(conv, st.body, extends, depth + 1)
                 + [pad + 'EndWhile'])
     if isinstance(st, N.ForEach):

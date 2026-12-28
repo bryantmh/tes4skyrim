@@ -2,12 +2,16 @@
 # activation with the gold carried, then his LoadWorld). Cyrus walks there from the temple (cow: the boatman's cell;
 # the boat sails to its dock, RALC location 2, at the start). The necromancer greets Cyrus at his tower gate. With no
 # contractor sent first, his greeting's one-choice chain plays through to the delivery job, which gives the amulet
-# (RGItem11Amulet) and writes RGCyrusLog stage 48130.
+# (RGItem11Amulet) and writes RGQuestNgastasAmulet stage 48130.
 
 case ngasta_boat
 run
 cow RGISLAND -5 4
-wait 120
+wait 60
+# The boat sails from its place in the map to its dock as its script starts; met before that, it left him behind.
+until 1800 0061455D.GetPos x > -15440
+# He turns the boat about and waits before he looks for a fare.
+wait 30
 approach 0061455D
 activate 0061455D
 until 1800 player.GetInWorldspace RGNECRISLE == 1
@@ -26,15 +30,41 @@ cow RGNECRISLE -3 1
 wait 120
 approach 00C1EAB6
 hear 900 007E2A5E This one is N'Gasta
+# He walks up to his gate first.
+expect 007E2A5E.GetPos y > 8950
+clip talk 6 look 007E2A5E front 200 -- N'Gasta talks with his hands, head and body moving as one
 ask "Have we met?"
 ask "Do you know a woman named Iszara?"
 ask "And then we'll talk about Iszara?"
 ask "Go on, then."
 ask "I can do that"
 ask "What do you mean?"
-until 900 GetStageDone RGCyrusLog 48130
+until 900 GetStageDone RGQuestNgastasAmulet 48130
 until 300 player.GetItemCount RGItem11Amulet >= 1
 bye
 until 1800 007E2A5E.GetDisabled == 1
 expect player.GetItemCount RGItem11Amulet == 1
+# He walks off with the amulet: the gate notes it, and opens on his return with the Flask.
+steer -11206 9600 860
+wait 120
+until 60 player.GetDistance 00C1EAB6 > 256
+end
+
+# The boatman's boat lies at the pier where it brought him: the ride back, which moors it at Stros M'Kai again.
+case ngasta_back
+run
+cow RGNECRISLE -1 5
+wait 60
+# Its script starts as Cyrus comes near and sails it from its place in the map to the pier; boarded before that, it
+# left him to fall to his death, and the game loaded the last save.
+until 1800 00EA2625.GetPos x < -1900
+# He turns the boat about and waits before he looks for a fare.
+wait 30
+approach 00EA2625
+activate 00EA2625
+until 1800 player.GetInWorldspace RGISLAND == 1
+until 1800 GetGlobalValue RGFlagatshoals == 1
+wait 60
+expect player.GetPos x > -16500
+shot shoals -- the boat lies at the shoals with Cyrus in it
 end

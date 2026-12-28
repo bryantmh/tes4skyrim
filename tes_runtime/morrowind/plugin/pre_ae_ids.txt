@@ -74,6 +74,7 @@ kActorDamageValue
 kActorDispelSpell
 kActorDrawWeapon
 kActorEquipItem
+kImageSpaceModifierApply
 kActorEquippedSpell
 kActorEvaluatePackage
 kActorGetCrimeFaction
@@ -92,6 +93,12 @@ kActorModValue
 kActorRemoveFromFaction
 kActorRemoveSpell
 kActorRestoreValue
+kActorAddPerk
+kActorHasPerk
+kActorRemovePerk
+kHandleOfRef
+kPickTopicLine
+kTopicInfoEvent
 kActorResurrect
 kActorSetRace
 kActorShowBarterMenu
@@ -127,6 +134,7 @@ kQuestGetAlias
 kQuestIsRunning
 kRefActivate
 kRefAddItem
+kRefPushActorAway
 kRefDelete
 kRefDisable
 kRefDropObject
@@ -244,6 +252,11 @@ kOnGroundSimulate
 kSwimmingStateVtable
 kSwimmingSimulate
 kActorGetCharController
+
+# Jump height (game_calls_jump.cpp): the JumpUp handler's one GetScale call, at +0x4D on every build.
+kJumpAnimEvent
+kActorJump
+kRefScaleFloat
 
 # Still actors (game_calls_still.cpp): the rigid-body controller's slot 13
 # reads the character body at +0x350 and takes the world lock through +0x340,
@@ -365,3 +378,76 @@ kAlarmReaction
 # Active effects (game_calls_flight.cpp): on VR the list is lockless and walked
 # by the visitor MagicTarget::HasMagicEffect calls at +0x56 (VR 0x5440a0).
 kMagicTargetHasMagicEffect
+
+# Traps (tes_runtime/legacy/traps.cpp): the Trapped line, its refresh, and tampering with an owned object.
+kContainerVtable
+kContainerActivateText
+kDoorVtable
+kDoorActivateText
+kStringFormat
+kRefIsAnOwner
+kRefGetOwner
+kTrespassAlarm
+kUpdateCrosshairs
+
+# Weapon condition and repair (tes_runtime/legacy/condition.cpp, repair.cpp): the patched calls sit inside the
+# scan windows of every build (hands +0xb1, projectile setup +0x2cc, reference setup +0x1f2 on SE and VR).
+kEntryDamage
+kProjectileSetup
+kEntryHealth
+kExtraListHealth
+kExtraListHealthPerc
+kExtraListSetHealth
+kRefSetup
+kActorEntryDamage
+kActorHandsDamage
+kActorDamage
+kEntryValue
+kEntryName
+kExtraListGetUniqueId
+kInventorySetUniqueId
+kInventoryAddReference
+kVmUniqueIdSink
+kVmUniqueIdProcess
+kExtraListHasType
+kProcessEquipped
+kEntryArmorRating
+kTesSingleton
+kSpinLock
+kWorldPersistentCell
+kEffectShaderPlay
+kEffectShaderStop
+kActorCasterVtable
+kActorCasterSpellCast
+kActorCasterCheckCast
+
+# Crippled limbs (tes_runtime/legacy/limbs.cpp): falls, running, sprinting, healing, god mode. Every value goes through
+# the ActorValueOwner virtuals, the same slots on every build.
+kActorFallDamage
+kActorCanRun
+kIsOverEncumbered
+kActorCanSprint
+kActorRestoreModifier
+kActorDropSpeeds
+kActorWorkOutSpeeds
+kIsGodMode
+kPlayMenuSound
+
+# More Perks in Skyrim's own perks menu (tes_runtime/legacy/perk_menu.cpp), and one menu melting into the next
+# (held_screen.cpp): the fade on VR, the D3D11 device on every other build.
+kSkillProgress
+kPerkRequirements
+kActorValueDescription
+kCountLegendary
+kActorValueTable
+kPerksInitSkills
+kPerksDescriptionCard
+kFadeOutGame
+kD3dDevice
+kSetShaderMaterial
+
+# The ring of the flat perks menu (tes_runtime/legacy/perk_ring.cpp); VR's counts its trees itself.
+kPerksTurn
+kPerksTurnSlowness
+kPerksInFront
+kPerksAngle

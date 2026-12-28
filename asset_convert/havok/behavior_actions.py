@@ -14,6 +14,7 @@ A branch whose clips the creature does not ship returns `([], [])`.
 See: docs/commentary/asset_convert_creature.md#7c-swimming-implemented-2026-08-22
 """
 
+from asset_convert.havok.behavior_attacks import ATTACK_PINS
 from asset_convert.havok.behavior_clips import (
     bow_phase_defs,
     cast_anim_stems,
@@ -23,10 +24,14 @@ from asset_convert.havok.behavior_nodes import (
     F_LOCAL,
     F_WILD,
     TRIGGER_TMPL,
+    timed_triggers,
 )
 
 #: Vanilla's own Mag_FF_RH_Out release offset, used when none is authored.
 _DEFAULT_RELEASE_T = 0.233334
+
+#: Seconds a charged spell or drawn bow is held planted; every aimed one is let go sooner.
+HOLD_SECONDS = 1.5
 
 
 # ---------------------------------------------------------------------------
@@ -66,6 +71,27 @@ def modifier_generator(gb, name, modifier_ref, generator_ref):
     mg.param('modifier', modifier_ref)
     mg.param('generator', generator_ref)
     return mg
+
+
+def _hold_states(gb, chain, pins, carry_ref):
+    """The four states of a charge -> hold -> release chain and the walk after an overlong hold.
+
+    `chain` is three (name, clip, transitions, notify events), planted by the
+    `pins` each state holds.  The hold raises `holdTimeout` after HOLD_SECONDS
+    and state 3 carries on under ordinary locomotion, pinning nothing.
+    See: docs/commentary/asset_convert_creature.md#hold-carry
+    """
+    states = []
+    for sid, (name, clip, transitions, notify) in enumerate(chain):
+        ref = clip.ref
+        if sid == 1:
+            timer = gb.timer(f'{name}_TimerMod', HOLD_SECONDS, 'holdTimeout')
+            ref = modifier_generator(gb, f'{name}_Timed_MG', timer.ref, ref).ref
+            transitions = [(gb.eid['holdTimeout'], 3, F_LOCAL)]
+        states.append(gb.state(sid, f'{name}State', gb.holding(name, ref, pins).ref,
+                               transitions=transitions, enter_events=notify))
+    carry = chain[1][0].rsplit('_', 1)[0] + '_CarryState'
+    return states + [gb.state(3, carry, carry_ref)]
 
 
 # ---------------------------------------------------------------------------
@@ -164,8 +190,8 @@ def _cast_clip(gb, spec, stems, release_t):
                    anim=stems.get(st_name))
 
 
-def _cast_machine(gb, cast_defs, clips, hit_times):
-    """The Mag_FF_Behavior In -> Loop -> Out sub-machine.
+def _cast_machine(gb, cast_defs, clips, hit_times, default_sm):
+    """The Mag_FF_Behavior In -> Loop -> Out sub-machine, with Loop -> Carry for a hold nobody ends.
 
     In chains to Loop on the In clip's own end trigger; the engine may
     commit early, so Spell_Release must work from the WHOLE chain (vanilla
@@ -176,12 +202,10 @@ def _cast_machine(gb, cast_defs, clips, hit_times):
     release_t = (hit_times.get('Mag_FF_Out') or [_DEFAULT_RELEASE_T])[0]
     in_clip, loop_clip, out_clip = [
         _cast_clip(gb, spec, stems, release_t) for spec in cast_defs]
-    states = [
-        gb.state(0, 'Mag_FF_InState', in_clip.ref,
-                 transitions=[(eid['Magic_Pre_Out'], 1, F_LOCAL)]),
-        gb.state(1, 'Mag_FF_LoopState', loop_clip.ref),
-        gb.state(2, 'Mag_FF_OutState', out_clip.ref),
-    ]
+    states = _hold_states(gb, [
+        ('Mag_FF_In', in_clip, [(eid['Magic_Pre_Out'], 1, F_LOCAL)], None),
+        ('Mag_FF_Loop', loop_clip, None, None),
+        ('Mag_FF_Out', out_clip, None, None)], ('bAnimationDriven', 'bAllowRotation'), default_sm.ref)
     wild = gb.trans_array([
         (eid['Spell_Release'], 2, F_WILD),
         (eid['Spell_Ready'], 0,
@@ -206,32 +230,30 @@ def _cast_entry_wilds(eid, state_id):
     return wilds
 
 
-def build_cast(gb, cast_defs, clips, hit_times, state_id):
+def build_cast(gb, cast_defs, clips, hit_times, state_id, default_sm):
     """FireForgetState: the vanilla FireForget chain, entered by the engine.
 
-    Three variables are held true for the whole chain by one IsActive
-    modifier: IsCasting (the engine's `!IsCasting` guard blocks a second
-    overlapping cast), bAnimationDriven (motion comes from the clip's root
-    motion, which the cast slices lack, so the actor stands planted) and
-    bAllowRotation (an animation-driven actor cannot otherwise turn, and the
-    AI faces its target before it will release).
+    IsCasting is held true for the whole chain (the engine's `!IsCasting`
+    guard blocks a second overlapping cast).  The charge, hold and release
+    also hold bAnimationDriven (the cast slices have no root motion, so the
+    actor stands planted) and bAllowRotation (such an actor cannot otherwise
+    turn, and the AI faces its target before it will release).
+    Leaving raises InterruptCast (#cast-exit).
     See: docs/commentary/asset_convert_creature.md#7b-ii-casters-slide-while-casting--pinned-with-banimationdriven-2026-08-26
     """
     if not cast_defs:
         return [], []
     eid = gb.eid
-    sm = _cast_machine(gb, cast_defs, clips, hit_times)
+    sm = _cast_machine(gb, cast_defs, clips, hit_times, default_sm)
     iso = _is_active_modifier(gb, 'BSIsActiveModifier_Spells',
-                              [('bIsActive0', 'IsCasting'),
-                               ('bIsActive1', 'bAnimationDriven'),
-                               ('bIsActive2', 'bAllowRotation')])
+                              [('bIsActive0', 'IsCasting')])
     ml = _modifier_list(gb, 'Spells_ModifierList', iso.ref)
     mg = modifier_generator(gb, 'FF_MG', ml.ref, sm.ref)
     state = gb.state(state_id, 'FireForgetState', mg.ref,
                      transitions=[(eid['Spell_Stop'], 0, F_LOCAL),
                                   (eid['Spell_Interrupt'], 0, F_LOCAL),
                                   (eid['InterruptCast'], 0, F_LOCAL)],
-                     root=True)
+                     exit_events=['InterruptCast'], root=True)
     return [state], _cast_entry_wilds(eid, state_id)
 
 
@@ -258,12 +280,14 @@ def _block_hit_state(gb, blk, ml, hit_id, block_id):
                      (eid['blockStop'], 0, F_LOCAL)], root=True)
 
 
-def build_block(gb, clips, state_id):
+def build_block(gb, clips, state_id, attacks):
     """BlockState: loops the guard with IsBlocking held true.
 
     The engine reads IsBlocking — draugrbehavior binds the same variable in
     its block states — and blockHitStart plays the flinch before returning
-    to the guard.
+    to the guard.  `attacks` are the transitions into the land attacks: the
+    AI swings without lowering its guard first.
+    See: docs/commentary/asset_convert_creature.md#block-clips
     """
     blk = clips.get('block', {})
     if not blk.get('idle'):
@@ -275,7 +299,7 @@ def build_block(gb, clips, state_id):
 
     block_id = state_id
     hit_id = state_id + 1 if blk.get('hit') else None
-    trans = [(eid['blockStop'], 0, F_LOCAL)]
+    trans = [(eid['blockStop'], 0, F_LOCAL), *attacks]
     if hit_id is not None:
         trans.append((eid['blockHitStart'], hit_id, F_LOCAL))
     guard = gb.clip('Block', blk['idle'], True)
@@ -294,24 +318,15 @@ def build_block(gb, clips, state_id):
 # Bow
 # ---------------------------------------------------------------------------
 
-def timed_triggers(gb, timed, *end_events):
-    """A clip trigger array: `(time, event)` pairs, then each of `end_events` at the clip's end."""
-    items = [TRIGGER_TMPL.format(time=t, event_id=gb.eid[e], rel='false')
-             for t, e in timed]
-    items += [TRIGGER_TMPL.format(time=0.0, event_id=gb.eid[e], rel='true')
-              for e in end_events]
-    ta = gb.add('hkbClipTriggerArray')
-    ta.param_raw('triggers', '\n'.join(items), numelements=len(items))
-    return ta.ref
-
-
-def build_bow(gb, clips, hit_times, attack_ml, state_id):
+def build_bow(gb, clips, hit_times, state_id, default_sm):
     """BowAttackState: the vanilla Falmer bow chain, entered on the engine's bowAttackStart.
 
     The draw announces BowDraw, fires arrowAttach and ends on bowDrawn; the
-    drawn pose holds until attackRelease; the release announces BowRelease
-    and fires arrowRelease, which shoots. Leaving the chain sends bowReset,
-    attackStop and arrowDetach, as falmerbehavior's Bow_Attack_State does.
+    drawn pose holds until attackRelease, walking once it has held too long;
+    the release announces BowRelease and fires arrowRelease, which shoots.
+    Leaving the chain sends bowReset, attackStop and arrowDetach, as
+    falmerbehavior's Bow_Attack_State does.
+    See: docs/commentary/asset_convert_creature.md#hold-carry
     """
     defs = {st: (kf, stem) for st, kf, _p, stem in bow_phase_defs(clips)}
     if not defs:
@@ -328,17 +343,14 @@ def build_bow(gb, clips, hit_times, attack_ml, state_id):
                    timed_triggers(gb, [(release, 'arrowRelease')],
                                    'returnToDefault'),
                    anim=defs['Bow_Release'][1])
-    states = [gb.state(0, 'Bow_DrawState', draw.ref,
-                       transitions=[(eid['bowDrawn'], 1, F_LOCAL)],
-                       enter_events=['BowDraw']),
-              gb.state(1, 'Bow_DrawnState', drawn.ref),
-              gb.state(2, 'Bow_ReleaseState', shot.ref,
-                       enter_events=['BowRelease'])]
+    states = _hold_states(gb, [
+        ('Bow_Draw', draw, [(eid['bowDrawn'], 1, F_LOCAL)], ['BowDraw']),
+        ('Bow_Drawn', drawn, None, None),
+        ('Bow_Release', shot, None, ['BowRelease'])], ATTACK_PINS, default_sm.ref)
     wild = gb.trans_array([(eid['attackRelease'], 2, F_WILD)])
     sm = gb.state_machine('Bow_Behavior', states, start_id=0,
                           wildcard_ref=wild.ref)
-    mg = modifier_generator(gb, 'Bow_MG', attack_ml.ref, sm.ref)
-    state = gb.state(state_id, 'BowAttackState', mg.ref,
+    state = gb.state(state_id, 'BowAttackState', sm.ref,
                      transitions=[(eid['returnToDefault'], 0, F_LOCAL)],
                      exit_events=['bowReset', 'attackStop', 'arrowDetach'],
                      root=True)

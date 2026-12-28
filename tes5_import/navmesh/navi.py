@@ -24,7 +24,7 @@ NVMI subrecord (in order):
   U32     Preferred Edge Link count + count × FormID   (0)
   U32     Door Link count           + count × (U32 CRC "PathingDoor", FormID)
   U8      Has Island Data (0 = False)
-  <Island union: empty when Has Island Data == 0>
+  <Island union: empty when Has Island Data == 0, else base/navmesh_islands.pack_outline>
   PathingCell:
     U32   CRC Hash "PathingCell" = 0xA5E9A03C
     FormID Parent Worldspace (0 for interior)
@@ -52,6 +52,7 @@ import struct
 import zlib
 
 from ..base.tes5_reader import records
+from ..base.navmesh_islands import NVMI_FLAG_ISLAND, island_fids, pack_outline
 from ..base.writer import pack_subrecord
 
 PATHING_CELL_CRC = 0xA5E9A03C
@@ -69,14 +70,14 @@ _NVMI_FLAGS_EDITED = 0
 NAVI_SINGLETON_FID = 0x00012FB4
 
 
-def _pack_nvmi(meta: dict) -> bytes:
-    """Serialise one NVMI subrecord body from a convert_PGRD meta dict."""
+def _pack_nvmi(meta: dict, island: bool) -> bytes:
+    """One NVMI subrecord from a convert_PGRD meta dict; an `island` carries its outline."""
     cx, cy, cz = meta['center']
     edge_links = meta.get('edge_link_fids') or []
     door_links = meta.get('door_refs') or []
     body = bytearray()
     body += struct.pack('<I', meta['fid'])                 # Navmesh FormID
-    body += struct.pack('<I', _NVMI_FLAGS_EDITED)          # Flags
+    body += struct.pack('<I', NVMI_FLAG_ISLAND if island else _NVMI_FLAGS_EDITED)
     body += struct.pack('<fff', cx, cy, cz)                # Centroid
     body += struct.pack('<f', 0.0)                         # Preferred %
     body += struct.pack('<I', len(edge_links))             # Edge Links
@@ -86,7 +87,9 @@ def _pack_nvmi(meta: dict) -> bytes:
     body += struct.pack('<I', len(door_links))             # Door Links
     for fid in door_links:                                 # (pre-sorted by ref)
         body += struct.pack('<II', PATHING_DOOR_CRC, fid)
-    body += struct.pack('<B', 0)                           # Has Island Data = False
+    body += struct.pack('<B', island)
+    if island:
+        body += pack_outline(meta['outline'])
     body += struct.pack('<I', PATHING_CELL_CRC)
     body += struct.pack('<I', meta['wrld_fid'])            # Parent Worldspace
     if meta['is_exterior']:
@@ -147,8 +150,8 @@ def build_navi_record(form_id: int, navm_metas: list,
     # NVMI per navmesh, then NVPP. (dumped via tools/navmesh/dump.py)
     subs = b''
     subs += pack_subrecord('NVER', struct.pack('<I', _NAVI_VERSION))
-    for meta in navm_metas:
-        subs += _pack_nvmi(meta)
+    islands = island_fids(navm_metas)
+    subs += b''.join(_pack_nvmi(meta, meta['fid'] in islands) for meta in navm_metas)
 
     # NVPP Precomputed Pathing: the vanilla blob when available (see
     # read_master_nvpp), else empty — two zero counts (Paths, Road Markers).

@@ -134,6 +134,7 @@ Function Arrive(Int game)
   If CurrentGameGlobal != None
     CurrentGameGlobal.SetValue(game)
   EndIf
+  Selector.EnterWasteland(game)
 EndFunction
 
 ; Bit N set when game N has been started: the travel menu variant to show.
@@ -271,5 +272,9 @@ Bool Function BeginGame(Int game)
     EndIf
     Return opening.BeginSkyrim()
   EndIf
-  Return Selector.BeginGame(game)
+  Bool begun = Selector.BeginGame(game)
+  If begun
+    Selector.AskMissingMenus(game)
+  EndIf
+  Return begun
 EndFunction

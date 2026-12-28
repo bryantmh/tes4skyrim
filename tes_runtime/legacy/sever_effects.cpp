@@ -33,9 +33,15 @@ constexpr int kWaitTickMs = 50;
 constexpr int kWaitTicks = 200;
 // Placed pieces start this far above the cut, so they never spawn inside the floor.
 constexpr float kLift = 5.0f;
-// The impact pick runs this far past the body's center, so it always reaches the body.
-constexpr float kPickBeyond = 32.0f;
-constexpr float kNoThrow[3] = {0.0f, 0.0f, 0.0f};
+// BGSDecalEmitter::Update: a spray throws its decals fSprayDecalsDistance (64) along it, each up to 20 units aside,
+// and falling up to fSprayDecalsGravity (128) over the second it lasts.
+constexpr float kDecalDistance = 64.0f;
+constexpr int kDecalAside = 20;
+constexpr float kDecalFall = 128.0f;
+constexpr int kSprayTicks = 1000 / kWaitTickMs;
+constexpr float kSprayLifetime = 1.0f;
+constexpr std::uint32_t kSprayFlags = 7;       // as Actor::DismemberLimb spawns it
+constexpr std::size_t kParentCell = 0x60;      // TESObjectREFR
 
 using PlaceAtMeFn = void* (*)(void* vm, std::uint32_t stack, void* self, void* form,
                               std::int32_t count, bool persist, bool disabled);
@@ -49,6 +55,9 @@ using PlayImpactFn = bool (*)(void* vm, std::uint32_t stack, void* self, void* i
                               float pickX, float pickY, float pickZ, float pickLength, bool applyNodeRotation,
                               bool useNodeLocalRotation);
 using Get3DFn = void* (*)(void* self);
+// BSTempEffectParticle::Spawn facing along a normal (the engine adds a random spin).
+using SprayFn = void* (*)(void* cell, float lifetime, const char* model, const float* normal, const float* pos,
+                          float scale, std::uint32_t flags, void* node);
 
 struct Natives {
     PlaceAtMeFn placeAtMe = nullptr;
@@ -58,81 +67,99 @@ struct Natives {
     PlayImpactFn playImpact = nullptr;
     GetMassFn getMass = nullptr;
     SetAngleFn setAngle = nullptr;
+    SprayFn spray = nullptr;
 };
 
 Natives g_natives;
 
-// A placed piece waiting for its 3D, which loads in the background some
-// frames after PlaceAtMe: then it is thrown along `dir`, and when it carries
-// an impact set, that is played from it toward the body. The pick skips the
-// reference it is cast from, so cast from the body it would land on the
-// floor; cast from the loose piece it lands on the body's own material, the
-// one FNV picks the impact by. The piece starts inside the body's collision,
-// which a pick from there passes through, so the pick is cast again each tick
-// as the throw carries the piece clear.
+// A placed piece waiting for its 3D, which loads in the background some frames after PlaceAtMe: then it is thrown
+// along `dir`.
 struct Waiting {
     void* ref = nullptr;
     float dir[3] = {};
-    void* impact = nullptr;
-    float body[3] = {};
     int ticksLeft = kWaitTicks;
-    bool thrown = false;
+};
+
+// The decals a blood spray still has to throw, from the actor's bone it left by.
+struct Spray {
+    void* actor = nullptr;
+    std::string node;
+    float dir[3] = {};
+    void* splatter = nullptr;
+    int decals = 0;
+    int age = 0;
 };
 
 std::mutex g_waitMutex;
 std::vector<Waiting> g_waiting;
+std::vector<Spray> g_sprays;
 
-// Casts the impact set from the piece toward the body; true once it landed.
-bool PlayImpactToward(const Waiting& w) {
-    float from[3];
-    if (!RefPosition(w.ref, from)) return false;
-    const float d[3] = {w.body[0] - from[0], w.body[1] - from[1], w.body[2] - from[2]};
-    const float len = std::sqrt(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
-    if (len < 0.001f) return false;
-    FixedString root("");
-    return g_natives.playImpact(g_api.vm, 0, w.ref, w.impact, &root.ptr, d[0] / len, d[1] / len, d[2] / len,
-                                len + kPickBeyond, false, false);
-}
-
-// Throws a loaded piece along its `dir` (once) at the limb's speed.
-void Throw(Waiting& w) {
-    w.thrown = true;
-    if ((w.dir[0] == 0 && w.dir[1] == 0 && w.dir[2] == 0) || !g_natives.applyImpulse || !g_natives.getMass) return;
+// Throws a loaded piece along its `dir` at the limb's speed.
+void Throw(const Waiting& w) {
+    if (!g_natives.applyImpulse || !g_natives.getMass) return;
     const float magnitude = g_natives.getMass(g_api.vm, 0, w.ref) * kLimbSpeed;
     g_natives.applyImpulse(g_api.vm, 0, w.ref, w.dir[0], w.dir[1], w.dir[2], magnitude);
 }
 
-// Main-thread tick: throws each piece whose 3D has loaded and casts its impact
-// set until it lands; gives up on a piece after kWaitTicks.
+// BGSDecalEmitter::Update: one decal a tick, until the spray has thrown them all or is over.
+bool ThrowDecal(Spray& s) {
+    const float fall = kDecalFall * s.age / kSprayTicks;
+    float to[3];
+    for (int i = 0; i < 3; ++i) to[i] = s.dir[i] * kDecalDistance + RandomBelow(2 * kDecalAside + 1) - kDecalAside;
+    to[2] -= fall;
+    const float length = std::sqrt(to[0] * to[0] + to[1] * to[1] + to[2] * to[2]);
+    FixedString node(s.node.c_str());
+    if (length > 0.001f && g_natives.playImpact(g_api.vm, 0, s.actor, s.splatter, &node.ptr, to[0] / length,
+                                                to[1] / length, to[2] / length, length, false, false)) {
+        --s.decals;
+    }
+    return s.decals > 0 && ++s.age <= kSprayTicks;
+}
+
+// Main-thread tick: throws each piece whose 3D has loaded (given up after kWaitTicks) and each spray's next decal.
 void WaitTick() {
     std::lock_guard<std::mutex> lk(g_waitMutex);
     for (std::size_t i = 0; i < g_waiting.size();) {
         Waiting& w = g_waiting[i];
         const bool loaded = VCall<Get3DFn>(w.ref, kVtGet3D)(w.ref) != nullptr;
-        if (loaded && !w.thrown) Throw(w);
-        if (loaded && w.impact && g_natives.playImpact && PlayImpactToward(w)) {
-            Log("sever: impact set played on the body");
-            w.impact = nullptr;
-        }
-        const bool done = loaded && !w.impact;
-        if (!done && --w.ticksLeft > 0) {
+        if (loaded) Throw(w);
+        if (!loaded && --w.ticksLeft > 0) {
             ++i;
             continue;
         }
         if (!loaded) Log("sever: a placed piece never loaded its 3D; it was not thrown");
-        else if (w.impact) Log("sever: impact set found nothing to land on");
         g_waiting.erase(g_waiting.begin() + i);
+    }
+    for (std::size_t i = 0; i < g_sprays.size();) {
+        if (ThrowDecal(g_sprays[i])) ++i;
+        else g_sprays.erase(g_sprays.begin() + i);
     }
 }
 
-void Wait(void* ref, const float* dir, void* impact, const float* body) {
+void Wait(void* ref, const float* dir) {
     Waiting w;
     w.ref = ref;
     std::memcpy(w.dir, dir, sizeof(w.dir));
-    w.impact = impact;
-    if (body) std::memcpy(w.body, body, sizeof(w.body));
     std::lock_guard<std::mutex> lk(g_waitMutex);
     g_waiting.push_back(w);
+}
+
+// Actor::DismemberLimb's blood: the spray model at the wound, riding `node`, and the decals it throws.
+void SprayBlood(const GoreSite& site, const GoreEffects& fx, void* node, float way) {
+    const float dir[3] = {site.out[0] * way, site.out[1] * way, site.out[2] * way};
+    void* cell = At<void*>(site.actor, kParentCell);
+    if (cell && g_natives.spray) {
+        g_natives.spray(cell, kSprayLifetime, fx.spray.c_str(), dir, site.pos, 1.0f, kSprayFlags, node);
+    }
+    if (!fx.splatter || fx.decals <= 0 || !g_natives.playImpact) return;
+    Spray s;
+    s.actor = site.actor;
+    s.node = site.nodeName;
+    std::memcpy(s.dir, dir, sizeof(dir));
+    s.splatter = fx.splatter;
+    s.decals = fx.decals;
+    std::lock_guard<std::mutex> lk(g_waitMutex);
+    g_sprays.push_back(s);
 }
 
 // Places `form` at the cut, scaled; thrown along `dir` once its 3D loads when
@@ -142,7 +169,7 @@ void* Place(const GoreSite& site, void* form, float scale, const float* dir) {
     if (!ref) return nullptr;
     g_natives.setPosition(g_api.vm, 0, ref, site.pos[0], site.pos[1], site.pos[2] + kLift);
     if (scale != 1.0f && scale > 0.0f && g_natives.setScale) g_natives.setScale(g_api.vm, 0, ref, scale);
-    if (dir) Wait(ref, dir, nullptr, nullptr);
+    if (dir) Wait(ref, dir);
     return ref;
 }
 
@@ -191,6 +218,7 @@ bool ResolveGoreNatives() {
     g_natives.getMass = reinterpret_cast<GetMassFn>(Resolve("ObjectReference.GetMass", ids::kGetMass, nullptr));
     g_natives.playImpact = reinterpret_cast<PlayImpactFn>(
         Resolve("ObjectReference.PlayImpactEffect", ids::kPlayImpactEffect, nullptr));
+    g_natives.spray = reinterpret_cast<SprayFn>(Resolve("BSTempEffectParticle::Spawn", ids::kSpawnParticle, nullptr));
     if (!StartMainThreadTick(kWaitTickMs, WaitTick)) Log("sever: no main-thread tick; pieces fall but are not thrown");
     return g_natives.placeAtMe && g_natives.setPosition;
 }
@@ -205,11 +233,13 @@ std::string SpawnGore(const GoreSite& site, const GoreEffects& fx) {
     const int debris = SpawnDebris(site, fx, &firstDebris);
     void* anchor = limb ? limb : firstDebris ? firstDebris : site.actor;
     if (fx.explosion) g_natives.placeAtMe(g_api.vm, 0, anchor, fx.explosion, 1, false, false);
-    const bool impact = fx.impact && g_natives.playImpact && anchor != site.actor;
-    if (impact) Wait(anchor, kNoThrow, fx.impact, site.body);
+    if (!fx.spray.empty()) {
+        SprayBlood(site, fx, site.node, 1.0f);
+        if (site.piece) SprayBlood(site, fx, site.piece, -1.0f);
+    }
     char buf[160];
-    std::snprintf(buf, sizeof(buf), "limb %s, %d debris, explosion %s, impact %s", limb ? "dropped" : "none",
-                  debris, fx.explosion ? "placed" : "none", impact ? "queued" : fx.impact ? "no piece to cast from" : "none");
+    std::snprintf(buf, sizeof(buf), "limb %s, %d debris, explosion %s, spray %s, %d decals", limb ? "dropped" : "none",
+                  debris, fx.explosion ? "placed" : "none", fx.spray.empty() ? "none" : "spawned", fx.decals);
     return buf;
 }
 

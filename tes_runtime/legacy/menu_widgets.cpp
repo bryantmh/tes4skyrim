@@ -1,6 +1,7 @@
 #include "menu_widgets.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <iterator>
@@ -101,6 +102,50 @@ double ThumbDrag::Fraction(double y) const {
     const int track = bar ? TrackLength(*bar) : 0;
     if (track <= 0) return 0;
     return std::clamp((y - grab - bar->y - layout::kScrollTrackTop) / track, 0.0, 1.0);
+}
+
+int ListPane::Range() const { return std::max(0, count - rows); }
+
+double ListPane::Fraction() const { return Range() > 0 ? static_cast<double>(top) / Range() : 0; }
+
+void ListPane::Scroll(int by) { top = std::clamp(top + by, 0, Range()); }
+
+int ListPane::RowAt(double x, double y) const {
+    if (!view.Contains(x, y)) return -1;
+    const int row = top + (static_cast<int>(y) - view.y) / rowH;
+    return row < count && row < top + rows ? row : -1;
+}
+
+bool ListPane::Click(double x, double y) {
+    const int row = RowAt(x, y);
+    if (row >= 0) {
+        chosen = row;
+        return true;
+    }
+    if (!bar.Contains(x, y) || Range() == 0) return false;
+    if (!drag.Begin(bar, x, y, Fraction())) Scroll(ScrollClick(bar, y, Fraction(), rows));
+    return true;
+}
+
+void ListPane::Follow(double y) {
+    if (drag.Active()) top = static_cast<int>(std::lround(drag.Fraction(y) * Range()));
+}
+
+void ListPane::Wheel(double x, double y, double delta) {
+    if (view.Contains(x, y) || bar.Contains(x, y)) Scroll(-static_cast<int>(delta));
+}
+
+void ListPane::Push(CustomMenu& menu, const std::vector<std::string>& names) const {
+    for (int r = 0; r < rows; ++r) {
+        const int index = top + r;
+        const std::string row = "_root.Row" + std::to_string(r);
+        menu.SetText((row + ".text").c_str(), index < count ? names[index].c_str() : "");
+        unsigned color = Colors().normal;
+        if (index == hover) color = Colors().normalOver;
+        if (index == chosen) color = Colors().normalPressed;
+        menu.SetNumber((row + ".textColor").c_str(), color);
+    }
+    PushScrollbar(menu, bar, "_root.ListScroll", "_root.ListThumb", Range() > 0, Fraction());
 }
 
 char32_t NextChar(const std::string& text, std::size_t& i) {

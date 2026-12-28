@@ -42,6 +42,9 @@ def _effect(i: int, efid: str, mag: int, av: int) -> dict:
     return {f'Effect[{i}].EFID': efid, f'Effect[{i}].Magnitude': str(mag), f'Effect[{i}].ActorValue': str(av)}
 
 
+#: The authored condition of Rad Child's healing: HasPerk(RadChild) == 1.
+_HOLDS_RAD_CHILD = '000000000000803FC1010000FD561600000000000000000000000000'
+
 #: FalloutNV.esm's radiation records, cut down: two stages, the effects they and the drinks use, a marker.
 _EXPORT = {
     'MGEF': [{'EditorID': 'ReduceEndurance', 'DATA.Flags': '118', 'DATA.Archetype': '0', 'DATA.ActorValue': '7'},
@@ -54,7 +57,8 @@ _EXPORT = {
              {'EditorID': 'IncreaseRadiationResistance', 'DATA.Flags': '114', 'DATA.Archetype': '0',
               'DATA.ActorValue': '20'}],
     'SPEL': [{'FormID': '00032DEE', 'FULL': 'Minor Rad Poison.', 'EffectCount': '2',
-              **_effect(0, 'ReduceEndurance', 1, 7), **_effect(1, 'Regen', 2, 16)},
+              **_effect(0, 'ReduceEndurance', 1, 7), **_effect(1, 'Regen', 2, 16),
+              'Effect[1].ConditionCount': '1', 'Effect[1].Condition[0].Raw': _HOLDS_RAD_CHILD},
              {'FormID': '00033597', 'FULL': 'Fatal Rad Poison.', 'EffectCount': '1',
               **_effect(0, 'DamageHealth', 10000, 16)}],
     'RADS': [{'EditorID': 'Rad5', 'DATA.Threshold': '1000', 'DATA.ActorEffect': '00033597'},
@@ -100,6 +104,15 @@ def test_each_stage_is_an_ability_cutting_health_by_its_endurance_loss(made):
     assert [(s['threshold'], s['health']) for s in side['stages']] == [(200, 20.0), (1000, 0.0)]
     assert side['markers'] == [{'id': '01AAAA', 'file': 'FalloutNV.esm', 'level': 5.0, 'radius': 1000.0}]
     assert side['accumulation'] == 1.0 and side['texts']['sRadiationSick'] == 'You are now sick with'
+
+
+def test_rad_child_heals_in_a_stage_and_nobody_else(made):
+    """The first stage gives 2 Health a second back on its authored condition, HasPerk(RadChild); Fatal gives none."""
+    spells = [data for sig, data in made[1].added if sig == 'SPEL']
+    effect = spells[0][spells[0].index(struct.pack('<fII', 2.0, 0, 0)):]
+    assert struct.unpack_from('<H', effect, 12 + 14)[0] == 448
+    assert struct.unpack_from('<I', effect, 12 + 18)[0] & 0xFFFFFF == 0x1656FD
+    assert b'CTDA' not in spells[1]
 
 
 def test_rad_effects_move_their_global(made, monkeypatch):

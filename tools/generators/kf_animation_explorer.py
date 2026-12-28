@@ -995,7 +995,7 @@ def _shortest_arc(a, b) -> np.ndarray:
     return (cos * np.eye(3) + sin * cross + (1.0 - cos) * np.outer(k, k)).T
 
 
-def _aim_rotation(posed, target) -> np.ndarray:
+def aim_rotation(posed, target) -> np.ndarray:
     """Row-vector rotation R taking the unit rows of `posed` onto `target` (posed @ R ~ target):
     Kabsch, or the shortest arc of their means where the rows fix no roll."""
     posed = posed / np.linalg.norm(posed, axis=1, keepdims=True)
@@ -1035,7 +1035,7 @@ def _aim(pose, mapped_bones, sk_positions) -> int:
         if not keep.any():
             continue
         world = pose.world[name].copy()
-        world[:3, :3] = world[:3, :3] @ _aim_rotation(posed[keep], target[keep])
+        world[:3, :3] = world[:3, :3] @ aim_rotation(posed[keep], target[keep])
         world[3, :3] = goal
         parent = pose.bones[name]['parent']
         pose.local[name] = world @ np.linalg.inv(pose.world.get(parent, np.eye(4)))

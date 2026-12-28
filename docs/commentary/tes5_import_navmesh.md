@@ -1230,8 +1230,55 @@ yet none of its 189 walkable triangles were ever gathered there. The result
 was a pier-shaped hole in both the navmesh and the transplant render, with a
 completely healthy collision cache.
 
-Persistent (dummy) cells are excluded: their refs are scattered worldwide and
-their `XCLC` says nothing about placement, so they are not overhangs.
+Persistent (dummy) cells are left out here: their refs are scattered worldwide and
+their `XCLC` says nothing about placement. They join by [their own rule](#persistent-refs-cut-nothing).
+
+#### <a id="persistent-refs-cut-nothing"></a>A worldspace's persistent refs cut the navmesh too
+
+**Code:** `base/persistent_walls.py` (`StandingRefs`), `navmesh/pool._add_persistent`; tools: `NavIndex.persistent_refs`.
+
+A script can only name a persistent ref, and TES4 parents every persistent outdoor ref to the worldspace's persistent
+cell. Until 2026-12-25 the exterior jobs read that cell for its doors alone, so a building or rock a script switches cut
+nothing and the mesh ran through its walls. Found in Nehrim MQ23: Callisto wedged behind the doorpost of
+`OstianPerformanceObjekt03Ref` (001DFBD1), one of eight buildings of Ostian a performance script disables out of sight;
+the rune stone at the border (001E7035) was the same.
+
+Each such ref now joins the overhang index under every grid square its bounds cover, its own included. The mesh is baked
+once, so a ref cuts only if it stands where it is placed from the start of the game to its end:
+
+* it is not initially disabled, and no script only ever disables it by name (disabled and enabled again counts as standing);
+* its enable parent, followed up the chain, stands by the same rule (the opposite flag inverts it);
+* no script moves or animates it (`MoveTo`, `SetPos`, `SetAngle`, `PlayGroup`), by name or from its own base's script, and
+  its base does not toggle its own path points;
+* its base is not one the plugin writes as an invisible marker (`TES4_MARKER_FORMID_TO_SKYRIM`): the temple, divine,
+  travel and arrow marker meshes have collision.
+
+A ref reached only through a script variable (`set x to Ref`, `x.Disable`) is not seen.
+
+Measured (2026-12-25), pathgrid cells rebuilt with and without the rule: Nehrim 95 cells change, Oblivion 70; no
+protected cell gets a different input. Triangles crossing a wall of such an object: Nehrim 3,778 -> 1,564, Oblivion
+395 -> 106 (the count matches plan positions across worldspaces, so part of the rest is another world's copy). In the
+shipped Nehrim plugin 282 of 4,000 NAVMs change, none added or removed; over the changed cells' 24,119 authored path
+links, none is lost and 26 are gained (ends within 48 units of one world-wide piece). TES3 exports have no persistent
+cell, so nothing changes there. The cache tag does not move; a changed cell's key does, through its refs.
+
+Two cells had a tangle the new outline blew up (`NehrimWorldspace -9 -23` near -35400 -93850: 108 -> 1,332 overlaps, 1,000
+units from the house; `Ostian` near -43550 -99350: 4 -> 39). The generator's T-junction splits cascade in a knot of
+near-degenerate triangles. Both are pinned; the generator defect is open.
+
+Pins the rule replaced (2026-12-25): the border's rune stone (`SRGrenze`, `12 -11`) and the guild of Ostian (the west patch
+of `Ostian`, `-12 -25`); mq21_south 3/3 and mq21_hideout 1/1 without them. Kept: the houses 02 and 03 of Ostian (one path
+link is lost without the pin) and Erothin's plank stair (`-7 22`, `-8 22`: Narel stopped at its foot in 1 of 2 runs).
+
+#### <a id="a-pinch-gives-no-path"></a>A pinch narrower than the body gives no path
+
+**Code:** `tools/navmesh/pathfind.py` (`pinches`).
+
+The engine keeps (radius + 5) / 1.01 clear of the corridor's corners, so an edge walled at both ends must be about 54
+wide for a human (radius 22). Nehrim MQ24 (2026-12-25, `MQ23AlteTempelanlagen`): the mesh was 33 wide in a doorway 100
+wide at x 4600 and 36 wide under an arch at x 4910. Callisto got partial paths of 10 to 130 units, or one of no length,
+alternating with the engine's MovementBlocked package, until the engine warped him 500 units on, after about 20 seconds
+or never. With 80 wide under the arch he got the whole path from every spot on the way. `plan` now names each pinch.
 
 #### <a id="child-worldspaces-walk-the-parents-land"></a>A child worldspace walks on its PARENT's land
 
@@ -2265,6 +2312,29 @@ the per-plugin copy**, so after an import-side change the game still loads the
 older AutoConvertLOD mesh until a LOD run regenerates it. Verify the copy that
 actually wins before concluding a cloud-bank change had no effect.
 
+## <a id="one-main-mesh-per-cell"></a>One main mesh per cell, the others are islands (2026-12-23, confirmed in game)
+
+**Code:** `tes5_import/base/navmesh_islands.py`, `tes5_import/navmesh/navi.py`, `tools/navmesh/navm_patch.py`
+
+**Symptom:** Nehrim MQ12, Haimon stands on the mine-cart platform for good instead of leading the player through
+`ZwergenMine` to the lift. His route needs two load doors, and the cell between them (`ZwergenMine`, two navmeshes)
+is unloaded. A target one door away works, and so does the full route once the player has visited the middle cell.
+
+**Cause:** while a cell is unloaded the engine has only its NAVI entries to plan with. Vanilla `Skyrim.esm` gives
+every pathing cell exactly ONE entry that is not an island: 582 of 582 interiors (180 of them hold several meshes)
+and 6,215 of 6,215 exterior squares. Every other mesh (8,664 entries) has flag `0x20` and its Island Data: bounds,
+triangles, vertices. We wrote every mesh as a main one, so 99 Nehrim interiors had two or more.
+
+**Rule:** the main mesh is the one with the most triangles among those with a door, else the one with the most
+triangles; the others become islands with their own outline. Nothing authored names the main mesh. On vanilla's 180
+interiors this picks the same mesh in 159; the largest area alone picks it in 157. No navmesh record changes, only NAVI.
+
+**In game** (an NPC told to walk through two load doors, the middle cell unloaded): Haimon crosses both doors to the
+lift; `Schattenzitadelle04` went from 4-95 units to 325, the mine station from 1 to 449.
+
+**Not the cause of this:** our Door Links also name ordinary doors (930 in Nehrim, 2,252 in Oblivion; vanilla 0 of
+1,703). Removing them everywhere left Haimon standing.
+
 ## <a id="split-only-the-meshes-that-need-it"></a>Split only the interiors that actually need it
 
 **Code:** `navmesh/split.py` — `split_disconnected_interiors`,
@@ -2568,7 +2638,7 @@ A user with loose overrides rebuilds only the cells that place them.
 
 Speedtrees read loose files too (a Vortex mod deploys two `Trees\*.SPT` and 47 tree textures), so when
 any `trees\` or `textures\trees\` file is loose, `prepare` also converts every speedtree from the
-archives into the overlay ([dump cache](asset_convert_speedtree.md#dump-cache-keyed-by-bytes)).
+archives into the overlay.
 
 <a id="published-cache-not-reproducible"></a>**What the 0.696 cache could not be matched in**
 (measured 2026-12-14, vanilla build vs the published zip): Oblivion 28,081 same / 638 differ, Nehrim
@@ -4719,7 +4789,37 @@ These bases are NOT left out of the navmesh build the way a self-removing base i
 stair is a floor in one of its states, and vanilla's bridges keep their navmesh and only carry the flag.
 So the generated navmesh does not change; only the base records do.
 
-### <a id="a-removed-obstacle-is-bridged"></a>The pathgrid is bridged across a removed obstacle
+### <a id="a-path-toggle-that-is-a-floor"></a>A path-toggling base people walk on is no obstacle
+
+**Code:** `asset_convert/collision/end_pose.py`, `base/path_floors.py`, `base/obstacles.set_floor_bases`
+
+The engine cuts an Obstacle's whole footprint while it is enabled, whatever its pose. A lowered drawbridge
+therefore closed the way it carries for good. Nehrim's MQ10 monastery bridge (`BergklosterZugbruecke`): the guard
+Akarus walked to the edge of the lowered deck and stood there (engine package 36, movement blocked) and never
+greeted the player. Measured on the same build: flag cleared on that base alone, he crosses and greets; the two
+side posts without collision, still blocked; the navmesh lifted 10 units off the deck, still blocked.
+
+The pathgrid says which bases are floors. It links points to the object (`RefMap`, TES4 PGRL). At a gate they stand
+on the ground in front of it; on a bridge or stair they stand on the object. So a path-toggling base loses the flag
+when a quarter of its linked points stand on its own collision at the end of one of its clips: the surface lies from 96
+below to 16 above the point (points float over the floor) and reaches 24 units round it (a wall sunk flush into
+the floor has only a thin top). Shares measured: bridges, stairs and trap floors 28% to 100%, strays at a secret door, the obelisk
+crystals and a bridge gate 3% to 14%. A base with no linked points keeps the flag. It loses the flag on 4 of
+Nehrim's 60 path-toggling bases, 10 of Oblivion's 85 and 2 of Knights' 9.
+
+#**A cut takes a false drop link off a frozen cell (2026-12-23).** A frozen patch does not remove the generator's
+drop links: `_carry_ledges` moves each to its heir. Nehrim's `ErothinKerker02` kept one from the side of the spiral
+stair (-442, 3134, 6967) to the floor 240 below, into the gap between stair and pillar, and Melvin wedged there
+(MQ09 160). A `cuts` row over the generated lip triangle drops the link before the frozen triangles go back in, so the
+mesh itself is unchanged (1,523 triangles, links 2 -> 0).
+
+**A pinned tunnel: Nehrim's `CahbaetKanalisationPart01` (2026-12-23).** The generated mesh of the sewer MQ13 leads
+through ended in two pieces 88 units apart at the bend near (3950, -415, 230), where the floor is continuous, and was
+only 17 to 30 units wide at x 2032 to 2145 and x 3415 to 3907. The only route from the entrance to the gate left the
+cell, so Dratis and the player never got there (stage 60). Three `pin_region.py` patches join and widen it over
+measured floor (wall clearance 26 or more); `mesh_clean.py` 0/0/0/0; `mq13_sewer` passes in 285 ticks.
+
+## <a id="a-removed-obstacle-is-bridged"></a>The pathgrid is bridged across a removed obstacle
 
 **Code:** `navmesh/obstacle_bridge.py`, `pool._obstacles_by_cell`, `from_pgrd._cell_geometry`
 
@@ -5059,9 +5159,12 @@ triangle too** (`<Ihxx`: NAVM, triangle), so `xndp_edits` rewrites it in place
 (same size, no GRUP change). Before this, every patch left each door's XNDP
 naming its old triangle number. Fed a cell's own geometry back, the rewrite
 reproduces the shipped XNDP exactly: 8/8 doors in ImperialDungeon02 and 11/11 in
-ImperialDungeon01. The water flag is a height test against the cell's
-water plane; reading that plane back as the highest Z any water triangle reached
-reproduces the test without re-reading the CELL record.
+ImperialDungeon01. The water flag is a height test of each triangle's CENTROID against
+the cell's water plane, so the plane is read back as the highest centroid Z of any
+water triangle (the test without re-reading the CELL record). Reading it as the highest
+corner Z was wrong: a shore triangle with one corner on the pier (z 59, water at 0) set
+the plane above the boat deck pinned in Nehrim's 0000457D, and every z-22 deck triangle
+shipped as Water (2026-12-19).
 
 **An exterior cell's seams are re-stitched, both sides.** Cross-cell Portal
 links name triangle indices, so the neighbours' links into a rewritten mesh are

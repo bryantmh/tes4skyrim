@@ -11,13 +11,21 @@
 #include <iterator>
 
 #include "addresses.h"
+#include "engine.h"
+#include "gun_script.h"
 #include "guns.h"
 #include "ids_pre_ae.h"
+#include "json.h"
+#include "limbs.h"
 #include "log.h"
 #include "part.h"
 #include "peers.h"
+#include "gun_pair_ammo.h"
 #include "pipboy.h"
+#include "settings.h"
 #include "sever.h"
+#include "shot_ray.h"
+#include "sleeping_items.h"
 #include "terminal.h"
 
 namespace tesruntime {
@@ -27,6 +35,7 @@ namespace {
 bool g_gunsInstalled = false;
 bool g_sleevesInstalled = false;
 bool g_severInstalled = false;
+bool g_itemsInstalled = false;
 SKSEMessagingInterface* g_messaging = nullptr;
 
 void AddPreAe(std::uint32_t runtime) {
@@ -38,11 +47,12 @@ void Load(const PartStart& start) {
     g_gunsInstalled = start.engine && InstallGuns();
     g_sleevesInstalled = start.engine && InstallPipBoySleeves();
     g_severInstalled = start.engine && InstallSevering();
+    g_itemsInstalled = start.engine && FalloutInstalled() && InstallSleepingItems();
     fallout::LoadTerminals();
     PeerCalls().pickTerminal = fallout::TestPick;
-    Log("hooks: gun routing %s, Pip-Boy sleeves %s, limb severing %s",
+    Log("hooks: gun routing %s, Pip-Boy sleeves %s, limb severing %s, loose items asleep one by one %s",
         g_gunsInstalled ? "installed" : "NOT installed", g_sleevesInstalled ? "installed" : "NOT installed",
-        g_severInstalled ? "installed" : "NOT installed");
+        g_severInstalled ? "installed" : "NOT installed", g_itemsInstalled ? "installed" : "NOT installed");
 }
 
 void SeverLoaded(bool) {
@@ -51,14 +61,32 @@ void SeverLoaded(bool) {
 
 void OnMessage(SKSEMessagingInterface::Message* msg) {
     if (msg->type != SKSEMessagingInterface::kMessage_DataLoaded) return;
-    if (g_gunsInstalled) ResolveGunForms();
+    if (g_gunsInstalled) {
+        ResolveGunForms();
+        InstallShotRay();
+        InstallGunScripts(g_messaging);
+        InstallPairAmmo();
+    }
     if (g_sleevesInstalled) ResolvePipBoyForms();
-    if (g_severInstalled) ResolveSeverForms();
+    if (g_severInstalled) {
+        ResolveSeverForms();
+        limbs::Install();
+    }
     Log("hooks: terminal screen %s",
         fallout::InstallTerminals(g_messaging) ? "installed" : "NOT installed");
 }
 
 }  // namespace
+
+// Only a converted Fallout game ships body parts.
+int FalloutInstalled() {
+    static bool found = false;
+    static const bool read = [] {
+        ForEachSidecar("bodyparts.json", [](const std::string&, const Json&) { found = true; });
+        return true;
+    }();
+    return read && found;
+}
 
 const Part& FalloutPart() {
     static const Part part = [] {
@@ -67,10 +95,23 @@ const Part& FalloutPart() {
         p.addPreAe = AddPreAe;
         p.load = Load;
         p.message = OnMessage;
-        p.save = SeverSave;
-        p.loadRecord = SeverLoadRecord;
-        p.loaded = SeverLoaded;
-        p.revert = SeverRevert;
+        p.save = [](SKSESerializationInterface* intfc) {
+            SeverSave(intfc);
+            PairAmmoSave(intfc);
+        };
+        p.loadRecord = [](SKSESerializationInterface* intfc, std::uint32_t type, std::uint32_t version,
+                          const std::string& body) {
+            return PairAmmoLoadRecord(intfc, type, body) || SeverLoadRecord(intfc, type, version, body);
+        };
+        p.loaded = [](bool success) {
+            SeverLoaded(success);
+            limbs::Loaded();
+        };
+        p.revert = [] {
+            SeverRevert();
+            limbs::Forget();
+            PairAmmoRevert();
+        };
         return p;
     }();
     return part;

@@ -52,7 +52,7 @@ def lava_mesh_rel() -> str:
 _CELL_SIZE = 4096.0
 
 
-def _is_lava_watr(rec: dict) -> bool:
+def is_lava_watr(rec: dict) -> bool:
     """True when the WATR record is authored as lava."""
     return get_str(rec, 'MNAM.MaterialID', '').strip().lower() == 'lava'
 
@@ -73,7 +73,7 @@ def collect_lava_water_fids(by_type: dict) -> set:
     """
     return {get_formid(rec, 'FormID')
             for rec in by_type.get('WATR', [])
-            if _is_lava_watr(rec)}
+            if is_lava_watr(rec)}
 
 
 def scroll_for(by_type: dict, lava_fids: set):

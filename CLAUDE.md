@@ -20,7 +20,9 @@ doesn't apply to you, STOP.
 - <a id="formid-drift"></a>**Avoid FormID drift** — moved ids break users' saves.
   `key` must be **authored** data (source FormID, EditorID, TES4 model path), never
   computed. Changing the hash input, region or `FORMID_SCHEME_VERSION` renumbers
-  everything. Guarded by `tests/test_formid_determinism.py`;
+  everything, so don't cause large avoidable drift that way. A few moved ids are
+  not a reason to stop or to make major code changes: go on, and report which ids
+  moved and why at the end. Guarded by `tests/test_formid_determinism.py`;
   [details](docs/commentary/performance.md#formid-determinism--the-save-game-contract-rewritten-2026-08-17).
 - **Git: the user commits after in-game testing.** Never `git commit`, `push`,
   `stash`/`stash pop`, `add`, `rm` (use plain `rm`) or `reset`. `git mv` is fine.
@@ -39,21 +41,26 @@ doesn't apply to you, STOP.
 
 ## Working with the user
 
-- **After a compaction or resume, `.claude/hooks/worklog_gate.py` blocks every
-  tool until the session's whole worklog is Read:**
-  [mwscript_full_runs.md](docs/audits/mwscript_full_runs.md) (Morrowind format),
-  [oblivion_quest_runs.md](docs/audits/oblivion_quest_runs.md) (TES4),
-  [fallout_quest_runs.md](docs/audits/fallout_quest_runs.md) (Fallout),
+- **Worklogs:** [mwscript_full_runs.md](docs/audits/mwscript_full_runs.md)
+  (Morrowind format), [oblivion_quest_runs.md](docs/audits/oblivion_quest_runs.md)
+  (TES4), [fallout_quest_runs.md](docs/audits/fallout_quest_runs.md) (Fallout),
   [redguard_quest_runs.md](docs/audits/redguard_quest_runs.md) (Redguard). Update a
-  quest's entry in place. **Past 800 lines, compact it yourself (never subagents)**
-  before adding more: one ledger line per run, ~10 lines per quest (status, proven
-  cause, fix, failed attempts); superseded detail moves to
-  `docs/audits/<worklog>_archive_<n>.md`, never deleted.
+  quest's entry in place: status, proven cause, fix, failed attempts. After a
+  compaction `.claude/hooks/session_state.py` prints the session's state.
+- 🛑 **Before probing a problem, run `python -m tools.live.prior_work "<symptom,
+  functions, records>"`** (every game's worklogs and archives, docs, commits);
+  `proof start` and a failed case print it too. A ruled-out theory needs new evidence.
+- 🛑 **A questline with two clean passes in a row is proven**
+  (`python -m tools.live.case_ledger status`): a later failure is your change's
+  regression, and `.claude/hooks/case_gate.py` refuses edits to its cases.
 - **"Diagnose" = report cause and proposed fix, then wait.** Propose unapproved
   design changes first; test-harness steps need no approval.
 - **A mechanism the user names is the lead:** build it completely, as described.
   No cheaper substitute or own design; cost is never a reason, only correctness.
   If it truly can't work, prove it with a measurement. State reservations up front.
+- 🛑 **Every design decision you made alone is listed when the turn ends**, under "Decisions I made without you": what
+  the source has, what you did instead, why (a changed effect, number, requirement, wording, name or look; anything
+  left out). Never a passing phrase, never only in docs.
 - **Do the task at the size asked**; don't inflate it by what you don't know (a UI
   change is not an investigation of the subsystem behind it).
 - Language: whitelist/blacklist (no newspeak); American spelling ("center");
@@ -94,17 +101,18 @@ doesn't apply to you, STOP.
   Oblivion are standalone). An import phase indexes only `by_type` (this plugin's
   export) and never `ctx.master_export`, so master-owned packages, items, scripts
   or refs resolve to nothing and the feature silently dies.
-- **Morrowind has two modes; test both:** authored masters (Morrowind, Tribunal,
-  Bloodmoon) and Morroblivion (Morrowind_ob.esm + the compat patch). OpenMW source
-  is in `references/`. Morrowind.esm is always exported in authored mode: flag an
+- **Morrowind has three modes** (`vanilla`, `morroblivion`, `hybrid`). Test both
+  master sets: authored (Morrowind, Tribunal, Bloodmoon) and Morroblivion
+  (Morrowind_ob.esm + the compat patch). OpenMW source is in `references/`. Morrowind.esm is always exported in authored mode: flag an
   export whose `_HEADER.txt` lists `Morrowind_ob.esm` or the compat patch.
-  Tamriel_Data and TR_Mainland user builds use hybrid mode (the default; never pass
-  `--morrowind-source`), masters including Tribunal, Bloodmoon and their Hybrid
+  Tamriel_Data and TR_Mainland user builds use hybrid mode (the configured mode; never
+  pass `--morrowind-source`), masters including Tribunal, Bloodmoon and their Hybrid
   .esp files. Test runs keep `morroblivion` mode.
 - 🛑 **A failed case is never resumed or rerun to "see if it repeats".** Fix the cause or harden the case so
   it cannot fail that way again, prove it, then go on. A flake is a bug, never luck.
-- 🛑 **Never slow the test game: no `pace` step in any case, any value.** A failure only at test speed is a
-  conversion timing bug to find.
+- 🛑 **Never slow the test game below 20x: no `pace` step, no 1x diagnostic run.** A failure only at test speed is a
+  conversion bug only where the harness matched normal play; one from a harness divergence (long steps, real-time
+  audio) is a harness bug: fix it there at 20x+, never in the conversion. Verify which before changing either.
 - **Two failed attempts on one theory = the theory is wrong.** No variant without
   new evidence; find a different mechanism and say the old explanation was wrong.
 - **Gains in one place with regressions in another = the idea is wrong.** Drop it.
@@ -190,6 +198,9 @@ solved 46 recent bugs ([diagnosis_sources.md](docs/audits/diagnosis_sources.md))
 - **Every test run or long job has a fallback timer** (Monitor or wakeup at ~2x
   expected, `--stop-on-fail` for case runs); never sit waiting. STALLED from
   `watch_lane` means probe and diagnose the kept game now.
+- 🛑 **A test instance is held for one turn:** ending the turn checks it in and
+  closes its game (`.claude/hooks/lease_release.py`). Watch instance runs in the
+  foreground and finish the in-game work before ending the turn.
 - **Builds queue on a machine-wide lock** (`convert.py`, `create_lod.py`;
   [heavy_lock](docs/commentary/performance.md#one-heavy-job-at-a-time)): "Waiting
   for the running heavy job" is queued, not hung; an empty log isn't a dead job; a
@@ -222,7 +233,6 @@ solved 46 recent bugs ([diagnosis_sources.md](docs/audits/diagnosis_sources.md))
   | sound | `--sounds-only` |
   | LOD | `tools/release/create_lod.py --worldspaces <EDID>` |
 
-  Others: `--prune-textures-only`.
   <a id="static-scripts-rebuild-all"></a>**A `script_convert/static_scripts/`
   change rebuilds `--scripts-only` for EVERY masterless plugin with an `output/`
   folder** (Oblivion.esm, Nehrim.esm, FalloutNV.esm): all ship the same
@@ -234,6 +244,11 @@ solved 46 recent bugs ([diagnosis_sources.md](docs/audits/diagnosis_sources.md))
 - **Then measure the blast radius:** count every site the change touches (at
   least in the file worked on, or its master if few), read each that now behaves
   differently, report counts and regressions, fix them.
+- 🛑 **Never run a test your change cannot affect** (water, terrain, meshes, textures
+  and sound reach no quest case). `python -m tools.live.case_reach map -f <plugin>`
+  lists candidates with the reason for each, from EVERY session's changes: run only
+  those your own change can affect, each `--from X --to X`, and write `UNRELATED
+  CASES: <plugin> -- <why>` for the rest (`--sweep` only for questline progress).
 - **`-f` takes the plugin filename** (`TR_Mainland.esm`, not the mod folder);
   a wrong name builds a phantom plugin whose sidecar breaks the real one
   ([pipeline](docs/reference/pipeline.md#-f-takes-the-plugin)). `--list-mods`

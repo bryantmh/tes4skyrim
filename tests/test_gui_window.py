@@ -3,6 +3,7 @@
 import ast
 import os
 import shutil
+import subprocess
 import sys
 from pathlib import Path
 from types import SimpleNamespace
@@ -14,6 +15,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 from core.gui import runner
 from core.gui.session import Session
 from core.phase_info import PHASE_INFO
+from core.subprocess_flags import POPEN_FLAGS
 
 slint = pytest.importorskip("slint")
 
@@ -28,6 +30,75 @@ def test_the_interface_compiles():
 
     app = slint.load_file(UI_FILE).App()
     assert app.Ui.view == "choose" and app.Theme.mode in ("system", "dark", "light")
+
+
+def test_the_window_imports_no_scipy():
+    """Every GUI module loads without scipy, which only the converter's own steps need.
+
+    See: docs/commentary/core_gui.md#light-imports
+    """
+    root = Path(__file__).resolve().parents[1]
+    names = [f"core.gui.{p.stem}" for p in (root / "core" / "gui").glob("*.py") if p.stem != "__init__"]
+    code = f"import sys, {', '.join(names)}; print('scipy' in sys.modules)"
+    out = subprocess.run([sys.executable, "-c", code], cwd=root, capture_output=True, text=True, **POPEN_FLAGS)
+    assert out.stdout.strip() == "False", out.stdout + out.stderr
+
+
+def test_the_class_and_birthsign_question_starts_at_yes():
+    """Unset, every game asks; the saved 'off' shows as No."""
+    from core.gui.morrowind import MENU_KEYS, menu_choices
+
+    assert menu_choices({})["ask"] == (["Yes", "No"], 0, ["on", "off"])
+    assert menu_choices({MENU_KEYS["ask"]: "off"})["ask"][1] == 1
+    assert menu_choices({})["look"][0][0] == "Automatic" and menu_choices({})["look"][1] == 0
+    assert menu_choices({})["wear"] == (["Off", "Converted games", "Skyrim too"], 1, ["off", "converted", "all"])
+    assert menu_choices({MENU_KEYS["wear"]: "all", MENU_KEYS["markers"]: "on"})["wear"][1] == 2
+    assert [menu_choices({})[name][1] for name in ("cap", "markers")] == [0, 1]
+    assert menu_choices({})["signs"] == (["Oblivion", "Morrowind"], 0, ["oblivion", "morrowind"])
+
+
+def test_the_first_start_goes_on_to_the_menus(monkeypatch):
+    """Keep these and Cancel both open Menus from Choose, and stay on Dependencies while it has something to fix."""
+    from core.gui import choose_view
+
+    monkeypatch.setattr(choose_view.games, "keep_game_dirs", lambda *_: None)
+    for answer, view, opened in (("accept", "choose", ["menus"]), ("cancel", "choose", ["menus"]), ("accept", "dependencies", [])):
+        went, saved = [], []
+        ctx = SimpleNamespace(ui=SimpleNamespace(dialog="pick", view=view), go=went.append,
+                              session=SimpleNamespace(save=lambda *pair, to=saved: to.append(pair)))
+        owner = SimpleNamespace(ctx=ctx, reload=lambda: None)
+        owner.games_asked = lambda view=owner: choose_view.ChooseView.games_asked(view)
+        getattr(choose_view.FoundGames(owner, ["C:/Game/Data"]), answer)(ctx)
+        assert went == opened and saved == [(choose_view.games.GAMES_ASKED_KEY, True)] and ctx.ui.dialog == ""
+
+
+def test_the_sheets_tabs_open_in_the_preview():
+    """A click on a tab of the previewed character sheet opens its page; one beside the tabs changes nothing."""
+    from asset_convert.ui.menu_art import STYLE_SKYRIM, menu_art
+    from tools.generators.menu_preview_screens import LABELS, screen
+
+    sheet = screen(menu_art("no such folder", STYLE_SKYRIM), "no such folder", LABELS.index("Character sheet"), "oblivion")
+    name, (x, y, w, h), _hover = next(t for t in sheet.pages[0].targets if t[0] == "TabName1")
+    before = sheet.frame().tobytes()
+    assert sheet.press((x + w / 2, y + h / 2)) and sheet.at == 1 and sheet.frame().tobytes() != before
+    assert not sheet.press((x + w / 2, y + h / 2)) and not sheet.press((5, 5)) and name
+
+
+def test_uncounted_work_waits_for_the_first_counted_jobs_only():
+    """At startup an uncounted job starts once the counted ones end; after that it starts at once."""
+    from core.gui.window import Ctx
+
+    ctx = Ctx(SimpleNamespace(Ui=None), None)
+    ran = []
+    ctx.work(lambda: ran.append("counted"))
+    ctx.work(lambda: ran.append("held"), counted=False)
+    ctx.posted.get(timeout=5)()
+    ctx.posted.get(timeout=5)()
+    assert ran == ["counted", "held"] and ctx.busy == 0
+    ctx.busy = 1
+    ctx.work(lambda: ran.append("later"), counted=False)
+    ctx.posted.get(timeout=5)()
+    assert ran[-1] == "later"
 
 
 def _returns_value(fn) -> bool:
@@ -58,22 +129,19 @@ def test_no_interface_callback_returns_a_value():
 
 
 def test_a_finished_lod_rescan_never_reopens_a_closed_dialog():
-    """Reset rescans on a worker; pressing Done before it ends, or opening another list, must not show it."""
+    """Reset rescans on a worker; pressing Done before it ends must not show it."""
     from types import SimpleNamespace
 
     from core.gui.loadorder_view import LoadOrderView
 
     painted = []
-    lod, markers = SimpleNamespace(dialog="lod"), SimpleNamespace(dialog="markers")
     view = SimpleNamespace(ctx=SimpleNamespace(ui=SimpleNamespace(dialog="")), edit="old",
                            _paint_lod=lambda: painted.append(True))
-    LoadOrderView._reset_read(view, lod)
+    LoadOrderView._reset_read(view, "new")
     assert (view.ctx.ui.dialog, view.edit, painted) == ("", "old", [])
-    view.ctx.ui.dialog = "markers"
-    LoadOrderView._reset_read(view, lod)
-    assert (view.edit, painted) == ("old", [])
-    LoadOrderView._reset_read(view, markers)
-    assert (view.edit, painted) == (markers, [True])
+    view.ctx.ui.dialog = "lod"
+    LoadOrderView._reset_read(view, "new")
+    assert (view.edit, painted) == ("new", [True])
 
 
 def test_a_plugin_unticked_in_the_lod_dialog_stays_unticked_when_reread(monkeypatch):
@@ -122,28 +190,6 @@ def test_lod_ticks_follow_the_morrowind_mode(monkeypatch):
     assert loadorder.LodPick(morroblivion).checked() == ["Morrowind_ob.esm", "TR_Mainland.esm"]
 
 
-def test_quest_markers_choose_plugins_as_lod_does(monkeypatch):
-    """Unticking a master greys out its dependents; Done builds only the rest, and the choice survives a launch."""
-    from core.gui import loadorder
-
-    names = ["Morrowind.esm", "Tribunal.esm", "Arktwend_English.esm"]
-    monkeypatch.setattr(loadorder, "tes3_plugin_files",
-                        lambda out: [(n, None, None) for n in names + ["Tamriel_Data.esm"]])
-    monkeypatch.setattr(loadorder, "quest_plugins", lambda out, plugins: [n for n in plugins if n in names])
-    monkeypatch.setattr(loadorder, "create_lod_order", lambda plugins, export: list(plugins))
-    monkeypatch.setattr(loadorder, "_dependents", lambda n: {"Morrowind.esm": {"Tribunal.esm"}})
-    monkeypatch.setattr(loadorder, "masters_first", lambda plugins, masters_of: list(plugins))
-    session = Session(cfg={})
-    pick = loadorder.MarkerPick(session)
-    pick.toggle_plugin(0, False)
-    assert pick.plugin_rows() == [("Morrowind.esm", False, True), ("Tribunal.esm", False, False),
-                                  ("Arktwend_English.esm", True, True)]
-    assert pick.confirm(session) == "" and session.selection.marker_plugins == ["Arktwend_English.esm"]
-    sel = session.selection
-    launched = Session(cfg={"markerChoice": {"order": sel.marker_order, "off": sel.marker_off}})
-    assert loadorder.MarkerPick(launched).checked() == ["Arktwend_English.esm"]
-
-
 def _lod_view(rows, plugin_status):
     """A LoadOrderView holding worldspace `rows` [(world, owners, stale)], with no window."""
     from core.gui.loadorder_view import LoadOrderView
@@ -187,10 +233,37 @@ def _run(lanes):
     from core.gui.run_view import RunView
 
     view = RunView.__new__(RunView)
-    view.lanes, view.cmd_now, view.started = lanes, None, 0.0
+    view.lanes, view.cmd_now, view.started, view.waiting, view.shown_frac = lanes, None, 0.0, None, 0.0
+    view.planned = True
     view.lines, view.total, view.pushed, view.log_rows = [], 0, 0, []
     view.sink = SimpleNamespace(take=lambda line: None)
     return view
+
+
+def test_a_failed_run_names_the_step_that_stopped_and_those_never_started():
+    """Neither reads as still queued, and only the one that ran takes time."""
+    from core.gui.run_view import Lane, bar_text
+
+    lanes = [Lane("Creatures", "", 0, "creatures", ["B.esm"]), Lane("Sounds", "", 0, "sounds", ["B.esm"])]
+    lanes[0].begin(10.0)
+    for lane in lanes:
+        lane.halt(75.0)
+    view = _run(lanes)
+    assert [view._sub(lane, (0, 65)) for lane in lanes] == ["Stopped", "Not started"]
+    assert [lane.length(99.0, 1.0) for lane in lanes] == [65.0, 0.0]
+    assert [bar_text(lane, (0, 65))[0] for lane in lanes] == ["1:05", ""]
+
+
+def test_masters_flags_only_chosen_plugins_that_are_still_converted(monkeypatch):
+    """A deleted plugin is skipped; with none of the choice left there is nothing to flag, and that is up to date."""
+    from core.gui import loadorder, runner
+
+    monkeypatch.setattr(loadorder, "default_master_plugins", lambda _session: ["A.esm", "B.esp"])
+    monkeypatch.setattr(loadorder, "esm_flags", lambda _session, names: dict.fromkeys(names, False))
+    session = SimpleNamespace(selection=SimpleNamespace(master_plugins=["b.esp", "Gone.esp"]), output="")
+    assert "B.esp" in runner.global_cmd(session, "make_master") and "Gone.esp" not in runner.global_cmd(session, "make_master")
+    session.selection.master_plugins = ["Gone.esp"]
+    assert runner.global_stamp(session, "make_master") == ""
 
 
 def test_a_step_banner_moves_to_its_lane_and_never_closes_the_one_it_started():
@@ -271,18 +344,19 @@ def test_a_lane_follows_its_sub_steps_through_each_plugin(monkeypatch):
 
 
 def test_a_shared_mods_run_is_estimated_and_teaches_create_lod(monkeypatch):
-    """Create LOD's lane in a run of load-order actions asks for its estimate (not a flat minute) and learns."""
+    """Create LOD's lane is timed from the worldspaces and plugins the page chose, and learns."""
     from core.gui import eta, runner
 
     learned = []
     monkeypatch.setattr(eta, "learn", lambda *args: learned.append(args))
-    monkeypatch.setattr(runner, "lod_sources", lambda _s: ({"W"}, ["F.esm"]))
-    monkeypatch.setattr(eta, "lod_plan", lambda worlds, plugins: [(eta.LOD_SUBSTEP, 900.0)])
+    monkeypatch.setattr(eta, "lod_plan", lambda worlds, plugins: [(eta.LOD_SUBSTEP, 900.0)]
+                        if (worlds, plugins) == ({"W"}, ["F.esm"]) else [])
     view = _run([])
     view.job, view.code, view.paint, view._log = None, None, lambda force=False: None, lambda line: None
     view.tasks = SimpleNamespace(active=lambda: False)
     view.sink.begin = lambda *a: None
-    view.ctx = SimpleNamespace(session=SimpleNamespace(worker_count=lambda: 4), ui=SimpleNamespace(view="loadorder"),
+    view.ctx = SimpleNamespace(session=SimpleNamespace(worker_count=lambda: 4, selection=SimpleNamespace(
+        lod_worldspaces=["W"], lod_from=["F.esm"])), ui=SimpleNamespace(view="loadorder"),
                                go=lambda _v: None, work=lambda fn, done, counted: done(fn()))
     monkeypatch.setattr(runner.Run, "start", lambda _self: None)
     monkeypatch.setattr(runner, "run_env", lambda *a: {})
@@ -313,6 +387,106 @@ def test_a_running_bar_never_ends_before_now_and_queued_lanes_follow_it():
     speed = (300.0 + SPEED_PRIOR) / (110.0 + SPEED_PRIOR)
     assert view._times(330.0)[0][1] == pytest.approx(330.0 + 20.0 * speed - 30.0)
     assert view._times(400.0)[0][1] == pytest.approx(400.0 + max(OVERRUN_MIN, OVERRUN_SHARE * 100.0))
+
+
+def _painted(monkeypatch, lanes, now: float):
+    """(the run view, its page's fields) at `now` seconds; call the view's `paint(True)` to draw again."""
+    from core.gui import run_view
+
+    monkeypatch.setattr("time.monotonic", lambda: now)
+    monkeypatch.setattr(run_view, "paint_rail", lambda ctx: None)
+    view, ui = _run(lanes), SimpleNamespace(log_follow=False)
+    view.ctx = SimpleNamespace(ui=ui, session=SimpleNamespace(worker_count=lambda: 4))
+    view.title, view.code, view.finished_at, view.selected, view.stripe, view.painted = "Run", None, None, 0, 0, 0.0
+    view.paint(True)
+    return view, ui
+
+
+def test_everything_the_convert_page_can_run_has_a_time(monkeypatch):
+    """Each shared mod, the journal, a download, Morroblivion's patch and any plugin's every step: never a default."""
+    from core.gui import eta, morrowind
+    from core.gui.config import STEPS
+    from core.gui.loadorder_view import EXTRAS, ITEMS
+    from core.gui.run_view import Lane, estimates
+
+    monkeypatch.setattr(eta, "corrections", dict)
+    monkeypatch.setattr(eta, "content", lambda plugin: {} if plugin == "Gone.esm" else {"format": "tes4"})
+    session = SimpleNamespace(selection=SimpleNamespace(lod_worldspaces=["W"], lod_from=["F.esm"]), out_root=lambda: "out")
+    lanes = [Lane(a, "", 0, a, []) for _key, actions, *_r in ITEMS + EXTRAS for a in actions]
+    lanes += [Lane("Journal", "", 0, "journal", []), Lane("Update", "", 0, None, [], lambda: 50_000_000)]
+    lanes += [Lane(label, "", 0, key, plugins) for label, _cmd, key, plugins in morrowind.patch_items(session, "Data Files")]
+    lanes += [Lane(key, "", 0, key, [plugin]) for key, *_r in STEPS for plugin in ("A.esm", "Gone.esm", "Redguard.esm")]
+    for lane, plan in zip(lanes, estimates(lanes, 4, session)):
+        assert plan and all(seconds > 0 for _plugin, _name, seconds, *_r in plan), (lane.label, lane.plugins)
+
+
+def test_a_download_is_timed_by_its_own_progress_once_it_reports(monkeypatch):
+    """Its size over this connection's speed at first, then what its `done/total MB` lines say."""
+    from core.gui.run_view import Lane
+    from core.release_assets import progress_line
+
+    lane = Lane("Update", "", 0, None, [], lambda: 0)
+    lane.plan([("internet", "Downloading", 100.0, None)], 0.0)
+    lane.begin(0.0)
+    view, ui = _painted(monkeypatch, [lane], 8.0)
+    assert ui.run_time == "0:08 · about 1:32 left"
+    view._substep(progress_line("Downloaded", 0, 100 << 20))
+    monkeypatch.setattr("time.monotonic", lambda: 18.0)
+    view._substep(progress_line("Downloaded", 50 << 20, 100 << 20))
+    view.paint(True)
+    assert ui.run_time == "0:18 · about 0:10 left" and list(ui.ticks)
+
+
+def test_the_top_bar_is_the_elapsed_share_and_never_moves_back(monkeypatch):
+    """Half the time is half the bar though no step is done; a lane that then takes longer leaves it where it was."""
+    lane = _meshes_lane()
+    lane.begin(0.0)
+    view, ui = _painted(monkeypatch, [lane], 65.0)
+    half = ui.run_frac
+    assert 0.3 < half < 0.6
+    lane.subs[2].estimate = 900.0
+    view.paint(True)
+    assert ui.run_frac == half
+
+
+def test_waiting_in_the_build_queue_is_shown_and_is_nobodys_work(monkeypatch):
+    """The page says what it waits for; the wait moves the running lane later and never counts as its time."""
+    from core.gui.run_view import WAITING_SHOWN, WAITING_TEXT
+
+    lane = _meshes_lane()
+    lane.begin(0.0)
+    view, ui = _painted(monkeypatch, [lane], 2.0)
+    view._queue_line(f"  {WAITING_TEXT}: convert.py -f B.esm (0 min so far)")
+    monkeypatch.setattr("time.monotonic", lambda: 302.0)
+    view._hold(302.0)
+    view.paint(True)
+    assert (ui.run_time, ui.status_step, ui.lanes[0]["bar_text"]) == (
+        "5:02 · about 2:08 once it starts", WAITING_SHOWN, WAITING_SHOWN)
+    view._queue_line("[T.esm] Converting meshes")
+    assert (view.waiting, lane.start, lane.subs[0].start) == (None, 300.0, 300.0)
+
+
+def test_the_queue_says_it_as_the_window_listens_for_it():
+    """The wait is found by the heavy lock's own words."""
+    from core import heavy_lock
+    from core.gui.run_view import WAITING_TEXT
+
+    assert WAITING_TEXT in Path(heavy_lock.__file__).read_text(encoding="utf-8")
+
+
+def test_an_unreadable_plugin_ends_at_once_and_the_other_lanes_keep_their_times(monkeypatch):
+    """convert.py stops at a file it cannot open, so that lane is timed as the moment that takes."""
+    from core.gui import eta
+    from core.gui.run_view import Lane, estimates
+
+    def plan(plugin, steps, _workers):
+        """B.esm's archive has moved."""
+        if plugin == "B.esm":
+            raise OSError("gone")
+        return {steps[0]: [("Exporting records", 5.0)]}
+    monkeypatch.setattr(eta, "plugin_plan", plan)
+    lanes = [Lane("Export", "", i, "export", [name]) for i, name in enumerate(("A.esm", "B.esm"))]
+    assert [found[0][2] for found in estimates(lanes, 4)] == [5.0, eta.IDLE_SECONDS]
 
 
 def test_a_short_sub_step_running_long_does_not_stretch_the_rest():
@@ -407,8 +581,9 @@ def test_the_runtime_reads_out_of_date_when_any_built_dll_is_newer_than_its_pack
         (out / runtime_files.MOD_NAME / arc).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(src, out / runtime_files.MOD_NAME / arc)
     monkeypatch.setitem(runtime_files.MODS, runtime_files.MOD_NAME, (tuple(files), ()))
-    monkeypatch.setattr(runner.source_registry, "directory_for", lambda *_a: None)
-    session = SimpleNamespace(out_root=lambda: out)
+    monkeypatch.setattr(runtime_files.source_registry, "directory_for", lambda *_a: None)
+    monkeypatch.setattr(runner, "choices_packaged", lambda *_a: True)
+    session = SimpleNamespace(out_root=lambda: out, cfg={})
     assert runner.global_is_current(session, "package_runtime_dll", {})
     files[1][0].write_bytes(b"rebuilt")
     assert not runner.global_is_current(session, "package_runtime_dll", {})

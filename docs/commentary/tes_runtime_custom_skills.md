@@ -1,26 +1,26 @@
-# Custom skills: Science, Explosives, Guns and Unarmored
+# Custom skills: Guns, Energy Weapons, Explosives, Science, Medicine and Unarmored
 
 **Code:** `tes_runtime/legacy/custom_skills.cpp` (definitions, experience,
 storage), `game_calls_skills.cpp` (engine hooks), `game_calls_attributes.cpp`
-(`AdvanceSkillHook`, `CustomSkillIncreased`), `stats_sheet.cpp` / `stat_tip.cpp` (sheet rows
-and tooltip), `plugin.cpp` (`TESCustomSkillUse` export); `tes5_import/actors/stat_factions.py`,
+(`AdvanceSkillHook`, `CustomSkillIncreased`), `stat_tip.cpp` (the attribute tooltip's
+governed skills), `more_perks.cpp` / `perk_trees.cpp` ([their perks](../plans/more_perks.md)), `plugin.cpp` (`TESCustomSkillUse` export); `tes5_import/actors/stat_factions.py`,
 `attribute_tables.write_skill_table`, `base/conditions._stat_faction_rank`;
 `script_convert/stat_access.custom_skill_call`, `TES4_Attributes.psc` (`ReadCustomSkill`);
 `tes4_export/record_types/falloutnv.py` (NPC_ DNAM skills, WEAP DNAM skill, AVIF). Built
 2026-11-29; unconfirmed in the user's game.
 
-**Goal.** Four skills Skyrim lacks are real skills of the converted games:
-Science, Explosives and Guns (Small Guns, Big Guns and Energy Weapons as one)
+**Goal.** Six skills Skyrim lacks are real skills of the converted games:
+Guns (Small and Big Guns as one), Energy Weapons, Explosives, Science and Medicine
 from the Fallout games, Unarmored from the Morrowind-format games. Each one
 is on the character whenever a loaded plugin defines it, whatever game the
-player is in, so a load order with Morrowind and Fallout 3 shows all four.
+player is in, so a load order with Morrowind and Fallout 3 shows all six.
 (Built first as "only while that game is the current one", from a misread of
 "when a fallout game is running in the save"; the user wanted every
 installed game's skills, so the `TESGS_CurrentGame` filter was removed.)
 Each one:
 
-- shows on the character sheet (the window over Skyrim's skills menu), not in
-  Skyrim's own constellations;
+- shows on the character sheet (the window over Skyrim's skills menu), and has a perk tree of its own
+  ([More Perks](../plans/more_perks.md));
 - grows by use, with Skyrim's skill-increase notice and Skyrim's experience
   curve, and counts toward character level exactly as a Skyrim skill does;
 - is read by converted scripts and dialogue/recipe/perk conditions;
@@ -35,14 +35,31 @@ Skyrim the way the attributes do ([character sheet](../plans/character_sheet.md)
 
 | Skill | Source games | Skyrim model | AVSK use mult, use offset, improve mult, improve offset | Use |
 |---|---|---|---|---|
-| Guns | FNV 6, FO3 7 | Archery (`AVMarksman`) | 9.3, 0, 2, 0 | the engine's own Archery experience for a hit with a weapon whose authored skill is Guns, Small Guns, Big Guns or Energy Weapons |
-| Explosives | FNV 6, FO3 7 | Archery for damage; Destruction (`AVDestruction`) for experience | 1.35, 0, 2, 0 | once per blast that hits an actor (not the player): the authored damage of the weapon's explosion as points, as a Skyrim area spell pays once per cast ([why](#explosives-experience)) |
-| Science | FNV 6, FO3 7 | Lockpicking (`AVLockpicking`) | 45, 10, 0.25, 300 | a terminal hacked: Skyrim's lockpicking experience for the same difficulty (`fSkillUsageLockPick{VeryEasy..VeryHard}` 2, 3, 5, 8, 13) |
+| Guns | FNV 6, FO3 7 | Archery (`AVMarksman`) | 4.185, 0, 2, 0 | the engine's own Archery experience for a hit with a weapon whose authored skill is Guns, Small Guns or Big Guns, a pellet paying its share of the shot |
+| Energy Weapons | FNV 6, FO3 7 | the same | the same | the same for its own weapons |
+| Explosives | FNV 6, FO3 7 | Archery for damage; Archery for experience | 4.185, 0, 2, 0 | once per blast that hits an actor (not the player): the authored damage of the weapon's explosion as points, never more than the victim's Health, as a Skyrim area spell pays once per cast ([why](#explosives-experience)) |
+| Science | FNV 6, FO3 7 | Lockpicking (`AVLockpicking`) | 135, 30, 0.25, 300 | a terminal hacked: Skyrim's lockpicking experience for the same difficulty (`fSkillUsageLockPick{VeryEasy..VeryHard}` 2, 3, 5, 8, 13) |
+| Medicine | FNV 6, FO3 7 | Restoration (`AVRestoration`) | 7.2, 0, 2, 0 | the Health an item heals whose effect is Fallout's Stimpak archetype (`heal.medicine` rows), when it is used up |
 | Unarmored | Morrowind 2, Morroblivion 3, Arktwend 5 | Light Armor (`AVLightArmor`) | 4, 0, 2, 0 | the hit's armor experience when the engine's slot roll lands on an uncovered slot |
 
 AVSK values are Skyrim.esm's (`references/Skyrim.esm/AVIF.txt`). A skill is
 active whenever a loaded sidecar defines it (its stat faction, or Morrowind's
-SKIL row 17 for Unarmored). A player starts each skill at 15, Skyrim's base skill.
+SKIL row 17 for Unarmored). A player starts each skill at 15, Skyrim's base skill; a character from before Energy Weapons and Medicine were
+their own starts them at the level of Guns and of Restoration, which stood in for them.
+
+### <a id="pace"></a>How fast they rise
+
+Each keeps Skyrim's curve; the use multiplier is set so the same play earns what Skyrim's model skill does
+(measured from the records 2026-12-26).
+
+- **Guns, Energy Weapons, Explosives: 9.3 x 0.45.** Archery pays for the bow's damage alone, and the bow is 43-47%
+  of a hit from Long Bow to Daedric; a gun's damage is all its own. At 9.3 a gun earned about 2.2 times Archery's
+  experience for the same harm. The engine hands every pellet the whole gun's damage as points, so a pellet pays
+  its share of the shot.
+- **Science: 3 x Lockpicking.** Skyrim.esm's locks hold 207,590 experience, where 15 to 100 takes 91,601. All 73
+  New Vegas terminals hold 19,855 at Lockpicking's rate (15 to 51), all 187 of Fallout 3's 43,990 (to 73).
+- **Medicine: 3 x Restoration (2.4) per point of Health.** A Stimpak heals a few times a fight, a healing spell
+  all through it.
 
 **What each does.**
 - **Guns, Explosives:** a converted weapon's damage reads the skill where it
@@ -74,7 +91,9 @@ SKIL row 17 for Unarmored). A player starts each skill at 15, Skyrim's base skil
 **The hooks** (`game_calls_skills.cpp`), all call-site patches (`hook.h`):
 - every caller of id 26410 notes the weapon for the call; the skill read at
   +0x153 answers the custom skill when that weapon trains one;
-- `PlayerCharacter::AdvanceSkill`'s existing vtable swap pays the custom skill
+- `PlayerCharacter::AdvanceSkill` is hooked in the player's vtable (slot 247, VR 249), not by its address. Custom
+  Skills Framework replaces that slot too, and with an address swap ours never ran once it was installed: Guns and
+  Energy Weapons stopped leveling. The hook now keeps whatever the slot held and calls it. It pays the custom skill
   instead of Archery for such a weapon (Explosives pays nothing there: its
   blasts pay through the hit sink);
 - the hit's first biped call (id 15695, the last call to it before the armor
@@ -82,6 +101,8 @@ SKIL row 17 for Unarmored). A player starts each skill at 15, Skyrim's base skil
   Unarmored on an uncovered slot with the frame's points (the disp32 of the
   `movss xmm2,[rsp+disp32]` after the roll), and hands the same number to the
   engine's own roll (id 68276), so the two always agree;
+- the one call of `Actor::DrinkPotion` in the item-use code pays Medicine for the item used. The inventory's own
+  "item left the player" event paid a Stimpak twice, and paid for ones dropped or sold;
 - `ShowHUDMessage` is called with the game's own `sSkillIncreased` text.
 
 ## Data facts
@@ -117,9 +138,8 @@ SKIL row 17 for Unarmored). A player starts each skill at 15, Skyrim's base skil
   terminal pays Science through MorrowindRuntime's `TESCustomSkillUse`
   export.
 - **The sheet** installs when a loaded sidecar stages a SKIL table or a custom
-  skill. Each active custom skill is a row in its group (Guns and Explosives
-  combat, Science magic, Unarmored stealth) with a tooltip: its own name and
-  description, its governing attribute where it has a SKIL row, its progress.
+  skill. The skills are not on it: their levels and perks are in More Perks, and
+  an attribute's tooltip names the ones it governs.
   The attribute panel and the level-up attribute step need a SKIL table, so a
   game with only custom skills shows neither.
 - **NPC Guns** comes from the NPC's stat faction rank in the damage hook.
@@ -156,16 +176,16 @@ baseball) pays nothing.
   Big Book of Science (index 8) converted as an Alteration book. A book of a
   Skyrim-mapped skill now teaches that skill through
   `conditions_falloutnv.FALLOUT_AV_TO_TES5` (Barter and Speech: Speech, Repair:
-  Smithing, Medicine: Restoration, Melee Weapons and Unarmed: One-handed, ...).
-  A book of a custom skill (Science, Explosives, a gun skill; a Morrowind
+  Smithing, Melee Weapons and Unarmed: One-handed, ...).
+  A book of a custom skill (Science, Medicine, Explosives, a gun skill; a Morrowind
   book of Unarmored, TES3 skill 17, which the export now carries as
   `DATA.Skill`) teaches nothing in Skyrim's DATA and is a `book.<skill>` row
   instead. The runtime raises that skill by one point when the book first
   opens, the way a Skyrim skill book does: Skyrim's notice, level progress,
-  once per book (kept in the co-save).
+  once per book (kept in the co-save). The Comprehension perk makes it two points.
 - **Effects.** 19 FNV ingestibles (the skill magazines), 48 apparel
   enchantments and 60 abilities across both games raise or lower Science,
-  Explosives or a gun skill. The converted MGEF has no actor value (inert in
+  Explosives or a gun skill. The converted MGEF is a script-less Script effect (inert in
   Skyrim). Each copy an item points at is a `fortify.<skill>` row, or
   `damage.<skill>` when its source MGEF is Detrimental (flag 0x4). While one
   is active on the player, the runtime adds (or takes) its magnitude on top
@@ -181,7 +201,6 @@ baseball) pays nothing.
 
 ## Not ported, or not yet known
 
-- Fallout perks keyed to a skill.
 - NPCs' Unarmored armor rating (the player's only).
 - Fallout creatures' skills (their DATA Combat/Magic/Stealth skills are not
   exported; a creature keeps Skyrim's Archery for a gun's damage).

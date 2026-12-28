@@ -14,9 +14,10 @@ See: docs/commentary/asset_convert_armor.md#split-pair-ground-models
 import os
 
 import numpy as np
-from scipy.spatial import cKDTree
+from scipy.optimize import linprog
+from scipy.spatial import ConvexHull, cKDTree
 
-from asset_convert.character.body_slots import (UNIT_ATTRS, piece_ids, right_triangles, set_children,
+from asset_convert.character.body_slots import (UNIT_ATTRS, is_skin_shape, piece_ids, right_triangles, set_children,
                                                 skin_weights, vertex_arrays, write_geometry)
 from asset_convert.character.head_gear import strip_gnd_skin
 from asset_convert.character.skin_replacement import is_body_skin_geometry
@@ -36,27 +37,52 @@ _HULL_RADIUS = 0.1
 #: UV distance within which a ground vertex sits on the same texel as a worn one.
 _UV_MATCH = 1e-3
 
+#: Units left between the hands of a placed pair and under them: past both collision shells, or physics parts them.
+_GAP, _LIFT = 2.0, 2.0
+
+#: The most a direction may rise, as the sine of its slope, and still count as level.
+_LEVEL = 0.5
+
+#: The ways a pair parts, in the model's frame: along x or y, the left hand on either side.
+_WAYS = np.array([[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [-1.0, 0.0, 0.0], [0.0, -1.0, 0.0]])
+
 #: Texels a piece must share with the worn left hand before its fit names a hand.
 _MIN_SHARED_UVS = 8
 
 
 
-def write_ground_halves(ground: str, worn: str, targets) -> bool:
+def write_ground_halves(ground: str, worn: str, targets, unit=_OB_GAME_UNITS_PER_HAVOK) -> bool:
     """Write the (left, right) halves of the two-handed ground model `ground` to `targets`.
 
-    `worn` is the same item's two-handed worn model. False, writing nothing,
-    when a half would be empty.
+    `worn` is the same item's two-handed worn model; `unit` the game units in one of the ground model's Havok units.
+    False, writing nothing, when a half would be empty.
     """
     left = _worn_left(worn)
     sides = _piece_sides(_ground_shapes(_ground_data(ground)), left) if left else None
-    halves = [_split_half(ground, sides, right) if sides else _worn_half(worn, right)
+    halves = [_split_half(ground, sides, right) if sides else _worn_half(ground, worn, right)
               for right in (False, True)]
+    return _write_halves(ground, halves, targets, unit)
+
+
+def write_halves_apart(ground: str, targets, unit) -> bool:
+    """Write the (left, right) halves of a ground model whose hands lie either side of x 0, the left one below it.
+
+    `unit` and the result are `write_ground_halves`'s.
+    """
+    sides = [arrays['verts'][tris][:, :, 0].mean(axis=1) > 0
+             for _shape, arrays, tris, _pieces in _ground_shapes(_ground_data(ground))]
+    halves = [_split_half(ground, sides, right) for right in (False, True)]
+    return _write_halves(ground, halves, targets, unit)
+
+
+def _write_halves(ground: str, halves: list, targets, unit) -> bool:
+    """Write `halves` to `targets`, each falling as `ground` does; False, writing nothing, when one is empty."""
     if not all(halves):
         return False
     for data, target in zip(halves, targets):
         root = data.roots[0]
-        template = _body_template(_ground_data(ground))
-        root.collision_object = _collision(template, root) if template else None
+        template = body_template(_ground_data(ground))
+        root.collision_object = convex_body(template, root, unit) if template else None
         os.makedirs(os.path.dirname(str(target)), exist_ok=True)
         with open(target, 'wb') as f:
             data.write(f)
@@ -95,7 +121,7 @@ def _worn_shapes(data) -> list:
     See: docs/commentary/asset_convert_armor.md#split-pair-ground-models
     """
     shapes = [(shape, skel) for shape, skel in iter_skinned_geoms(data)
-              if not is_body_skin_geometry(shape)]
+              if not (is_body_skin_geometry(shape) or is_skin_shape(shape))]
     out = []
     for shape, skel in shapes:
         bake_geoms_to_bind_pose([(shape, False, None)], skel)
@@ -168,15 +194,28 @@ def _split_half(ground: str, sides: list, right: bool):
     return _finish(data, kept, turn=False)
 
 
-def _worn_half(worn: str, right: bool):
-    """One hand of the worn model, unskinned and laid flat; None if that hand is empty."""
+def _worn_half(ground: str, worn: str, right: bool):
+    """One hand of the worn model, unskinned and laid flat; None if that hand is empty.
+
+    It hangs from the ground model's root when the worn one's is another kind: Skyrim draws nothing in the world without a
+    BSFadeNode, and the inventory's camera marker is there too.
+    """
     data = read_nif(worn)
     kept = []
     for shape, skel, tris, on_right in _worn_shapes(data):
         shape.skin_instance = None
+        for prop in filter(None, getattr(shape, 'bs_properties', ())):
+            if hasattr(getattr(prop, 'shader_flags_1', None), 'slsf_1_skinned'):
+                prop.shader_flags_1.slsf_1_skinned = 0
         if (on_right == right).any():
             kept.append((shape, _root_arrays(shape, vertex_arrays(shape), skel), tris[on_right == right]))
-    return _finish(data, kept, turn=True)
+    half = _finish(data, kept, turn=True)
+    whole = _ground_data(ground)
+    if half is None or type(whole.roots[0]) is type(half.roots[0]):
+        return half
+    set_children(whole.roots[0], list(half.roots[0].children))
+    whole.roots[0].collision_object = None
+    return whole
 
 
 def _root_arrays(shape, arrays: dict, root) -> dict:
@@ -237,7 +276,64 @@ def _layout(points, turn: bool) -> tuple:
     return rotation, -np.array([(low[0] + high[0]) / 2, (low[1] + high[1]) / 2, low[2]])
 
 
-def _body_template(data):
+def _hull(raw: bytes) -> np.ndarray:
+    """The corners of the convex hull of a mesh's drawn shapes, in its root's frame."""
+    points = [geom_world(block, root)[0][np.unique(geom_triangles(block))]
+              for root in read_nif(raw).roots for block in root.tree()
+              if isinstance(block, (NifFormat.NiTriShape, NifFormat.NiTriStrips)) and block.data and block.data.num_vertices]
+    points = np.concatenate(points)
+    return points[ConvexHull(points).vertices]
+
+
+def _clearance(moved, still, way) -> float:
+    """How far the hull `moved` must go along the unit vector `way` to clear the hull `still`.
+
+    The farthest it can go while a weighted mean of its corners still meets one of the other's.
+    """
+    count = len(moved) + len(still)
+    meet = np.zeros((5, count + 1))
+    meet[:3, :count] = np.concatenate([moved, -still]).T
+    meet[:3, count] = way
+    meet[3, :len(moved)] = meet[4, len(moved):count] = 1.0
+    found = linprog([0.0] * count + [-1.0], A_eq=meet, b_eq=[0, 0, 0, 1, 1], bounds=[(0, None)] * count + [(None, None)])
+    return float(found.x[-1]) if found.success else 0.0
+
+
+def pair_layout(ground: bytes, halves) -> list:
+    """[the point of `ground` its halves rest around, how far the left one goes along each of `_WAYS` to clear the right].
+
+    `halves` are the (left, right) files, or None when both hands show the whole model.
+    """
+    whole = _hull(ground)
+    left, right = map(_hull, halves or (ground, ground))
+    low, high = whole.min(axis=0), whole.max(axis=0)
+    base = [(low[0] + high[0]) / 2, (low[1] + high[1]) / 2, low[2]] if halves else [0.0] * 3
+    return [[float(x) for x in base], [_clearance(left, right, way) + _GAP for way in _WAYS]]
+
+
+def widest_layout(layouts: list) -> list:
+    """The `pair_layout` with room for every pair of `layouts`, for a spot where any of them can lie."""
+    bases, clears = (np.array(rows) for rows in zip(*layouts))
+    return [[*bases[:, :2].mean(axis=0).tolist(), float(bases[:, 2].max())], clears.max(axis=0).tolist()]
+
+
+def pair_spots(at, turn, scale: float, layout: list) -> tuple:
+    """Where the right and left half of a pair placed at `at` with rotation matrix `turn` stand, for its `pair_layout`.
+
+    They part evenly around the pair's middle, level with each other along whichever of `_WAYS` keeps them nearest while
+    running level (`_LEVEL`): a tilted pair would else have one hand in the table.
+    """
+    base, clear = layout
+    middle = np.array(at) + turn @ np.array(base) * scale
+    ways = [turn @ way for way in _WAYS]
+    best = min(range(len(ways)), key=lambda i: (abs(ways[i][2]) > _LEVEL, clear[i]))
+    way = ways[best] * (1.0, 1.0, 0.0)
+    middle[2] += _LIFT
+    half = way / np.linalg.norm(way) * clear[best] * scale / 2
+    return middle - half, middle + half
+
+
+def body_template(data):
     """The ground model's first collision object with a rigid body, or None."""
     for block in data.roots[0].tree():
         obj = getattr(block, 'collision_object', None)
@@ -246,17 +342,17 @@ def _body_template(data):
     return None
 
 
-def _collision(template, root):
-    """`template`, a collision object read for this half alone, made one plain convex body wrapping `root`'s shapes.
+def convex_body(template, root, unit=_OB_GAME_UNITS_PER_HAVOK):
+    """`template`, a collision object read for `root` alone, made one plain convex body wrapping its shapes.
 
-    None when no hull builds.
+    `unit` is the game units in one of the file's Havok units. None when no hull builds.
     """
     points = np.concatenate([np.array([[v.x, v.y, v.z] for v in shape.data.vertices])
                              for shape in root.children if shape is not None])
     body = template.body
     material = get_havok_material(body.shape.material) if hasattr(body.shape, 'material') else 0
-    hull_points = points / _OB_GAME_UNITS_PER_HAVOK
-    shape = build_convex_shape(hull_points, _HULL_RADIUS, material)
+    hull_points = points / unit
+    shape = build_convex_shape(hull_points, _HULL_RADIUS * _OB_GAME_UNITS_PER_HAVOK / unit, material)
     if shape is None:
         return None
     body.__class__ = NifFormat.bhkRigidBody

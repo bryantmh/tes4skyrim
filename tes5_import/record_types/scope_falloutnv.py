@@ -17,11 +17,14 @@ from .common import get_int, get_str
 
 #: DNAM Flags1 bit of a gun that has a scope (wbDefinitionsFNV "Has Scope").
 HAS_SCOPE = 0x04
+#: DNAM Flags2 bit of a gun whose scope only a weapon mod puts on it ("Scope from Mod").
+SCOPE_FROM_MOD = 0x2000
 
 
 def scope_model(rec: dict) -> str:
-    """The Scope Model (MOD3) of a WEAP whose Flags1 has Has Scope, or ''."""
-    return get_str(rec, 'MOD3') if get_int(rec, 'DNAM.Flags1', 0) & HAS_SCOPE else ''
+    """The Scope Model (MOD3) of a WEAP that has its scope without a weapon mod, or ''."""
+    owned = get_int(rec, 'DNAM.Flags1', 0) & HAS_SCOPE and not get_int(rec, 'DNAM.Flags2', 0) & SCOPE_FROM_MOD
+    return get_str(rec, 'MOD3') if owned else ''
 
 
 def _picture(nif: bytes, data_dir, plugins: list) -> bytes:

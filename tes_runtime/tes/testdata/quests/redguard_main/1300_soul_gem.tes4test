@@ -1,0 +1,615 @@
+# Redguard (Redguard.esm): Recover the Soul Gem (UESP). The gold key opens the catacombs' second half: the Hall of
+# Warriors, the two buttons and the fist rune, the blades, the weights and the silver key, the turning rings, and
+# Nafaalilargus the dragon, whom only a sabre heated in his brazier hurts.
+
+# "The entrance east of the docks is unlocked. Proceed down the tunnel and over the lava blocking your way".
+case gem_entry
+player.moveto 00606F7B
+wait 60
+steer 8063 7420 266
+activate 00606F7B
+until 900 player.GetInCell RGCATACOMB == 1
+wait 60
+steer 2144 -7424 -33
+steer 2112 -7104 -94
+steer 2048 -6784 -139
+steer 1824 -6528 -187
+steer 1536 -6432 -248
+steer 1056 -6400 -339
+steer 896 -6390 -363
+steer 740 -6200 -363
+run
+player.setangle z 280
+wait 1
+press 4 Forward!x<370+Jump@x<650
+until 60 player.GetPos x < 430
+expect player.GetPos z > -380
+steer 100 -5984 -272
+steer -352 -5984 -272
+end
+
+# "Use the gold key on the lock left of the door to open it."
+case gem_gold_key
+# By the lock, clear of the door, which swings out over the middle of the hall.
+steer -680 -5950 -272
+expect player.GetItemCount RGItem09GoldKey >= 1
+activate 006ABD44
+wait 60
+button 0
+until 200 GetGlobalValue RGFlagctlock01 == 1
+wait 60
+steer -510 -5950 -272
+steer -510 -5700 -272
+steer -544 -5376 -272
+expect player.GetPos y > -5500
+end
+
+# The Hall of Warriors: its great staircase, and the two guards of the hallway past it.
+case gem_hall
+defend
+steer -512 -5216 -272
+steer -416 -5056 -272
+steer -288 -4960 -272
+steer 352 -4896 -272
+steer 704 -4544 -272
+steer 960 -4800 -272
+steer 1248 -4928 -448
+steer 1984 -5344 -448
+steer 2368 -5696 -448
+steer 2490 -5640 -440
+steer 2500 -4700 -132
+steer 2500 -3560 208
+steer 2496 -2720 208
+steer 2912 -2496 208
+steer 3136 -2240 208
+expect player.GetPos z > 190
+shot hall -- at the lowered floor with the two buttons
+end
+
+# "Run over one of the buttons and jump to grab onto the bridge as it rises. Before it comes back down, turn north".
+case gem_bridge
+defend
+steer 3136 -1980 208
+steer 3136 -1780 -48
+steer 2900 -1720 -48
+steer 2500 -1520 -48
+expect player.GetPos z < 0
+attempt
+steer 2500 -1520 -48
+# Over the button on his way here, he set the block going: it has to be down again.
+wait 5
+until 200 002F8AD4.GetPos z < -175
+run
+player.setangle z 90
+wait 1
+# The block is up for 5 seconds: he goes off it sideways.
+press 9 Forward!x>3090+Jump@x>2900+Strafe Left@z>195!y>-930
+wait 5
+again 4 player.GetPos z > 195
+shot bridge -- he stands past the raised block
+until 5 player.GetPos y > -1020
+end
+
+# "Pull the lever on the southeast wall to simultaneously lower the pillar and open the door in the north. Grab the fist rune".
+case gem_rune
+defend
+steer 3136 -736 207
+steer 3136 -512 207
+steer 3200 -320 208
+steer 3340 -310 208
+activate 00D5AF41
+until 600 GetGlobalValue RGFlagctdoor86 == 1
+wait 60
+steer 3136 -288 208
+steer 3008 -128 208
+steer 2912 64 208
+steer 2816 256 208
+steer 2848 480 208
+steer 3008 640 207
+steer 3136 800 158
+steer 3136 960 143
+activate 004843C0
+until 60 player.GetItemCount RGItem34Rune > 0
+end
+
+# Back over the lowered floor by its west stairs, and "you can simply drop down from the stairs to the walkway".
+case gem_torch
+defend
+steer 3008 640 207
+steer 2848 480 208
+steer 2816 256 208
+steer 2912 64 208
+steer 3008 -128 208
+steer 3136 -288 208
+steer 3136 -736 207
+steer 3136 -940 208
+steer 3120 -1300 -48
+steer 2500 -1700 -48
+steer 2500 -1990 0
+steer 2720 -1990 146
+run
+player.setangle z 90
+press 3 Forward!x>3040+Jump@x>2770
+until 60 player.GetPos z > 200
+steer 3136 -2240 208
+steer 2912 -2496 208
+steer 2496 -2720 208
+steer 2500 -3480 208
+steer 2430 -3800 208
+steer 2200 -3800 -64
+until 60 player.GetPos z < 0
+console player.additem 1D4EC 1
+equip Skyrim:01D4EC
+steer 2081 -3700 -64
+activate 0059E0F9
+wait 100
+shot torch -- the torch on the walkway is lit
+steer 2000 -3760 -70
+steer 1824 -3776 -68
+steer 1632 -3808 -64
+steer 1568 -4000 -64
+steer 1664 -4192 -64
+activate 00D60109
+until 600 player.GetItemCount RGItem34Rune == 0
+wait 60
+end
+
+# The rune's door, and "you can run forward and be safe" through the blades past it.
+case gem_blades
+defend
+steer 1568 -3968 -64
+steer 1728 -3808 -66
+steer 1984 -3776 -71
+steer 2240 -3744 -64
+steer 2784 -3776 -64
+steer 3360 -3776 -64
+steer 3584 -3904 -64
+steer 3648 -4160 -64
+steer 3648 -5024 -64
+steer 3700 -5290 -64
+steer 3900 -5311 -64
+# Three blades fly 512 across the passage (0.5 s), rest there 1.2 s and fly back: he runs as each has passed him. (A stop on
+# the first south one's own line killed him, r316.)
+steer 4840 -5312 -64
+run
+player.setangle z 90
+wait 1
+press 5 Forward@00BA255A.y<-5460!x>5150
+steer 5216 -5312 -64
+steer 5504 -5344 -64
+steer 5568 -5520 -64
+run
+player.setangle z 180
+wait 1
+press 5 Forward@0062FE3F.x<5440!y<-5820
+steer 5568 -6050 -64
+run
+player.setangle z 180
+wait 1
+press 5 Forward@00A48F30.x<5420!y<-6380
+steer 5568 -6592 -64
+steer 5760 -6784 -64
+steer 7040 -6784 -64
+steer 7328 -6752 -63
+steer 7488 -6496 -63
+steer 7600 -6400 -37
+expect player.GetPos x > 7500
+end
+
+# "On the upper level, climb the rope ... Roughly halfway between is a tunnel leading east to a platform overlooking H.
+# Pull the lever to raise a bridge to the next area."
+case gem_ropes
+defend
+place 8310 -5770 200
+wait 2
+attempt
+place 8310 -5770 200
+wait 2
+run
+player.setangle z 0
+wait 1
+press 4 Jump+Forward!y>-5600
+wait 5
+again 4 GetGlobalValue RGRopeHeld > 0
+press 240 Forward!z>720
+run
+player.setangle z 180
+wait 5
+press 4 Jump+Forward!y<-5720
+wait 5
+again 4 player.GetPos z > 610
+place 10020 -5925 199
+wait 2
+activate 00BFCB4B
+until 600 GetGlobalValue RGFlagctblock1 == 1
+wait 60
+shot lever -- the bridge to the high tunnel is up
+end
+
+# "Once the bridge is raised ... you can cross over it to the tunnel going to I": down from the lever's ledge to the
+# floor before it. The tunnel's mouth is 91 above the bridge.
+case gem_high_tunnel
+defend
+place 10500 -6772 -56
+wait 2
+console player.additem RGJumpPotion 1
+equip RGJumpPotion
+place 10640 -6772 -56
+wait 2
+attempt
+place 10640 -6772 -56
+wait 2
+run
+player.setangle z 90
+wait 1
+press 4 Jump+Forward@z>40!x>10930
+again 3 player.GetPos z > 20
+shot tunnel -- in the mouth of the high tunnel
+place 11700 -4896 34
+wait 2
+end
+
+# "It contains four pillars, one of which has fallen for easy access to J", then "carefully jump over the four lava pits
+# in the passage ascending to this room": over its stump and up the
+# pillar, and four leaps of 300, 300, 290 and 380.
+case gem_lava_pits
+defend
+# The tunnel's potion lasts a minute; the stump and the pillar are plain jumps.
+wait 100
+place 11608 -4900 35
+wait 2
+attempt
+place 11608 -4900 35
+wait 2
+run
+player.setangle z 0
+wait 1
+press 3 Forward!y>-4770+Jump@y>-4860
+wait 2
+again 4 player.GetPos z > 100
+# Along the south edge of the pillar's top: the rest slopes, and running down it he leaves the ground and cannot jump.
+attempt
+place 11635 -4770 125
+wait 2
+run
+player.setangle z 270
+wait 1
+press 3 Forward!x<11420+Jump@x<11600
+wait 2
+again 4 player.GetPos z > 130
+place 10240 -4660 74
+wait 2
+console player.additem RGJumpPotion 1
+equip RGJumpPotion
+attempt
+place 10240 -4660 74
+wait 2
+run
+player.setangle z 270
+wait 1
+press 5 Forward!x<9680+Jump@x<10130
+again 1 player.GetPos z > 170
+place 9640 -4660 193
+wait 2
+attempt
+place 9660 -4660 193
+wait 2
+run
+player.setangle z 270
+wait 1
+press 5 Forward!x<9060+Jump@x<9540
+again 1 player.GetPos z > 280
+place 8560 -4480 419
+wait 2
+run
+player.setangle z 0
+wait 1
+press 5 Forward!y>-3970+Jump@y>-4350
+until 5 player.GetPos y > -4000
+expect player.GetPos z > 400
+press 2 Back!y<-3940
+console player.additem RGJumpPotion 1
+equip RGJumpPotion
+run
+player.setangle z 0
+wait 1
+press 5 Forward!y>-3330+Jump@y>-3840
+until 5 player.GetPos y > -3390
+expect player.GetPos z > 400
+shot pits -- past the last of the lava pits
+place 8540 -2880 418
+wait 2
+end
+
+# "Pick up the three iron weights on the ground ... The goal is to drop weights on the three pads marked with the symbol
+# that also appears on the door": UESP's order, the player standing on the pad he drops or takes one on.
+case gem_weights
+defend
+place 8500 -2700 419
+wait 2
+activate 002CA6B9
+until 400 player.GetItemCount RGItem31IronWeight == 1
+wait 8
+activate 00B3DDDB
+until 400 player.GetItemCount RGItem31IronWeight == 2
+wait 8
+place 8500 -2560 419
+wait 2
+activate 00BF9978
+until 400 player.GetItemCount RGItem31IronWeight == 3
+wait 8
+place 8570 -2098 411
+wait 2
+wait 3
+activate 00732AE3
+until 400 player.GetItemCount RGItem31IronWeight == 2
+wait 5
+place 8570 -1970 411
+wait 2
+wait 3
+activate 006C09D1
+until 400 player.GetItemCount RGItem31IronWeight == 1
+wait 5
+place 8570 -1842 411
+wait 2
+wait 3
+activate 0059111B
+until 400 player.GetItemCount RGItem31IronWeight == 0
+wait 5
+place 8570 -2158 411
+wait 2
+wait 3
+activate 00BF9978
+until 400 player.GetItemCount RGItem31IronWeight == 1
+wait 8
+place 8570 -1714 411
+wait 2
+wait 3
+activate 009E3C77
+until 400 player.GetItemCount RGItem31IronWeight == 0
+wait 5
+place 8570 -2030 411
+wait 2
+wait 3
+activate 00B3DDDB
+until 400 player.GetItemCount RGItem31IronWeight == 1
+wait 8
+place 8570 -1586 411
+wait 2
+wait 3
+activate 00D3C022
+until 400 player.GetItemCount RGItem31IronWeight == 0
+wait 5
+place 8570 -1774 411
+wait 2
+wait 3
+activate 00BF9978
+until 400 player.GetItemCount RGItem31IronWeight == 1
+wait 8
+place 8570 -1458 411
+wait 2
+wait 3
+activate 0037E81F
+until 400 player.GetItemCount RGItem31IronWeight == 0
+wait 5
+place 8570 -1646 411
+wait 2
+wait 3
+activate 00B3DDDB
+until 400 player.GetItemCount RGItem31IronWeight == 1
+wait 8
+place 8570 -2030 411
+wait 2
+wait 3
+activate 006C09D1
+until 400 player.GetItemCount RGItem31IronWeight == 0
+wait 5
+until 200 GetGlobalValue RGFlagctwdoor1 == 1
+shot weights -- weights on the second, third and sixth pads, and the door past them open
+end
+
+case gem_silver_key
+defend
+place 8570 -880 419
+wait 2
+activate 008F903E
+until 60 player.GetItemCount RGItem10SilverKey == 1
+place 8570 -2300 419
+wait 2
+end
+
+# Back over the lava, down the pits' far sides, to the silver key's lock by the north door of the chamber.
+case gem_lava_back
+defend
+place 8550 -3240 419
+wait 2
+console player.additem RGJumpPotion 1
+equip RGJumpPotion
+run
+player.setangle z 180
+wait 1
+press 5 Forward!y<-3830+Jump@y<-3340
+until 5 player.GetPos y < -3780
+expect player.GetPos z > 400
+press 2 Back!y>-3860
+run
+player.setangle z 180
+wait 1
+press 5 Forward!y<-4330+Jump@y<-3930
+until 5 player.GetPos y < -4300
+expect player.GetPos z > 400
+place 8928 -4640 379
+wait 2
+console player.additem RGJumpPotion 1
+equip RGJumpPotion
+run
+player.setangle z 90
+wait 1
+press 5 Forward!x>9500+Jump@x>9040
+until 5 player.GetPos x > 9450
+expect player.GetPos z > 170
+run
+player.setangle z 90
+wait 1
+press 5 Forward!x>10130+Jump@x>9660
+until 5 player.GetPos x > 10060
+expect player.GetPos z > 50
+place 10720 -4400 35
+wait 2
+run
+player.setangle z 90
+wait 1
+press 5 Forward!x>11440+Jump@x>10800
+until 5 player.GetPos x > 11400
+expect player.GetPos z > 0
+place 11540 -4060 35
+wait 2
+expect player.GetItemCount RGItem10SilverKey == 1
+activate 006472CB
+wait 60
+shot silver -- which key at the silver lock
+button 0
+until 200 GetGlobalValue RGFlagctlock02 == 1
+wait 60
+place 11720 -3700 35
+wait 2
+expect player.GetPos y > -3800
+end
+
+# "The hallway from there to L contains more blade traps, but again you can run forward and not get hit."
+case gem_ring_hall
+defend
+place 13184 704 -223
+wait 2
+expect player.GetPos y > 600
+end
+
+# "Push the panel on the podium and the rings will begin to turn."
+case gem_rings
+place 13184 1560 -285
+wait 2
+shot podium -- the panel on the podium
+activate 00A6A1D5
+wait 60
+expect 00CE2F8C.GetAngle z != 0
+shot turning -- the rings turn
+end
+
+# "The first and topmost ring has a hole in its ceiling that you can drop through ... look for a tunnel in the outer
+# wall": he waits at the causeway's end for the hole, which comes round just before the tunnel. He lands first:
+# placed in mid-air the whole way down counts as one fall.
+case gem_first_ring
+place 12404 1109 -257
+wait 2
+board 00CE2F8C -1034 601 30 380
+until 60 player.GetPos z < -600
+wait 6
+place 11696 1794 -952
+wait 2
+expect player.GetPos z < -900
+shot second -- the mouth of the tunnel at the second ring
+end
+
+# "Wait at the bottom of the tunnel for a pair of walls without a floor between them to come by. Keep up with their pace
+# while avoiding any blades and you will eventually fall through a hole in the floor to the third ring."
+# He keeps toward the leading wall: a late turn of the ring moves both walls up to 5 degrees at once.
+case gem_second_ring
+attempt
+place 11765 1804 -973
+wait 2
+board 00C7EBEC 1038 600 40 285
+ride 900 00C7EBEC 1078 526 player.GetPos x > 12610
+ride 900 00C7EBEC 1158 565 player.GetPos z < -1200
+again 4 player.GetPos z < -1200
+shot third -- on the third ring's floor
+# "Look for an alcove in the outer wall with a lever. Pull the lever to open a door about 90 degrees clockwise around the
+# ring." Out past the blades of the turning inner wall, in past those of the still outer one. In one case with the fall:
+# the floor turns, and a save made on it carries him into a blade while it loads.
+place 11581 1750 -1309
+wait 2
+shot alcove -- in the lever's alcove
+end
+
+case gem_third_ring
+activate 00696F34
+until 200 GetGlobalValue RGFlagctdoor73 == 1
+wait 20
+place 11745 1801 -1309
+wait 2
+# Until the widest gap between the inner wall's blades is on its way to the blade he goes round on the inside.
+board 0055932B -1095 764 900 200
+place 13669 3421 -1387
+wait 2
+expect player.GetPos y > 3380
+shot door73 -- past the door the lever opened
+place 13800 2800 -2747
+wait 2
+until 20 player.GetPos z < -2700
+end
+
+# The bottom, and the ramp northwest out of it, down "the long passageway".
+case gem_bottom
+place 11648 5504 -2439
+wait 2
+expect player.GetPos y > 5400
+shot passage -- before the dragon's hall
+end
+
+# "You notice the dragon, Nafaalilargus, above and behind you. Cyrus has a short conversation with him, but the dragon
+# won't give up the soul gem so you'll have to kill him." Cyrus lights the brazier into it (flag 171).
+case gem_dragon_talk
+place 11680 6500 -2392
+wait 2
+until 300 00EC2F64.GetAngle z > 85
+place 11680 7000 -2458
+wait 2
+wait 60
+shot dragon -- the dragon on the roof of his vault
+until 4000 GetGlobalValue RGFlagbrazefire == 1
+until 2000 00944275.GetCombatState == 1
+until 60 00944275.GetPos z < -2300
+shot brazier -- the brazier burns, and the fight begins
+end
+
+# "Your attacks only work if you heat your blade in the brazier that the dragon lit earlier": one blow a heating.
+case gem_dragon
+place 11680 7740 -2458
+wait 2
+equip RGWeapon01Sabre
+strike 1 00944275
+attempt
+# A blow that landed has turned the burning blade back into the plain one.
+equip RGWeapon01Sabre
+place 11680 7800 -2458 0
+# His breath may throw Cyrus off before the blade is hot: then the next round heats it.
+wait 3
+strike 1 00944275
+# The blow tells a second later.
+wait 20
+again 30 00944275.GetDead == 1
+until 600 GetGlobalValue RGFlagafterdragon == 1
+until 600 00CD8692.GetAngle z != 0
+end
+
+# "When the dragon is dead, climb up the stairs where he was sitting initially and take the soul gem."
+case gem_take
+place 11620 6500 -1933
+wait 2
+activate 00D7A1FE
+until 300 player.GetItemCount RGItem12SoulGem == 1
+shot gem -- the soul gem taken from its stand
+end
+
+# "Leave through the large doors to the north": using them starts the scene of
+# Richton and Dram over the dead dragon, which ends out on the island.
+case gem_exit
+place 11712 11600 -2186
+wait 2
+activate 00214A29
+until 300 GetGlobalValue RGFlagscene9 == 1
+wait 30
+shot scene9 -- Richton and Dram over the dead dragon
+until 6000 player.GetInWorldspace RGISLAND == 1
+wait 60
+shot island -- out of the Treasure Vaults, on the island
+end

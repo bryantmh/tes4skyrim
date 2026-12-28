@@ -34,7 +34,7 @@ from script_convert.pipeline import (append_vmad_object_script,
                                      build_vmad_object_script,
                                      build_vmad_quest_fragments,
                                      build_vmad_quest_script)
-from ..dialogue.speak_as import export_scene_map
+from ..dialogue.speak_as import export_scene_map, self_scene_props
 from .master_export import records_of
 from .text_reader import (GENERATED_PREFIX, get_formid, get_formid_index_offset,
                           remap_formid, unescape_value)
@@ -67,7 +67,7 @@ _PLAYER_BASE_FID = 0x07
 SCRIPTABLE_TYPES = {
     'ACTI', 'FLOR', 'CONT', 'DOOR', 'FURN', 'MISC', 'KEYM', 'LIGH',
     'STAT', 'BOOK', 'WEAP', 'ARMO', 'CLOT', 'AMMO', 'INGR', 'ALCH',
-    'APPA', 'SLGM', 'SGST', 'SBSP', 'NPC_', 'CREA', 'TACT', 'TERM',
+    'APPA', 'SLGM', 'SGST', 'SBSP', 'NPC_', 'CREA', 'TACT', 'TERM', 'MGEF',
 }
 
 # Output (TES5) signatures whose xEdit record definition actually lists a VMAD
@@ -182,6 +182,14 @@ def attach_scripts_to_record(record_fid: int, scris) -> int:
     if n:
         _OBJECT_VMAD[record_fid] = pack_subrecord('VMAD', packed)
     return n
+
+
+def edited_script_props(by_type: dict, master_export) -> dict:
+    """{script name: bound properties} of each script that overrides a master's; run after build_object_script_plan."""
+    index = _PLAN_CTX.get('scpt_by_fid', {})
+    edited = [rec['FormID'] for rec in by_type.get('SCPT', [])
+              if rec.get('FormID') in index and (master_export or {}).get(rec['FormID'].upper())]
+    return {papyrus_script_name(index[fid][0] or f'Script_{fid}'): _memo_props(fid) for fid in edited}
 
 
 def add_object_script(record_fid: int, script: str, object_props: dict) -> None:
@@ -418,7 +426,7 @@ def build_object_script_plan(by_type: dict, xref, fid_to_edid: dict,
                      props_memo={}, xref=xref, offset=offset)
 
     count = sum(_plan_record(sig, rec) for sig in _vmad_signatures()
-                for rec in by_type.get(sig, []))
+                for rec in by_type.get(sig, [])) + _plan_self_speakers()
 
     n_player = build_player_alias_plan(by_type, xref, fid_to_edid, master_export)
     if n_player:
@@ -439,13 +447,26 @@ def _vmad_signatures() -> list:
                   if (TYPE_MAP.get(sig) or FALLOUT_BASE_TYPES.get(sig, sig)) in VMAD_SUPPORTED_OUTPUT_TYPES)
 
 
+#: The archetype of a Fallout effect whose associated item is its script.
+_SCRIPT_EFFECT = '1'
+
+
+def script_id(rec: dict) -> str:
+    """The FormID of the script a record runs: its SCRI, or a scripted Fallout effect's associated item.
+
+    See: docs/commentary/tes4_export_falloutnv.md#scripted-effects
+    """
+    return rec.get('SCRI', '') or (rec.get('DATA.AssocItem', '') if rec.get('DATA.Archetype') == _SCRIPT_EFFECT
+                                   else '')
+
+
 def _plan_record(sig: str, rec: dict) -> int:
     """Plan one record's VMAD from `_PLAN_CTX`; 1 when it got one.
 
     The PLAYER base is skipped: no actor instantiates our copy of NPC_ 0x07,
     so build_player_alias_plan rehosts its script on a PlayerRef alias.
     """
-    scri = rec.get('SCRI', '')
+    scri = script_id(rec)
     entry = _PLAN_CTX['scpt_by_fid'].get(scri)
     fid_str = rec.get('FormID', '')
     if entry is None or not re.fullmatch(r'[0-9A-Fa-f]+', fid_str):
@@ -461,6 +482,25 @@ def _plan_record(sig: str, rec: dict) -> int:
     _OBJECT_VMAD[rec_fid] = pack_subrecord('VMAD', build_vmad_object_script(
         papyrus_script_name(entry[0] or f'Script_{scri}'), props))
     return 1
+
+
+def _plan_self_speakers() -> int:
+    """Give each reference that speaks as an NPC from its own script that script again, bound to its own scenes.
+
+    A placed reference re-declaring its base's script overrides that script's
+    properties, as 3,779 of Skyrim.esm's 4,383 scripted placements do.
+    See: docs/commentary/tes5_import_dialogue.md#a-script-speaking-as-another-from-its-own-reference
+    """
+    count = 0
+    for ref, (scri, scenes) in self_scene_props().items():
+        entry = _PLAN_CTX['scpt_by_fid'].get(scri)
+        if entry is None:
+            continue
+        props = dict(_memo_props(scri), **{safe_property_name(k): v for k, v in scenes.items()})
+        _OBJECT_VMAD[_remap(int(ref, 16), _PLAN_CTX['offset'])] = pack_subrecord('VMAD', build_vmad_object_script(
+            papyrus_script_name(entry[0] or f'Script_{scri}'), props))
+        count += 1
+    return count
 
 
 def _note_base_flags(sig: str, fid_str: str, sctx: str) -> None:

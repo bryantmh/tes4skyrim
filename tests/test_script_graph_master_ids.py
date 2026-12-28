@@ -12,6 +12,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+from script_convert.context_setup import build_xref
 from script_convert.cross_ref import CrossRefGraph, _index_remaps, _rekey
 
 
@@ -91,18 +92,17 @@ def test_a_masters_reference_fields_move_with_its_own_id(tmp_path):
 
 
 def test_a_masters_cell_and_effect_ids_move_too(tmp_path):
-    """A cell's worldspace and an effect's two shader ids are id fields like SCRI and NAME."""
+    """A cell's worldspace is an id field like SCRI and NAME; an effect with a model is listed by its code."""
     plugin = _two_dlc_masters(tmp_path)
     second = tmp_path / 'Second.esp'
     (second / 'CELL.txt').write_text(_record(
         'CELL', '01000C01', 'SecondCell', DATA__Flags=0, ParentWRLD='01000B01',
         XCLC__X=1, XCLC__Y=2), encoding='utf-8')
     (second / 'MGEF.txt').write_text(_record(
-        'MGEF', '01000E01', 'SCND', DATA__EffectShader='01000E02',
-        DATA__EnchantEffect='01000E03', DATA__School=1), encoding='utf-8')
+        'MGEF', '01000E01', 'SCND', Model__MODL='MagicEffects/Second.NIF'), encoding='utf-8')
     xref = _graph(plugin)
     assert xref.cell_geom['02000C01'] == (False, '02000B01', 1, 2)
-    assert xref.mgef_shaders['scnd'] == ('02000E02', '02000E03', 1)
+    assert xref.mgef_models == {'scnd'}
 
 
 def test_a_master_is_read_by_its_own_master_list_not_by_a_shift(tmp_path):
@@ -247,3 +247,12 @@ def test_rekey_keeps_the_text_after_an_id_and_non_ids():
     assert _rekey('00000000', remap) == '00000000'
     assert _rekey('', remap) == '' and _rekey('none', remap) == 'none'
     assert _rekey('05000001', remap) == ''
+
+
+def test_a_plugin_without_scripts_still_indexes_its_masters_variables(tmp_path):
+    """Issue 105: a restated quest whose script stays the master's is checked against that script."""
+    _export(tmp_path, 'Oblivion.esm', [], {
+        'SCPT': _record('SCPT', '00022E93', 'GuildScript', SCTX=r'ScriptName GuildScript\r\nshort talk')})
+    plugin = _export(tmp_path, 'City.esp', ['Oblivion.esm'], {
+        'QUST': _record('QUST', '00022E92', 'Guild', SCRI='00022E93')})
+    assert build_xref(str(plugin)).script_all_vars == {'guildscript': {'talk': 'Int'}}

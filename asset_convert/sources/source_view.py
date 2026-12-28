@@ -11,24 +11,24 @@ Files our own stages write under the plugin's asset root sit above all of
 these (`source_files`: a real file wins). Every key is `asset_refs.normalize`d;
 a file is found through an index of real names and archive name tables, so no
 lookup depends on how the filesystem folds case. Indexes are built once per
-process and the view pickles small (`Member` and paths), so worker processes
-read entries by offset.
+run and stored in one file every worker process maps (`shared_index`), so a pool
+holds one copy and reads entries by offset.
 
 See: docs/plans/source_view.md
 """
 
 import atexit
+import functools
 import hashlib
 import json
 import multiprocessing
 import os
-import pickle
 import shutil
 import tempfile
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
-from asset_convert.sources import archive, asset_refs, loose_assets, source_registry
+from asset_convert.sources import archive, asset_refs, loose_assets, shared_index, source_registry
 from asset_convert.sources.bsa_extract import MANIFEST_NAME as EXTRACT_MANIFEST_NAME
 from asset_convert.sources.bsa_extract import ASSET_CATEGORIES, get_bsa_files, list_entries
 from asset_convert.sources.bsa_extract_morrowind import is_morrowind_bsa
@@ -60,29 +60,52 @@ ARCHIVES_ONLY_ENV = 'TES_SOURCE_ARCHIVES_ONLY'
 # Archive entries
 # ---------------------------------------------------------------------------
 
-def archive_members(bsa, names=None) -> dict:
-    """{key: Member} for every entry of one archive of any generation; each stored name goes into `names`."""
-    codec, embedded, entries = list_entries(Path(bsa))
+def archive_members(bsa, names=None, under: tuple = ()) -> dict:
+    """{key: Member} for every entry of one archive of any generation; each stored name goes into `names`.
+
+    `under` keeps only the keys starting with one of its folders, and that listing is kept while the archive stays as it is.
+    """
+    if not under:
+        return _read_members(bsa, names, ())
+    stat = os.stat(bsa)
+    members, spelled = _members_under(str(bsa), stat.st_size, stat.st_mtime_ns, under)
+    if names is not None:
+        names.update(spelled)
+    return dict(members)
+
+
+@functools.lru_cache(maxsize=None)
+def _members_under(bsa: str, _size: int, _mtime: int, under: tuple) -> tuple:
+    """(members, names) of `archive_members` for one archive of this size and time."""
+    names = {}
+    return _read_members(bsa, names, under), names
+
+
+def _read_members(bsa, names, under: tuple) -> dict:
+    """`archive_members` read from the archive itself."""
+    codec, embedded, entries = list_entries(Path(bsa), under)
     version = 0 if is_morrowind_bsa(bsa) else (105 if codec == 'lz4' else 104)
     members = {}
     for path, size, offset, compressed in entries:
         key = asset_refs.normalize(path)
+        if under and not key.startswith(under):
+            continue
         members[key] = Member(str(bsa), offset, size, compressed, embedded, version)
         if names is not None:
             names[key] = asset_refs.spell(path)
     return members
 
 
-def claimed_members(data_dir, plugin: str, record_folder, names=None) -> dict:
+def claimed_members(data_dir, plugin: str, record_folder, names=None, under: tuple = ()) -> dict:
     """{key: Member} over every archive `plugin` claims in `data_dir`, later archives winning.
 
     An entry whose payload does not decompress is left out, as extraction
-    always left it out (`archive_defects`).
+    always left it out (`archive_defects`). `under` is `archive_members`'s.
     """
     bsas = get_bsa_files(data_dir, plugin)
     members = {}
     for bsa in bsas:
-        members.update(archive_members(bsa, names))
+        members.update(archive_members(bsa, names, under))
     for key in archive_defects(bsas, record_folder):
         members.pop(key, None)
         if names is not None:
@@ -97,6 +120,8 @@ def archive_defects(bsas, record_folder) -> set:
     keyed by the archive's size and modification time.
     See: docs/plans/source_view.md#archive-defects
     """
+    if not bsas:
+        return set()
     path = Path(record_folder, DEFECTS_NAME)
     kept = json.loads(path.read_text(encoding='utf-8')) if path.is_file() else {}
     rows, bad = {}, set()
@@ -145,15 +170,17 @@ def read_source(src) -> bytes:
 class SourceView:
     """The source files of one plugin, keyed by normalized Data-relative path."""
 
-    def __init__(self, plugin: str, own: dict, masters: list, names=None):
+    def __init__(self, plugin: str, own: dict, masters: list, names=None, replaced=None):
         """`own` is {key: source} the plugin owns, highest layer applied; `masters` their views.
 
-        `names` is {key: the path as its source spells it}, for keys whose case differs.
+        `names` is {key: the path as its source spells it}, for keys whose case differs;
+        `replaced` {key: Member} the archived files a loose one stands in front of.
         """
         self.plugin = plugin
         self.own = own
         self.masters = masters
         self.names = names or {}
+        self.replaced = replaced or {}
 
     def name(self, key: str) -> str:
         """`key` spelled as its source spells it (an owned key; the key itself when unknown)."""
@@ -165,6 +192,17 @@ class SourceView:
         if key in self.own:
             return self.own[key]
         return next((src for view in self.masters if (src := view.source(key)) is not None), None)
+
+    def shipped(self, key: str):
+        """The source of `key` as the game shipped it: an archived file before a loose replacer; None when absent."""
+        key = asset_refs.normalize(key)
+        if key in self.own:
+            return self.replaced.get(key, self.own[key])
+        return next((src for view in self.masters if (src := view.shipped(key)) is not None), None)
+
+    def archived(self, key: str) -> bool:
+        """Whether an archive holds `key`, a loose file in front of it or not."""
+        return isinstance(self.shipped(key), Member)
 
     def exists(self, key: str) -> bool:
         """Whether any layer holds `key`."""
@@ -188,7 +226,7 @@ class SourceView:
         """The keys this plugin owns under `prefix`, ending in one of `exts` when given, sorted."""
         prefix = asset_refs.normalize(prefix)
         lead = prefix + '\\' if prefix else ''
-        return sorted(k for k in self.own if k.startswith(lead) and (not exts or k.endswith(tuple(exts))))
+        return sorted(k for k in shared_index.keys_under(self.own, lead) if not exts or k.endswith(tuple(exts)))
 
     def materialize(self, key: str, scratch) -> Path:
         """A real file holding `key`: a loose source's own path, else a copy written under `scratch`."""
@@ -311,23 +349,33 @@ def read_owned(record_folder):
     return {line for line in path.read_text(encoding='utf-8').splitlines() if line}
 
 
-def own_sources(plugin: str, data_dir, export_dir, names=None) -> dict:
+def own_sources(plugin: str, data_dir, export_dir, names=None, replaced=None, under: tuple = ()) -> dict:
     """{key: source} the plugin owns in `data_dir`: claimed archives, then its owned loose files over them.
 
     The loose set is what `prepare` kept; computed and kept here when it has not run.
-    Each source's spelling of its key goes into `names` when given.
+    Each source's spelling of its key goes into `names`, each archived file a loose one hides into `replaced`, when given.
+    `under` lists only those folders once `prepare` has run (before it, everything).
     """
     names = {} if names is None else names
+    replaced = {} if replaced is None else replaced
     rec_dir = record_dir(export_dir, plugin)
-    own = claimed_members(data_dir, plugin, rec_dir, names)
+    loose = read_owned(rec_dir)
+    if loose is None:
+        under = ()
+    own = claimed_members(data_dir, plugin, rec_dir, names, under)
     if archives_only():
         return own
-    loose = read_owned(rec_dir)
     if loose is None:
         loose = _loose_owned(plugin, data_dir, export_dir, own)
         write_owned(rec_dir, loose)
-    index = loose_assets.loose_index(data_dir)
+    if under:
+        loose = {key for key in loose if key.startswith(under)}
+        index = loose_assets.index_under(data_dir, under) if loose else {}
+    else:
+        index = loose_assets.loose_index(data_dir)
     for key in loose & index.keys():
+        if key in own:
+            replaced[key] = own[key]
         own[key] = str(index[key])
         names[key] = asset_refs.spell(os.path.relpath(own[key], str(data_dir)))
     for key in [k for k, name in names.items() if name == k or len(name) != len(k)]:
@@ -347,6 +395,15 @@ def is_payload_asset(rel: str) -> bool:
     """Whether a mod payload's file at `rel` is an asset (not a plugin, an archive or a lip file)."""
     ext = os.path.splitext(rel)[1].lower()
     return ext not in ('.esp', '.esm', '.bsa', '.lip', '.zip', '.7z', '.rar')
+
+
+def moved_text(entry) -> str:
+    """What to tell the user when the zip or folder an added mod (`entry`) is read from is gone, or ""."""
+    original = Path((entry or {}).get('archive_original') or '')
+    if not entry or not entry.get('in_place') or original.exists():
+        return ''
+    return (f'{original.name} has moved or was deleted, and the mod is read from it. Put it back in '
+            f'{original.parent}, or add the mod again from where it is now.')
 
 
 def _container_files(original: Path) -> dict:
@@ -372,9 +429,13 @@ def payload_sources(entry: dict, source_dir, names=None) -> dict:
 
     `entry` is its registry entry (`archive_original`, `payload_root`); an archive
     inside a zip is read from its copy under `source_dir`/`PAYLOAD_ARCHIVES`.
+    Raises FileNotFoundError saying what to do when the mod's file has moved.
     See: docs/commentary/asset_convert_mod_ingest.md#read-in-place
     """
     names = {} if names is None else names
+    moved = moved_text(entry)
+    if moved:
+        raise FileNotFoundError(moved)
     files = payload_files(entry['archive_original'], entry.get('payload_root'))
     bsas = [src if isinstance(src, str) else os.path.join(str(source_dir), PAYLOAD_ARCHIVES, *rel.split('/'))
             for rel, src in sorted(files.items(), key=lambda kv: kv[0].lower()) if rel.lower().endswith('.bsa')]
@@ -419,15 +480,18 @@ def add_aliases(record_folder, rows: dict) -> None:
             kept[asset_refs.normalize(spelled)] = (spelled, target, entry)
     for spelled, (target, entry) in rows.items():
         kept[asset_refs.normalize(spelled)] = (spelled, str(target), entry)
+    path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(''.join('\t'.join(row) + '\n' for _k, row in sorted(kept.items())), encoding='utf-8')
 
 
-def alias_sources(record_folder, names) -> dict:
-    """{key: source} of `record_folder`'s aliases whose target exists; each archive is indexed once."""
+def alias_sources(record_folder, names, under: tuple = ()) -> dict:
+    """{key: source} of `record_folder`'s aliases (`under` those folders) whose target exists; each archive is indexed once."""
     path = Path(record_folder, ALIASES_NAME)
     own, archives = {}, {}
     for line in path.read_text(encoding='utf-8').splitlines() if path.is_file() else ():
         spelled, target, entry = line.split('\t')
+        if under and not asset_refs.normalize(spelled).startswith(under):
+            continue
         if entry and target not in archives:
             archives[target] = archive_members(target) if os.path.isfile(target) else {}
         src = archives[target].get(entry) if entry else (target if os.path.isfile(target) else None)
@@ -437,12 +501,14 @@ def alias_sources(record_folder, names) -> dict:
     return own
 
 
-def generated_sources(asset_dir, names) -> dict:
-    """{key: real file} of everything steps wrote under `asset_dir`/`GENERATED`."""
+def generated_sources(asset_dir, names, under: tuple = ()) -> dict:
+    """{key: real file} of everything steps wrote under `asset_dir`/`GENERATED` (its folders `under` alone, when given)."""
     base, own = Path(asset_dir, GENERATED), {}
-    for root, _dirs, files in os.walk(base):
+    starts = [Path(base, top, lead.strip('\\')) for top in ('', 'misc') for lead in under] or [base]
+    for root, _dirs, files in (row for start in starts for row in os.walk(start)):
+        lead = Path(root).relative_to(base).parts
         for name in files:
-            parts = Path(root, name).relative_to(base).parts
+            parts = lead + (name,)
             parts = parts[1:] if parts[0].lower() == 'misc' else parts
             key = asset_refs.normalize('\\'.join(parts))
             own[key], names[key] = os.path.join(root, name), '\\'.join(parts)
@@ -496,6 +562,9 @@ _VIEWS = {}
 #: The snapshots this process has already taken.
 _TAKEN = set()
 
+#: The snapshots this process wrote; one still mapped by a worker is removed later.
+_WRITTEN = []
+
 #: Names the file holding the views a parent process built, so the workers it spawns load them.
 SNAPSHOT_ENV = 'TES_SOURCE_VIEWS'
 
@@ -505,9 +574,9 @@ def forget() -> None:
     _VIEWS.clear()
     _TAKEN.clear()
     loose_assets.forget()
-    path = os.environ.pop(SNAPSHOT_ENV, None)
-    if path and path == _own_snapshot():
-        Path(path).unlink(missing_ok=True)
+    if os.environ.get(SNAPSHOT_ENV) in _WRITTEN:
+        del os.environ[SNAPSHOT_ENV]
+    _remove_snapshots()
 
 
 def _view_key(export_dir, plugin: str) -> tuple:
@@ -515,52 +584,73 @@ def _view_key(export_dir, plugin: str) -> tuple:
     return os.path.normcase(os.path.abspath(str(export_dir))), plugin.lower(), archives_only()
 
 
-def _own_snapshot() -> str:
-    """Where this process writes its snapshot."""
-    return os.path.join(tempfile.gettempdir(), f'tes_source_views_{os.getpid()}.pkl')
+def _remove_snapshots() -> None:
+    """Delete the snapshots this process wrote, but the one workers are given and any a live worker still maps."""
+    for path in [p for p in _WRITTEN if p != os.environ.get(SNAPSHOT_ENV)]:
+        try:
+            os.remove(path)
+        except PermissionError:
+            continue
+        except FileNotFoundError:
+            pass
+        _WRITTEN.remove(path)
 
 
 def _write_snapshot() -> None:
     """Keep every view built so far where spawned workers find it (`SNAPSHOT_ENV`)."""
-    path = _own_snapshot()
-    tmp = f'{path}.tmp'
-    with open(tmp, 'wb') as fh:
-        pickle.dump(_VIEWS, fh, protocol=pickle.HIGHEST_PROTOCOL)
-    os.replace(tmp, path)
-    if os.environ.get(SNAPSHOT_ENV) != path:
-        os.environ[SNAPSHOT_ENV] = path
-        atexit.register(Path(path).unlink, missing_ok=True)
+    handle, path = tempfile.mkstemp(prefix=f'tes_source_views_{os.getpid()}_', suffix='.idx')
+    os.close(handle)
+    if not _WRITTEN:
+        atexit.register(forget)
+    _WRITTEN.append(path)
+    shared_index.write(path, _VIEWS)
+    os.environ[SNAPSHOT_ENV] = path
+    _remove_snapshots()
 
 
 def _load_snapshot(key) -> bool:
     """Take the parent's views, once per process; whether `key` is now held."""
     path = os.environ.get(SNAPSHOT_ENV)
-    if not path or path in _TAKEN or path == _own_snapshot() or not os.path.isfile(path):
+    if not path or path in _TAKEN or path in _WRITTEN or not path.endswith('.idx') or not os.path.isfile(path):
         return False
     _TAKEN.add(path)
-    with open(path, 'rb') as fh:
-        for k, view in pickle.load(fh).items():
-            _VIEWS.setdefault(k, view)
+    for k, view in shared_index.read(path, SourceView).items():
+        _VIEWS.setdefault(k, view)
     return key in _VIEWS
+
+
+def _own_layers(export_dir, plugin: str, names: dict, replaced: dict, under: tuple = ()) -> dict:
+    """{key: source} of everything `plugin` owns, highest layer applied; the other arguments as `own_sources`."""
+    data_dir = source_registry.directory_for(export_dir, plugin)
+    entry = None if data_dir else _imported_entry(export_dir, plugin)
+    if data_dir:
+        own = own_sources(plugin, data_dir, export_dir, names, replaced, under)
+    elif plugin == VANILLA_ROOT:
+        own = vanilla_sources(export_dir, names)
+    else:
+        own = payload_sources(entry, source_registry.source_dir(export_dir, plugin), names) if entry else {}
+    own.update(alias_sources(record_dir(export_dir, plugin), names, under))
+    own.update(generated_sources(asset_root(export_dir, plugin), names, under))
+    return own
+
+
+def owned_under(export_dir, plugin: str, under: tuple) -> dict:
+    """{key: source} of what `plugin` owns under the folders `under`, without building its view.
+
+    See: docs/plans/source_view.md#listing-a-few-folders
+    """
+    return {key: src for key, src in _own_layers(export_dir, plugin, {}, {}, under).items() if key.startswith(under)}
 
 
 def view_for(export_dir, plugin: str) -> SourceView:
     """The view of `plugin`, built once per run (a worker takes its parent's); masters nest in header order."""
     key = _view_key(export_dir, plugin)
     if key not in _VIEWS and not _load_snapshot(key):
-        data_dir = source_registry.directory_for(export_dir, plugin)
-        names, entry = {}, None if data_dir else _imported_entry(export_dir, plugin)
-        if data_dir:
-            own = own_sources(plugin, data_dir, export_dir, names)
-        elif plugin == VANILLA_ROOT:
-            own = vanilla_sources(export_dir, names)
-        else:
-            own = payload_sources(entry, source_registry.source_dir(export_dir, plugin), names) if entry else {}
-        own.update(alias_sources(record_dir(export_dir, plugin), names))
-        own.update(generated_sources(asset_root(export_dir, plugin), names))
+        names, replaced = {}, {}
+        own = _own_layers(export_dir, plugin, names, replaced)
         masters = [view_for(export_dir, m)
                    for m in masters_from_export_header(str(record_dir(export_dir, plugin)))]
-        _VIEWS[key] = SourceView(plugin, own, masters, names)
+        _VIEWS[key] = SourceView(plugin, own, masters, names, replaced)
         if multiprocessing.parent_process() is None:
             _write_snapshot()
     return _VIEWS[key]

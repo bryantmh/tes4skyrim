@@ -228,15 +228,20 @@ def complete_object_palette(root, stats=None):
 
 
 def _vis_controller(node):
-    """The node's NiVisController, created on the vanilla pattern if absent.
+    """The node's NiVisController, created on the vanilla pattern if absent, last in the node's chain: ahead of a
+    root's manager, whose sequences point at it, it would make the block tree a loop.
 
     See: docs/commentary/asset_convert_nif.md#morph-swap-block-mechanics
     """
-    ctrl = node.controller
-    while ctrl is not None:
-        if isinstance(ctrl, NifFormat.NiVisController):
-            return ctrl
-        ctrl = ctrl.next_controller
+    before, ctrl = None, node.controller
+    while ctrl is not None and not isinstance(ctrl, NifFormat.NiVisController):
+        before, ctrl = ctrl, ctrl.next_controller
+    if ctrl is not None:
+        if ctrl.next_controller is not None:
+            setattr(before or node, 'next_controller' if before else 'controller', ctrl.next_controller)
+            ctrl.next_controller = None
+            node.add_controller(ctrl)
+        return ctrl
     ctrl = NifFormat.NiVisController()
     ctrl.flags = 108
     ctrl.frequency = 1.0
@@ -248,8 +253,7 @@ def _vis_controller(node):
     blend.bool_value = 2
     ctrl.interpolator = blend
     ctrl.target = node
-    ctrl.next_controller = node.controller
-    node.controller = ctrl
+    node.add_controller(ctrl)
     return ctrl
 
 
@@ -276,7 +280,7 @@ def bool_key_data(initially_on, toggles):
     return bd, values[0]
 
 
-def _add_vis_cb(seq, node, initially_on, toggles):
+def add_vis_entry(seq, node, initially_on, toggles):
     """Append a NiVisController entry swapping wrapper `node` on and off."""
     bd, first = bool_key_data(initially_on, toggles)
     ip = NifFormat.NiBoolInterpolator()
@@ -564,11 +568,11 @@ def _emit_flipbook(group, parent, base_wrapper, pal):
     for index in range(1, len(kept)):
         name = bytes(geom.name) + b'Mrph' + seq_name + str(index).encode('ascii')
         clone = _bake_morph_clone(geom, base, kept[index], name)
-        _add_vis_cb(seq, _wrap_shape(clone, parent, pal),
+        add_vis_entry(seq, _wrap_shape(clone, parent, pal),
                     *_state_toggles(states, times, index))
         for cb in entries:
             append_sibling_entry(seq, cb, name)
-    _add_vis_cb(seq, base_wrapper, *_state_toggles(states, times, 0))
+    add_vis_entry(seq, base_wrapper, *_state_toggles(states, times, 0))
     return len(kept) - 1
 
 

@@ -4,6 +4,7 @@ crossbow's shape: the plain move with the class' held pose overlaid on the
 See: docs/commentary/asset_convert_falloutnv.md#jump-and-sprint
 """
 
+from asset_convert.havok.behavior_nodes import weighted_switch
 from asset_convert.havok.gun_graph_falloutnv import (GunGraphBuilder,
                                                      class_selector,
                                                      pose_gen)
@@ -33,17 +34,7 @@ def bone_switch(gb: GunGraphBuilder, name, default_ref, overlay_ref,
     bind.param_raw('bindings', _PROPERTY_BINDING.format(prop=prop_index),
                    numelements=1)
     bind.param('indexOfBindingToEnable', -1)
-    child = gb.add('BSBoneSwitchGeneratorBoneData')
-    child.param('variableBindingSet', bind.ref)
-    child.param('pGenerator', overlay_ref)
-    child.param('spBoneWeight', weight_ref)
-    sw = gb.add('BSBoneSwitchGenerator')
-    sw.param('variableBindingSet', 'null')
-    sw.param('userData', 1)
-    sw.param('name', name)
-    sw.param('pDefaultGenerator', default_ref)
-    sw.param_array('ChildrenA', [child.ref])
-    return sw
+    return weighted_switch(gb, name, default_ref, overlay_ref, weight_ref, bind.ref)
 
 
 def jump_replacements(g: HumanoidGraph, gb: GunGraphBuilder) -> dict:

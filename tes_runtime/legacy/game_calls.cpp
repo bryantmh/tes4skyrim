@@ -595,6 +595,11 @@ void PlayerTake(const std::string& id) {
     PostToMainThread([ref, player]() { g_addItem(PapyrusVm(), 0, player, ref, 1, false); });
 }
 
+void GiveQuietly(std::uint32_t form) {
+    void* item = RefByRuntimeId(form);
+    if (item && PlayerRef() && g_addItem) g_addItem(PapyrusVm(), 0, PlayerRef(), item, 1, true);
+}
+
 // `ShowRestMenu` does what activating a Skyrim bed does: the player's
 // can-sleep-here check, which refuses a bed someone else owns, then the
 // Sleep/Wait menu opened for sleeping. No `bed` is a rest on the spot.
@@ -718,7 +723,15 @@ float Distance(const std::string& from, const std::string& to) { return RefDista
 // The reference another runtime's test cases name: a runtime FormID, 0 for the player.
 void* TestRef(std::uint32_t id) { return id ? RefByRuntimeId(id) : PlayerRef(); }
 
-float TestDistance(std::uint32_t from, std::uint32_t to) { return RefDistance(TestRef(from), TestRef(to)); }
+// Two references in different places (an interior cell, a worldspace) are out of reach, as across a load
+// door: Papyrus GetDistance measures their coordinates anyway, and `follow` put the player at the leader's
+// trail across the door, in the other worldspace's void (Oblivion mq05_sewer_plan, 12-19).
+float TestDistance(std::uint32_t from, std::uint32_t to) {
+    void* a = TestRef(from);
+    void* b = TestRef(to);
+    if (a && b && PlaceOf(a) != PlaceOf(b)) return std::numeric_limits<float>::max();
+    return RefDistance(a, b);
+}
 
 int Tes3GridIndex(float v) { return static_cast<int>(std::floor(v / kTes3CellSize)); }
 
@@ -808,14 +821,30 @@ void KillIfDrained(void* ref, void* name) {
 // run its first frame, which may disable it (a TES3 script runs before the AI).
 // `ally` (a runtime FormID, 0 for none) is an actor the player fights beside: its attackers die too, and so does
 // the one it is attacking (a fight the ally starts closes the player's conversation with it as surely: 60a).
+// Only within kStrikeReach of the player or of `ally`: one out of reach (MQ06's golems, parked 2,500 up) is left until
+// it comes.
+// See: docs/commentary/headless_testing.md#defend-strikes-within-reach
+constexpr float kStrikeReach = 2048.0f;
+
+float ApartInSpace(void* a, void* b) {
+    float sum = 0.0f;
+    for (int axis = 0; axis < 3; ++axis) {
+        const float d = RefPositionAxis(PapyrusVm(), a, axis) - RefPositionAxis(PapyrusVm(), b, axis);
+        sum += d * d;
+    }
+    return std::sqrt(sum);
+}
+
 void KillAttackersOf(std::uint32_t ally) {
     void* player = PlayerRef();
     if (!player || !g_kill) return;
     std::vector<void*> party = PlayerParty();
     party.push_back(player);
     std::vector<void*> attackers;
-    ForEachHighActor([&party, &attackers, ally](void* actor) {
+    void* beside = player;
+    ForEachHighActor([&party, &attackers, &beside, ally](void* actor) {
         const std::uint32_t id = FormIdOf(actor);
+        if (ally && id == ally) beside = actor;
         if (InstanceByLocal(id) && !InstanceForRef(id)) return;
         void* target = IsDead(actor) ? nullptr : CombatTargetOf(actor);
         if (!target) return;
@@ -824,6 +853,7 @@ void KillAttackersOf(std::uint32_t ally) {
         if (ally && id == ally && !party_target && !IsDead(target)) attackers.push_back(target);
     });
     for (void* actor : attackers) {
+        if (std::min(ApartInSpace(actor, player), ApartInSpace(actor, beside)) > kStrikeReach) continue;
         Log("test: the player kills %08X, which attacked the player, a follower or an ally", FormIdOf(actor));
         g_kill(PapyrusVm(), 0, actor, player);
     }
@@ -950,11 +980,14 @@ float ActorValue(const std::string& actor, const char* valueName) {
     return g_getValue(PapyrusVm(), 0, ref, &name);
 }
 
-float BaseActorValue(const std::string& actor, const char* valueName) {
-    void* ref = OwnerRef(actor);
+float RefBaseValue(void* ref, const char* valueName) {
     void* name = nullptr;
     if (!ref || !g_getBaseValue || !FixedString(&name, valueName)) return 0.0f;
     return g_getBaseValue(PapyrusVm(), 0, ref, &name);
+}
+
+float BaseActorValue(const std::string& actor, const char* valueName) {
+    return RefBaseValue(OwnerRef(actor), valueName);
 }
 
 std::uint32_t RaceOf(const std::string& actor) {

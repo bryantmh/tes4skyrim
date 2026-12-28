@@ -12,6 +12,7 @@ See: docs/commentary/asset_convert_nif.md#nif-particle-system-conversion
 
 from asset_convert.nif.nifcore import NifFormat
 
+from asset_convert.nif.nif_behavior_patches import set_texture_windows
 from asset_convert.nif.nif_flags import NIF_FLAGS
 from asset_convert.nif.shaders import (apply_fx_soft_effect,
                                        attach_tex_transform_ctrls,
@@ -294,23 +295,42 @@ _PSYS_MIN_POOL = 75
 #: BSStripPSysData's own fields past NiPSysData (max point count, caps, Z prepass), kept as authored.
 _STRIP_FIELDS = ('unknown_short_5', 'unknown_byte_6', 'unknown_int_7', 'unknown_float_8')
 
+#: NiMeshPSysData's own scalar fields past NiPSysData (pool size, fill on load, generation count, meshes' node).
+_MESH_FIELDS = ('unknown_int_2', 'unknown_byte_3', 'num_unknown_ints_1', 'unknown_node')
+
+
+def _own_psys_data(data):
+    """A new block of `data`'s own class, holding the fields its class adds to NiPSysData."""
+    if isinstance(data, NifFormat.BSStripPSysData):
+        fresh, fields = NifFormat.BSStripPSysData(), _STRIP_FIELDS
+    elif isinstance(data, NifFormat.NiMeshPSysData):
+        fresh, fields = NifFormat.NiMeshPSysData(), _MESH_FIELDS
+    else:
+        fresh, fields = NifFormat.NiPSysData(), ()
+    for field in fields:
+        setattr(fresh, field, getattr(data, field))
+    if fields is _MESH_FIELDS:
+        fresh.unknown_ints_1.update_size()
+        for i, count in enumerate(data.unknown_ints_1):
+            fresh.unknown_ints_1[i] = count
+    return fresh
+
 
 def _fresh_psys_data(node):
-    """Replace the NiPSysData, keeping only the pool size and, for strips, the strip fields.
+    """Replace the particle data, keeping the pool size, texture windows, rotation and its own class's fields.
 
-    UV2=11 and UV2=83 disagree on the binary layout, so the block is rebuilt
-    rather than converted; a strip system's data stays a BSStripPSysData.
-    See: docs/commentary/asset_convert_nif.md#psys-shader-values
+    UV2=11 and UV2=83 disagree on the binary layout, so the block is rebuilt rather than converted. The engine runs
+    the class's own code on it, so a plain NiPSysData there is read past its end.
+    See: docs/commentary/asset_convert_nif.md#strip-particles
     """
     if node.data is None:
         return
-    strip = isinstance(node.data, NifFormat.BSStripPSysData)
-    fresh = NifFormat.BSStripPSysData() if strip else NifFormat.NiPSysData()
-    for field in _STRIP_FIELDS if strip else ():
-        setattr(fresh, field, getattr(node.data, field))
+    fresh = _own_psys_data(node.data)
     fresh.bs_max_vertices = max(node.data.num_vertices, _PSYS_MIN_POOL)
     fresh.has_vertices = True
     fresh.has_normals = False
+    fresh.has_rotation_angles = node.data.has_rotation_angles
+    set_texture_windows(fresh, [(w.x, w.y, w.z, w.w) for w in node.data.uv_quadrants])
     node.data = fresh
 
 
@@ -383,6 +403,14 @@ def _own_alpha_property(alpha_prop):
     return own
 
 
+def _largest_radius(node):
+    """The radius a particle of `node` grows to: its emitter's, times the peak of its scale curve."""
+    radius = max((m.initial_radius for m in node.modifiers if isinstance(m, NifFormat.NiPSysEmitter)), default=0.0)
+    peaks = [max(m.floats) for m in node.modifiers
+             if isinstance(m, NifFormat.BSPSysScaleModifier) and len(m.floats)]
+    return radius * max(peaks, default=1.0)
+
+
 def convert_particle_system(node, fix_textures):
     """Convert an Oblivion NiParticleSystem's properties for Skyrim.
 
@@ -390,6 +418,7 @@ def convert_particle_system(node, fix_textures):
     systems use a BSEffectShaderProperty in bs_properties. All modifiers are
     kept, rewritten into the Skyrim vocabulary.
     See: docs/commentary/asset_convert_nif.md#nif-particle-system-conversion
+    See: docs/commentary/asset_convert_shader.md#particle-fade-depth
     """
     psys_curve_hue = _color_curve_carries_hue(node)
     tex_transforms = collect_tex_transform_ctrls(node.properties)
@@ -413,7 +442,8 @@ def convert_particle_system(node, fix_textures):
 
     alpha_prop = _own_alpha_property(alpha_prop)
     node.bs_properties[1] = alpha_prop
-    apply_fx_soft_effect(shader, alpha_prop, psys_emissive)
+    if apply_fx_soft_effect(shader, alpha_prop, psys_emissive):
+        shader.soft_falloff_depth = min(shader.soft_falloff_depth, _largest_radius(node) or shader.soft_falloff_depth)
 
 
 def wrap_in_billboard(child, bb_mode):

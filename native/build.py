@@ -33,6 +33,8 @@ MODULES = {
     '_headfit_native': os.path.join(ROOT, 'native', 'src', 'headfit'),
     '_nifcore_native': os.path.join(ROOT, 'native', 'src', 'nifcore'),
     '_meshkit_native': os.path.join(ROOT, 'native', 'src', 'meshkit'),
+    '_speedtree_native': os.path.join(ROOT, 'native', 'src', 'speedtree'),
+    '_bink_native': os.path.join(ROOT, 'native', 'src', 'bink'),
 }
 
 
@@ -46,15 +48,6 @@ def module_files(src_dir, exts=('.cpp',)):
     """The files in `src_dir` with one of `exts`, sorted by name."""
     return sorted(os.path.join(src_dir, f) for f in os.listdir(src_dir)
                   if f.endswith(exts))
-
-# Standalone EXECUTABLES, not importable modules.  They need their own build
-# rules (no Python/numpy headers, no ABI suffix, and spt_engine must be 32-bit
-# -- see native/src/spt_engine/build.bat for why), so they are driven by their
-# own script rather than forced through the extension-module path above.
-PROGRAMS = {
-    'spt_engine_dump': os.path.join(ROOT, 'native', 'src', 'spt_engine',
-                                    'build.bat'),
-}
 
 # The built .pyd is COMMITTED (see native/dist/README.md) so the pipeline runs
 # on a machine without a compiler.  Only the .pyd is needed at runtime; the .lib
@@ -191,46 +184,11 @@ def build_one(name, src_dir, toolchain, py_inc, np_inc, py_lib, ext_suffix, forc
     return 0
 
 
-def build_programs():
-    """Build the standalone executables in PROGRAMS.
-
-    These are NOT Python extension modules: each ships its own build script
-    because its requirements differ from the .pyd path (spt_engine_dump is
-    32-bit, links no Python, and pins its image base).  Windows-only for now;
-    the scripts are .bat.
-    """
-    if sys.platform != 'win32':
-        print('skipping standalone programs: their build scripts are Windows '
-              'batch files (the built .exe still runs under Wine)')
-        return 0
-    rc = 0
-    for name, script in PROGRAMS.items():
-        if not os.path.exists(script):
-            print(f'ERROR: missing build script for {name}: {script}',
-                  file=sys.stderr)
-            rc = 1
-            continue
-        print('building', name)
-        r = subprocess.run([script], cwd=os.path.dirname(script), shell=True)
-        if r.returncode != 0:
-            print('BUILD FAILED:', name, file=sys.stderr)
-            rc = r.returncode
-    return rc
-
-
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--force', action='store_true')
     ap.add_argument('--module', help='build only this module')
-    ap.add_argument('--programs', action='store_true',
-                    help='also build the standalone executables '
-                         '(see PROGRAMS)')
-    ap.add_argument('--only-programs', action='store_true',
-                    help='build ONLY the standalone executables')
     a = ap.parse_args()
-
-    if a.only_programs:
-        return build_programs()
 
     import numpy
     ext_suffix = sysconfig.get_config_var('EXT_SUFFIX') or '.pyd'
@@ -264,8 +222,6 @@ def main():
                        ext_suffix, a.force)
         if rc != 0:
             return rc
-    if a.programs:
-        return build_programs()
     return 0
 
 

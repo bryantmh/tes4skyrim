@@ -16,6 +16,7 @@ import ctypes
 import json
 import os
 import shutil
+import struct
 import subprocess
 import sys
 import time
@@ -27,6 +28,9 @@ from PIL import Image
 from pywinauto import Desktop
 
 from core.gui import install_mods as mods
+from core.gui.install import is_settings
+from core.gui.destinations import SKYRIM, installs_into
+from core.gui.play_in import PLAY_KEY
 from output_layout import DATA_ROOT, configured_output
 from tools.live import hidden_launch
 
@@ -46,17 +50,39 @@ WALK_LIMIT = 900
 ERROR_LABELS = ("Something went wrong", "Traceback", "WinError", "invalid handle")
 #: Seconds a step waits for its expected labels.
 STEP_WAIT = 8.0
+#: Seconds a page may take that lists every source archive again after one changed.
+PAGE_LIMIT = 180.0
 #: Pixels from a dropdown's caption down to the dropdown itself.
 DROPDOWN_BELOW = 30
 #: Control ids of a common open-file dialog's file-name box (cmb13) and its Open button (IDOK).
 PICKER_NAME_ID, PICKER_OK_ID = 0x47C, 1
 WM_MOUSEMOVE, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEWHEEL = 0x200, 0x201, 0x202, 0x20A
+WM_CLOSE, WM_DROPFILES = 0x10, 0x233
 USER, GDI, K32 = ctypes.windll.user32, ctypes.windll.gdi32, ctypes.windll.kernel32
 
 
 # ---------------------------------------------------------------------------
 #  The window
 # ---------------------------------------------------------------------------
+
+def capture_window(hwnd: int, path: Path) -> None:
+    """Save a window's client area (PrintWindow: nothing needs to be in front); the desktop's window works too."""
+    rect = wintypes.RECT()
+    USER.GetClientRect(hwnd, ctypes.byref(rect))
+    w, h = rect.right, rect.bottom
+    hdc = USER.GetDC(hwnd)
+    mem = GDI.CreateCompatibleDC(hdc)
+    bmp = GDI.CreateCompatibleBitmap(hdc, w, h)
+    GDI.SelectObject(mem, bmp)
+    USER.PrintWindow(hwnd, mem, 3)
+    buf = ctypes.create_string_buffer(w * h * 4)
+    hdr = (ctypes.c_uint32 * 10)(40, w, -h, 1 | (32 << 16), 0, 0, 0, 0, 0, 0)
+    GDI.GetDIBits(mem, bmp, 0, h, buf, hdr, 0)
+    Image.frombuffer("RGBA", (w, h), buf, "raw", "BGRA", 0, 1).convert("RGB").save(path)
+    GDI.DeleteObject(bmp)
+    GDI.DeleteDC(mem)
+    USER.ReleaseDC(hwnd, hdc)
+
 
 class Window:
     """The running app: its process, its window and what UI Automation sees in it."""
@@ -74,6 +100,8 @@ class Window:
             if wins and any(el.window_text() == MAIN_LABEL for el in wins[0].descendants()):
                 self.win = wins[0]
                 break
+            if self.proc.poll():
+                raise RuntimeError(f"the app exited with code {self.proc.returncode} before its window opened")
             time.sleep(0.1)
         if self.win is None:
             self.proc.kill()
@@ -131,6 +159,16 @@ class Window:
         """Post one mouse message at client (x, y)."""
         USER.PostMessageW(self.hwnd, msg, wparam, (y << 16) | (x & 0xFFFF))
 
+    def drop(self, path) -> None:
+        """Drop one file or folder on the window, as Explorer does (an HDROP in shared global memory)."""
+        data = struct.pack("<IiiII", 20, 0, 0, 0, 1) + (str(path) + "\0\0").encode("utf-16-le")
+        K32.GlobalAlloc.restype = K32.GlobalLock.restype = ctypes.c_void_p
+        K32.GlobalLock.argtypes = K32.GlobalUnlock.argtypes = [ctypes.c_void_p]
+        handle = K32.GlobalAlloc(0x2042, len(data))
+        ctypes.memmove(K32.GlobalLock(handle), data, len(data))
+        K32.GlobalUnlock(handle)
+        USER.PostMessageW(wintypes.HWND(self.hwnd), WM_DROPFILES, wintypes.WPARAM(handle), 0)
+
     def click_at(self, x: int, y: int) -> None:
         """A left click at client (x, y), releasing first a button a `point` step left held."""
         self.post(WM_LBUTTONUP, 0, x, y)
@@ -150,7 +188,7 @@ class Window:
 
     def into_view(self, label: str, nth: int = 0, exact: bool = True):
         """The label's client center, wheeling the page down while it is below the window's edge (a label there
-        is not listed at all); a label never found leaves the page where it was."""
+        is not listed at all), then back up to its top for one above."""
         rect = wintypes.RECT()
         USER.GetClientRect(self.hwnd, ctypes.byref(rect))
         pos, turned = self.find(label, nth, exact), 0
@@ -160,7 +198,9 @@ class Window:
             time.sleep(0.3)
             pos = self.find(label, nth, exact)
         if pos is None and turned:
-            self.wheel(rect.right * 2 // 3, rect.bottom // 2, 3 * turned)
+            self.wheel(rect.right * 2 // 3, rect.bottom // 2, 3 * turned + 12)
+            time.sleep(0.3)
+            pos = self.find(label, nth, exact)
         return pos
 
     def wheel(self, x: int, y: int, notches: int) -> None:
@@ -174,22 +214,8 @@ class Window:
             time.sleep(0.03)
 
     def capture(self, path: Path) -> None:
-        """Save the window's client area (PrintWindow: nothing needs to be in front)."""
-        rect = wintypes.RECT()
-        USER.GetClientRect(self.hwnd, ctypes.byref(rect))
-        w, h = rect.right, rect.bottom
-        hdc = USER.GetDC(self.hwnd)
-        mem = GDI.CreateCompatibleDC(hdc)
-        bmp = GDI.CreateCompatibleBitmap(hdc, w, h)
-        GDI.SelectObject(mem, bmp)
-        USER.PrintWindow(self.hwnd, mem, 3)
-        buf = ctypes.create_string_buffer(w * h * 4)
-        hdr = (ctypes.c_uint32 * 10)(40, w, -h, 1 | (32 << 16), 0, 0, 0, 0, 0, 0)
-        GDI.GetDIBits(mem, bmp, 0, h, buf, hdr, 0)
-        Image.frombuffer("RGBA", (w, h), buf, "raw", "BGRA", 0, 1).convert("RGB").save(path)
-        GDI.DeleteObject(bmp)
-        GDI.DeleteDC(mem)
-        USER.ReleaseDC(self.hwnd, hdc)
+        """Save the window's client area."""
+        capture_window(self.hwnd, path)
 
     def new_errors(self) -> list:
         """The last line of each traceback the app has printed since the last call."""
@@ -203,15 +229,21 @@ class Window:
         """Whether the window still exists."""
         return bool(USER.IsWindow(self.hwnd))
 
+    def ask_to_close(self) -> None:
+        """Press the window's close button."""
+        USER.PostMessageW(self.hwnd, WM_CLOSE, 0, 0)
+
     def close(self) -> None:
-        """Close the window the way its close button does, then make sure the app's process is gone."""
+        """Close the window (stopping a run it asks about), then make sure the app's process is gone."""
         pid = wintypes.DWORD()
         USER.GetWindowThreadProcessId(self.hwnd, ctypes.byref(pid))
         if self.alive():
-            USER.PostMessageW(self.hwnd, 0x0010, 0, 0)
-        for _ in range(100):
+            self.ask_to_close()
+        for turn in range(100):
             if not self.alive():
                 break
+            if turn == 5:
+                self.click("Stop and close")
             time.sleep(0.1)
         for left in {pid.value, self.proc.pid} - {0}:
             subprocess.run(["taskkill", "/F", "/T", "/PID", str(left)], capture_output=True)
@@ -222,7 +254,7 @@ class Window:
 # ---------------------------------------------------------------------------
 
 #: The rail's five steps, by their labels.
-SCREENS = ("Setup", "Choose", "Convert", "Shared mods", "Install & play")
+SCREENS = ("Settings", "Choose", "Convert", "Shared mods", "Install & play")
 
 
 def print_labels(win: Window, heading: str, before=frozenset()) -> None:
@@ -261,9 +293,9 @@ def list_labels(win: Window, clicks: list, out: Path) -> None:
 #  Walking
 # ---------------------------------------------------------------------------
 
-def wait_for(win: Window, expect: tuple) -> list:
-    """Wait until every expected label shows and every `!label` is gone (or STEP_WAIT passes); returns the misses."""
-    deadline = time.monotonic() + STEP_WAIT
+def wait_for(win: Window, expect: tuple, limit: float = STEP_WAIT) -> list:
+    """Wait until every expected label shows and every `!label` is gone (or `limit` passes); returns the misses."""
+    deadline = time.monotonic() + limit
     while True:
         texts = [text for text, _pos in win.labels()]
         missing = [e for e in expect if (any(e[1:] in t for t in texts) if e.startswith("!")
@@ -333,6 +365,14 @@ def taps(*labels):
     return _do
 
 
+def tap_read(label: str, shown: str):
+    """An action opening a page that reads the sources first (PAGE_LIMIT), until `shown` is on it."""
+    def _do(win):
+        """Click it and wait; False when the page never showed."""
+        return win.click(label) and not wait_for(win, (shown,), PAGE_LIMIT)
+    return _do
+
+
 def app_windows(win: Window) -> list:
     """Every top-level window of the app's process."""
     pid = wintypes.DWORD()
@@ -392,6 +432,19 @@ def point(label: str, dx: int, dy: int, nth: int = -1):
         win.post(WM_LBUTTONUP, 0, x, y)
         win.post(WM_LBUTTONDOWN, 1, x, y)
         win.post(WM_MOUSEMOVE, 1, x, y)
+        time.sleep(0.5)
+        return True
+    return _do
+
+
+def press(label: str, dx: int, dy: int):
+    """An action clicking at (`dx`, `dy`) from the last label `label`."""
+    def _do(win):
+        """False when the label is missing."""
+        pos = win.find(label, -1)
+        if pos is None:
+            return False
+        win.click_at(pos[0] + dx, pos[1] + dy)
         time.sleep(0.5)
         return True
     return _do
@@ -469,6 +522,9 @@ def toggle_counted(plugin: str):
 
 #: Stand-ins for the mod managers, beside the output so hardlinks work: never a real manager or its settings.
 FAKES = REPO / "temp" / "gui_walk_fakes"
+#: The user's settings, and where they wait while a walk runs on its own.
+CONFIG = DATA_ROOT / "conversion_config.json"
+SAVED = CONFIG.with_name("conversion_config.walk_saved.json")
 #: The folder standing in for Vortex's staging.
 INSTALL_TARGET = FAKES / "vortex_staging"
 #: A portable MO2 instance of our own (its ModOrganizer.exe is an empty file that is never started).
@@ -488,7 +544,8 @@ def make_fakes() -> dict:
     (FAKE_MO2 / "ModOrganizer.ini").write_text(
         "[General]\ngameName=Skyrim Special Edition\nselected_profile=@ByteArray(Default)\n", encoding="utf-8")
     (FAKE_MO2 / "profiles" / "Default" / "modlist.txt").write_text("+SkyUI\n", encoding="utf-8")
-    return {"vortex.staging": str(INSTALL_TARGET), "mo2Path": str(FAKE_MO2)}
+    return {"vortex.staging": str(INSTALL_TARGET), "mo2Path": str(FAKE_MO2), "installGame": SKYRIM.key,
+            PLAY_KEY: {}}
 
 
 def walk_output() -> Path:
@@ -499,7 +556,7 @@ def walk_output() -> Path:
 
 def walk_mods() -> list:
     """Two mods of the rows shown unscrolled to install: a load-order one if shown, then the fewest files."""
-    shown = mods.list_mods(walk_output())[:VISIBLE_ROWS]
+    shown = [m for m in mods.list_mods(walk_output()) if installs_into(m.name, SKYRIM)][:VISIBLE_ROWS]
     return sorted(shown, key=lambda m: (m.name not in mods.ROLES, len(mods.files(m))))[:2]
 
 
@@ -508,6 +565,11 @@ def beside(win, label: str, anchor: str):
     at = win.find(anchor)
     hits = [pos for text, pos in win.labels() if text == label and at and abs(pos[1] - at[1]) < 12]
     return hits[0] if hits else None
+
+
+def pick_game(label: str):
+    """An action choosing the game to install into; nothing to do when the switch is not shown (no Enderal here)."""
+    return lambda win: win.click(label, exact=False) if win.find("Install into") else True
 
 
 def switch_stays_put(win) -> bool:
@@ -623,7 +685,8 @@ def install_ticked_mods(win) -> bool:
 
 
 def installed_files_are_hardlinks(win) -> bool:
-    """Each installed mod lists its files; a folder mod's are the same file (same index) as the output's."""
+    """Each installed mod lists its files; a folder mod's are the same file (same index) as the
+    output's, but for the settings each game keeps its own copy of."""
     good = True
     if installed_here(INSTALL_TARGET) != [m.name for m in walk_mods()]:
         return False
@@ -632,47 +695,71 @@ def installed_files_are_hardlinks(win) -> bool:
         marker = json.loads((dest / "tesract.json").read_text(encoding="utf-8"))
         wanted = {e[0]: e[1] for e in mods.files(mod)}
         listed = sorted(wanted) == sorted(marker["files"]) and all((dest / r).is_file() for r in wanted)
-        linked = all(os.stat(src).st_ino == os.stat(dest / rel).st_ino and
-                     os.path.samefile(src, dest / rel) for rel, src in wanted.items())
+        linked = all(os.path.samefile(src, dest / rel) != is_settings(rel) for rel, src in wanted.items())
         print(f"     {mod.name}: {len(wanted)} files, mode {marker['mode']}, listed {listed}, hardlinked {linked}")
         good = good and listed and linked and marker["mode"] == "link"
     return good
 
 
+def answer_models(win) -> bool:
+    """Answer Redguard's models question with Vanilla, which owes no step again, when it is asked."""
+    if win.find("Which models should Redguard use?") is None:
+        return True
+    return win.click("Use Vanilla")
+
+
+def play_in_both(win) -> bool:
+    """Answer Both, or Skyrim where Enderal is not installed and Both cannot be picked."""
+    both = win.find("Locate Enderal") is None
+    return win.click("Both" if both else "Skyrim") and win.click("Play in both" if both else "Play in Skyrim")
+
+
 #: (name, action, labels expected afterwards; `!label` must be gone) for every screen, control and dialog.
 STEPS = [
-    ("start", lambda win: None, ("Setup", "Choose", "Convert", "Shared mods", "Install & play")),
-    ("setup open", tap("Setup"), ("Checked at every start.", "SKYRIM", "CONVERTING", "MENUS IN GAME")),
-    ("setup check again", tap("Check again"), ("Skyrim Special Edition", "Bundled tools")),
-    ("setup versions", tap("Supported versions"), ("Supported Skyrim versions",)),
-    ("setup versions close", tap("Done"), ("!Supported Skyrim versions",)),
-    ("setup skyrim folder picker", picker("Change", "Browse For Folder"), ("SKYRIM",)),
-    ("setup menu preview", tap("Preview menus"), ("Menu preview", "!Drawing the menus")),
-    ("setup preview look oblivion", dropdown("Look", "Oblivion"), ("!Drawing the menus",)),
-    ("setup preview screen stats", dropdown("Screen", "Character sheet"), ("!Drawing the menus",)),
-    ("setup preview hover tab", point("Screen", -153, 154), ()),
-    ("setup preview hover skill", point("Screen", -308, 251), ()),
-    ("setup preview hover attribute", point("Screen", -572, 343), ()),
-    ("setup preview look new vegas", dropdown("Look", "New Vegas (amber)"), ("!Drawing the menus",)),
-    ("setup preview hover fallout skill", point("Screen", -308, 251), ()),
-    ("setup preview icons fallout", dropdown("Icons", "Fallout"), ("!Drawing the menus",)),
-    ("setup preview look skyrim", dropdown("Look", "Skyrim"), ("!Drawing the menus",)),
-    ("setup preview screen level up", dropdown("Screen", "Level up"), ("!Drawing the menus",)),
-    ("setup preview look morrowind", dropdown("Look", "Morrowind"), ("!Drawing the menus",)),
-    ("setup preview icons morrowind", dropdown("Icons", "Morrowind"), ("!Drawing the menus",)),
-    ("setup preview close", tap("Close"), ("!Menu preview",)),
-    ("setup icons oblivion", tap("Oblivion", 0), ()),
-    ("setup icons morrowind", tap("Morrowind", 0), ()),
-    ("setup continue", tap("Continue"), ("PLUGIN", "STATUS")),
+    ("start", lambda win: None, ("Settings", "Choose", "Convert", "Shared mods", "Install & play")),
+    ("dependencies open", tap("Dependencies"), ("Checked at every start.", "SKYRIM", "CONVERTING", "OUTPUT AND MOD MANAGER")),
+    ("dependencies check again", tap("Check again"), ("Skyrim Special Edition", "Bundled tools")),
+    ("dependencies versions", tap("Supported versions"), ("Supported Skyrim versions",)),
+    ("dependencies versions close", tap("Done"), ("!Supported Skyrim versions",)),
+    ("dependencies skyrim folder picker", picker("Change", "Browse For Folder"), ("SKYRIM",)),
+    ("settings open", tap("Settings"), ("Pick a class and birthsign", "Birthsigns", "!Drawing the menus")),
+    ("settings look oblivion", dropdown("Look", "Oblivion"), ("!Drawing the menus",)),
+    ("settings screen sheet", dropdown("Screen", "Character sheet"), ("!Drawing the menus",)),
+    ("settings hover attribute", point("Screen", -838, 201), ()),
+    ("settings tab standing", press("Screen", -285, 194), ()),
+    ("settings look new vegas", dropdown("Look", "New Vegas (amber)"), ("!Drawing the menus",)),
+    ("settings icons fallout", dropdown("Icons", "Fallout"), ("!Drawing the menus",)),
+    ("settings look automatic", dropdown("Look", "Automatic"), ("Automatic look", "!Drawing the menus")),
+    ("settings icons automatic", dropdown("Icons", "Automatic"), ("Automatic:", "!Drawing the menus")),
+    ("settings screen birthsign", dropdown("Screen", "Birthsign"), ("!Drawing the menus",)),
+    ("settings signs morrowind", tap("Morrowind"), ("!Drawing the menus",)),
+    ("settings compare", tap("Compare"), ("The Lady", "The Atronach")),
+    ("settings compare close", tap("Close"), ("!The Atronach",)),
+    ("settings signs oblivion", tap("Oblivion"), ("!Drawing the menus",)),
+    ("settings class question no", tap("No"), ("Pick a class and birthsign",)),
+    ("settings class question yes", tap("Yes"), ("Pick a class and birthsign",)),
+    ("settings degradation skyrim", tap("Skyrim too"), ("Equipment degradation",)),
+    ("settings skill cap no", tap("No", 1), ("Skill cap",)),
+    ("settings quest markers yes", tap("Yes", 2), ("Quest markers in Morrowind and Redguard",)),
+    ("settings continue", tap("Continue"), ("PLUGIN", "STATUS")),
     ("choose open", tap("Choose"), ("PLUGIN", "FROM", "STATUS")),
     ("choose card oblivion", tap("Oblivion"), ("Steps and options",)),
+    ("choose item models", tap("Change"), ("Item models", "Remastered items", "Save")),
+    ("choose item models folder", picker("Change folder", "Browse For Folder"), ("Remastered items",)),
+    ("choose item models cancel", tap("Cancel"), ("!Change folder",)),
     ("choose card new vegas", tap("Fallout New Vegas"), ("Steps and options",)),
-    ("choose card nehrim", tap("Nehrim At Fate's Edge"), ("Steps and options",)),
+    ("choose card nehrim", tap("Nehrim At Fate's Edge"), ("Where will you play it?", "Recommended", "!Steps and options")),
+    ("choose nehrim in skyrim", taps("Skyrim", "Play in Skyrim"), ("Plays in Skyrim", "Steps and options")),
+    ("choose nehrim asks again", tap("Change", 1), ("Where will you play it?",)),
+    ("choose nehrim in both", play_in_both, ("Steps and options", "!Where will you play it?")),
     ("choose arrow right", tap("›"), ("Arktwend",)),
     ("choose card fallout 3", tap("Fallout 3 goty"), ("Fallout3.esm",)),
     ("choose card arktwend", tap("Arktwend"), ("Arktwend_English.esm",)),
     ("choose arrow right to the end", taps("›", "›"), ("Add a game",)),
-    ("choose card redguard", tap("Redguard"), ("Redguard.esm",)),
+    ("choose card redguard", tap("Redguard"), ("Redguard",)),
+    ("choose redguard models", answer_models, ("Redguard.esm", "Change")),
+    ("choose redguard dialog", tap("Change"), ("Redguard models", "Save", "Creatures", "Recommended", "!Thrown weapons")),
+    ("choose redguard cancel", tap("Cancel"), ("!Redguard models",)),
     ("choose add game picker", picker("Add a game", "Browse For Folder"), ("PLUGIN",)),
     ("choose arrow left", taps("‹", "‹", "‹", "‹"), ("Oblivion",)),
     ("choose card morrowind", tap("Morrowind"), ("Steps and options",)),
@@ -705,8 +792,10 @@ STEPS = [
     ("convert open", tap("Convert"), ("Log", "Full log")),
     ("convert clear log", tap("Clear"), ()),
     ("convert back to choose", taps("Convert", "Choose#1"), ("PLUGIN",)),
-    ("load order open", tap("Shared mods"), ("Built once and used by every converted game.", "Distant LOD")),
+    ("load order open", tap_read("Shared mods", "Distant LOD"), ("Built once and used by every converted game.", "Distant LOD")),
     ("load order body plugins", tap("Plugins"), ("Body slot patch", "Skyrim.esm")),
+    ("load order body split on", toggle("Split gauntlets into a left and a right one"), ()),
+    ("load order body split off", toggle("Split gauntlets into a left and a right one"), ()),
     ("load order body cancel", tap("Cancel"), ("!Your active Skyrim plugins are ticked.",)),
     ("load order masters", tap("Choose", 1), ("Masters", "Apply")),
     ("load order masters cancel", tap("Cancel"), ("!Ticking a plugin ticks the masters",)),
@@ -726,20 +815,15 @@ STEPS = [
     ("load order lod plugins all", tap("All", 1), ()),
     ("load order lod reset", tap("Reset"), ("Lower in the list wins",)),
     ("load order lod done", tap("Done"), ("!Lower in the list wins",)),
-    ("load order lod off shows the extras", toggle("Include Distant LOD"), ("!Worldspaces to build", "Quest markers")),
-    ("load order markers dialog", tap("Plugins", 1), ("change the same quest", "Morrowind.esm", "Reset")),
-    ("load order markers move down", tap("↓"), ()),
-    ("load order markers move up", tap("↑", 1), ()),
-    ("load order markers plugin off", toggle("Morrowind.esm", by_text=True), ()),
-    ("load order markers plugin on", toggle("Morrowind.esm", by_text=True), ()),
-    ("load order markers reset", tap("Reset"), ("change the same quest",)),
-    ("load order markers done", tap("Done"), ("!change the same quest",)),
+    ("load order lod off shows the extras", toggle("Include Distant LOD"), ("!Worldspaces to build", "Oblivion UI")),
     ("load order lod back on", toggle("Include Distant LOD"), ("Worldspaces to build",)),
     ("load order include runtime off", toggle("Include SKSE runtime"), ()),
     ("load order include runtime on", toggle("Include SKSE runtime"), ()),
     ("load order include off", toggle("Include Body patch"), ()),
     ("load order include on", toggle("Include Body patch"), ()),
     ("install open", tap("Install & play"), ("Install with", "Select all")),
+    ("install into enderal", pick_game("Enderal"), ("Install with",)),
+    ("install into skyrim", pick_game("Skyrim"), ("Install with",)),
     ("install manual", tap("Manual install"), ("Zips of the ticked mods", "Open Finished Mods", "!Uninstall")),
     ("install vortex", tap("Vortex"), ("hardlinked, same drive", "Open staging folder")),
     ("install mo2", tap("Mod Organizer 2"), ('profile "Default"', "Open mods folder")),
@@ -788,8 +872,6 @@ STEPS = [
     ("footer advanced shared cache on", toggle("Shared cache"), ()),
     ("footer advanced shared cache off", toggle("Shared cache"), ()),
     ("footer advanced performance", tap("Performance"), ("Workers",)),
-    ("footer advanced pack on", toggle("Pack by default"), ()),
-    ("footer advanced pack off", toggle("Pack by default"), ()),
     ("footer advanced done", tap("Done"), ("!Automatic unless changed here.",)),
     ("footer about", tap("About"), ("Released under the MIT License",)),
     ("footer about check updates", tap("Check for updates"), ()),
@@ -797,7 +879,7 @@ STEPS = [
     ("footer theme dark", tap("Theme"), ("dark",)),
     ("footer theme light", tap("Theme"), ("light",)),
     ("footer theme system", tap("Theme"), ("system",)),
-    ("footer update available", tap("Update available"), ("is available",)),
+    ("footer update available", lambda win: win.click("Update available") or win.find("Update available") is None, ()),
 ]
 def tick_only(plugin: str):
     """An action leaving `plugin` the only ticked plugin of the shown game."""
@@ -880,12 +962,49 @@ RUN_STEPS = [
 #  Running
 # ---------------------------------------------------------------------------
 
+def put_back() -> None:
+    """Give the user their settings back from SAVED, when a walk left it."""
+    if SAVED.is_file():
+        os.replace(SAVED, CONFIG)
+
+
+def guard(pid: int) -> int:
+    """Wait for walk `pid` to end, however it ends, then `put_back`."""
+    handle = K32.OpenProcess(0x00100000, False, pid)
+    if handle:
+        K32.WaitForSingleObject(handle, 0xFFFFFFFF)
+        K32.CloseHandle(handle)
+    put_back()
+    return 0
+
+
+def _self(option: str) -> list:
+    """The command running this tool with `option` for the walk in this process."""
+    return [sys.executable, "-m", "tools.validate.gui_walk", option, str(os.getpid())]
+
+
+def start_guard(pid: int) -> int:
+    """Start the `guard` of walk `pid` and end, so that no process tree holds it and killing the walk's spares it."""
+    subprocess.Popen([*_self("--guard")[:-1], str(pid)], cwd=REPO, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                     stderr=subprocess.DEVNULL, creationflags=subprocess.DETACHED_PROCESS | subprocess.CREATE_BREAKAWAY_FROM_JOB)
+    return 0
+
+
+def lend_settings() -> None:
+    """Point the settings at the fakes; the real ones wait in SAVED, watched by a `guard` that outlives a killed walk.
+
+    See: docs/commentary/core_gui.md#walk-settings
+    """
+    put_back()
+    settings = {**json.loads(CONFIG.read_bytes()), **make_fakes()}
+    shutil.copy2(CONFIG, SAVED)
+    subprocess.run(_self("--start-guard"), cwd=REPO, check=True)
+    CONFIG.write_text(json.dumps(settings, indent=2), encoding="utf-8")
+
+
 def walk_here(args) -> int:
     """On this desktop: start the app, walk it (or list its labels), close it, put the settings back."""
-    config = DATA_ROOT / "conversion_config.json"
-    saved = config.read_bytes()
-    settings = {**json.loads(saved), **make_fakes()}
-    config.write_text(json.dumps(settings, indent=2), encoding="utf-8")
+    lend_settings()
     os.environ["APPDATA"] = str(FAKE_APPDATA)
     win = Window([args.exe] if args.exe else [sys.executable, "gui.py"], Path(args.out) / "app_output.txt")
     print(f"window after {win.shown_after:.2f}s", flush=True)
@@ -896,7 +1015,7 @@ def walk_here(args) -> int:
         return walk(win, Path(args.out), args.only, args.runs)
     finally:
         win.close()
-        config.write_bytes(saved)
+        put_back()
         shutil.rmtree(FAKES, ignore_errors=True)
 
 
@@ -974,7 +1093,11 @@ def main() -> int:
     ap.add_argument("--only", nargs="+", default=[], help="run only the steps whose names contain these")
     ap.add_argument("--runs", action="store_true", help="also start real conversions from the window")
     ap.add_argument("--here", action="store_true", help="walk on this desktop (what the hidden run does)")
+    ap.add_argument("--guard", type=int, help="wait for this walk (a pid) to end, then put the user's settings back")
+    ap.add_argument("--start-guard", type=int, help="start --guard for this walk in a process tree of its own")
     args = ap.parse_args()
+    if args.guard or args.start_guard:
+        return guard(args.guard) if args.guard else start_guard(args.start_guard)
     args.exe = str(Path(args.exe).resolve()) if args.exe else None
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)

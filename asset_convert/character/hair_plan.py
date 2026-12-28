@@ -31,21 +31,25 @@ RACE_FAMILY = {'HighElf': 'elves', 'WoodElf': 'elves', 'DarkElf': 'elves',
                'Dremora': 'dremora', 'SEDremora': 'dremora',
                'Khajiit': 'khajiit', 'Argonian': 'argonian'}
 
-#: Head family -> the head_fit (race pack, group) its meshes are fitted with.
+#: The family of a race whose DATA carries the child flag (Fallout's).
+CHILD, _CHILD_FLAG = 'child', 0x4
+
+#: Head family -> the head_fit (race pack, group) its meshes are fitted with; a child's are seated on its own head.
 FIT_ARGS = {'human': (None, None), 'elves': (None, 'elves'), 'orc': (None, 'orc'),
-            'khajiit': ('khajiit', None), 'argonian': ('argonian', None)}
+            'khajiit': ('khajiit', None), 'argonian': ('argonian', None),
+            CHILD: (CHILD, None)}
 
 #: Mesh filename suffix of a family's variant when it is not the hair's home family.
 FAMILY_SUFFIX = {'human': '__hu', 'elves': '__ev', 'orc': '__or',
-                 'khajiit': '__kh', 'argonian': '__ar'}
+                 'khajiit': '__kh', 'argonian': '__ar', CHILD: '__ch'}
 
 #: EditorID suffix of a family's variant when it is not the hair's home family.
 FAMILY_EDID = {'human': 'Hum', 'dremora': 'Dre', 'elves': 'Elf', 'orc': 'Orc',
-               'khajiit': 'Kha', 'argonian': 'Arg'}
+               'khajiit': 'Kha', 'argonian': 'Arg', CHILD: 'Kid'}
 
 #: FormID-key tag of a family's variant when it is not the hair's home family.
 FAMILY_TAG = {'human': 'H', 'dremora': 'D', 'elves': 'E', 'orc': 'O',
-              'khajiit': 'K', 'argonian': 'A'}
+              'khajiit': 'K', 'argonian': 'A', CHILD: 'C'}
 
 #: TES4 HAIR DATA flag bits.
 HAIR_PLAYABLE, HAIR_NOT_MALE, HAIR_NOT_FEMALE = 0x01, 0x02, 0x04
@@ -55,7 +59,7 @@ FIT_HEAD = 'characters/' + OB_HEAD_MESH.as_posix()
 
 Variant = namedtuple('Variant', 'bucket female family')
 Race = namedtuple('Race', 'family playable hairs heads')
-Plan = namedtuple('Plan', 'hairs heads')
+Plan = namedtuple('Plan', 'hairs heads child_heads races')
 
 
 # ---------------------------------------------------------------------------
@@ -255,7 +259,7 @@ def race_table(dirs) -> dict:
         fid = _fid(r, 'FormID')
         edid = TES4_RACE_FID_TO_EDID.get(fid) or stand.get(fid) or 'Imperial'
         heads = tuple((d, h) if h else None for h in _race_heads(r))
-        out[fid] = Race(RACE_FAMILY.get(edid, 'human'),
+        out[fid] = Race(CHILD if _int(r, 'DATA.Flags') & _CHILD_FLAG else RACE_FAMILY.get(edid, 'human'),
                         bool(_int(r, 'DATA.Flags') & 1),
                         tuple(_fid(r, k) for k in r if k.startswith('Hair[')),
                         heads)
@@ -275,6 +279,12 @@ def source_heads(races: dict) -> dict:
             if rel != FIT_HEAD and source_files.exists(path):
                 out[female] = path
     return out
+
+
+def child_heads(races: dict) -> dict:
+    """{female: (export folder, model) of the head the child races author, or None}."""
+    return {bool(g): next((r.heads[g] for r in races.values() if r.family == CHILD and r.heads[g]), None)
+            for g in (0, 1)}
 
 
 # ---------------------------------------------------------------------------
@@ -314,7 +324,7 @@ def _plan(export_dir: str) -> Plan:
     defines emits all its `variants`, base included; a master's hair (or an
     override of one) only those the defining master's plan
     (`master_variants`) lacks.  `heads` is the per-gender source head (None =
-    the shipped fit's).
+    the shipped fit's), `child_heads` the child races'.
     """
     scope = master_dirs(export_dir) + [export_dir]
     races = race_table(scope)
@@ -333,7 +343,7 @@ def _plan(export_dir: str) -> Plan:
             first = build_plan(origin[fid]).hairs.get(fid)
             entry['master_variants'] = first['variants'] if first else set()
             entry['variants'] = wanted - entry['master_variants']
-    return Plan(hairs, source_heads(races))
+    return Plan(hairs, source_heads(races), child_heads(races), races)
 
 
 def plugin_source_heads(export_dir) -> dict:

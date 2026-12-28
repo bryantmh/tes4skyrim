@@ -214,8 +214,9 @@ class Bridge:
     def status(self) -> dict:
         return self.request("status")
 
-    def console(self, command: str, ref: str | int | None = None) -> str:
-        args = {"command": command}
+    def console(self, command: str, ref: str | int | None = None, timeout_ms: int = 0) -> str:
+        """The console's answer; `timeout_ms` is what it may take beyond REPLY_DEADLINE (a load on a busy PC)."""
+        args = {"command": command, "timeout_ms": timeout_ms}
         if ref is not None:
             args["ref"] = ref
         return self.request("console", **args).get("output", "")

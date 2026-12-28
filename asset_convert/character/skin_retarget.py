@@ -39,6 +39,8 @@ from typing import Callable
 
 from asset_convert import paths
 
+from asset_convert.character.prn_skin import bake_into_verts
+from asset_convert.collision.collision_falloutnv import is_fallout_source
 from asset_convert.nif.nifcore import NifFormat
 
 from asset_convert.character.skyrim_overrides import (
@@ -58,7 +60,7 @@ from asset_convert.character.skyrim_overrides import (
 # ---------------------------------------------------------------------------
 from asset_convert.character.skyrim_overrides_falloutnv import (
     FALLOUT_SKELETON_MARKERS, bone_map_for, is_fallout_skeleton)
-from asset_convert.character.wearable_plan import mesh_is_female
+from asset_convert.character.wearable_plan import mesh_is_childs, mesh_is_female
 from asset_convert.character.dismember_falloutnv import authored_cap_partitions
 
 _GENERATED_DIR = paths.GENERATED
@@ -95,22 +97,14 @@ def load_skeleton_from_nif(json_path: Path) -> dict[str, np.ndarray]:
 
 
 def _source_skeleton(data) -> dict:
-    """The skeleton matching the bones this NIF actually names.
+    """The rest skeleton of the game this NIF is from: FO3/FNV by its file version or a bone only they have, else Oblivion.
 
-    A mesh weighted to an FO3-only bone needs the FO3 bind pose; anything
-    else is Oblivion.  Decided by AUTHORED bone names, never a plugin name.
     See: docs/commentary/asset_convert_falloutnv.md#selected-by-authored-bone-names
     """
-    for root in data.roots:
-        if root is None:
-            continue
-        for block in root.tree():
-            name = getattr(block, 'name', None)
-            if not name:
-                continue
-            if bytes(name).rstrip(b'\x00').decode(
-                    'latin-1', 'replace') in FALLOUT_SKELETON_MARKERS:
-                return load_skeleton(SKEL_FALLOUT) or load_skeleton(SKEL_OBLIVION)
+    names = (get_block_name(b) for root in data.roots if root is not None for b in root.tree()
+             if getattr(b, 'name', None))
+    if is_fallout_source() or any(name in FALLOUT_SKELETON_MARKERS for name in names):
+        return load_skeleton(SKEL_FALLOUT) or load_skeleton(SKEL_OBLIVION)
     return load_skeleton(SKEL_OBLIVION)
 
 
@@ -345,20 +339,9 @@ def bake_block_transform(block):
     gd = block.data
     if gd is None:
         return
-    rot = M.get_matrix_33()
-    for v in gd.vertices:
-        nv = v * M
-        v.x, v.y, v.z = nv.x, nv.y, nv.z
-    if getattr(gd, 'has_normals', 0):
-        for n in gd.normals:
-            nn = n * rot
-            n.x, n.y, n.z = nn.x, nn.y, nn.z
+    bake_into_verts(gd, M)
     block.rotation.set_identity()
     block.scale = 1.0
-    try:
-        gd.update_center_radius()
-    except Exception:
-        pass
 
 
 def get_body_parts_for_bone(bone_name: str, num_partitions: int):
@@ -482,7 +465,7 @@ def regen_skin_partition(block, skin, geom_name: str, bone_name: str | None = No
 def _slot_body_parts(skin, n_part: int, geom_name: str, bone_name, authored_body_part, authored_allowed) -> list:
     """Each partition's Skyrim slot, authored data first: the record's one slot; of several, the one the skin
     weights sit in; then (nothing authored) the rigid PRN bone's slot; last the geometry-name guess. The record
-    outranks the bone: a ring hangs off a finger (hands, 33) but vanilla partitions rings 36, amulets 40.
+    outranks the bone: a ring hangs off a finger (hands, 33) but vanilla partitions rings 36, amulets 35.
     """
     if authored_body_part is not None and authored_allowed and len(authored_allowed) > 1:
         bp = _body_part_from_skin_bones(skin, allowed=authored_allowed)
@@ -550,9 +533,18 @@ _anim_delta_cache: dict = {}
 SKEL_MORROWIND = {False: _GENERATED_DIR / 'skeleton_bones_morrowind.json',
                   True: _GENERATED_DIR / 'skeleton_bones_morrowind_female.json'}
 
-#: female -> the pose cache built over that Morrowind skeleton.
-_ANIM_POSE_MORROWIND = {False: _GENERATED_DIR / 'best_animation_pose_morrowind.json',
-                        True: _GENERATED_DIR / 'best_animation_pose_morrowind_female.json'}
+#: female -> the pose the animation search found over that Morrowind skeleton; NPC clips retarget by it.
+SEARCHED_POSE_MORROWIND = {False: _GENERATED_DIR / 'best_animation_pose_morrowind.json',
+                           True: _GENERATED_DIR / 'best_animation_pose_morrowind_female.json'}
+
+#: female -> the wear pose solved from it. See: docs/commentary/asset_convert_armor.md#morrowind-wear-pose
+_WEAR_POSE_MORROWIND = {False: _GENERATED_DIR / 'wear_pose_morrowind.json',
+                        True: _GENERATED_DIR / 'wear_pose_morrowind_female.json'}
+
+
+def morrowind_rig(src_skel):
+    """Whether a Morrowind rest skeleton is the female one; None for any other game's."""
+    return next((female for female, path in SKEL_MORROWIND.items() if src_skel is load_skeleton(path)), None)
 
 
 def _pose_path(src_skel) -> Path:
@@ -565,9 +557,9 @@ def _pose_path(src_skel) -> Path:
     """
     if src_skel is None:
         return _ANIM_POSE_PATH
-    for female, skel_path in SKEL_MORROWIND.items():
-        if src_skel is load_skeleton(skel_path) and _ANIM_POSE_MORROWIND[female].exists():
-            return _ANIM_POSE_MORROWIND[female]
+    female = morrowind_rig(src_skel)
+    if female is not None:
+        return _WEAR_POSE_MORROWIND[female]
     if is_fallout_skeleton(src_skel) and _ANIM_POSE_FALLOUT.exists():
         return _ANIM_POSE_FALLOUT
     return _ANIM_POSE_PATH
@@ -576,7 +568,7 @@ def _pose_path(src_skel) -> Path:
 @dataclass(frozen=True)
 class Destination:
     """The rig and body a retarget lands on: rest `skeletons` {female: JSON}, `bone_map(source
-    skeleton)`, `poses(source skeleton)` pose cache, wrap `fields(female, morrowind)` npz, target
+    skeleton)`, `poses(source skeleton)` pose cache, wrap `fields(female, source game)` npz, target
     `surfaces(gender, group, weight)` -> (verts, tris), its wrap `groups`, `pose_body(data,
     src_path, morrowind)` posing a reference body part unwrapped, whether it `hides_body`
     under worn gear, and whether its head fit also takes Skyrim's own head data (`skyrim_heads`:
@@ -622,22 +614,23 @@ def load_animation_deltas(src_skel: dict = None, destination: Destination = None
     return result
 
 
-def bake_geoms_to_bind_pose(skinned_geoms, skel_root) -> int:
+def bake_geoms_to_bind_pose(skinned_geoms, skel_root, rest=None) -> int:
     """Rewrite skinned geometry so stored vertices sit in skeleton space; how many shapes moved.
 
     A shape already there is left byte-identical; a moved one keeps binding
     to the same pose. `skinned_geoms` holds (shape, is Prn, Prn bone); Prn
-    shapes are skipped.
+    shapes are skipped. `rest` is the source skeleton ({bone: world}) the
+    bind pose is taken from when the file's nodes are in another pose.
     See: docs/commentary/asset_convert_armor.md#skin-bind-pose-bake
     """
     baked = 0
     for block, is_prn, _prn_bone in skinned_geoms:
-        if not is_prn and _bake_to_bind_pose(block, skel_root):
+        if not is_prn and _bake_to_bind_pose(block, skel_root, rest or {}):
             baked += 1
     return baked
 
 
-def _bake_to_bind_pose(block, skel_root) -> bool:
+def _bake_to_bind_pose(block, skel_root, rest: dict) -> bool:
     """Move one skinned shape's vertices and normals onto its bind pose; False when it has none or is already there.
 
     The engine skins a vertex by its bone transforms alone, so the shape's node and overall skin
@@ -650,7 +643,7 @@ def _bake_to_bind_pose(block, skel_root) -> bool:
         return False
     framed = not (_is_identity(_node_matrix(block, skel_root)) and _is_identity(_skin_matrix(skin.data.skin_transform)))
     verts = np.array([[v.x, v.y, v.z] for v in geom_data.vertices], dtype=np.float64)
-    blend, ok, bone_worlds = _bind_blend(skin, skel_root, geom_data.num_vertices)
+    blend, ok, bone_worlds = _bind_blend(skin, skel_root, geom_data.num_vertices, rest)
     bind = verts.copy()
     bind[ok] = np.einsum('vi,vij->vj', verts[ok], blend[:, :3, :3]) + blend[:, 3, :3]
     if not ok.any() or (not framed and np.allclose(bind[ok], verts[ok], atol=1e-3)):
@@ -666,9 +659,22 @@ def _bake_to_bind_pose(block, skel_root) -> bool:
     return True
 
 
-def _bind_blend(skin, skel_root, num_verts) -> tuple:
+#: A bone node this far from the rest skeleton puts a file in another pose; every other worn mesh is within 4 units.
+_POSE_REACH = 8.0
+
+
+def _in_other_pose(skin, skel_root, rest: dict) -> bool:
+    """Whether a bone node of the file lies over `_POSE_REACH` from its place in `rest`.
+
+    See: docs/commentary/asset_convert_armor.md#bind-to-source-rest
+    """
+    return any(np.linalg.norm(m44_to_np(bone.get_transform(skel_root))[3, :3] - rest[get_block_name(bone)][3, :3])
+               > _POSE_REACH for bone in skin.bones if bone is not None and get_block_name(bone) in rest)
+
+
+def _bind_blend(skin, skel_root, num_verts, rest: dict) -> tuple:
     """(blended bind matrix per weighted vertex, which vertices are weighted, {bone index: bone world})."""
-    skin_data = skin.data
+    skin_data, other_pose = skin.data, _in_other_pose(skin, skel_root, rest)
     acc = np.zeros((num_verts, 4, 4), dtype=np.float64)
     wsum = np.zeros(num_verts, dtype=np.float64)
     bone_worlds = {}
@@ -680,6 +686,8 @@ def _bind_blend(skin, skel_root, num_verts) -> tuple:
             world = m44_to_np(bone_node.get_transform(skel_root))
         except (ValueError, RuntimeError):
             continue
+        if other_pose:
+            world = rest.get(get_block_name(bone_node), world)
         bone_worlds[bi] = world
         idx = np.fromiter((vw.index for vw in bone_data.vertex_weights), dtype=np.int64,
                           count=bone_data.num_vertices)
@@ -1033,6 +1041,37 @@ def _rig_skeleton(data, morrowind: bool, female: bool) -> dict:
     return _source_skeleton(data)
 
 
+def pose_vertices(skinned_geoms, skel_root, src_skel, destination=None) -> bool:
+    """Pose every non-Prn shape onto `destination`'s rest by the source rig's pose cache; False without one.
+
+    Morrowind's proportions differ too much for a rigid pose, so its shapes are stretched as well;
+    morrowind_pose is imported here because it imports this module.
+    See: docs/commentary/asset_convert_armor.md#morrowind-wear-pose
+    """
+    destination = destination or SKYRIM
+    deltas = load_animation_deltas(src_skel, destination)
+    if not deltas:
+        return False
+    female = morrowind_rig(src_skel)
+    if female is None:
+        deform_vertices_animation_fk(skinned_geoms, skel_root, deltas)
+        return True
+    from asset_convert.character.morrowind_pose import pose_wearable
+    rigs = (src_skel, load_skeleton(destination.skeletons[female]), destination.bone_map(src_skel))
+    pose_wearable(skinned_geoms, skel_root, deltas, rigs)
+    return True
+
+
+def source_game(src_skel: dict, female: bool, morrowind: bool) -> str:
+    """The game whose reference body a wearable is fitted from: 'morrowind', 'falloutnv' (women) or 'oblivion'.
+
+    See: docs/commentary/asset_convert_falloutnv.md#fnv-body-fitting
+    """
+    if morrowind:
+        return 'morrowind'
+    return 'falloutnv' if female and is_fallout_skeleton(src_skel) else 'oblivion'
+
+
 def _deform_vertices(skinned_geoms, skel_root, ob_skel, female, morrowind, wrap, destination=None) -> None:
     """Phase B: the destination's body wrap when its field loads, else the plain FK pose.
 
@@ -1045,7 +1084,7 @@ def _deform_vertices(skinned_geoms, skel_root, ob_skel, female, morrowind, wrap,
     if allowed:
         try:
             from asset_convert.character.body_wrap import deform_geoms_wrap, load_field
-            field = load_field(destination.fields(female, morrowind))
+            field = load_field(destination.fields(female, source_game(ob_skel, female, morrowind)))
             if field is not None:
                 wrapped = deform_geoms_wrap(skinned_geoms, skel_root, field, female, weight=weight,
                                             race=race, src_skel=ob_skel, destination=destination)
@@ -1055,9 +1094,7 @@ def _deform_vertices(skinned_geoms, skel_root, ob_skel, female, morrowind, wrap,
             print(f'      [WRAP] wrap deform failed ({e}) — falling back to FK')
             wrapped = 0
     if not wrapped:
-        bone_deltas = load_animation_deltas(ob_skel, destination)
-        if bone_deltas:
-            deform_vertices_animation_fk(skinned_geoms, skel_root, bone_deltas)
+        pose_vertices(skinned_geoms, skel_root, ob_skel, destination)
 
 
 def _node_depth(node, parent_map) -> int:
@@ -1147,11 +1184,15 @@ def _rebind(skinned_geoms, skel_root, targets, prn_out, authored) -> int:
 
     `targets` is (Skyrim skeleton, source bone map); `authored` is
     (authored body part, allowed body parts, `_bind`'s Prn frames or None).
+    Without frames (Morrowind) every shape's bone spheres are refit: its parts
+    were moved and reweighted, and the engine culls by those spheres.
     """
     for block, is_prn, prn_bone_name in skinned_geoms:
         if is_prn and prn_out is not None:
             prn_out.add(id(block))
         _bind(block, prn_bone_name if is_prn else None, skel_root, targets, authored[2])
+        if authored[2] is None:
+            _fit_bone_spheres(block)
         regen_skin_partition(block, block.skin_instance, get_block_name(block), bone_name=prn_bone_name,
                              authored_body_part=authored[0], authored_allowed=authored[1])
     return len(skinned_geoms)
@@ -1211,10 +1252,10 @@ def retarget_skin_to_skyrim(data, src_path: str = '', prn_out: set | None = None
     skel_root, bone_nodes, skinned_geoms = _collect_skin_targets(data)
     if not skel_root or not skinned_geoms:
         return 0
-    bake_geoms_to_bind_pose(skinned_geoms, skel_root)
+    bake_geoms_to_bind_pose(skinned_geoms, skel_root, ob_skel)
     bind = _morrowind_arm_fit().bind_vertices(skinned_geoms, skel_root) if morrowind else None
     _deform_vertices(skinned_geoms, skel_root, ob_skel, female, morrowind,
-                     (allow_wrap, weight, race))
+                     (allow_wrap and not mesh_is_childs(), weight, race))
     if morrowind:
         _morrowind_arm_fit().seat_arms(skinned_geoms, skel_root, bind, (ob_skel, sk_skel),
                                        load_animation_deltas(ob_skel))
@@ -1239,7 +1280,7 @@ def retarget_skin(data, destination: Destination, female: bool = False, wrap: bo
     if not dest_skel or not src_skel or not skel_root or not skinned_geoms:
         return 0
     targets = (dest_skel, destination.bone_map(src_skel))
-    bake_geoms_to_bind_pose(skinned_geoms, skel_root)
+    bake_geoms_to_bind_pose(skinned_geoms, skel_root, src_skel)
     _deform_vertices(skinned_geoms, skel_root, src_skel, female, False, (wrap, 0, None), destination)
     _place_bones(skinned_geoms, bone_nodes, skel_root, *targets)
     for block, is_prn, prn_bone_name in skinned_geoms:
@@ -1247,10 +1288,10 @@ def retarget_skin(data, destination: Destination, female: bool = False, wrap: bo
     return len(skinned_geoms)
 
 
-def _skyrim_field(female: bool, morrowind: bool) -> Path:
+def _skyrim_field(female: bool, source: str) -> Path:
     """Skyrim's wrap field npz; body_wrap is imported here because it imports this module."""
     from asset_convert.character.body_wrap import field_path
-    return field_path(female, morrowind)
+    return field_path(female, source)
 
 
 def _skyrim_surface(gender: str, group: str, weight: int):
@@ -1260,8 +1301,11 @@ def _skyrim_surface(gender: str, group: str, weight: int):
 
 
 def _skyrim_pose_body(data, src_path: str, morrowind: bool) -> int:
-    """A reference body part FK-posed onto Skyrim's rig, no wrap; how many shapes."""
-    return retarget_skin_to_skyrim(data, src_path=src_path, allow_wrap=False, morrowind=morrowind)
+    """A reference body part posed as its wearables are just before their wrap; how many shapes."""
+    skel_root, _bones, skinned_geoms = _collect_skin_targets(data)
+    bake_geoms_to_bind_pose(skinned_geoms, skel_root)
+    pose_vertices(skinned_geoms, skel_root, _rig_skeleton(data, morrowind, mesh_is_female(src_path)))
+    return len(skinned_geoms)
 
 
 #: Skyrim's rig and body, the destination every Skyrim conversion retargets onto.

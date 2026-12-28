@@ -40,10 +40,10 @@ def _edid_index(by_type: dict, sigs: tuple) -> dict:
             if get_str(r, 'EditorID')}
 
 
-def _resolver(by_type: dict, master_index):
+def ref_resolver(by_type: dict, master_index):
     """`(sigs, edid) -> FormID`: the plugin's own record first, then its masters'."""
     own = {sigs: _edid_index(by_type, sigs)
-           for sigs in (('REFR', 'ACHR', 'ACRE'), ('CELL',))}
+           for sigs in (('REFR', 'ACHR', 'ACRE'), ('CELL',), ('SPEL',))}
 
     def resolve(sigs: tuple, edid: str) -> int:
         """FormID of the record `edid` names, 0 when neither side has it."""
@@ -81,7 +81,7 @@ def write_force_flee_quest(writer, slots: dict, by_type: dict,
     """
     if not slots:
         return 0
-    resolve = _resolver(by_type, master_index)
+    resolve = ref_resolver(by_type, master_index)
     quest_fid = writer.derive_formid(_QUEST_SITE, FORCE_FLEE_QUEST)
     pack_fids = []
     for key, (first, count) in slots.items():

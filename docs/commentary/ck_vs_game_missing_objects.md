@@ -194,7 +194,8 @@ documented in [python_tools.md](../reference/python_tools.md).
 ## Building on a 16 GB machine
 <a id="building-16-gb-machine"></a>
 
-The import stage's pool takes `cpu_total() - 3` workers, each holding ~945 MB of
+(Historic: the navmesh build is threads sharing one index now, `navmesh/pool.py`.)
+The import stage's pool took `cpu_total() - 3` workers, each holding ~945 MB of
 its own copy of the export index. On a 32-core / 15.7 GB box that is 29 workers
 and ~27 GB against 15.7 GB of RAM: the run thrashes the page file at 2,825 page
 faults/s and ~2.5% CPU, looking exactly like a hang. Set `TESCONV_WORKERS=3`;

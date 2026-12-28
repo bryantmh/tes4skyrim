@@ -1,0 +1,120 @@
+# MQ06 "Kritische Entladung": Melvin (Haus der Magier) and the player restart a smaller sanctum west of the valley.
+# Stages are TES4 numbers: 5 Acorias's reward (MQ05 90), 10 "Was ist ueberhaupt geschehen?", 11/12 Melvin teleports
+# both (MQ06Script: player to MQ06SpielerTel), 15 his escort package done (traces appear, golem 1 enabled), 16 "Oh nein!
+# Seht Ihr das?" and his conversation, 20 "Was meint Ihr?", 21 first golem fought, 22 golem 1 dead, 30 golems 2 and 3
+# dead, 31 his greeting, 35/36 inside (light spell), 37 his greeting (summons a creature for the player), 39/40 Melvin
+# at the beam (barriers up), 45/50 golem waves (MQ06EnergieScript), 60 all down, 65 his greeting, 70 back at the
+# Sanktum (MQ07 4). Fights run with god mode and `defend MelvinRef`; Melvin leads, the player follows.
+
+# A line flagged Goodbye in the source ends its talk by itself: no `bye` after it, and a greeting that is one
+# is clicked (`activate`), never `talk`ed, since no menu stays open.
+
+# Melvin's greeting offers "Was ist ueberhaupt geschehen?" (MQ06Topic1, sets 10); MelvinScript then casts his
+# teleport (11) and MQ06Script moves Melvin and the player to the small sanctum's valley (12).
+case melvin_task
+console player.moveto MelvinRef
+talk MelvinRef
+ask "Was ist überhaupt geschehen?"
+hear 300 MelvinRef Ihr wisst von nichts
+until 600 GetStageDone MQ06 10
+bye
+until 900 GetStageDone MQ06 12
+end
+
+# Melvin walks ahead (MQ06MelvinEscortSanktum; done sets 15); the player keeps behind him. At MQ06Ziel02 with the
+# player near he cries "Oh nein!" and starts a conversation (16) whose "Was meint Ihr?" sets 20.
+case melvin_traces
+follow MelvinRef
+until 9000 GetStageDone MQ06 15
+until 3600 GetStageDone MQ06 16
+follow
+hear 900 MelvinRef Diese Spuren
+console set gamehour to 12
+shot main look MelvinRef front 170 -- Melvin has led the player all the way to the small sanctum and talks to them
+shot back look MelvinRef top 400 -- Melvin and the player at the small sanctum
+ask "Was meint Ihr?"
+hear 300 MelvinRef Der Magiefluss
+until 600 GetStageDone MQ06 20
+end
+
+# The arcane golems: Melvin attacks the first (21; a golem killed far from him never lets him, full7). Each is fought as he taught, for no other way kills one: worn below
+# 50650 health it freezes for 8 s (state 1), only the Golemdolch then opens it (2, 3), below 50270 it is weakened (4)
+# and his spell "Stoss" kills it. The first is worn down that way; the kills are the console's, for a stray spell or
+# blow that hits Melvin turns him on the player (mc205). `damageav` stands in for the many blows; no `defend` or
+# `follow`, whose kills skip the fight and leave the dead golem's script making Melvin shout over his next greeting.
+# Golem 1 dead sets 22 and sets golems 2 and 3 down; both dead set 30. Melvin greets a player within 400 of him:
+# "Exzellent!" sets 31 and he unlocks the sanctum door. The walk goes where he leads (MQ06MelvinEscortSanktum03).
+case melvin_golems_outside
+expect MQ06Golem01.GetDead == 0
+walk 001C8853
+until 3600 GetStageDone MQ06 21
+shot main look MQ06Golem01 front 420 -- the first golem stands before the player
+equip MQ06Dolch
+strike 2 MQ06Golem01
+run
+when MQ06Golem01.myState == 0: MQ06Golem01.damageav health 400
+strike 5 MQ06Golem01
+run
+when MQ06Golem01.myState == 0: MQ06Golem01.damageav health 400
+strike 5 MQ06Golem01
+run
+when MQ06Golem01.myState == 0: MQ06Golem01.damageav health 400
+strike 5 MQ06Golem01
+until 300 MQ06Golem01.myState >= 3
+console MQ06Golem01.damageav health 250
+until 300 MQ06Golem01.myState == 4
+console MQ06Golem01.kill player
+until 300 MQ06Golem01.GetDead == 1
+until 600 GetStageDone MQ06 22
+until 3600 MQ06Golem02.spawn >= 2
+until 3600 MQ06Golem03.spawn >= 2
+console MQ06Golem02.kill player
+until 300 MQ06Golem02.GetDead == 1
+console MQ06Golem03.kill player
+until 300 MQ06Golem03.GetDead == 1
+until 600 GetStageDone MQ06 30
+approach MelvinRef
+hear 1800 MelvinRef Exzellent
+until 600 GetStageDone MQ06 31
+end
+
+# Inside: Melvin goes in first (MQ06GehtInsSanktum) and the player follows through the door; his line is said once he
+# is at his spot with the player within 650 ("Na, da haben wir ja den Schlamassel.", 35). The light spell (36), then
+# his greeting "Ich werde die Ueberladung loesen muessen" (37) summons a creature for the player (39); at the beam
+# MQ06GehtZurMitte's end sets 40 and raises the barriers.
+# The player arrives at the door before opening it: half a second after the moveto the game once faulted (0xbef31e).
+case melvin_inside
+until 3600 MelvinRef.GetInCell AltesSanktum == 1
+console player.moveto MQ06DoorSanktum
+wait 60
+activate MQ06DoorSanktum
+wait 60
+follow MelvinRef
+until 3600 GetStageDone MQ06 35
+until 900 GetStageDone MQ06 36
+follow
+hear 900 MelvinRef Ich werde die
+until 600 GetStageDone MQ06 37
+until 1800 GetStageDone MQ06 40
+end
+
+# Three more golems come one after another (MQ06EnergieScript 45, 50); with all three dead the barriers fall (60) and
+# Melvin's greeting "Das waere geschafft" sets 65 and he teleports out.
+case melvin_energy
+defend
+until 9000 GetStageDone MQ06 60
+hear 1800 MelvinRef Das w
+until 600 GetStageDone MQ06 65
+end
+
+# The player follows him back (the Sanktum teleport rune, standing in: moveto Melvin); his greeting "Da waeren wir"
+# sets 70 and MQ07 4.
+case melvin_back
+until 900 MelvinRef.GetDisabled == 0
+console player.moveto MelvinRef
+talk MelvinRef
+hear 300 MelvinRef Da w
+until 600 GetStageDone MQ06 70
+bye
+until 600 GetStageDone MQ07 4
+end

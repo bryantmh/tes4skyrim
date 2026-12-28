@@ -187,17 +187,7 @@ GETUP_STATE_ID = 3
 
 def _match_and_send_getup(gb, ragdoll):
     """Vanilla #0088: on GetUpBegin, pose-match the ragdoll and start the getup 0.5s later."""
-    timer = gb.add('hkbTimerModifier')
-    timer.param('variableBindingSet', 'null')
-    timer.param('userData', 0)
-    timer.param('name', 'GetUpTimerMod')
-    timer.param('enable', True)
-    timer.param('alarmTimeSeconds', f'{GETUP_MATCH_SECONDS:.6f}')
-    timer.param_raw('alarmEvent', (
-        '<hkobject>\n'
-        f'\t<hkparam name="id">{gb.eid["GetUpStart"]}</hkparam>\n'
-        '\t<hkparam name="payload">null</hkparam>\n'
-        '</hkobject>'))
+    timer = gb.timer('GetUpTimerMod', GETUP_MATCH_SECONDS, 'GetUpStart')
     matching = _powered_ragdoll(gb, 'PoweredRagdollMatching', 200.0,
                                 'WORLD_FROM_MODEL_MODE_COMPUTE',
                                 ragdoll['pose_bones'])

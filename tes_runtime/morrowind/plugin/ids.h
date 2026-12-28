@@ -49,6 +49,8 @@ constexpr std::uint64_t kPerksCanProcess = 52518;
 constexpr std::size_t kCanProcessSlot = 0x8;
 constexpr std::size_t kOffInputDevice = 0x8;
 constexpr std::size_t kOffInputType = 0xC;
+constexpr std::size_t kOffButtonValue = 0x28;
+constexpr std::size_t kOffButtonHeld = 0x2C;
 constexpr std::uint32_t kDeviceMouse = 1;
 constexpr std::uint32_t kInputButton = 0;
 
@@ -331,6 +333,8 @@ constexpr std::uint64_t kActorModValue = 54721;
 constexpr std::uint64_t kActorRestoreValue = 54737;
 constexpr std::uint64_t kActorDamageValue = 54660;
 constexpr std::uint64_t kActorEquipItem = 54661;
+// ImageSpaceModifier.Apply (0xa21a90): (VM*, stack, TESImageSpaceModifier*, float strength)
+constexpr std::uint64_t kImageSpaceModifierApply = 55936;
 
 // Actor::DrinkPotion(AlchemyItem*, ExtraDataList*) -> bool (0x6c2dd0 on
 // 1.6.1170): casts the potion on the actor through its instant caster, then
@@ -456,6 +460,7 @@ constexpr std::uint64_t kVmContainerProcess = 53966;
 constexpr std::size_t kOffContainerFrom = 0x0;
 constexpr std::size_t kOffContainerTo = 0x4;
 constexpr std::size_t kOffContainerItem = 0x8;
+// The dropped or picked-up reference's handle; 0 for an item used up or moved.
 // The player's reference, Skyrim.esm 0x14, the same in every load order.
 constexpr std::uint32_t kPlayerRefFormId = 0x14;
 
@@ -571,6 +576,9 @@ constexpr std::uint64_t kActorBaseDeadCount = 55987;
 constexpr std::size_t kOffActorMoveFlags = 0xCC;
 constexpr std::uint32_t kActorFlagForceSneak = 4;
 constexpr std::uint64_t kActorIsEquipped = 54707;
+constexpr std::uint64_t kActorAddPerk = 54642;
+constexpr std::uint64_t kActorHasPerk = 54644;
+constexpr std::uint64_t kActorRemovePerk = 54645;
 constexpr std::uint64_t kActorEquippedSpell = 54683;
 
 // The spell natives, each read off its registration site's `lea` beside the
@@ -731,7 +739,9 @@ constexpr std::uint64_t kGameShowTrainingMenu = 55582;
 //        reach the increment by other callers, so the cap leaves them alone.
 // See: docs/commentary/morrowind_runtime.md#skill-cap
 constexpr std::uint64_t kPlayerAdvanceSkill = 40488;
-constexpr std::size_t kMaxPlayerVirtuals = 400;
+// Its slot in PlayerCharacter's vtable: 1.5.97 and 1.6.1170, and VR 1.4.15, whose Actor has two more virtuals.
+constexpr std::size_t kAdvanceSkillSlot = 247;
+constexpr std::size_t kAdvanceSkillSlotVr = 249;
 constexpr std::uint64_t kTrainingMenuTrain = 52667;
 constexpr std::uint64_t kTrainingMenuTrainCaller = 52662;
 constexpr std::size_t kTrainingCallerScan = 0x200;
@@ -793,6 +803,8 @@ constexpr std::uint64_t kGameEnableControls = 55455;
 constexpr std::size_t kOffCellFullName = 0x28;
 
 constexpr std::uint64_t kRefAddItem = 56145;
+// ObjectReference.PushActorAway(Actor pushed, float force): `(vm, stack, from, pushed, force)`.
+constexpr std::uint64_t kRefPushActorAway = 56213;
 // The base-form workers the AddItem and RemoveItem natives queue as a VM task
 // (0xa3d6a0 and 0xa44fe0 on 1.6.1170): called directly, the change is immediate.
 constexpr std::uint64_t kRefAddForm = 56489;
@@ -838,8 +850,8 @@ constexpr std::uint64_t kMenuTopicManagerSingleton = 401099;
 // OpenMW's buttonless messageBox is.
 constexpr std::uint64_t kDebugNotification = 55377;
 
-// Game.PlayBink(string, bool abortOnFocusLost, bool abortOnEscape, bool loop,
-// bool pauseVoice) (0xa0d0b0), global, the callback beside "PlayBink" at its
+// Game.PlayBink(string, bool interruptible, bool muteAudio, bool muteMusic,
+// bool letterbox) (0xa0d0b0), global, the callback beside "PlayBink" at its
 // registration: it reads the file through [r9] and the four flags from
 // [rsp+0x28..0x40] at entry, and plays Bink 1 ("BIK") and Bink 2 ("KB2").
 constexpr std::uint64_t kGamePlayBink = 55488;
@@ -911,6 +923,26 @@ constexpr std::size_t kOffExtraLockData = 0x10;
 constexpr std::uint64_t kRefGetLock = 20223;
 constexpr std::size_t kOffLockFlags = 0x10;
 constexpr std::uint8_t kLockLocked = 0x01;
+// REFR_LOCK's TESKey*.
+constexpr std::size_t kOffLockKey = 0x8;
+
+// Traps (legacy/traps.cpp, docs/commentary/morrowind_runtime.md#traps). A base form's vtable slot 76 is
+// bool GetActivateText(base, ref, BSString&): the container's (0x27c710 on 1.6.1170) and the door's (0x27e0d0)
+// both write through BSString::Format(out, format, ...) (0x111040). The lockpicking menu reports tampering with
+// TrespassAlarm(player, ref, owner, -1) (0x6711b0, called at 0x939b52), as 0x67555f..0x675586 does after
+// IsAnOwner(ref, player, true, false) (0x2fa6f0) answers false, the owner from GetOwner(ref) (0x2f9e40).
+constexpr std::uint64_t kContainerVtable = 189633;
+constexpr std::uint64_t kContainerActivateText = 17888;
+constexpr std::uint64_t kDoorVtable = 189666;
+constexpr std::uint64_t kDoorActivateText = 17923;
+constexpr std::size_t kActivateTextSlot = 76 * sizeof(void*);
+constexpr std::uint64_t kStringFormat = 11043;
+constexpr std::uint64_t kRefIsAnOwner = 20210;
+constexpr std::uint64_t kRefGetOwner = 20194;
+constexpr std::uint64_t kTrespassAlarm = 37427;
+// void UpdateCrosshairs(player) (0x744e30): takes the picked reference and words it on the HUD. SKSE's crosshair
+// event is sent from its handle lookup at +0x88.
+constexpr std::uint64_t kUpdateCrosshairs = 40621;
 constexpr std::size_t kOffEntryObject = 0x0;
 constexpr std::size_t kOffEntryExtraLists = 0x8;
 constexpr std::size_t kRefRemoveItemSlot = 86;
@@ -940,6 +972,22 @@ constexpr std::uint64_t kActorGetSoulSize = 38817;
 // SKSE's pre-AE layout has it at 0x90, so it is read through ActorField.
 constexpr std::size_t kOffRefScale = 0x98;
 
+// The only two readers of fJumpHeightMin. Each calls TESObjectREFR::GetScale on
+// the actor once, multiplies the setting by it and hands the product to the
+// actor's controller. JumpAnimEventHandler's slot 1 runs as an actor's graph
+// takes off (JumpUp), the call at +0x4D on all of 1.5.97, 1.6.659, 1.6.1170,
+// 1.7.104 and VR; Actor's own jump runs for the player's Jump key, the call at
+// +0x17F on AE and +0x190 on 1.5.97 and VR.
+//   JumpAnimEventHandler slot 1   0x7ba6d0
+//   Actor jump                    0x6626f0
+//   TESObjectREFR::GetScale       0x2e09c0
+// See: docs/commentary/morrowind_runtime.md#jump-and-acrobatics
+constexpr std::uint64_t kJumpAnimEvent = 42892;
+constexpr std::size_t kJumpAnimEventScan = 0xA0;
+constexpr std::uint64_t kActorJump = 37257;
+constexpr std::size_t kActorJumpScan = 0x1F0;
+constexpr std::uint64_t kRefScaleFloat = 19664;
+
 // SwiftSwim, Levitate and SlowFall steer the character controller. Each id
 // was read off 1.6.1170 and checked to do the same on 1.7.104 (1.6.659 in
 // brackets):
@@ -968,13 +1016,15 @@ constexpr std::uint64_t kPlayerControlsSingleton = 400864;
 constexpr std::size_t kStateSimulateSlot = 0x40;
 
 // bhkCharacterController fields the state simulates read and write, identical
-// on 1.6.1170 and 1.7.104: the swim stroke (an hkVector4), the step's
-// seconds, the velocity it integrates (an hkVector4 in havok units), and the
+// on 1.6.1170 and 1.7.104: the swim stroke (an hkVector4, a direction), the step's
+// seconds, the velocity a swim asks for in the stroke's own frame (its
+// speed), the velocity it integrates (an hkVector4 in havok units), and the
 // highest z of the fall, which landing charges damage from. Slot 2 is
 // GetPositionImpl(out, applyCenterOffset).
 constexpr std::size_t kOffControllerStroke = 0x70;
 constexpr std::size_t kOffControllerStepSeconds = 0x88;
 constexpr std::size_t kOffControllerVelocity = 0x90;
+constexpr std::size_t kOffControllerWanted = 0xb0;
 constexpr std::size_t kOffControllerFallStart = 0x240;
 constexpr std::size_t kControllerGetPositionSlot = 2;
 
@@ -1118,6 +1168,10 @@ constexpr std::uint64_t kWeaponSkillValue = 27284;
 constexpr std::size_t kWeaponDamageScan = 0x300;
 constexpr std::size_t kOffActorValueOwner = 0xB8;
 constexpr std::size_t kOffWeaponSkill = 0x190;
+// The weapon's ranged data, and in it the u8 count of projectiles one shot fires (DNAM +26): 7 on New Vegas's riot
+// shotgun, 1 on its hunting rifle, read in game on 1.6.1170.
+constexpr std::size_t kOffWeaponRanged = 0x168;
+constexpr std::size_t kOffRangedProjectiles = 0x18;
 constexpr std::uint8_t kFormTypeWeapon = 0x29;
 constexpr std::uint64_t kHitArmorXp = 38627;
 constexpr std::size_t kHitArmorScan = 0x560;
@@ -1149,5 +1203,148 @@ constexpr std::uint64_t kSetPlayerEnemy = 24505;
 constexpr std::uint64_t kAlarmReaction = 40076;
 constexpr std::size_t kAlarmScan = 0x600;
 constexpr int kAlarmPlayerEnemyCalls = 3;
+
+// Weapon condition (legacy/condition.cpp, docs/commentary/tes_runtime_condition.md). On 1.6.1170:
+//   float InventoryEntryData::GetDamage(entry, ActorValueOwner*, float mult, bool) (0x223c80), whose one caller
+//        is the hit's own setup (0x7db194): a melee blow's damage.
+//   The projectile's setup (44100) asks InventoryEntryData::GetHealth(entry) (0x222ed0, call at +0x2cc) for the
+//        tempering, then the damage formula (0x417630, call at +0x2f8) with it.
+//   float Actor damage of an entry (0x726e50), what the item menus show, and of both hands (0x726cb0), whose
+//        right hand calls the actor damage formula (0x728110, call at +0xb6) itself.
+//   int InventoryEntryData::GetValue(entry) (0x2230d0); const char* GenerateName(entry) (0x223d80).
+//   ExtraDataList::GetUniqueID(list, u16* id, u32* owner) (0x16c900) and InventoryChanges::SetUniqueID(changes,
+//        list, from, form) (0x239b70), which gives the list the first id its owner has free and sends
+//        TESUniqueIDChangeEvent {u32 old owner, u32 new owner, u32 form, u16 old id, u16 new id}; SkyrimVM's sink
+//        for it is the vtable at 0x1912a20, ProcessEvent 0x9c8b90.
+//   bool ExtraDataList::HasType(list, type) (0x23b8f0).
+constexpr std::uint64_t kEntryDamage = 16016;
+constexpr std::uint64_t kProjectileSetup = 44100;
+constexpr std::size_t kProjectileSetupScan = 0x340;
+constexpr std::uint64_t kEntryHealth = 15990;
+// ExtraDataList: its ExtraHealth (-1 without one) and its ExtraHealthPerc (1 without one).
+constexpr std::uint64_t kExtraListHealth = 11703;
+constexpr std::uint64_t kExtraListHealthPerc = 12002;
+constexpr std::uint64_t kExtraListSetHealth = 11616;
+// A placed reference's setup, which gives an item with a percent its ExtraHealth (+0x1f9).
+constexpr std::uint64_t kRefSetup = 19507;
+constexpr std::size_t kRefSetupScan = 0x280;
+constexpr std::uint64_t kActorEntryDamage = 40253;
+constexpr std::uint64_t kActorHandsDamage = 40252;
+constexpr std::size_t kActorHandsDamageScan = 0xe0;
+constexpr std::uint64_t kActorDamage = 40291;
+constexpr std::uint64_t kEntryValue = 15995;
+constexpr std::uint64_t kEntryName = 16018;
+constexpr std::uint64_t kExtraListGetUniqueId = 12030;
+constexpr std::uint64_t kInventorySetUniqueId = 16147;
+// Puts a world reference into an inventory: (changes, reference, count, bool, bool).
+constexpr std::uint64_t kInventoryAddReference = 16052;
+constexpr std::uint64_t kVmUniqueIdSink = 217147;
+constexpr std::uint64_t kVmUniqueIdProcess = 54003;
+constexpr std::uint64_t kExtraListHasType = 16216;
+constexpr std::uint64_t kProcessEquipped = 39806;
+constexpr std::size_t kOffActorProcess = 0xf8;
+constexpr std::uint8_t kExtraWorn = 0x16;
+constexpr std::uint8_t kExtraWornLeft = 0x17;
+// TESObjectWEAP: enchantment, value, base damage, DNAM flags 2 (bound 0x2000) and animation type.
+constexpr std::size_t kOffWeaponEnchantment = 0x90;
+constexpr std::size_t kOffWeaponValue = 0xa8;
+constexpr std::size_t kOffWeaponDamage = 0xc8;
+constexpr std::size_t kOffWeaponFlags2 = 0x198;
+constexpr std::size_t kOffWeaponType = 0x19d;
+// The armor rating a worn piece gives, (entry, perk factor, skill factor) (0x223cf0), whose two callers are the
+// totals of what an actor wears (0x726ae0, 0x7282d0). TESObjectARMO: enchantment. The actor's
+// total is kept at +0x270 and worked out anew while it is below 0 (0x726940).
+constexpr std::uint64_t kEntryArmorRating = 16017;
+constexpr std::size_t kOffArmorEnchantment = 0x58;
+constexpr std::size_t kOffActorArmorRating = 0x270;
+constexpr float kArmorRatingUnknown = -1.0f;
+
+// The walk Game.FindRandomReferenceOfAnyTypeInList makes over the loaded references (0x1a6ef0, and 0x1a6980 for one
+// cell): the TES singleton's grid of cells, its interior and its worldspace; a cell counts at state 7; its reference
+// set is {ref, next} slots under a BSSpinLock (0x1af7d0). The world, the set and the lock sit 8
+// lower before AE. A worldspace's persistent cell is 0x30b070.
+constexpr std::uint64_t kTesSingleton = 403450;
+constexpr std::uint64_t kSpinLock = 13663;
+constexpr std::uint64_t kWorldPersistentCell = 20543;
+constexpr std::size_t kOffTesGrid = 0x78;
+constexpr std::size_t kOffTesInterior = 0xc0;
+constexpr std::size_t kOffTesWorld = 0x148;
+constexpr std::size_t kOffGridLength = 0x10;
+constexpr std::size_t kOffGridCells = 0x18;
+constexpr std::size_t kOffCellState = 0x44;
+constexpr std::uint8_t kCellAttached = 7;
+constexpr std::size_t kOffCellRefCapacity = 0x94;
+constexpr std::size_t kOffCellRefs = 0xb0;
+constexpr std::size_t kOffCellLock = 0x120;
+// A TESContainer's {entries, count} in TESObjectCONT and TESNPC, and the form of an entry; a reference's position.
+constexpr std::size_t kOffContainerItems = 0x38;
+constexpr std::size_t kOffNpcItems = 0x90;
+constexpr std::size_t kOffContainerItemForm = 0x8;
+constexpr std::size_t kOffRefPosition = 0x54;
+// ActorMagicCaster (vtable 0x187b8b0), the same two slots on every build: SpellCast(bool cast, count, MagicItem*)
+// (0x5b1290) takes the magicka of a spell that left the hand, and CheckCast(MagicItem*, bool dual, float* strength,
+// CannotCastReason*, bool base) (0x5b1610) says whether one may. A null item is the caster's current spell.
+constexpr std::uint64_t kActorCasterVtable = 205828;
+constexpr std::uint64_t kActorCasterSpellCast = 34144;
+constexpr std::uint64_t kActorCasterCheckCast = 34145;
+constexpr std::size_t kCasterSpellCastSlot = 9;
+constexpr std::size_t kCasterCheckCastSlot = 10;
+constexpr std::size_t kOffCasterSpell = 0x28;
+constexpr std::size_t kOffCasterActor = 0xb8;
+// EffectShader.Play(ref, seconds) (0xa1b520) and Stop(ref) (0xa1b650), members.
+constexpr std::uint64_t kEffectShaderPlay = 55778;
+constexpr std::uint64_t kEffectShaderStop = 55779;
+// Limbs (legacy/limbs.cpp): float FallDamage(actor, distance, mult) (0x6aaab0); whether an actor can run
+// (0x661970; no: the movement data at 0x69b860 takes the walking speeds); Actor::IsOverEncumbered (0x673500) and
+// the sprint check that asks it (call at 0x6cf3a6).
+// See: docs/commentary/tes_runtime_limbs.md#engine
+constexpr std::uint64_t kActorFallDamage = 38273;
+constexpr std::uint64_t kIsOverEncumbered = 37453;
+constexpr std::uint64_t kActorCanRun = 37235;
+constexpr std::uint64_t kActorCanSprint = 39002;
+// An actor's kept speeds dropped (0x67fac0) and worked out again (0x69b6b0), as the change of a carry weight does
+// (0x6b3c90).
+constexpr std::uint64_t kActorDropSpeeds = 37592;
+constexpr std::uint64_t kActorWorkOutSpeeds = 37941;
+// Actor::RestoreActorValue(modifier, av, by, source) (0x6b27a0), under the virtual one (0x6b2770).
+constexpr std::uint64_t kActorRestoreModifier = 38468;
+// bool IsGodMode() (0x737910): the byte `tgm` sets.
+constexpr std::uint64_t kIsGodMode = 40501;
+// void PlayMenuSound(const char* editorId) (0x90b1d0 on VR): a sound descriptor, by its EditorID, at once.
+constexpr std::uint64_t kPlayMenuSound = 52939;
+// A reference's handle, written to what the first argument points at (0x179050); null writes the empty one. The
+// explosion constructor (0x7cf150) calls it for who caused the blast.
+constexpr std::uint64_t kHandleOfRef = 12326;
+// Picks a topic's line (0x3e82f0): (TESTopic*, bool* unsettled, speaker, target, random, player, said list). Sends a
+// line's begin or end event (0x3ebac0): (TESTopicInfo*, 0 begin / 1 end, const RefHandle* speaker, at once), which
+// marks a Say Once line said and runs its script.
+constexpr std::uint64_t kPickTopicLine = 25544;
+constexpr std::uint64_t kTopicInfoEvent = 25616;
+// What the perks menu asks of the engine, answered for More Perks' trees (legacy/perk_menu.cpp): a skill's
+// level and progress (0x77adc0), the line of what a perk asks for (0x390840), a value's description (0x43bbf0),
+// the count of a skill that starts over (0x77b3b0), and the table all of them read; then the two of its own functions that
+// ask, filling the ring (0x962450) and writing the card (0x962fa0).
+// See: docs/plans/more_perks.md#vr
+constexpr std::uint64_t kSkillProgress = 41559;
+constexpr std::uint64_t kPerkRequirements = 23826;
+constexpr std::uint64_t kActorValueDescription = 27193;
+constexpr std::uint64_t kCountLegendary = 41564;
+constexpr std::uint64_t kActorValueTable = 400267;
+constexpr std::uint64_t kPerksInitSkills = 52525;
+constexpr std::uint64_t kPerksDescriptionCard = 52527;
+// The flat perks menu's ring (legacy/perk_ring.cpp): its turn by a stick or key (0x965ff0) and the float it divides
+// by (0x200a698), its finding of the tree in front (0x9683a0) by the camera's angle in radians (0x965df0), and the
+// menu sound by name (0x97ac50).
+// See: docs/plans/more_perks.md#ring
+constexpr std::uint64_t kPerksTurn = 52534;
+constexpr std::uint64_t kPerksTurnSlowness = 377230;
+constexpr std::uint64_t kPerksInFront = 52543;
+constexpr std::uint64_t kPerksAngle = 52533;
+// The renderer's ID3D11Device*, and the fade VR's perks menu uses as it moves the player (legacy/held_screen.cpp).
+constexpr std::uint64_t kD3dDevice = 411348;
+constexpr std::uint64_t kFadeOutGame = 52847;
+// BSShaderProperty::SetMaterial(material, own): the engine shares equal materials, so a shader needs its own before it
+// alone is lit (0x147bff0; legacy/perk_tiles.cpp).
+constexpr std::uint64_t kSetShaderMaterial = 105544;
 
 }  // namespace tesruntime::mw::ids

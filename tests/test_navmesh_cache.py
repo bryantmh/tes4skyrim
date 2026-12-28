@@ -24,6 +24,7 @@ import pytest
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import asset_convert.collision.collision_extract as ce
+from core import release_assets
 from tes5_import.navmesh import pool as navm_pool
 from tes5_import.navmesh.from_pgrd import geom_hash
 from tools.navmesh import navmesh_cache as nc
@@ -1106,11 +1107,11 @@ def test_no_download_env_var_is_shared_not_duplicated():
 def test_download_allowed_honors_saved_setting_and_env(monkeypatch):
     """A CLI run must obey the saved GUI setting, not only the env var."""
     monkeypatch.delenv(nc.NO_DOWNLOAD_ENV_VAR, raising=False)
-    assert nc.download_allowed({}) is True
-    assert nc.download_allowed({nc.DOWNLOAD_CONFIG_KEY: True}) is True
-    assert nc.download_allowed({nc.DOWNLOAD_CONFIG_KEY: False}) is False
+    assert release_assets.download_allowed({}) is True
+    assert release_assets.download_allowed({nc.DOWNLOAD_CONFIG_KEY: True}) is True
+    assert release_assets.download_allowed({nc.DOWNLOAD_CONFIG_KEY: False}) is False
     monkeypatch.setenv(nc.NO_DOWNLOAD_ENV_VAR, '1')
-    assert nc.download_allowed({nc.DOWNLOAD_CONFIG_KEY: True}) is False
+    assert release_assets.download_allowed({nc.DOWNLOAD_CONFIG_KEY: True}) is False
 
 
 def test_auto_install_explains_the_download_opt_out(
@@ -1829,3 +1830,43 @@ def test_no_pathgrids_gathers_no_jobs_and_still_stamps_cell_grids(monkeypatch):
     by_type = {'CELL': [cell], 'WRLD': [{'FormID': '0000003C'}]}
     assert navm_pool.gather_navm_jobs(by_type, set(), {'REFR': {}}) == []
     assert (cell['XCLC.X'], cell['XCLC.Y']) == ('0', '0')
+
+
+def test_the_release_list_is_asked_for_once_an_hour_and_kept_for_a_refusal(tmp_path, monkeypatch):
+    """GitHub allows 60 anonymous requests an hour, and every uncached plugin's import used to make one."""
+    import io
+    import os
+
+    from core import release_assets
+    asked = []
+
+    def answer(_request, timeout):
+        """The list once, then a refusal."""
+        asked.append(timeout)
+        if len(asked) > 1:
+            raise OSError('403: rate limit exceeded')
+        return io.BytesIO(b'[{"tag_name": "navmesh-cache-0.6+"}]')
+    monkeypatch.setattr(release_assets.urllib.request, 'urlopen', answer)
+    monkeypatch.setattr(nc, 'data_root', lambda: str(tmp_path))
+    monkeypatch.setattr(nc, 'api_repo', lambda: 'a/b')
+    first = nc._api_releases()
+    assert nc._api_releases() == first == [{'tag_name': 'navmesh-cache-0.6+'}] and len(asked) == 1
+    os.utime(tmp_path / 'logs' / 'releases.json', (0, 0))
+    assert nc._api_releases() == first and len(asked) == 2
+
+
+def test_the_cache_an_import_will_download_is_known_beforehand(tmp_path, monkeypatch):
+    """Its size, and whether it is this code's; none for a plugin without a published cache or with one in place."""
+    monkeypatch.setattr(nc, 'data_root', lambda: str(tmp_path))
+    monkeypatch.setattr(nc, 'cache_matches_tag', lambda *a: False)
+    monkeypatch.setattr(nc, 'code_tag', lambda: 'MINE')
+    monkeypatch.setattr(nc, '_local_version_key', lambda: None)
+    releases = [{'tag_name': 'navmesh-cache-0.6+', 'body': '<!-- navmesh-source-tag: MINE -->',
+                 'assets': [{'name': nc.asset_name('Oblivion.esm'), 'size': 572}]}]
+    monkeypatch.setattr(nc, '_api_releases', lambda _timeout: releases)
+    assert nc.upcoming_download('Oblivion.esm') == (572, True)
+    assert nc.upcoming_download('Some Mod.esp') is None
+    releases[0]['body'] = ''
+    assert nc.upcoming_download('Oblivion.esm') == (572, False)
+    monkeypatch.setattr(nc, 'cache_matches_tag', lambda *a: True)
+    assert nc.upcoming_download('Oblivion.esm') is None

@@ -28,35 +28,49 @@ from ..base.equivalents import (
     WEAPON_ANIM_VNAM,
     weapon_skill_stagger,
 )
-from .magic_variants import (DELIVERY_CONTACT, MGEF_CAST_FOR_OWNER, RANGE_DELIVERY,
+from .addiction_falloutnv import chem_hold, is_withdrawal, withdrawal_effects
+from .arrow_flight import projectile_model
+from .magic_command import level_cap
+from .magic_values import slot_magnitude
+from .magic_morrowind import mw_duration
+from .magic_falloutnv import effect_duration, magnitude_scale
+from .self_half import to_caster
+from .magic_variants import (DELIVERY_AIMED, DELIVERY_CONTACT, MGEF_CAST_FOR_OWNER,
                              UNCASTABLE_SPELL_TYPES, ability_variant, authored_effect,
                              bound_assoc_is_armor,
-                             bound_item_assoc, bound_script_variant,
-                             delivery_variant, get_mgef_formid,
+                             bound_item_assoc, bound_script_variant, bound_weapon_flags,
+                             delivery_variant, effect_name, get_mgef_formid,
                              get_seff_variant, menu_object, owner_delivery,
-                             written_once)
+                             slot_delivery, slot_reach, written_once)
 from .book_text import fix_book_html, plain_text
+from .split_summon import summon_and_strike
+from .touch_reach import at_touch_reach
 from ..actors.custom_skill_items import FALLOUT_SKILL_AV_BASE, book_custom_skill, note_skill_effect
 from ..actors.disease_contact import contact_effect
-from ..actors.radiation_falloutnv import effect_duration
+from ..actors.perks_falloutnv import food_doses, weapon_perk_keywords
 from ..base.conditions import convert_ctda_list
 from ..base.conditions_falloutnv import FALLOUT_AV_TO_TES5
 from ..actors.vampirism_morrowind import vampire_disease_effects
 from .world_falloutnv import is_fallout_source
 from .item_ui_keywords import item_keywords
+from .weapon_anim_falloutnv import anim_keywords
 from .equipment_falloutnv import (add_thrown_ammo, ammo_flags, arma_coverage_table, armor_rating, biped_addons,
-                                  embedded_node_subs, first_addon_write, gun_speed, weapon_flags)
+                                  embedded_node_subs, first_addon_write, gun_flags2, gun_speed, weapon_flags)
 from asset_convert.character.wearable_plan_falloutnv import uses_weight_slider
-from .race_falloutnv import SKYRIM_CHILD_RACES, child_wears
+from asset_convert.character.worn_flags import worn_flags
+from .race_falloutnv import WEARER_RACES
 from .equipment_falloutnv import refine_anim_type as refine_fallout_anim_type
 from .thrown_morrowind import add_thrown_round, arrow_projectile
 from .thrown_morrowind import refine_anim_type as refine_thrown_anim_type
 from .projectile_falloutnv import (ammo_projectile, gun_sheathe_sounds,
                                    gun_sound_subs)
+from ..base.text_reader import skyrim_form
 from .common import (
     VENDOR_KYWD,
     common_header_subs,
     _convert_biped_flags,
+    form_list,
+    mesh_path,
     prefix_path,
     get_float,
     get_formid,
@@ -137,14 +151,17 @@ def _resolve_book_inventory_art(writer, model: str) -> int:
 # ---------------------------------------------------------------------------
 
 def _own_slots(rec: dict) -> int:
-    """A wearable's own BOD2 slots: a one-sided Morrowind piece's own, else the converted flags.
+    """A wearable's own BOD2 slots: those its export names, a one-sided Morrowind piece's own, else the converted flags.
 
     See: docs/commentary/asset_convert_armor.md#body-slot-layout
     """
+    named = get_str(rec, 'Skyrim.BipedSlots')
+    if named:
+        return sum(1 << (int(slot) - _FIRST_SLOT) for slot in named.split(','))
     sided = sided_slot(rec)
     if sided:
         return 1 << (sided - _FIRST_SLOT)
-    return _convert_biped_flags(get_int(rec, 'BMDT.BipedFlags'))
+    return _convert_biped_flags(worn_flags(rec))
 
 
 #: BOD2 bit of slot 33, the left hand: the Pip-Boy glove's, so an outfit's own left gauntlet never claims it.
@@ -164,6 +181,10 @@ def unclaimed_addon_slots(rec: dict) -> int:
     return addon_slots(rec) & ~armo_slots(rec)
 
 
+#: BOD2 bits of the left and the right forearm.
+_FOREARM_BITS = (4, 30)
+
+
 def armo_slots(rec: dict) -> int:
     """The ARMO's BOD2 slots: its own and its `BIPL` addons', less the left hand, which FalloutRuntime draws.
 
@@ -172,12 +193,34 @@ def armo_slots(rec: dict) -> int:
     return _own_slots(rec) | (addon_slots(rec) & ~_LEFT_HAND)
 
 
-def _arma_bod2(rec: dict, tes5_biped: int, armor_type: int) -> int:
+#: The Ears slot's BOD2 bit, and the test of this run's head gear against the ears.
+_EARS, _EAR_COVER = 13, []
+
+
+def load_ear_cover(cover) -> None:
+    """Take the run's `ear_cover.EarCover`."""
+    _EAR_COVER[:] = [cover]
+
+
+def _hides_ears(rec: dict, beast_race) -> bool:
+    """Whether the wearable's mesh covers the ears; so taken without a run's test or a mesh.
+
+    One that names its own slots names the Ears among them when it hides them.
+    See: docs/commentary/asset_convert_armor.md#ears-slot
+    """
+    named = get_str(rec, 'Skyrim.BipedSlots')
+    if named:
+        return str(_EARS + _FIRST_SLOT) in named.split(',')
+    model = get_str(rec, 'Male.BipedModel.MODL') or get_str(rec, 'Female.BipedModel.MODL')
+    return not _EAR_COVER or not model or _EAR_COVER[0].hides(model, beast_race)
+
+
+def _arma_bod2(rec: dict, tes5_biped: int, armor_type: int, beast_race=None) -> int:
     """The ARMA's BOD2: the ARMO's slots plus the body regions its mesh covers.
 
     A Morrowind wearable states its body coverage in its part list; every
     other record takes `ARMA_BODY_COVERAGE_EXTRA`, less forearms for clothing
-    and calves for shoes. Head extras apply to both.
+    and calves for shoes. Head extras apply to both. `Skyrim.CoverSlots` names more slots its mesh has skin or cloth for.
     See: docs/commentary/asset_convert_armor.md#morrowind-skin-fill
     """
     slots = part_slots(rec)
@@ -191,12 +234,14 @@ def _arma_bod2(rec: dict, tes5_biped: int, armor_type: int) -> int:
         for extra_bit in extras:
             if slots and extra_bit + _FIRST_SLOT in BODY_PARTITIONS:
                 continue
-            if is_clothing and extra_bit == 4:
+            if extra_bit == _EARS and not slots and not _hides_ears(rec, beast_race):
+                continue
+            if is_clothing and extra_bit in _FOREARM_BITS:
                 continue
             if extra_bit == 8 and bit == 7 and not is_boot and is_clothing:
                 continue
             arma_biped |= (1 << extra_bit)
-    return arma_biped
+    return arma_biped | sum(1 << (int(slot) - _FIRST_SLOT) for slot in get_str(rec, 'Skyrim.CoverSlots').split(',') if slot)
 
 
 def _resolve_mgef(code: str, actor_value: int = -1, script_fid: str = '',
@@ -303,6 +348,12 @@ HAND_CAST_POWER_TYPES = frozenset({2, 3})
 AI_CAST_TYPE = {3: 0}
 #: TES4 SPIT flag Manual Spell Cost: the cost field is used as is.
 TES4_MANUAL_COST = 0x01
+#: TES5 SPIT charge time of a one-shot hand spell, as vanilla's; at 0 the magic menu calls its cost "per sec".
+HAND_CHARGE_TIME = 0.5
+#: The least area a strike may have, in feet: Skyrim misses even the one struck under 6.
+STRIKE_AREA = 8
+#: TES4 ENCH types that pay per use from a charge pool: a staff, a weapon.
+_CHARGED_ENCHANTMENTS = frozenset({1, 2})
 #: A subrecord's type and size precede its data: 6 bytes.
 _SUBRECORD_HEADER = 6
 #: (TES4 SPIT flag, TES5 SPIT flag) pairs with one meaning in both games (xEdit SPIT definitions).
@@ -327,7 +378,7 @@ def _book_teaches(rec: dict) -> int:
     return TES4_SKILL_TO_TES5_INDEX.get(teaches, -1)
 
 
-def _slot_mgef(rec: dict, i: int, code: str, writer, spell_type: int,
+def slot_mgef(rec: dict, i: int, code: str, writer, spell_type: int,
                owner: tuple) -> int:
     """The MGEF effect slot ``i`` references, 0 when its code has none.
 
@@ -346,14 +397,28 @@ def _slot_mgef(rec: dict, i: int, code: str, writer, spell_type: int,
                                  spell_type in UNCASTABLE_SPELL_TYPES) or base_fid
     delivery = owner[1]
     if delivery is None:
-        delivery = RANGE_DELIVERY.get(get_str(rec, f'Effect[{i}].Type'), 0)
+        delivery = slot_delivery(rec, i)
     mgef_fid = delivery_variant(mgef_fid, owner[0], delivery, writer,
-                                area=get_int(rec, f'Effect[{i}].Area') > 0)
+                                area=slot_area(rec, i, delivery) > 0,
+                                reach=slot_reach(rec, i) if delivery == DELIVERY_AIMED else 0)
     note_skill_effect(mgef_fid, base_fid, effect_av)
     if (spell_type != SPELL_TYPE_ABILITY or is_fallout_source()
             or get_str(rec, f'Effect[{i}].MorrowindIndex')):
         return mgef_fid
     return ability_variant(mgef_fid, code, get_int(rec, f'Effect[{i}].Magnitude'), writer)
+
+
+def slot_area(rec: dict, i: int, fixed_delivery) -> int:
+    """Effect slot ``i``'s area: 0 on the caster, and wide enough on a strike to hold the one struck.
+
+    See: docs/commentary/tes5_import_magic.md#self-area
+    See: docs/commentary/tes5_import_magic.md#strike-area
+    """
+    delivery = slot_delivery(rec, i) if fixed_delivery is None else fixed_delivery
+    area = get_int(rec, f'Effect[{i}].Area') if delivery else 0
+    if delivery != DELIVERY_CONTACT or area == 0:
+        return area
+    return max(area, STRIKE_AREA) if area > 1 else 0
 
 
 def _pack_effects(rec: dict, count_key: str = 'EffectCount', pad_to: int = 0,
@@ -364,12 +429,14 @@ def _pack_effects(rec: dict, count_key: str = 'EffectCount', pad_to: int = 0,
 
     A null EFID crashes the menu, so an empty list (or one short of
     ``pad_to``) takes zero-magnitude fillers.  Every slot is fitted to
-    ``owner`` and ``spell_type`` (see _slot_mgef); a filler takes
+    ``owner`` and ``spell_type`` (see slot_mgef); a filler takes
     ``delivery`` when the owner fixes none, no hit visuals on an
     Ability.  ``self_only`` keeps only Self-range effects.  The effects of
     the disease named ``disease`` carry its contraction (contact_effect).
     See: docs/commentary/tes5_import_magic.md#aimed-ench-null-projectile
     """
+    if not self_only:
+        rec = to_caster(rec, owner, writer, lambda half, edid: _spell_subrecords(half, edid, writer))
     effects = []
     for i in range(get_int(rec, count_key)):
         if pad_to and len(effects) >= pad_to:
@@ -377,16 +444,17 @@ def _pack_effects(rec: dict, count_key: str = 'EffectCount', pad_to: int = 0,
         if self_only and get_str(rec, f'Effect[{i}].Type') not in ('', 'Self'):
             continue
         code = get_str(rec, f'Effect[{i}].EFID')
-        mgef_fid = authored_effect(rec, i, writer) or (_slot_mgef(rec, i, code, writer, spell_type, owner) if code else 0)
+        mgef_fid = skyrim_form(code) or authored_effect(rec, i, writer, owner[0]) or (slot_mgef(rec, i, code, writer, spell_type, owner) if code else 0)
         if mgef_fid and disease:
             mgef_fid = contact_effect(mgef_fid, disease, len(effects),
                                       effects[0][0] if effects else 0, writer)
-        if mgef_fid:
-            effects.append((mgef_fid, float(get_int(rec, f'Effect[{i}].Magnitude')),
-                            get_int(rec, f'Effect[{i}].Area'),
-                            effect_duration(code, get_int(rec, f'Effect[{i}].Duration'), owner[0]),
+        for share, holder in food_doses(rec, code) if mgef_fid else ():
+            effects.append((mgef_fid, slot_magnitude(rec, i) * magnitude_scale(code) * share,
+                            slot_area(rec, i, owner[1]),
+                            effect_duration(code, mw_duration(rec, i, owner[0]), owner[0]),
                             b''.join(pack_subrecord('CTDA', ctda)
-                                     for ctda in convert_ctda_list(rec, prefix=f'Effect[{i}].'))))
+                                     for ctda in [*holder, *convert_ctda_list(rec, prefix=f'Effect[{i}].')])
+                            + level_cap(rec, i)))
 
     used = {fid for fid, *_ in effects}
     fillers = iter(fid for fid in _FILLER_EFFECTS if fid not in used)
@@ -443,6 +511,8 @@ def weapon_anim_type(rec: dict) -> int:
 
     See: docs/commentary/tes4_export_falloutnv.md#weapons-guns-become-crossbows
     """
+    if 'Skyrim.AnimType' in rec:
+        return get_int(rec, 'Skyrim.AnimType')
     tes4_type = get_int(rec, 'DATA.Type')
     anim_type = WEAPON_TYPE_MAP.get(tes4_type, 1)
     path = get_str(rec, 'Model.MODL').lower().replace('\\', '/')
@@ -476,8 +546,8 @@ def _weapon_model_and_sounds(rec: dict, writer, anim_type: int,
         subs += pack_formid_subrecord('WNAM', wnam_fid)
     draw, sheathe = 0, 0
     if writer is not None:
-        subs += gun_sound_subs(rec, writer)
-        draw, sheathe = gun_sheathe_sounds(rec, writer)
+        subs += gun_sound_subs(rec)
+        draw, sheathe = gun_sheathe_sounds(rec)
     subs += pack_formid_subrecord(
         'NAM9', draw or WEAPON_ANIM_NAM9.get(anim_type, 0x0003C72E))
     subs += pack_formid_subrecord(
@@ -485,37 +555,50 @@ def _weapon_model_and_sounds(rec: dict, writer, anim_type: int,
     return subs
 
 
+def enchantment_charge(rec: dict) -> int:
+    """An enchanted weapon's charge pool: its own ANAM, or its enchantment's charge for a Morrowind weapon.
+
+    See: docs/commentary/tes5_import_magic.md#enchantment-charge-eamt
+    """
+    morrowind = _ENCH_BY_FID.get(get_str(rec, 'ENAM').upper()) if get_str(rec, 'MorrowindWeaponType') else None
+    return min(get_int(morrowind, 'ENIT.Charge') if morrowind else get_int(rec, 'ANAM'), 0xFFFF)
+
+
 def _enchantment_subs(rec: dict) -> bytes:
     """EITM and its EAMT charge pool, or nothing when the weapon is plain.
 
-    TES4 authors the pool as ANAM beside ENAM and TES5 as EAMT beside EITM --
-    the same u16 second member of one enchantment struct in both games, so the
-    value carries across unchanged. Without EAMT a converted staff has a zero
-    charge pool and every cast fails.
-
+    TES4 authors the pool as ANAM beside ENAM and TES5 as EAMT beside EITM.
+    Without EAMT a converted staff has a zero charge pool and every cast fails.
     See: docs/commentary/tes5_import_magic.md#enchantment-charge-eamt
     """
     enam = get_formid(rec, 'ENAM')
     if not enam:
         return b''
-    charge = min(get_int(rec, 'ANAM'), 0xFFFF)
     return (pack_formid_subrecord('EITM', enam)
-            + pack_subrecord('EAMT', struct.pack('<H', charge)))
+            + pack_subrecord('EAMT', struct.pack('<H', enchantment_charge(rec))))
 
 
 def _weapon_dnam(rec: dict, anim_type: int, speed: float, reach: float) -> bytes:
     """The WEAP's 100-byte DNAM: anim type, speeds, reach, flags, projectile count, skill, stagger."""
     dnam = bytearray(100)
+    bound, bound2 = bound_weapon_flags(get_formid(rec, 'FormID'))
     struct.pack_into('<B', dnam, 0, anim_type)
     struct.pack_into('<f', dnam, 4, gun_speed(rec, WEAPON_ANIM_MULT.get(anim_type, 1.0)))
     struct.pack_into('<f', dnam, 8, reach if reach > 0.0 else 1.0)
-    struct.pack_into('<I', dnam, 12, WEAPON_ANIM_FLAGS.get(anim_type, 0) | weapon_flags(rec))
+    struct.pack_into('<I', dnam, 12, WEAPON_ANIM_FLAGS.get(anim_type, 0) | weapon_flags(rec) | bound)
     struct.pack_into('<B', dnam, 26, max(1, get_int(rec, 'DNAM.ProjectileCount', 1)))
+    struct.pack_into('<I', dnam, 40, get_int(rec, 'Skyrim.WeaponFlags2') | gun_flags2(rec) | bound2)
     struct.pack_into('<f', dnam, 44, speed)
     skill, stagger = weapon_skill_stagger(anim_type)
     struct.pack_into('<i', dnam, 76, skill)
     struct.pack_into('<f', dnam, 96, stagger)
     return bytes(dnam)
+
+
+def _critical(rec: dict) -> bytes:
+    """CRDT (24 bytes, form version 44): a FO3/FNV weapon's criticals, else zeros."""
+    return struct.pack('<H2xfB7xI4x', get_int(rec, 'CRDT.Damage'), get_float(rec, 'CRDT.Mult'),
+                       get_int(rec, 'CRDT.OnDeath'), get_formid(rec, 'CRDT.Effect'))
 
 
 def convert_WEAP(rec: dict, writer=None) -> bytes:
@@ -524,7 +607,7 @@ def convert_WEAP(rec: dict, writer=None) -> bytes:
     TES5 order: EDID OBND FULL MODL EITM EAMT ETYP BIDS BAMT INAM WNAM SNAM XNAM
     NAM7 TNAM UNAM NAM9 NAM8 DATA DNAM CRDT VNAM. ETYP (the EQUP: which hand),
     BIDS (block bash impact set), BAMT (block material), INAM and VNAM (violence)
-    follow the anim type; CRDT is 24 zero bytes (SSE, form version 44).
+    follow the anim type.
     """
     subs = common_header_subs(rec, obnd_sig='WEAP')
     model = get_str(rec, 'Model.MODL')
@@ -536,7 +619,9 @@ def convert_WEAP(rec: dict, writer=None) -> bytes:
     subs += pack_formid_subrecord('ETYP', WEAPON_ANIM_EQUP.get(anim_type, 0x00013F42))
     subs += pack_formid_subrecord('BIDS', WEAPON_ANIM_BIDS.get(anim_type, 0x000183FF))
     subs += pack_formid_subrecord('BAMT', WEAPON_ANIM_BAMT.get(anim_type, 0x000774C2))
-    subs += pack_keywords([VENDOR_KYWD['Staff' if tes4_type == 4 else 'Weapon']] + item_keywords(rec))
+    vendor = get_str(rec, 'Skyrim.VendorKeyword') or ('Staff' if tes4_type == 4 else 'Weapon')
+    subs += pack_keywords([VENDOR_KYWD[vendor]] + item_keywords(rec) + weapon_perk_keywords(rec)
+                          + anim_keywords(rec))
     subs += embedded_node_subs(rec)
     subs += pack_formid_subrecord(
         'INAM', get_formid(rec, 'INAM')
@@ -546,8 +631,9 @@ def convert_WEAP(rec: dict, writer=None) -> bytes:
     subs += pack_subrecord('DATA', struct.pack('<IfH', get_int(rec, 'DATA.Value'), get_float(rec, 'DATA.Weight'),
                                                get_int(rec, 'DATA.Damage')))
     subs += pack_subrecord('DNAM', _weapon_dnam(rec, anim_type, speed, get_float(rec, 'DATA.Reach', 1.0)))
-    subs += pack_subrecord('CRDT', bytes(24))
-    subs += pack_subrecord('VNAM', struct.pack('<I', WEAPON_ANIM_VNAM.get(anim_type, 1)))
+    subs += pack_subrecord('CRDT', _critical(rec))
+    subs += pack_subrecord('VNAM', struct.pack(
+        '<I', get_int(rec, 'Skyrim.SoundLevel', WEAPON_ANIM_VNAM.get(anim_type, 1))))
     add_thrown_ammo(rec, writer)
     add_thrown_round(rec, writer)
     return pack_record('WEAP', get_formid(rec, 'FormID'), get_int(rec, 'RecordFlags'), subs)
@@ -580,6 +666,7 @@ def convert_ARMO(rec: dict, is_clothing: bool = False, writer=None) -> bytes:
     DEST YNAM ZNAM BMCT ETYP BIDS BAMT RNAM KSIZ KWDA DESC MODL[] DATA DNAM TNAM
 
     When writer is provided, generates a companion ARMA record and references it.
+    An export's `Skyrim.GroundModel` and `Skyrim.Armature` name Skyrim's own mesh and ARMA instead.
     """
     subs = common_header_subs(rec, obnd_sig='ARMO')
 
@@ -597,18 +684,18 @@ def convert_ARMO(rec: dict, is_clothing: bool = False, writer=None) -> bytes:
     male_model = get_str(rec, 'Male.BipedModel.MODL')
     female_model = get_str(rec, 'Female.BipedModel.MODL')
     male_world = get_str(rec, 'Male.WorldModel.MODL')
+    skyrim_ground = get_str(rec, 'Skyrim.GroundModel')
     ground_model = (male_world or male_model
                     or get_str(rec, 'Female.WorldModel.MODL') or female_model)
-    if ground_model:
-        subs += pack_string_subrecord('MOD2', prefix_path(ground_model))
+    if skyrim_ground or ground_model:
+        subs += pack_string_subrecord('MOD2', skyrim_ground or prefix_path(ground_model))
 
     # MOD4 — Female world model (if different)
     female_world = get_str(rec, 'Female.WorldModel.MODL')
     if female_world:
         subs += pack_string_subrecord('MOD4', prefix_path(female_world))
 
-    # BOD2 (Biped Object Data) replaces BMDT — shared with the override path
-    tes4_biped = get_int(rec, 'BMDT.BipedFlags')
+    tes4_biped = worn_flags(rec)
     tes5_biped = armo_slots(rec)
     armor_type = _armo_armor_type(rec, is_clothing)
     subs += pack_subrecord('BOD2', struct.pack('<II', tes5_biped, armor_type))
@@ -627,10 +714,13 @@ def convert_ARMO(rec: dict, is_clothing: bool = False, writer=None) -> bytes:
         vendor_kwd = 'Jewelry'
     else:
         vendor_kwd = 'Clothing' if is_clothing else 'Armor'
-    subs += pack_keywords([VENDOR_KYWD[vendor_kwd]] + item_keywords(rec))
+    subs += pack_keywords([VENDOR_KYWD[vendor_kwd]] + form_list(rec, 'Skyrim.Keywords') + item_keywords(rec))
 
     if writer is not None and (male_model or female_model):
         subs += _armo_armatures(rec, writer, tes5_biped, armor_type, is_shield)
+    skyrim_armature = get_formid(rec, 'Skyrim.Armature')
+    if skyrim_armature:
+        subs += pack_formid_subrecord('MODL', skyrim_armature)
 
     subs += pack_subrecord('DATA', struct.pack('<If', get_int(rec, 'DATA.Value'), get_float(rec, 'DATA.Weight')))
     subs += pack_subrecord('DNAM', struct.pack('<i', _armor_dnam(rec, is_clothing)))
@@ -737,16 +827,16 @@ def _arma_models(rec: dict, beast_race, use_slider: bool) -> bytes:
         for sig, path, beast in models if path)
 
 
-def _arma_races(beast_race, exclude_beast_races: bool, child: bool = False) -> bytes:
-    """MODL[]: the additional races that can wear the armature; `child` adds Skyrim's child races."""
+def _arma_races(beast_race, exclude_beast_races: bool) -> bytes:
+    """MODL[]: the additional races that can wear the armature; in Fallout children and elders wear anything."""
     if beast_race:
         race_list = ARMA_BEAST_RACES[beast_race][1]
     elif exclude_beast_races:
         race_list = ARMA_ADDITIONAL_RACES_NONBEAST
     else:
         race_list = ARMA_ADDITIONAL_RACES
-    if child:
-        race_list = [*race_list, *SKYRIM_CHILD_RACES.values()]
+    if is_fallout_source() and not beast_race:
+        race_list = [*race_list, *WEARER_RACES]
     return b''.join(pack_formid_subrecord('MODL', race_fid) for race_fid in race_list)
 
 
@@ -801,7 +891,7 @@ def _build_arma(rec: dict, arma_fid: int, tes5_biped: int, armor_type: int,
     suffix = '_' + beast_race.capitalize() + 'AA' if beast_race else '_AA'
     if owner is not None:
         suffix = f'_{owner:X}' + suffix
-    bod2 = _arma_bod2(rec, tes5_biped, armor_type)
+    bod2 = _arma_bod2(rec, tes5_biped, armor_type, beast_race)
     subs = pack_string_subrecord('EDID', edid + suffix)
     subs += pack_subrecord('BOD2', struct.pack('<II', bod2, armor_type))
     subs += pack_formid_subrecord(
@@ -811,8 +901,7 @@ def _build_arma(rec: dict, arma_fid: int, tes5_biped: int, armor_type: int,
     priority = arma_priority(tes5_biped)
     subs += _arma_dnam(use_slider, priority)
     subs += _arma_models(rec, beast_race, use_slider)
-    subs += _arma_races(beast_race, exclude_beast_races,
-                        not beast_race and child_wears(rec))
+    subs += _arma_races(beast_race, exclude_beast_races)
     if tes4_biped & _TES4_FOOT:
         subs += pack_formid_subrecord('SNDD', _FOOTSTEP_SETS.get(armor_type, CLOTHING_FOOTSTEP_SET))
     return pack_record('ARMA', arma_fid, 0, subs)
@@ -840,8 +929,8 @@ def convert_AMMO(rec: dict, writer=None) -> bytes:
     if proj_fid == DEFAULT_ARROW_PROJECTILE and writer is not None:
         edid = get_str(rec, 'EditorID', '')
         proj_fid = writer.derive_formid('PROJ', get_formid(rec, 'FormID'))
-        proj_model = prefix_path(model) if model else prefix_path('Weapons\\Iron\\Arrow.NIF')
-        proj_bytes = arrow_projectile(edid, proj_model, speed, proj_fid)
+        proj_model = projectile_model(rec) if model else prefix_path('Weapons\\Iron\\Arrow.NIF')
+        proj_bytes = arrow_projectile(edid, proj_model, speed, proj_fid, name=get_str(rec, 'FULL'))
         writer.add_record('PROJ', proj_bytes)
 
     # YNAM/ZNAM — pickup/putdown sounds (as vanilla arrows: ITMGenericWeaponUp/Down)
@@ -911,13 +1000,16 @@ def convert_BOOK(rec: dict, writer=None, vmad: bytes = b'') -> bytes:
 
 
 def convert_ENCH(rec: dict, writer=None) -> bytes:
-    """ENCH — Enchantment. ENIT completely restructured for TES5."""
+    """ENCH, its ENIT restructured for TES5; one that spends a charge keeps its authored cost (No Auto-Calc).
+
+    See: docs/commentary/tes5_import_magic.md#enchantment-charge-eamt
+    """
     subs = b''
     edid = get_str(rec, 'EditorID')
     if edid:
         subs += pack_string_subrecord('EDID', edid)
     subs += pack_obnd()
-    full = get_str(rec, 'FULL')
+    full = get_str(rec, 'FULL') or effect_name(rec, 0)
     if full:
         subs += pack_string_subrecord('FULL', full)
 
@@ -925,16 +1017,13 @@ def convert_ENCH(rec: dict, writer=None) -> bytes:
     tes4_type = get_int(rec, 'ENIT.Type')
     charge = get_int(rec, 'ENIT.Charge', 100)
     cost = get_int(rec, 'ENIT.Cost')
-    tes4_flags = get_int(rec, 'ENIT.Flags')
 
     tes5_type = ENCH_TYPE_MAP.get(tes4_type, 6)
     cast_type = ENCH_CAST_TYPE_MAP.get(tes4_type, 2)
     fixed = ENCH_FIXED_DELIVERY.get(tes4_type, 0 if cast_type == 0 else None)
     target_type = owner_delivery(rec) if fixed is None else fixed
 
-    tes5_flags = 0
-    if tes4_flags & 0x08:  # No Auto-Calc
-        tes5_flags |= 0x01
+    tes5_flags = int(cost > 0 and tes4_type in _CHARGED_ENCHANTMENTS)
 
     enit = bytearray(36)
     struct.pack_into('<I', enit, 0, cost)          # Enchantment cost
@@ -975,16 +1064,35 @@ def attack_spell(fid: int, rec: dict, writer) -> int:
 
 
 def hand_spell(fid: int, rec: dict, writer) -> int:
-    """The spell an actor's list names for ``rec``: a Power or Lesser Power's EitherHand copy, else ``fid``.
+    """The spell an actor's list names for ``rec``, else ``fid``: the EitherHand copy of a Power, of a Lesser
+    Power, or of a hostile touch spell, which it casts at the source's touch distance.
 
     See: docs/commentary/tes5_import_magic.md#actor-powers-in-hand
+    See: docs/commentary/tes5_import_magic.md#actor-touch-reach
     """
     edid = get_str(rec, 'EditorID') if rec else ''
-    if writer is None or not edid or get_int(rec, 'SPIT.Type') not in HAND_CAST_POWER_TYPES:
+    if writer is None or not edid:
+        return fid
+    cast = at_touch_reach(rec)
+    if cast is rec and get_int(rec, 'SPIT.Type') not in HAND_CAST_POWER_TYPES:
         return fid
     return written_once('SPEL_HAND', edid, writer, lambda new: writer.add_record(
         'SPEL', pack_record('SPEL', new, 0, _spell_subrecords(
-            _ai_cast(rec), f'{edid}Hand', writer, equip=SPELL_EQUIP_EITHER_HAND))))
+            _ai_cast(cast), f'{edid}Hand', writer, equip=SPELL_EQUIP_EITHER_HAND))))
+
+
+def actor_spells(fid: int, rec: dict, writer) -> list:
+    """The spells an actor's list names for ``rec``: its hand spell, or a summon-and-attack spell's two halves.
+
+    See: docs/commentary/tes5_import_magic.md#summon-and-strike
+    """
+    halves = summon_and_strike(rec) if rec and writer is not None else ()
+    if not halves:
+        return [hand_spell(fid, rec, writer)]
+    return [written_once('SPEL_HALF', half['EditorID'], writer, lambda new, half=half: writer.add_record(
+        'SPEL', pack_record('SPEL', new, 0, _spell_subrecords(
+            _ai_cast(at_touch_reach(half)), half['EditorID'], writer, equip=SPELL_EQUIP_EITHER_HAND))))
+        for half in halves]
 
 
 def _ai_cast(rec: dict) -> dict:
@@ -1019,7 +1127,7 @@ def _spell_subrecords(rec: dict, edid: str, writer, delivery: int = None,
 
     tes4_flags = get_int(rec, 'SPIT.Flags')
     tes4_type = get_int(rec, 'SPIT.Type')
-    tes5_type = tes4_type if tes4_type <= 4 else 0
+    tes5_type = SPELL_TYPE_ABILITY if is_withdrawal(rec) else tes4_type if tes4_type <= 4 else 0
     cast_type, target_type = SPELL_TYPE_CAST.get(tes5_type, (1, None))
     if target_type is None:
         target_type = owner_delivery(rec) if delivery is None else delivery
@@ -1038,10 +1146,11 @@ def _spell_subrecords(rec: dict, edid: str, writer, delivery: int = None,
     for tes4_bit, tes5_bit in SPELL_FLAG_MAP:
         if tes4_flags & tes4_bit:
             tes5_flags |= tes5_bit
+    charge_time = HAND_CHARGE_TIME if tes5_type == 0 and cast_type == 1 else 0.0
     subs += pack_subrecord('SPIT', struct.pack(
-        '<IIIfII12x', get_int(rec, 'SPIT.Cost'), tes5_flags, tes5_type, 0.0,
+        '<IIIfII12x', get_int(rec, 'SPIT.Cost'), tes5_flags, tes5_type, charge_time,
         cast_type, target_type))
-    return subs + effects
+    return subs + withdrawal_effects(rec, effects)
 
 
 def convert_ALCH(rec: dict, writer=None) -> bytes:
@@ -1063,8 +1172,6 @@ def convert_ALCH(rec: dict, writer=None) -> bytes:
     weight = get_float(rec, 'DATA.Weight')
     subs += pack_float_subrecord('DATA', weight)
 
-    # ENIT (Potion) — TES5: Cost(4) + PrimaryFlags(4) + PrimaryEffect(4) +
-    #   UseSound(4) + pad(4) = 20 bytes
     value = get_int(rec, 'ENIT.Value')
     tes5_flags = 0
     if tes4_flags & 0x01:  # No auto-calc → Manual Calc
@@ -1073,10 +1180,9 @@ def convert_ALCH(rec: dict, writer=None) -> bytes:
         tes5_flags |= 0x20000  # Poison (bit 17)
     elif is_food:
         tes5_flags |= 0x02
-    enit = struct.pack('<IIIII', value, tes5_flags, 0, 0, 0)
-    subs += pack_subrecord('ENIT', enit)
+    subs += pack_subrecord('ENIT', struct.pack('<II12x', value, tes5_flags))
 
-    subs += _pack_effects(rec, writer=writer)
+    subs += _pack_effects(rec, writer=writer) + chem_hold(rec)
 
     return pack_record('ALCH', get_formid(rec, 'FormID'), get_int(rec, 'RecordFlags'), subs)
 
@@ -1087,9 +1193,9 @@ def convert_INGR(rec: dict, writer=None) -> bytes:
     # KSIZ/KWDA — vendor keyword (TES4 food is sold by ingredient vendors)
     subs += pack_keywords([VENDOR_KYWD['Ingredient']])
 
-    model = get_str(rec, 'Model.MODL')
+    model = mesh_path(rec)
     if model:
-        subs += pack_string_subrecord('MODL', prefix_path(model))
+        subs += pack_string_subrecord('MODL', model)
 
     value = get_int(rec, 'DATA.Value')
     weight = get_float(rec, 'DATA.Weight')

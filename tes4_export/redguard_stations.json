@@ -1,0 +1,16 @@
+[
+  {"key": "palace anvil", "form": "01A2AD", "cell": "RGPALACE", "by": "ar_anvil", "at": [68, -19, -32], "turn": 270, "instead": true},
+  {"key": "silversmith anvil", "form": "01A2AD", "cell": "RGISLANDX1Y2", "by": "hbblg04", "at": [97, -175, -286]},
+  {"key": "campfire spit", "form": "068ADB", "cell": "RGISLANDX1YN3", "by": "campfire", "at": [0, -12, -12]},
+  {"key": "campfire fire", "form": "035F4A", "cell": "RGISLANDX1YN3", "by": "campfire", "at": [0, 0, -12]},
+  {"key": "silversmith workbench", "form": "0D932F", "cell": "RGISLANDX1Y2", "by": "hbblg04", "at": [-24, -106, -285], "turn": 270},
+  {"key": "silversmith grindstone", "form": "06E9C2", "cell": "RGISLANDX1Y2", "by": "hbblg04", "at": [-259, -121, -285], "turn": 90},
+  {"key": "silversmith tanning rack", "form": "0727A1", "cell": "RGISLANDX1Y2", "by": "hbblg04", "at": [417, 69, -285], "turn": 270},
+  {"key": "palace workbench", "form": "0D932F", "cell": "RGPALACE", "by": "ar_forge", "at": [-124, -178, -126], "turn": 90},
+  {"key": "palace grindstone", "form": "06E9C2", "cell": "RGPALACE", "by": "ar_forge", "at": [-464, -68, -126], "turn": 180},
+  {"key": "dig camp smelter", "form": "09C6CE", "cell": "RGISLANDXN3Y2", "by": "campw6", "at": [-522, -739, -30]},
+  {"key": "guild enchanting table", "form": "0BAD0D", "cell": "RGMGUILD", "by": "mg_tbl00", "at": [278, 211, -39.7]},
+  {"key": "yokudan camp ring", "model": "campfire", "cell": "RGISLANDX1Y5", "by": "gypgrave", "at": [-29, 422, -46]},
+  {"key": "yokudan camp spit", "form": "068ADB", "cell": "RGISLANDX1Y5", "by": "gypgrave", "at": [-29, 410, -58]},
+  {"key": "yokudan camp fire", "form": "035F4A", "cell": "RGISLANDX1Y5", "by": "gypgrave", "at": [-29, 422, -58]}
+]

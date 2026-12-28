@@ -1,0 +1,48 @@
+# Dreekius rents the far room over the Draggin' Tale (RGTAVERN) as Skyrim's innkeepers do: 10 gold, one day. The bed
+# (RGInnBedRef) is his until it is paid for and his again when the day is over (RGRoomUntil holds the day it ends).
+
+# Nine gold does not rent it, and he keeps talking. The opening starts first: it puts 52 gold in Cyrus's
+# purse.
+case rent_too_poor
+until 600 player.GetItemCount #0000000F >= 52
+run
+coc RGTAVERN
+wait 60
+console player.removeitem f 43
+wait 30
+talk RGDREEKIUS
+ask "I'd like to rent a room. (10 gold)"
+hear 600 RGDREEKIUS My studies don't pay
+expect player.GetItemCount #0000000F == 9
+expect GetGlobalValue RGRoomUntil == 0
+bye
+end
+
+# Paid: ten gold go, and the room is the player's until this time tomorrow. His answer ends the talk.
+case rent_paid
+console player.additem f 11
+wait 30
+talk RGDREEKIUS
+ask "I'd like to rent a room. (10 gold)"
+hear 600 RGDREEKIUS The far room upstairs is yours
+until 300 player.GetItemCount #0000000F == 10
+expect GetGlobalValue RGRoomUntil > 0
+end
+
+# Asked again, he takes nothing.
+case rent_again
+wait 60
+talk RGDREEKIUS
+ask "I'd like to rent a room. (10 gold)"
+hear 600 RGDREEKIUS You have the room already
+expect player.GetItemCount #0000000F == 10
+end
+
+# The player sleeps in the bed, and once the day is over it is Dreekius's again.
+case rent_over
+approach RGInnBedRef
+shot rented_room look RGInnBedRef top -- the rented room and its bed
+rest 1x9 RGInnBedRef GetGlobalValue RGRoomUntil > 0
+rest 3x9 - GetGlobalValue RGRoomUntil == 0
+expect player.GetItemCount #0000000F == 10
+end

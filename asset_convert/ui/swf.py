@@ -488,8 +488,8 @@ def define_shape3_solid_rects(character_id: int, rects: list,
 
 
 def place_object2(depth: int, character_id: int = None, name: str = None,
-                  translate: tuple = None, scale: float = 1.0) -> Tag:
-    """PlaceObject2 for a new character at `depth`, scaled by `scale`.
+                  translate: tuple = None, scale: float = 1.0, clip_depth: int = None) -> Tag:
+    """PlaceObject2 for a new character at `depth`, scaled by `scale`; with `clip_depth`, the mask of all up to it.
 
     A NAME is what makes the child addressable from ActionScript, which is the
     whole reason the frame's pieces are separate clips rather than one shape.
@@ -516,6 +516,9 @@ def place_object2(depth: int, character_id: int = None, name: str = None,
                        int(round(tx * TWIPS)), int(round(ty * TWIPS)))
     if name is not None:
         out += name.encode('latin1') + b'\x00'
+    if clip_depth is not None:
+        out[0] |= 0x40
+        out += struct.pack('<H', clip_depth)
     return Tag(TAG_PLACE_OBJECT_2, bytes(out))
 
 
@@ -616,9 +619,10 @@ def find_cxform_alpha(data, offset: int, length: int):
 
 
 def define_sprite(character_id: int, tags: list) -> Tag:
-    """A one-frame sprite wrapping `tags` (which must not include ShowFrame or
-    End -- both are appended here)."""
-    body = bytearray(struct.pack('<HH', character_id, 1))
+    """A sprite wrapping `tags`; its last frame's ShowFrame and the End are
+    appended here, so a one-frame sprite's tags hold neither."""
+    frames = 1 + sum(tag.code == TAG_SHOW_FRAME for tag in tags)
+    body = bytearray(struct.pack('<HH', character_id, frames))
     for tag in list(tags) + [Tag(TAG_SHOW_FRAME, b''), Tag(TAG_END, b'')]:
         n = len(tag.data)
         if n < 0x3F and not tag.force_long:

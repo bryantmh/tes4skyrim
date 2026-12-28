@@ -79,6 +79,9 @@ bool PlayerLandingSpot(void** place, float* at);
 // A TES3 exterior cell's width, and the grid index a coordinate falls in.
 constexpr float kTes3CellSize = 8192.0f;
 int Tes3GridIndex(float v);
+// Whether `ref` stands in the TES3 cell that (`place`, x, y) names: the same interior, or the same exterior grid
+// square of that worldspace. game_calls_move.cpp.
+bool InTes3Cell(void* ref, void* place, float x, float y);
 // The cell the player stands in, or null before a game is loaded.
 void* PlayerCell();
 bool PlayerInInterior();
@@ -182,7 +185,12 @@ RuntimeEffect RuntimeEffectOf(std::uint32_t effectId);
 constexpr int kSwiftSwimEffect = 1;
 constexpr int kLevitateEffect = 10;
 constexpr int kSlowFallEffect = 11;
+constexpr int kDisintegrateWeaponEffect = 37;
+constexpr int kDisintegrateArmorEffect = 38;
 constexpr int kSanctuaryEffect = 42;
+constexpr int kDetectEnchantmentEffect = 65;
+constexpr int kDetectKeyEffect = 66;
+constexpr int kExtraSpellEffect = 126;
 // The cures, which Skyrim's own CureEffect cannot sort by class.
 constexpr int kCureCommon = 69;
 constexpr int kCureBlight = 70;
@@ -239,16 +247,31 @@ void InstallAttributeCalls(GameHooks& hooks);
 void WatchAttributes(std::uint32_t actorId, std::uint32_t casterId, const RuntimeEffect& row);
 // Game thread: `actorId` just had a Sanctuary applied, so the tick ranks it.
 void WatchSanctuary(std::uint32_t actorId);
+// The disintegrates and ExtraSpell, on the player and every actor one landed on. Game thread.
+// legacy/game_calls_wear.cpp.
+bool IsWearEffect(int index);
+void WatchWear(std::uint32_t actorId);
+void TickWearEffects(void* player);
+// The glow on what the player's Detect Key and Detect Enchantment find. Game thread. legacy/game_calls_detect.cpp.
+void TickDetection(void* player);
+// A save was loaded: what its shaders lit is searched for anew.
+void ForgetDetected();
+// The spells of the items cast when used, and their charge. Game thread. legacy/used_items.cpp.
+void TickUsedItems(void* player);
+// A save was loaded: who carries what is looked at anew.
+void ForgetUsedItems();
 // Whether `ref` is a placed actor: an id saved in one session may name
 // something else in the next.
 bool IsActorRef(void* ref);
 // The weapon `actor` holds in that hand, or null. game_calls_query.cpp.
 void* EquippedWeapon(void* actor, bool left);
 // Brawls: the ability a brawler gets when it loads, and the Stamina a player's
-// punch takes from it. Game thread. game_calls_brawl.cpp.
+// punch takes from it. Game thread. legacy/game_calls_brawl.cpp.
 // See: docs/commentary/morrowind_runtime.md#brawls
 void InstallBrawlCalls(GameHooks& hooks);
 void TireBrawler(std::uint32_t target);
+// Takes `amount` of an actor's Stamina. Game thread. legacy/game_calls_brawl.cpp.
+void TakeStamina(std::uint32_t target, float amount);
 // A player's hit with anything but fists: the brawl becomes a real fight.
 void BreakBrawl(std::uint32_t target);
 // Skyrim.esm's Unarmed WEAP, the source a bare-fisted hit reports.
@@ -263,10 +286,12 @@ void InstallOwnerCalls();
 // The engine's float game setting `name`, read and written in place; null when
 // absent. Game thread. game_calls_query.cpp.
 float* GameSettingFloat(const char* name);
-// Scales the jump height by what the player's Jump and Acrobatics effects add
-// in OpenMW's getJump. game_calls_jump.cpp.
+// Hooks the jump height, so each jumper's own Jump and Acrobatics effects raise
+// it as OpenMW's getJump does. legacy/game_calls_jump.cpp.
 // See: docs/commentary/morrowind_runtime.md#jump-and-acrobatics
-void TickJump(void* player);
+void InstallJump();
+// How many times higher than vanilla `actor` jumps with the effects on it now.
+float JumpHeightScale(void* actor);
 // Game thread: notes which actors our follow slots have following the player,
 // for the Follow procedure's spacing hook, and resumes a paused follow once the
 // player is back near that follower. game_calls_ai.cpp.
@@ -295,11 +320,35 @@ void ShowBox(const std::string& text, const std::vector<std::string>& buttons,
 // Whether `weapon` (a WEAP whose own skill is actor value `av`) trains a
 // custom skill, which it then names.
 bool WeaponTrainsSkill(void* weapon, std::uint32_t av, CustomSkill* out);
+// Whether a form's plugin is one of Fallout's: weapons of that plugin train custom skills.
+bool IsFalloutForm(std::uint32_t form);
+// A hit's experience `points` for `skill`, paid on the game thread: hits land on several threads at once.
+void PaySkillUse(CustomSkill skill, float points);
+// One of `form` (runtime FormID) for the player, with no notice. Main thread.
+void GiveQuietly(std::uint32_t form);
+// The projectiles one shot of `weapon` fires, at least 1.
+int WeaponProjectiles(void* weapon);
 // A hit `byPlayer` with weapon `source` (runtime FormID) on `target`: an
 // explosive weapon's on an actor other than the player pays Explosives, once per blast. Main thread.
 void NoteSkillHit(std::uint32_t target, std::uint32_t source, bool byPlayer);
+// Actor `ref`'s base value of the Skyrim actor value named `valueName`; 0 for no actor. game_calls.cpp.
+float RefBaseValue(void* ref, const char* valueName);
 // A book opening: a custom skill's book raises it by one point, once per book.
 void ReadSkillBook(void* book);
+// The player used an item (runtime FormID): a Stimpak pays Medicine.
+void NoteUsedItem(std::uint32_t item);
+// An item that heals limbs: `points` on the limb it is used on when it can be `aimed`, as a Stimpak can.
+struct LimbMedicine {
+    void* form;
+    float points;
+    bool aimed;
+};
+std::vector<LimbMedicine> LimbMedicines();
+// Whether `item` heals with Fallout's Stimpak archetype.
+bool IsStimpak(std::uint32_t item);
+// The items that only fight radiation, and the withdrawal spells of Fallout's drugs.
+std::vector<void*> RadiationMedicines();
+std::vector<void*> Withdrawals();
 // Skyrim's skill-increase notice with `text`.
 void ShowSkillIncreased(const std::string& text);
 // The current game, the player's skill effects, Fallout skill ranks and

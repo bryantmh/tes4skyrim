@@ -322,6 +322,9 @@ full color, so it stays off and `greyscale_texture` stays empty.
 reads them as a per-vertex multiplier, so opaque white (1,1,1,1) leaves the
 texture untouched. Declaring the flag without the data is the mismatch case.
 
+The texture scrolls over a 20-second loop, Dawnguard's own U Offset period. Oblivion's authored speeds (OblivionLavaTest01:
+0.001 and 0.0001) are per-frame offsets of another shader and read as motionless here; their ratio decides the direction.
+
 `slsf_2_double_sided` is not cosmetic: the winding faces up, but the player
 stands IN the lava (the WATR still governs the swim) and sees the plane from
 BELOW at that moment, where a single-sided surface disappears entirely.
@@ -823,6 +826,10 @@ that shape: **3,215 base records and no CELL or REFR dump at all**. Filtered
 out of the asset roots, it took its texture tree with it, and LODGen reported
 **73 LOD textures missing** — every one of them a file sitting in
 `output/Morrowind-Morroblivion-Compatibility.esp/textures/tes4/`.
+
+<a id="lod-overhaul"></a>**An overhaul is overlaid last** (`mod_pack.overhaul_of`). `Redguard Visual Overhaul` is a mod of its own beside
+`Redguard.esm`, not a converted plugin, so no list held it: until 2026-12-27 Stros M'Kai's distance was baked from the 1998
+models, and would have had none of the cliff rocks. Its plugin is the last overlay and its models win over Redguard's.
 
 So `_plan_jobs` returns both: `contributors` (scoped, overlaid as records) and
 `suppliers` (every dependency-legal plugin, feeding `master_mesh_dirs`,

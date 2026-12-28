@@ -38,42 +38,39 @@ import numpy as np
 
 from asset_convert import paths
 from asset_convert.sources import output_files, source_files
+from asset_convert.sources.skyrim_assets import has_asset
 from asset_convert.nif.geometry_sanitize import sanitize_geometry_data
 from asset_convert.nif.nif_materials_morrowind import carry_havok_material
 from asset_convert.nif.nif_converter_morrowind import (
     animate_doors, attach_morrowind_collision, build_skin_partitions,
     disable_specular, is_marker_shape, is_morrowind, keyframe_moved, latch_root_flags,
+    write_moved_twin,
     opaque_unblended_shapes,
     run_morrowind_fixups, source_root_flags, strip_collision_nodes,
     strip_spinning_doors)
-from asset_convert.nif.tex_paths import path_bytes, path_text, rewrite_tex_path
-from asset_convert.nif.shaders import (ALPHA_BLEND_ENABLED,
-                                       ALPHA_DST_ONE, ALPHA_DST_SHIFT,
-                                       APPLY_HILIGHT2,
-                                       DEFAULT_DIFFUSE_TEXTURE,
-                                       DEFAULT_GLOSSINESS,
-                                       LIGHTING_EMISSIVE_ONLY, SPEC_STRENGTH,
-                                       apply_fx_soft_effect, apply_glow,
-                                       apply_parallax,
-                                       attach_tex_transform_ctrls,
-                                       collect_shader_inputs,
-                                       collect_uv_ctrls, has_spec_mask,
-                                       plan_flipbook_atlas,
-                                       resolve_normal_for)
+from asset_convert.nif.trigger_volume import (LIVING_ONLY_EXTRA, write_actor_twin, write_idle_trap_twin,
+                                              write_living_only_twin)
+from asset_convert.nif.tex_paths import path_bytes, path_text, rewrite_tex_path, texture_rel_path
+from asset_convert.nif.shaders import CREATURE_MESH, master_texture_roots, resolve_source_texture
+from asset_convert.character.arrow_meshes import fit_arrow_to_draw, write_flight_mesh
+from asset_convert.character.child_skin_falloutnv import wear_child_skin
+from asset_convert.character.neck_fill import with_neck
 from asset_convert.character.skin_replacement import (apply_armor_offset,
                                                      collect_skin_info,
                                                      splice_body_geometry,
                                                      strip_body_skin_geometry)
 from asset_convert.character.head_gear import (is_ground_model,
                                                strip_gnd_skin)
+from asset_convert.character.morrowind_fill import seat_over_body
 from asset_convert.character.prn_skin import get_prn_bone
 from asset_convert.character.skin_bone_cap import cap_skin_bones
-from asset_convert.nif.nif_passes import (add_animobject_bged, wrap_root_transform,
+from asset_convert.nif.nif_passes import (add_animobject_bged, add_end_poses, wrap_root_transform,
                                           add_bsx_flags,
                                           clamped_sequence_names,
                                           collect_sequence_names,
                                           graph_sound_text_keys,
                                           fade_above_rig_root,
+                                          move_root_controller,
                                           wrap_geometry_root,
                                           fix_controller_flags,
                                           resolve_palette_strings,
@@ -128,6 +125,7 @@ from asset_convert.character.skyrim_overrides import (
     ARMOR_DEFAULT_BODY_PART,
     ARMOR_GEOMETRY_BODY_PARTS,
     ARMOR_GND_INV_MARKER_ROT_X,
+    SBP_32_BODY,
     ARMOR_GND_INV_MARKER_ROT_Y,
     ARMOR_GND_INV_MARKER_ROT_Z,
     ARMOR_GND_INV_MARKER_ZOOM,
@@ -147,8 +145,9 @@ from asset_convert.character.skyrim_overrides import (
     WEAPON_INV_MARKER_ROT_Z,
     WEAPON_INV_MARKER_ZOOM,
 )
-from asset_convert.character.dismember_falloutnv import (forearm_pipboy_sleeves, hide_dismember_caps,
-                                                         hide_pipboy_sleeves)
+from asset_convert.character.dismember_falloutnv import (authored_sections, forearm_pipboy_sleeves,
+                                                         hide_dismember_caps, hide_pipboy_sleeves,
+                                                         write_sections)
 from asset_convert.nif.mesh_scan_emit import record_scan_entry
 from asset_convert.collision.collision import (collision_owner,
                                                hoist_collision,
@@ -210,6 +209,7 @@ from asset_convert.nif.furniture_markers import (
     drop_superseded_markers,
     geometry_center_xy as _geometry_center_xy,
     marker_seats as _marker_seats,
+    source_markers,
 )
 from asset_convert.nif.furniture_travel import latch_sit_travels, latched_sit_travels
 from asset_convert.nif.nifcore import NifFormat
@@ -289,21 +289,29 @@ def _harvest_textures(data, out):
             add(getattr(block, 'file_name', None))
 
 
-def _namespace_slot(raw):
-    """A texture slot's namespaced output path; a non-texture value unchanged."""
-    return path_bytes(rewrite_tex_path(raw)) if _norm_tex_ref(raw) else raw
+def _namespace_slot(raw, src_path, roots):
+    """A texture slot's namespaced output path; a non-texture value, and a texture of Skyrim's own, unchanged.
+
+    It is Skyrim's own when Skyrim's archives hold it and neither the mesh's tree nor `roots` do.
+    """
+    if not _norm_tex_ref(raw):
+        return raw
+    path = rewrite_tex_path(raw)
+    own = resolve_source_texture(path, src_path, roots) is None and has_asset('textures/' + texture_rel_path(raw))
+    return raw if own else path_bytes(path)
 
 
-def _namespace_textures(data):
+def _namespace_textures(data, src_path):
     """Point every texture slot of a parsed NIF at the namespaced path its texture ships under."""
+    roots = master_texture_roots(os.path.dirname(src_path))
     blocks = {id(b): b for root in data.roots if root is not None for b in root.tree()}
     for block in blocks.values():
         if isinstance(block, NifFormat.BSShaderTextureSet):
             for i, raw in enumerate(block.textures):
-                block.textures[i] = _namespace_slot(raw)
+                block.textures[i] = _namespace_slot(raw, src_path, roots)
         for attr in ('source_texture', 'greyscale_texture', 'file_name'):
             if getattr(block, attr, None):
-                setattr(block, attr, _namespace_slot(getattr(block, attr)))
+                setattr(block, attr, _namespace_slot(getattr(block, attr), src_path, roots))
 
 
 def _copy_skyrim_nif(src_path, dst_path, textures):
@@ -318,7 +326,7 @@ def _copy_skyrim_nif(src_path, dst_path, textures):
         return
     data = NifFormat.Data()
     data.read(_io.BytesIO(raw))
-    _namespace_textures(data)
+    _namespace_textures(data, str(src_path))
     _harvest_textures(data, textures)
     with open(dst_path, 'wb') as f:
         data.write(f)
@@ -466,7 +474,7 @@ def _compact_children(node):
 
 def _walk_ninode(node, fix_textures, stats):
     """Convert a NiNode in place and recurse into its children."""
-    node.flags = NIF_FLAGS
+    node.flags = NIF_FLAGS | getattr(node, '_mw_frame_hidden', 0)
     if getattr(node, 'num_effects', 0) > 0:
         node.num_effects = 0
         node.effects.update_size()
@@ -483,6 +491,17 @@ def _walk_ninode(node, fix_textures, stats):
     _compact_children(node)
 
 
+def _walk_particle_meshes(node, fix_textures, stats):
+    """Convert the meshes a particle system draws: its update modifier holds them, not the scene tree.
+
+    See: docs/commentary/asset_convert_nif.md#mesh-particles
+    """
+    for modifier in node.modifiers:
+        if isinstance(modifier, NifFormat.NiPSysMeshUpdateModifier):
+            for i, mesh in enumerate(modifier.meshes):
+                modifier.meshes[i] = walk_node(node, mesh, fix_textures, stats)
+
+
 def walk_node(parent, node, fix_textures, stats):
     """Convert a node and its children; the node that takes the parent's slot.
 
@@ -495,7 +514,8 @@ def walk_node(parent, node, fix_textures, stats):
 
     if isinstance(node, NifFormat.NiParticleSystem):
         convert_particle_system(node, fix_textures)
-        node.flags = NIF_FLAGS
+        _walk_particle_meshes(node, fix_textures, stats)
+        node.flags = NIF_FLAGS | (int(node.flags) & 1)
         return node
 
     if isinstance(node, NifFormat.NiDynamicEffect):
@@ -749,12 +769,15 @@ def _run_source_fixups(data, stats=None):
     resolve_palette_strings(data)
     fix_controller_flags(data)
     sanitize_geometry_data(data)
+    if stats is not None:
+        stats['arrow_fit'] = fit_arrow_to_draw(data)
     if is_morrowind(data):
         run_morrowind_fixups(data, stats)
     elif is_fallout_source():
         blended = blend_faded_shapes(data)
         if stats is not None:
             stats['faded_shapes_blended'] = blended
+            stats['_sections'] = authored_sections(data)
 
 
 def _classify_wearable(src_path, nif_basename, worn, biped_flags):
@@ -840,6 +863,7 @@ def _carry_bsbound(fade, root, stats):
     The engine uses BSBound as the actor's physical bounds, so a creature
     skeleton without one has nothing for the ragdoll handoff to land on.  Its
     values are NIF object space, not Havok space, so they copy verbatim.
+    A Morrowind creature has the same box on a `Bounding Box` node.
     See: docs/commentary/asset_convert_nif.md#dangling-root-back-references
     """
     for ed in root.extra_data_list:
@@ -847,13 +871,19 @@ def _carry_bsbound(fade, root, stats):
             _append_extra(fade, ed)
             stats['bsbound_kept'] = stats.get('bsbound_kept', 0) + 1
             return
+    box = next((block.bounding_box for block in (root.tree() if stats.get(CREATURE_MESH) else ())
+                if getattr(block, 'has_bounding_box', 0) and block.bounding_box.radius.z > 0), None)
+    if box is not None:
+        bound = NifFormat.BSBound()
+        bound.name = b'BBX'
+        bound.center, bound.dimensions = box.translation, box.radius
+        _append_extra(fade, bound)
+        stats['bsbound_kept'] = stats.get('bsbound_kept', 0) + 1
 
 
 def _carry_furniture_markers(fade, root, stats):
     """Convert Oblivion floor entry points into Skyrim seat positions."""
-    markers = [ed for ed in root.extra_data_list
-               if isinstance(ed, NifFormat.BSFurnitureMarker)
-               and not isinstance(ed, NifFormat.BSFurnitureMarkerNode)]
+    markers = source_markers(root)
     if not markers:
         return
     frn, furn_shift = _convert_furniture_markers(markers, root)
@@ -943,6 +973,8 @@ def _convert_one_root(data, i, root, stats, fix_textures, src_path, creature,
     has_constraints = any(isinstance(b, NifFormat.bhkConstraint)
                           for b in data.blocks)
     _hoist_root_collision(data, root, wrapped, has_constraints, creature)
+    if not is_sky:
+        move_root_controller(root, has_skin, wrapped, stats)
     convert_root_collision(data, root, creature, nif_basename,
                             has_constraints)
 
@@ -1033,11 +1065,19 @@ def _splice_worn_body(data, src_path, body_nibs, cls, slot_for_offset, race=None
     """
     if body_nibs is None:
         return
+    if wp.mesh_is_childs():
+        wear_child_skin(data)
+        return
     fill = wp.mesh_skin_fill()
+    if not body_nibs:
+        seat_over_body(data, fill, mesh_is_female(src_path))
+    if not fill and SBP_32_BODY in {cls['authored_bp'], *(cls['authored_allowed'] or ())}:
+        body_nibs = with_neck(body_nibs, 'femalebody_0.nif' if mesh_is_female(src_path) else 'malebody_0.nif')
     if body_nibs or fill:
         fill_bp = (cls['authored_bp'] if cls['single_slot'] else slot_for_offset) or 32
         splice_body_geometry(data, body_nibs, fill_body_part=fill_bp, fill=fill,
-                             female=mesh_is_female(src_path), race=race)
+                             female=mesh_is_female(src_path), race=race,
+                             claimed=None if is_fallout_source() else cls['authored_allowed'])
 
 
 def _convert_nif(data, fix_textures=True, src_path='', weight=0,
@@ -1063,6 +1103,7 @@ def _convert_nif(data, fix_textures=True, src_path='', weight=0,
         '_src_path': str(src_path),
         '_tex_fallback': tex_fallback or (),
         '_parallax': bool(parallax),
+        CREATURE_MESH: bool(creature),
         '_sky_type': sky_object_type_for(src_path),
     }
 
@@ -1121,8 +1162,11 @@ def _convert_nif(data, fix_textures=True, src_path='', weight=0,
 
 
 def _finish_partitions(data, stats) -> None:
-    """Last partition pass: strip partitions become triangles, then FO3/FNV full sleeves take the forearm slot."""
+    """Last partition pass: strip partitions become triangles, FO3/FNV shapes get their authored sections
+    back as extra data, then full sleeves take the forearm slot.
+    """
     destripify_skin_partitions(data, stats)
+    stats['section_shapes'] = write_sections(data, stats.pop('_sections', {}))
     stats['pipboy_sleeves_on_forearm'] = forearm_pipboy_sleeves(data)
 
 
@@ -1194,6 +1238,17 @@ def _authored_wear(src_path, src_meshes_dir, wearable_plan, creature, hair):
         return bool(hair), 0x02 if hair else 0
     return (wp.is_worn(plan, src_path, src_meshes_dir),
             wp.biped_flags_for(plan, src_path, src_meshes_dir))
+
+
+def _write_twins(data, blob: bytes, dst_path, is_arrow: bool) -> None:
+    """Write every twin the converted mesh calls for beside `dst_path`."""
+    write_actor_twin(data, dst_path)
+    write_idle_trap_twin(data, dst_path)
+    write_moved_twin(blob, dst_path)
+    if is_arrow:
+        write_flight_mesh(blob, dst_path)
+    if LIVING_ONLY_EXTRA in source_root_flags():
+        write_living_only_twin(data, dst_path)
 
 
 def convert_nif(src_path, dst_path, *, fix_textures=True, remap_skeleton=None,
@@ -1279,6 +1334,7 @@ def convert_nif(src_path, dst_path, *, fix_textures=True, remap_skeleton=None,
     with open(dst_path, 'wb') as f:
         f.write(buf.getvalue())
     record_scan_entry(data, output_root(dst_path)[2])
+    _write_twins(data, buf.getvalue(), dst_path, bool(stats['arrow_fit']))
 
     write_weight_variants(data, buf, src_path, dst_path, src_meshes_dir,
                           wearable_plan, creature, race)
@@ -1359,6 +1415,8 @@ def _build_animobject_graph(data, stats, result, dst_path):
     _, meshes_root, model_rel = output_root(dst_path)
     if meshes_root is None:
         return
+    if add_end_poses(data):
+        seq_names = collect_sequence_names(data)
     try:
         bged = generate_animobject_project(meshes_root, model_rel, seq_names,
                                            clamped_sequence_names(data))

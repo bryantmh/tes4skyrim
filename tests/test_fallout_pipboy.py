@@ -35,10 +35,11 @@ def test_forearm_piece_draws_over_glove_coverage():
 
 def test_fallout_hand_pieces_leave_the_forearm_to_the_pipboy(monkeypatch):
     """A FO3/FNV glove covers no forearm (the Pip-Boy Glove hid the Pip-Boy); other games' gloves still do."""
-    assert arma_coverage_table(ARMA_BODY_COVERAGE_EXTRA)[3] == [4]
+    own = arma_coverage_table(ARMA_BODY_COVERAGE_EXTRA)
+    assert (own[3], own[29]) == ([4], [30])
     monkeypatch.setattr(world_falloutnv, '_IS_FALLOUT_SOURCE', [True])
     table = arma_coverage_table(ARMA_BODY_COVERAGE_EXTRA)
-    assert table[3] == [] and table[2] == [4]
+    assert table[3] == table[29] == [] and table[2] == [4, 30]
 
 
 def test_pipboy_takes_weight_variants_and_a_fallout_weapon_does_not():
@@ -55,13 +56,13 @@ def test_armor_sidecar_lists_pipboys_and_unclaimed_addon_slots(tmp_path):
                {'FormID': '00025B83', 'BMDT.BipedFlags': '8'},
                {'FormID': '00075201', 'BMDT.BipedFlags': '4'}]
     unclaimed = {'00075201': _HANDS}.get
-    path = write_armor_sidecar(records, str(tmp_path), 'Fallout3.esm', lambda r: unclaimed(r['FormID'], 0))
+    path = write_armor_sidecar(records, str(tmp_path), 'Fallout3.esm', ['Skyrim.esm'], lambda r: unclaimed(r['FormID'], 0))
     with open(path, encoding='utf-8') as f:
         doc = json.load(f)
     assert doc['version'] == 1
     assert [p['id'] for p in doc['pipboys']] == ['015038']
     assert [(a['id'], a['slots']) for a in doc['addon_slots']] == [('075201', _HANDS)]
-    assert write_armor_sidecar(records[1:2], str(tmp_path / 'none'), 'Fallout3.esm', lambda r: 0) == ''
+    assert write_armor_sidecar(records[1:2], str(tmp_path / 'none'), 'Fallout3.esm', ['Skyrim.esm'], lambda r: 0) == ''
 
 
 def _piece():

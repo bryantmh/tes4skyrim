@@ -43,13 +43,23 @@ from tes4_export.morroblivion_companion import export_companion
 from tes4_export.morrowind_patch import (
     PATCH_NAME, register_source as register_patch_source, stage_pair_scripts)
 from tes4_export.morrowind_patch_build import run_patch_export
-from tes4_export.export_redguard import REDGUARD_NAME, run_redguard_export
-from core.plugin_masters import (binary_master_chain, get_masters_from_binary,
-                                 is_master_export, topological_order)
+from core.redguard_options import REDGUARD_NAME, SOURCE_KEY as REDGUARD_SOURCE
+from tes4_export.export_redguard import run_redguard_export
+from tes4_export.redguard_oblivion import redguard_masters
+from tes4_export.redguard_overhaul import apply_models
+from tes4_export.redguard_pack import MOD_NAME as REDGUARD_OVERHAUL, add_files, read_record
+from tes4_export.redguard_overhaul_plugin import PLUGIN as OVERHAUL_PLUGIN
+from core.plugin_masters import (is_redguard_export, binary_master_chain, get_masters_from_binary,
+                                 is_master_export, masters_first,
+                                 masters_from_export_header, topological_order)
 import core.run_log as run_log
+from core import gauntlet_option
 from core.phase_info import PHASE_INFO
-from core.python_cmd import python_cmd
+from core.load_order import data_folders, plugin_files
+from core.python_cmd import names_args, python_cmd, read_names
+from core.skyrim_language import language
 
+from core.release_assets import download_allowed
 from core.subprocess_flags import POPEN_FLAGS as _POPEN_FLAGS
 from core.process_job import describe_limit
 from core.step_child import CHILD_STEPS, child_step, run_in_child
@@ -61,9 +71,14 @@ from tools.esm.make_master import reflag_if_chosen
 from source_paths import (get_paths, is_asset_only,
                           load_config, resolve_plugin_path)
 from asset_convert.sources import hybrid_assets, output_files, source_registry, source_view
+from asset_convert.sources.mod_pack import pack_companions, pack_remaster
 from asset_convert.sources.source_registry import companion_name
 from asset_convert.sources.referenced_sounds import fill_missing_sounds
 from asset_convert import video
+from asset_convert.collision.mopp_bridge import BridgeUnavailable
+from asset_convert.nif.twin_meshes import build_new_twins
+from asset_convert.video_redguard import convert_redguard_movies
+from asset_convert.remaster import install as remaster_install
 from convert_cli import (SCOPED_STEPS, apply_config_overrides, build_parser,
                          selected_steps, unscoped_steps)
 import preflight
@@ -399,8 +414,13 @@ def _plugins_to_convert(args, config: dict, tes4_data: str,
             raise SystemExit(
                 f'ERROR: "{name}" is a mod, not a plugin. Convert its '
                 f'plugin(s) instead: -f {" ".join(shipped)}')
-    return topological_order(
-        files, lambda name: resolve_plugin_path(name, tes4_data, export_dir))
+    present = source_registry.present_plugins(export_dir, files)
+    for name in files:
+        if name not in present:
+            print(f"[{name}] Skipped: it was deleted from its mod's folder.")
+    ordered = topological_order(
+        present, lambda name: resolve_plugin_path(name, tes4_data, export_dir))
+    return masters_first(ordered, lambda name: redguard_masters(config, export_dir) if name == REDGUARD_NAME else [])
 
 
 def _export_records(file_name: str, tes4_data: str, export_dir: str,
@@ -464,19 +484,28 @@ def phase_export(file_name: str, tes4_data: str, export_dir: str, config: dict) 
     folders are its source and stay.
     See: docs/plans/source_view.md#pointers
     """
-    from asset_convert.sources.export_sources import clear_sources, settle_sources
+    from asset_convert.sources.export_sources import clear_sources
+    from tes4_export.gauntlet_pairs import split_export
 
     clear_sources(file_name, export_dir)
     if not _export_records(file_name, tes4_data, export_dir, config):
         return False
     cell_spans.write(str(record_dir(export_dir, file_name)))
-    if file_name in (PATCH_NAME, REDGUARD_NAME):
-        return True
-    source = resolve_plugin_path(file_name, tes4_data, export_dir)
-    data_dir = None if source_registry.get(export_dir, file_name) else _plugin_data_dir(file_name, tes4_data, export_dir)
-    settle_sources(file_name, data_dir, export_dir, os.path.isfile(source) and is_tes3(source))
+    tes3 = file_name not in (PATCH_NAME, REDGUARD_NAME) and _settle(file_name, tes4_data, export_dir)
+    if not tes3 and split_export(export_dir, file_name, config.get(gauntlet_option.CONFIG_KEY) is True):
+        cell_spans.write(str(record_dir(export_dir, file_name)))
     return True
 
+
+def _settle(file_name: str, tes4_data: str, export_dir: str) -> bool:
+    """Settle the sources of a freshly exported plugin; whether it is a TES3 file."""
+    from asset_convert.sources.export_sources import settle_sources
+
+    source = resolve_plugin_path(file_name, tes4_data, export_dir)
+    data_dir = None if source_registry.get(export_dir, file_name) else _plugin_data_dir(file_name, tes4_data, export_dir)
+    tes3 = os.path.isfile(source) and is_tes3(source)
+    settle_sources(file_name, data_dir, export_dir, tes3)
+    return tes3
 
 
 def _plugin_data_dir(file_name: str, tes4_data: str, export_dir: str) -> str:
@@ -549,6 +578,8 @@ def phase_assets(file_name: str, config: dict, output_dir: str = None,
     )
     total = sum(v for v in stats.values() if isinstance(v, int))
     print(f"[{file_name}] Meshes complete ({total} items processed)")
+    done = file_name != REDGUARD_NAME or (
+        apply_models(config, extract_dir, out_dir) and _import_overhaul(extract_dir, out_dir))
 
     # Book inventory-art: bake each distinct BOOK model's textures onto the
     # vanilla Skyrim reading rigs (see asset_convert/ui/book_inam.py); the import
@@ -556,9 +587,9 @@ def phase_assets(file_name: str, config: dict, output_dir: str = None,
     if textures_only:
         print(f"[{file_name}] Textures only: no meshes, no book art "
               f"(PGPatcher patches the meshes in the load order)")
-        return True
+        return done
     if mesh_subdirs:
-        return True
+        return done
 
     from asset_convert.ui.book_inam import generate_book_inams
 
@@ -572,7 +603,7 @@ def phase_assets(file_name: str, config: dict, output_dir: str = None,
     )
     print(f"[{file_name}] Book INAM complete: ok={bstats['ok']} "
           f"note={bstats['note']} skip={bstats['skip']} fail={bstats['fail']}")
-    return True
+    return done
 
 # ===========================================================================
 # Phase 4: CONVERT SPEEDTREES
@@ -586,22 +617,11 @@ def phase_speedtrees(file_name: str, config: dict, output_dir: str = None):
     extract_dir = str(DATA_ROOT / "export")
     out_dir     = output_dir or str(DATA_ROOT / "output")
 
-    # Branches come from Oblivion's own SpeedTree code by DEFAULT.  It needs a
-    # configured Oblivion.exe plus the committed native/dist harness; when
-    # either is missing, or a dump fails, conversion falls back PER TREE to the
-    # pure-Python generator, which needs no executable.  Set
-    # "speedtreeEngineBranches": false (or pass --no-engine-branches) to force
-    # the Python generator everywhere.
-    use_engine = bool(config.get("speedtreeEngineBranches", True))
-    if not use_engine:
-        print(f"[{file_name}]   engine branches DISABLED -- using the Python "
-              f"generator for every tree")
     print(f"[{file_name}] Converting SpeedTrees (SPTs)...")
     stats = convert_speedtrees(
         source_file=file_name,
         extract_dir=extract_dir,
         output_dir=out_dir,
-        use_engine=use_engine,
     )
     s = stats.get('spt_conversion', {})
     print(f"[{file_name}] SpeedTrees complete: ok={s.get('ok',0)} fail={s.get('fail',0)} skip={s.get('skip',0)}")
@@ -648,7 +668,7 @@ def phase_creatures(file_name: str, tes5_data: str, config: dict,
 def _install_navmesh_cache(file_name: str, config: dict) -> None:
     """Install the prebuilt navmesh cache (drop-in, else download if allowed); never fatal."""
     try:
-        from tools.navmesh.navmesh_cache import auto_install, download_allowed
+        from tools.navmesh.navmesh_cache import auto_install
         auto_install(file_name, allow_download=download_allowed(config))
     except Exception as exc:
         print(f"  Navmesh cache: unavailable ({exc}); generating normally.")
@@ -684,7 +704,7 @@ def phase_import(file_name: str, tes4_data: str, tes5_data: str,
     output_path = os.path.join(plugin_dir, file_name)
 
     source = resolve_plugin_path(file_name, tes4_data, export_dir)
-    tes4_masters = get_masters_from_binary(source) if os.path.isfile(source) else []
+    tes4_masters = get_masters_from_binary(source) if os.path.isfile(source) else masters_from_export_header(export_subdir)
     masters = ['Skyrim.esm'] + tes4_masters
 
     is_esm = is_master_export(export_subdir)
@@ -704,10 +724,43 @@ def phase_import(file_name: str, tes4_data: str, tes5_data: str,
         return False
 
     ok = errors == 0 and _import_companion(file_name, export_dir, out_root)
+    ok = ok and (file_name != REDGUARD_NAME or _import_overhaul(export_dir, out_root))
+    ok = ok and build_new_twins(file_name, export_dir, out_root)
     for plugin in (output_path, str(paths(companion_name(file_name), export_dir, out_root).esm)):
         if reflag_if_chosen(plugin, config):
             print(f"  {os.path.basename(plugin)} flagged ESM again (chosen in Masters)")
     return ok
+
+
+def phase_faces(file_name: str, export_dir: str, output_dir: str = None) -> bool:
+    """Bake the faces of the plugin an import just wrote, once that import's memory is given back.
+
+    See: docs/commentary/asset_convert_facegen.md#face-memory
+    """
+    from asset_convert.character import faces
+    _use_plugin_namespace(file_name)
+    out_root = output_dir or str(DATA_ROOT / "output")
+    faces.run(str(record_dir(export_dir, file_name)), paths(file_name, export_dir, out_root).esm, export_dir, out_root)
+    return True
+
+
+def _import_overhaul(export_dir: str, out_root: str) -> bool:
+    """Import the visual overhaul's plugin into its mod, where that and the converted Redguard.esm are in the output.
+
+    See: docs/commentary/assets_redguard_visual_overhaul.md#overhaul-plugin
+    """
+    from tes5_import.redguard_overhaul_import import import_overhaul
+    folder, redguard = Path(out_root) / REDGUARD_OVERHAUL, paths(REDGUARD_NAME, export_dir, out_root).esm
+    records = record_dir(export_dir, REDGUARD_NAME) / OVERHAUL_PLUGIN
+    if not read_record(folder)['files'] or not redguard.is_file():
+        return True
+    if not (records / '_HEADER.txt').is_file():
+        print(f"[{OVERHAUL_PLUGIN}] ERROR: {REDGUARD_NAME} was exported by an older version; export it again")
+        return False
+    print(f"[{OVERHAUL_PLUGIN}] Importing...")
+    import_overhaul(records, redguard, folder / OVERHAUL_PLUGIN, out_root)
+    add_files(folder, [OVERHAUL_PLUGIN])
+    return True
 
 
 def _import_companion(file_name: str, export_dir: str, out_root: str) -> bool:
@@ -775,9 +828,12 @@ def phase_sounds(file_name: str, config: dict, output_dir: str = None,
           f"{mstats.get('cached', 0)} cached, "
           f"{mstats.get('failed', 0)} failed, "
           f"{mstats.get('tracks', 0)} tracks)")
-    video.report(file_name, video.convert_videos(
-        file_name, extract_dir, out_dir,
-        _plugin_data_dir(file_name, tes4_data, extract_dir)))
+    if is_redguard_export(str(record_dir(extract_dir, file_name))):
+        video.report(file_name, convert_redguard_movies(file_name, extract_dir, out_dir, config.get(REDGUARD_SOURCE)))
+    else:
+        video.report(file_name, video.convert_videos(
+            file_name, extract_dir, out_dir,
+            _plugin_data_dir(file_name, tes4_data, extract_dir)))
     return True
 
 
@@ -824,22 +880,24 @@ def phase_scripts(file_name: str, config: dict, output_dir: str = None):
 # ===========================================================================
 
 def phase_modify_body_meshes(tes5_data: str = None, plugins: list = None,
-                             output_dir: str = None):
+                             output_dir: str = None, split_gauntlets: bool = False):
     """Write the body-slot patch over the selected Skyrim load order, as one mod folder.
 
     The folder (output/Body Slots Patch) holds the patch plugin (tools/creature/patch_body_slots.py) and
     the split skin meshes it points the vanilla skin addons at. `plugins`
     defaults to Skyrim.esm; the GUI passes the whole selected load order, and
-    a plugin missing from tes5_data is skipped with a warning.
+    a plugin missing from the folders Skyrim loads is skipped with a warning. `split_gauntlets`
+    also makes their gauntlets a left and a right item.
     See: docs/commentary/asset_convert_armor.md#body-slot-layout
     """
     if not tes5_data:
         print("WARNING: Skyrim data path not found - body-slot patch not generated")
         return True
-    plugin_paths = []
-    for name in plugins or ["Skyrim.esm"]:
-        if (Path(tes5_data) / name).exists():
-            plugin_paths.append(str(Path(tes5_data) / name))
+    folders = data_folders(tes5_data)
+    installed, plugin_paths = plugin_files(folders), []
+    for name in read_names(plugins or ["Skyrim.esm"]):
+        if name.lower() in installed:
+            plugin_paths.append(installed[name.lower()])
         else:
             print(f"WARNING: {name} not found - skipping")
     if not plugin_paths:
@@ -848,10 +906,15 @@ def phase_modify_body_meshes(tes5_data: str = None, plugins: list = None,
     out_root = Path(output_dir) if output_dir else DATA_ROOT / "output"
     stage = out_root / f"_{BODY_SLOTS_PATCH}"
     shutil.rmtree(stage, ignore_errors=True)
+    lists = out_root / f"_{BODY_SLOTS_PATCH} lists"
     ret = subprocess.run(
         python_cmd(SCRIPT_DIR / "tools" / "creature" / "patch_body_slots.py",
-                   *plugin_paths, "-o", stage / f"{BODY_SLOTS_PATCH}.esp", "--meshes-root", stage / "meshes"),
+                   *names_args(plugin_paths, lists / "plugins.txt"), "-o", stage / f"{BODY_SLOTS_PATCH}.esp",
+                   "--data-folders", *names_args([str(folder) for folder in folders], lists / "folders.txt"),
+                   "--meshes-root", stage / "meshes", "--language", language(),
+                   *(["--split-gauntlets"] if split_gauntlets else [])),
         cwd=str(SCRIPT_DIR), capture_output=True, text=True, **_POPEN_FLAGS)
+    shutil.rmtree(lists, ignore_errors=True)
     print(ret.stdout + ret.stderr, end="")
     if ret.returncode == 0:
         write_mod_folder(out_root, BODY_SLOTS_PATCH, tree_members(stage))
@@ -864,7 +927,8 @@ def phase_modify_body_meshes(tes5_data: str = None, plugins: list = None,
 # ===========================================================================
 
 def phase_pack(file_name: str, config: dict, output_dir: str = None):
-    """Pack converted output assets into Skyrim SE BSA archives, then delete their loose copies.
+    """Pack converted output assets into Skyrim SE BSA archives, then delete their loose copies; so too the shared
+    mods the plugin's stages write to (`pack_companions`).
 
     Blacklisted textures are left out of the archives, and their loose copies
     are deleted with the rest. `"deleteLooseAfterPack": false` (or `--keep-loose`) keeps every
@@ -885,7 +949,23 @@ def phase_pack(file_name: str, config: dict, output_dir: str = None):
         files, freed = delete_packed_loose(file_name, out_dir, str(DATA_ROOT / "export"))
         print(f"[{file_name}] Loose copies of packed files deleted: {files} files, "
               f"{freed / 1_073_741_824:.2f} GB freed")
-    return errors == 0
+    return pack_companions(file_name, config, DATA_ROOT / "export", out_dir) and errors == 0
+
+
+# ===========================================================================
+# REMASTERED ITEMS
+# ===========================================================================
+
+def phase_remaster(file_name: str, config: dict, output_dir: str = None):
+    """Build the plugin's remastered items mod, or remove it when the original models are chosen.
+
+    See: docs/commentary/asset_convert_remaster.md#step
+    """
+    from asset_convert.remaster.item_models import convert_items
+
+    out_dir = output_dir or str(DATA_ROOT / "output")
+    return (convert_items(file_name, config, str(DATA_ROOT / "export"), out_dir)
+            and pack_remaster(file_name, config, out_dir))
 
 
 # ===========================================================================
@@ -900,7 +980,7 @@ def phase_pack_zip(file_name: str, config: dict, output_dir: str = None):
     kept loose in the archive, at their paths relative to the mod root.
     See: docs/reference/tes_runtime_fragments.md#never-packed
     """
-    from asset_convert.sources.bsa_pack import LOOSE_ONLY_DIRS
+    from asset_convert.sources.bsa_pack import LOOSE_ONLY_DIRS, drop_deleted_plugins
 
     out_root = Path(output_dir) if output_dir else DATA_ROOT / "output"
     src_root = plugin_out_root(out_root, file_name,
@@ -926,6 +1006,7 @@ def phase_pack_zip(file_name: str, config: dict, output_dir: str = None):
     # happened to be the -f argument produced three identical archives under
     # three different names for a three-plugin pack.
     zip_path = finished_dir(out_root) / f"{src_root.name}.zip"
+    drop_deleted_plugins(src_root, DATA_ROOT / "export")
 
     members = [(src.name, src)
                for ext in ("*.esm", "*.esl", "*.esp", "*.bsa")
@@ -946,6 +1027,20 @@ def phase_pack_zip(file_name: str, config: dict, output_dir: str = None):
 # Main
 # ===========================================================================
 
+def _make_folders(*folders) -> str:
+    """Create the folders a run writes to; why one cannot be made and what to do, or ""."""
+    for folder in map(Path, folders):
+        try:
+            folder.mkdir(parents=True, exist_ok=True)
+        except OSError as exc:
+            in_way = next((p for p in (folder, *folder.parents) if p.is_file()), None)
+            if in_way:
+                return f"{in_way} is a file, but a folder of that name is needed. Move or rename the file."
+            return (f"Can't create the folder {folder} ({exc.strerror}). Check that its drive is connected, "
+                    "or choose another output folder in Setup.")
+    return ""
+
+
 def _run_pipeline():
     """Parse the command line, then run each selected step over every plugin."""
     args = build_parser().parse_args()
@@ -958,8 +1053,10 @@ def _run_pipeline():
     source_registry.select_directory(tes4_data)
     output_dir = args.output_dir or str(configured_output(config.get("outputDir")))
     export_dir = str(DATA_ROOT / "export")
-    os.makedirs(export_dir, exist_ok=True)
-    os.makedirs(output_dir, exist_ok=True)
+    blocked = _make_folders(export_dir, output_dir)
+    if blocked:
+        print(f"ERROR: {blocked}")
+        return 1
 
     refusal = (register_patch_source(export_dir, args.build_morrowind_patch)
                if args.build_morrowind_patch else '')
@@ -1067,8 +1164,10 @@ def _phase_runners(run) -> dict:
                                and phase_compile(fn, cfg, output_dir=out)),
         'lod': lambda _fn: _create_lod(out),
         'skyrim_patch': lambda _fn: phase_modify_body_meshes(
-            run.tes5_data, plugins=a.patch_plugins, output_dir=out),
+            run.tes5_data, plugins=a.patch_plugins, output_dir=out,
+            split_gauntlets=cfg.get(gauntlet_option.SKYRIM_KEY) is True),
         'pack_bsa': lambda fn: phase_pack(fn, cfg, output_dir=out),
+        'remaster': lambda fn: phase_remaster(fn, cfg, output_dir=out),
         'pack_zip': lambda fn: phase_pack_zip(fn, cfg, output_dir=out),
     }
 
@@ -1094,7 +1193,7 @@ def _work(steps, order, run) -> dict:
             'scope': {'only': a.only, 'mesh_subdirs': a.mesh_subdirs},
             'same': [run.output_dir, run.tes4_data, a.config, a.textures_only,
                      a.parallax, a.skip_hair, a.two_sided_collision,
-                     a.no_engine_branches, a.patch_plugins]}
+                     a.patch_plugins, a.item_models, a.remaster_dir, a.remaster_groups]}
 
 
 def _forget_summaries(order, run) -> None:
@@ -1129,6 +1228,8 @@ def _run_steps(steps, order, run) -> tuple:
     for step in steps:
         title, key, scope = PHASE_INFO[step]
         targets = _phase_targets(scope, order, asset_only)
+        if step == 'remaster':
+            targets = [fn for fn in targets if remaster_install.has_work(fn, run.config, run.output_dir)]
         if key in _version.GROUP_STEPS:
             targets = _version.first_of_each_mod(targets)
         if not targets:
@@ -1137,6 +1238,8 @@ def _run_steps(steps, order, run) -> tuple:
         for fn in targets:
             ok = (run_in_child(step, fn) if step in CHILD_STEPS else
                   _run_phase(runners[step], fn, run.export_dir if step in SOURCE_STEPS else None))
+            if ok and step == 'import':
+                ok = _run_phase(lambda name: phase_faces(name, run.export_dir, run.output_dir), fn, run.export_dir)
             success = success and ok
             if not (step == 'meshes' and run.args.mesh_subdirs):
                 step_ok.setdefault(key, {})[fn] = ok
@@ -1274,6 +1377,9 @@ def main():
     try:
         code = _run_pipeline()
         return code
+    except BridgeUnavailable as exc:
+        print(f"\nERROR: {exc}\nPipeline stopped.")
+        return code
     except SystemExit as exc:
         # argparse exits this way for --help and for a bad flag.  Record the
         # REAL status rather than the "unset" 1, which read as a failed run.
@@ -1315,4 +1421,3 @@ def _version_string() -> str:
         return _v.current_version()
     except Exception:
         return ""
-

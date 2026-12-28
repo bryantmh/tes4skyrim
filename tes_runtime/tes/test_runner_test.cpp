@@ -4,6 +4,8 @@
 
 #include <windows.h>
 
+#include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <fstream>
 #include <sstream>
@@ -278,7 +280,225 @@ void ByeLockedNeedsARefusal(const std::string& dir) {
           "bye locked passes on a refused Goodbye and fails on a left conversation");
 }
 
+bool g_open = false;
+std::vector<std::string> g_topicsAsked;
+
+// A conversation cut off between two topics is opened again from its `talk`; one that never opens again fails.
+void CutConversationIsOpenedAgain(const std::string& dir) {
+    const std::string cases = dir + "\\retalk.tes4test";
+    const std::string results = dir + "\\retalk.jsonl";
+    Write(cases, "case cut\ntalk 1\nask One\nask Two\nend\ncase no_talk\nask One\nend\n");
+    Fresh(results);
+    SetEnvironmentVariableA("TES_TEST_CASES", cases.c_str());
+    SetEnvironmentVariableA("TES_TEST_RESULTS", results.c_str());
+    TestBackend game;
+    game.inWorld = InWorld;
+    game.talking = []() { return g_open; };
+    game.activate = [](const std::string&) { return g_open = true; };
+    game.ask = [](const std::string& topic) {
+        g_topicsAsked.push_back(topic);
+        // The first answer is cut off; the last one ends the conversation.
+        if (g_topicsAsked.size() == 1 || topic == "Two") g_open = false;
+        return true;
+    };
+    SetTestBackend(game);
+    ResetTestRunner();
+    const std::vector<std::string> lines = TickUntil(results, 3);
+    Check(g_topicsAsked == std::vector<std::string>({"One", "One", "Two"}), "the cut conversation starts over");
+    Check(lines.size() == 3 && lines[0].find("\"ok\":true") != std::string::npos &&
+              lines[1].find("no conversation is open") != std::string::npos,
+          "a case with no talk of its own still fails");
+}
+
 }  // namespace
+
+// `shot` asks the harness for a capture and waits for its ack; SHOT_AT asks for one when that step is done;
+// a failed case names the step it stopped at.
+void CapturesForProof(const std::string& dir) {
+    const std::string cases = dir + "\\capture.tes4test";
+    const std::string results = dir + "\\capture.jsonl";
+    Write(cases,
+          "case shoot\n"
+          "shot door -- the door\n"
+          "wait 3\n"
+          "end\n"
+          "case stops\n"
+          "wait 2\n"
+          "until 5 GetStage Tutorial >= 10\n"
+          "end\n");
+    Fresh(results);
+    SetEnvironmentVariableA("TES_TEST_CASES", cases.c_str());
+    SetEnvironmentVariableA("TES_TEST_RESULTS", results.c_str());
+    SetEnvironmentVariableA("TES_TEST_SHOT_AT", "shoot\t2");
+    SetEnvironmentVariableA("TES_TEST_CAPTURES", "1");
+    TestBackend game;
+    game.inWorld = InWorld;
+    game.judge = [](const std::string&, const std::string&, std::string*) { return 0; };
+    SetTestBackend(game);
+    ResetTestRunner();
+    std::vector<std::string> lines = TickUntil(results, 1);
+    Check(lines.size() == 1 &&
+              lines[0] == "{\"capture\":\"shot\",\"what\":\"door -- the door\",\"in\":\"shoot\",\"step\":0}",
+          "a shot step hands its capture to the harness");
+    for (int i = 0; i < 20; ++i) TickTestRunner();
+    Check(ReadLines(results).size() == 1, "the runner waits for the capture's ack");
+    Acknowledge(results, 1, "");
+    lines = TickUntil(results, 2);
+    Check(lines.size() >= 2 && lines[1] == "{\"capture\":\"shot\",\"what\":\"at_step\",\"in\":\"shoot\",\"step\":2}",
+          "SHOT_AT captures when the case reaches that step count");
+    Acknowledge(results, 3, "");
+    lines = TickUntil(results, 4);
+    Check(lines.size() >= 4 && lines[2].find("\"ok\":true") != std::string::npos &&
+              lines[3].find("\"ok\":false") != std::string::npos && lines[3].find("\"step\":2") != std::string::npos,
+          "a failed case names the step count it stopped at");
+    SetEnvironmentVariableA("TES_TEST_SHOT_AT", nullptr);
+    SetEnvironmentVariableA("TES_TEST_CAPTURES", nullptr);
+    ResetTestRunner();
+    Fresh(results);
+    lines = TickUntil(results, 1);
+    Check(!lines.empty() && lines[0].find("\"ok\":true") != std::string::npos,
+          "with no captures asked for, a shot passes at once");
+}
+
+float g_playerAt[2] = {45.0f, 0.0f};
+float g_farthest = 0.0f;
+float g_leaderPutAt = 0.0f;
+
+// A leader who never moves from the origin, in a cell where the trail holds only that spot.
+void AStoppedLeaderIsLeftAlone(const std::string& dir) {
+    const std::string cases = dir + "\\leader.testcase";
+    const std::string results = dir + "\\leader.jsonl";
+    Write(cases, "case leader\nfollow PorimRef\nuntil 600 GetStage MQ01 >= 7\nend\n");
+    Fresh(results);
+    SetEnvironmentVariableA("TES_TEST_CASES", cases.c_str());
+    SetEnvironmentVariableA("TES_TEST_RESULTS", results.c_str());
+    TestBackend game;
+    game.inWorld = InWorld;
+    game.fillTrail = true;
+    game.followSlack = 60.0f;
+    game.judge = [](const std::string&, const std::string&, std::string*) { return 0; };
+    game.position = [](const std::string& ref, int axis) { return ref == "player" && axis < 2 ? g_playerAt[axis] : 0.0f; };
+    game.distance = [](const std::string&, const std::string&) { return std::hypot(g_playerAt[0], g_playerAt[1]); };
+    game.placeHere = [](const std::string& ref, float x, float y, float, float) {
+        if (ref != "player") {
+            g_leaderPutAt = x;
+            return;
+        }
+        g_playerAt[0] = x;
+        g_playerAt[1] = y;
+        g_farthest = (std::max)(g_farthest, std::hypot(x, y));
+    };
+    SetTestBackend(game);
+    ResetTestRunner();
+    const std::vector<std::string> lines = TickUntil(results, 1);
+    Check(!lines.empty() && lines[0].find("\"onmesh\":[0,0,0]") != std::string::npos,
+          "a leader no step back frees is asked after: is he off the navmesh");
+    Acknowledge(results, 1, "7 8 9");
+    for (int i = 0; i < 100; ++i) TickTestRunner();
+    Check(g_leaderPutAt == 7.0f, "and is put where the harness says");
+    Check(g_farthest >= 299.0f, "the player walks off a stopped leader even with no trail to walk along");
+    Check(std::hypot(g_playerAt[0], g_playerAt[1]) < 120.0f, "and comes back to him");
+}
+
+float g_walkerAt = 0.0f;
+float g_widestGap = 0.0f;
+
+// A leader who walks onto the player once and then goes on, 30 a tick; the widest gap the player lets him get.
+float WidestGap(const std::string& dir, const std::string& follow) {
+    const std::string cases = dir + "\\leash.testcase";
+    const std::string results = dir + "\\leash.jsonl";
+    Write(cases, "case leash\n" + follow + "\nwait 900\nend\n");
+    Fresh(results);
+    SetEnvironmentVariableA("TES_TEST_CASES", cases.c_str());
+    SetEnvironmentVariableA("TES_TEST_RESULTS", results.c_str());
+    TestBackend game;
+    game.inWorld = InWorld;
+    game.fillTrail = true;
+    game.followSlack = 60.0f;
+    game.followBehind = 1.0f;
+    game.position = [](const std::string& ref, int axis) { return axis ? 0.0f : ref == "player" ? g_playerAt[0] : g_walkerAt; };
+    game.distance = [](const std::string&, const std::string&) { return std::fabs(g_playerAt[0] - g_walkerAt); };
+    game.placeHere = [](const std::string&, float x, float, float, float) { g_playerAt[0] = x; };
+    SetTestBackend(game);
+    ResetTestRunner();
+    g_playerAt[0] = g_walkerAt = g_widestGap = 0.0f;
+    for (int i = 0; i < 300; ++i) {
+        g_walkerAt += 30.0f;
+        if (i == 200) g_playerAt[0] = g_walkerAt + 10.0f;
+        TickTestRunner();
+        if (i > 200) g_widestGap = (std::max)(g_widestGap, std::fabs(g_playerAt[0] - g_walkerAt));
+    }
+    return g_widestGap;
+}
+
+void ACloseFollowerKeepsUpAfterAStepAside(const std::string& dir) {
+    Check(WidestGap(dir, "follow RemanRef 60") > 270.0f, "a step aside holds the player until the leader is well ahead");
+    Check(WidestGap(dir, "follow RemanRef 60 close") < 150.0f, "with `close` the player is after the leader at once");
+}
+
+int g_bedTicks = 0;
+int g_sleeps = 0;
+bool g_sleepMenu = false;
+
+// The bed used after the first sleep brings its menu up only once the condition has come true.
+void RestClosesTheMenuItOpened(const std::string& dir) {
+    const std::string cases = dir + "\\rest.tes4test";
+    const std::string results = dir + "\\rest.jsonl";
+    Write(cases, "case voyage\nrest 13 BedRef GetStageDone MQ07 75 == 1\nend\n");
+    Fresh(results);
+    SetEnvironmentVariableA("TES_TEST_CASES", cases.c_str());
+    SetEnvironmentVariableA("TES_TEST_RESULTS", results.c_str());
+    TestBackend game;
+    game.inWorld = InWorld;
+    game.menuOpen = [](const std::string& name) { return name == "Sleep/Wait Menu" && g_sleepMenu; };
+    game.activate = [](const std::string&) { return (g_bedTicks = 4) > 0; };
+    game.sleepFor = [](int) {
+        ++g_sleeps;
+        g_bedTicks = 0;
+        g_sleepMenu = false;
+    };
+    game.closeMenu = [](const std::string&) { g_sleepMenu = false; };
+    game.judge = [](const std::string&, const std::string&, std::string*) { return g_sleeps > 0 && g_bedTicks > 0 ? 1 : 0; };
+    SetTestBackend(game);
+    ResetTestRunner();
+    for (int i = 0; i < 400; ++i) {
+        if (g_bedTicks > 1 && --g_bedTicks == 1) g_sleepMenu = true;
+        TickTestRunner();
+    }
+    const std::vector<std::string> lines = ReadLines(results);
+    Check(g_sleeps == 1 && !g_sleepMenu, "a rest that is over closes the menu its bed opened");
+    Check(!lines.empty() && lines.back().find("\"passed\":1") != std::string::npos, "and passes");
+}
+
+int g_places = 0;
+float g_heading = 0.0f;
+
+// Two jumps in one case, each with its own `attempt`: the second one missed every time ends the case after its own
+// tries, though the first is met each time; `place` turns the player by degrees.
+void TriesAreCountedByStep(const std::string& dir) {
+    const std::string cases = dir + "\\again.tes4test";
+    const std::string results = dir + "\\again.jsonl";
+    Write(cases, "case jumps\nattempt\nplace 1 2 3 180\nagain 2 first\nagain 3 second\nend\n");
+    Fresh(results);
+    SetEnvironmentVariableA("TES_TEST_CASES", cases.c_str());
+    SetEnvironmentVariableA("TES_TEST_RESULTS", results.c_str());
+    TestBackend game;
+    game.inWorld = InWorld;
+    game.position = [](const std::string&, int) { return 0.0f; };
+    game.placeHere = [](const std::string&, float x, float, float, float heading) {
+        ++g_places;
+        g_playerAt[0] = x;
+        g_heading = heading;
+    };
+    game.judge = [](const std::string&, const std::string& condition, std::string*) { return condition == "first" ? 1 : 0; };
+    SetTestBackend(game);
+    ResetTestRunner();
+    for (int i = 0; i < 300; ++i) TickTestRunner();
+    const std::vector<std::string> lines = ReadLines(results);
+    Check(g_places == 4 && g_playerAt[0] == 1.0f, "an `again` sends the case back its own number of times");
+    Check(g_heading == 180.0f, "`place` hands its heading on in degrees");
+    Check(!lines.empty() && lines.back().find("\"failed\":1") != std::string::npos, "and then fails");
+}
 
 int main() {
     char temp[MAX_PATH];
@@ -291,6 +511,12 @@ int main() {
     HearsAcrossCases(dir);
     ButtonsClickEachBoxOnce(dir);
     ByeLockedNeedsARefusal(dir);
+    CutConversationIsOpenedAgain(dir);
+    CapturesForProof(dir);
+    AStoppedLeaderIsLeftAlone(dir);
+    ACloseFollowerKeepsUpAfterAStepAside(dir);
+    RestClosesTheMenuItOpened(dir);
+    TriesAreCountedByStep(dir);
     std::printf("%s\n", g_failures ? "FAILED" : "all passed");
     return g_failures ? 1 : 0;
 }

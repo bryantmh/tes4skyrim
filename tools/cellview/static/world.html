@@ -1,0 +1,190 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>cellview: world</title>
+<style>
+  body { margin: 0; overflow: hidden; background: #8fb2cc; font: 13px system-ui, sans-serif; color: #fff; }
+  #said { position: fixed; left: 10px; top: 10px; background: #000a; padding: 6px 10px; border-radius: 4px; white-space: pre; }
+</style>
+<div id="said">Reading the world…</div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/0.160.0/three.min.js"></script>
+<script>
+"use strict";
+/* /world.html?plugins=A.esm,B.esp&world=EDID[&extra=placements.json][&eye=x,y,z&target=x,y,z][&views=[...]]
+   With `views` ([{name, eye, target}]) each is drawn and posted to /world_picture, for world_pic.py. */
+const query = new URLSearchParams(location.search);
+const views = JSON.parse(query.get('views') || 'null');
+const said = document.getElementById('said');
+const ask = (path, more) => `${path}?` + new URLSearchParams({
+  plugins: query.get('plugins'), world: query.get('world'), extra: query.get('extra') || '', ...more });
+
+const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true, logarithmicDepthBuffer: true });
+document.body.appendChild(renderer.domElement);
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x8fb2cc);
+scene.fog = new THREE.Fog(0x8fb2cc, 25000, 90000);
+const camera = new THREE.PerspectiveCamera(65, 1, 8, 200000);
+camera.up.set(0, 0, 1);
+scene.add(new THREE.HemisphereLight(0xdfeaff, 0x8a7a60, 1.5));
+const sun = new THREE.DirectionalLight(0xfff0d8, 2.2);
+sun.position.set(0.6, -0.5, 0.8);
+scene.add(sun);
+
+const loader = new THREE.TextureLoader();
+const textures = new Map();
+const picture = url => new Promise(done => loader.load(url, done, undefined, () => done(null)));
+
+function texture(name) {
+  if (!textures.has(name)) textures.set(name, picture(ask('/world_texture', { texture: name })).then(map => {
+    if (!map) return null;
+    map.flipY = false;
+    map.wrapS = map.wrapT = THREE.RepeatWrapping;
+    map.colorSpace = THREE.SRGBColorSpace;
+    map.anisotropy = 8;
+    return map;
+  }));
+  return textures.get(name);
+}
+
+/* Skyrim turns a reference about x, then y, then z, each clockwise. */
+function placement([x, y, z, rx, ry, rz, scale]) {
+  const turn = new THREE.Matrix4().makeRotationZ(-rz)
+    .premultiply(new THREE.Matrix4().makeRotationY(-ry)).premultiply(new THREE.Matrix4().makeRotationX(-rx));
+  return new THREE.Matrix4().makeTranslation(x, y, z).multiply(turn).scale(new THREE.Vector3(scale, scale, scale));
+}
+
+function buildLand(world, map) {
+  const shape = new THREE.PlaneGeometry((world.cols - 1) * world.step, (world.rows - 1) * world.step, world.cols - 1, world.rows - 1);
+  const spots = shape.attributes.position;
+  for (let row = 0; row < world.rows; row++)
+    for (let col = 0; col < world.cols; col++)
+      spots.setXYZ((world.rows - 1 - row) * world.cols + col, world.west + col * world.step, world.south + row * world.step,
+        world.heights[row * world.cols + col]);
+  shape.computeVertexNormals();
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.anisotropy = 8;
+  scene.add(new THREE.Mesh(shape, new THREE.MeshLambertMaterial({ map, side: THREE.DoubleSide })));
+  const sea = new THREE.Mesh(new THREE.PlaneGeometry(400000, 400000),
+    new THREE.MeshLambertMaterial({ color: 0x2f6f8c, transparent: true, opacity: .82 }));
+  scene.add(sea);
+}
+
+async function buildModel(name, spots) {
+  const raw = await (await fetch(ask('/world_model', { model: name }))).arrayBuffer();
+  const length = new DataView(raw).getUint32(0, true);
+  const heads = JSON.parse(new TextDecoder().decode(new Uint8Array(raw, 4, length)));
+  let at = 4 + length;
+  const take = (Kind, count) => { const part = new Kind(raw, at, count); at += count * 4; return part; };
+  const matrices = spots.map(placement);
+  let triangles = 0;
+  for (const head of heads) {
+    const shape = new THREE.BufferGeometry();
+    shape.setAttribute('position', new THREE.BufferAttribute(take(Float32Array, head.points * 3), 3));
+    shape.setAttribute('uv', new THREE.BufferAttribute(take(Float32Array, head.points * 2), 2));
+    shape.setAttribute('color', new THREE.BufferAttribute(take(Float32Array, head.points * 3), 3));
+    shape.setIndex(new THREE.BufferAttribute(take(Uint32Array, head.corners), 1));
+    shape.computeVertexNormals();
+    const look = new THREE.MeshLambertMaterial({ map: head.texture ? await texture(head.texture) : null, vertexColors: true, side: THREE.DoubleSide });
+    if (head.cut > 1) look.alphaTest = head.cut / 255;
+    if (head.cut === 1) Object.assign(look, { transparent: true, opacity: .5, polygonOffset: true, polygonOffsetFactor: -1 });
+    const mesh = new THREE.InstancedMesh(shape, look, matrices.length);
+    matrices.forEach((matrix, i) => mesh.setMatrixAt(i, matrix));
+    mesh.frustumCulled = false;
+    scene.add(mesh);
+    triangles += head.corners / 3 * matrices.length;
+  }
+  return triangles;
+}
+
+/* ---------------------------------------------------------------- camera -- */
+const look = { eye: new THREE.Vector3(0, -30000, 14000), yaw: 0, pitch: -.4 };
+
+function aim(eye, target) {
+  look.eye.set(...eye);
+  const way = new THREE.Vector3(...target).sub(look.eye).normalize();
+  look.yaw = Math.atan2(way.x, way.y);
+  look.pitch = Math.asin(way.z);
+}
+
+function ahead() {
+  return new THREE.Vector3(Math.sin(look.yaw) * Math.cos(look.pitch), Math.cos(look.yaw) * Math.cos(look.pitch), Math.sin(look.pitch));
+}
+
+function draw() {
+  camera.position.copy(look.eye);
+  camera.lookAt(look.eye.clone().add(ahead()));
+  renderer.render(scene, camera);
+}
+
+function resize(wide, tall) {
+  renderer.setSize(wide, tall);
+  camera.aspect = wide / tall;
+  camera.updateProjectionMatrix();
+}
+
+const held = new Set();
+addEventListener('keydown', e => held.add(e.key.toLowerCase()));
+addEventListener('keyup', e => held.delete(e.key.toLowerCase()));
+addEventListener('pointermove', e => {
+  if (!e.buttons) return;
+  look.yaw += e.movementX * .003;
+  look.pitch = Math.max(-1.55, Math.min(1.55, look.pitch - e.movementY * .003));
+});
+addEventListener('wheel', e => look.eye.addScaledVector(ahead(), -e.deltaY * 4));
+
+function fly(seconds) {
+  const speed = (held.has('shift') ? 9000 : 2500) * seconds, way = ahead();
+  const side = new THREE.Vector3(Math.cos(look.yaw), -Math.sin(look.yaw), 0);
+  if (held.has('w')) look.eye.addScaledVector(way, speed);
+  if (held.has('s')) look.eye.addScaledVector(way, -speed);
+  if (held.has('d')) look.eye.addScaledVector(side, speed);
+  if (held.has('a')) look.eye.addScaledVector(side, -speed);
+  if (held.has('e')) look.eye.z += speed;
+  if (held.has('q')) look.eye.z -= speed;
+}
+
+/* ----------------------------------------------------------------- start -- */
+async function start() {
+  const answer = await fetch(ask('/world_scene', {}));
+  if (!answer.ok) throw new Error(`the server could not read ${query.get('world')} (${answer.status})`);
+  const world = await answer.json();
+  buildLand(world, await picture(ask('/world_ground', {})));
+  const models = Object.entries(world.models);
+  let done = 0, triangles = 0;
+  const next = async () => {
+    while (models.length) {
+      const [name, spots] = models.pop();
+      triangles += await buildModel(name, spots);
+      said.textContent = `${++done} models, ${models.length} to go`;
+    }
+  };
+  await Promise.all(Array.from({ length: 12 }, next));
+  said.textContent = `${query.get('world')}: ${done} models, ${(triangles / 1e6).toFixed(1)} M triangles`
+    + (world.missing.length ? `\n${world.missing.length} could not be read` : '') + '\nWASD, Q/E, Shift, drag to look';
+  console.log(world.missing.join('\n'));
+}
+
+async function shoot() {
+  resize(1280, 720);
+  for (const view of views) {
+    aim(view.eye, view.target);
+    draw();
+    const shot = await new Promise(done => renderer.domElement.toBlob(done, 'image/png'));
+    await fetch('/world_picture?' + new URLSearchParams({ name: view.name }), { method: 'POST', body: shot });
+  }
+  await fetch('/world_picture?name=', { method: 'POST', body: said.textContent });
+}
+
+if (query.get('eye')) aim(query.get('eye').split(',').map(Number), query.get('target').split(',').map(Number));
+start().then(() => {
+  if (views) return shoot();
+  let last = performance.now();
+  resize(innerWidth, innerHeight);
+  addEventListener('resize', () => resize(innerWidth, innerHeight));
+  renderer.setAnimationLoop(now => { fly((now - last) / 1000); last = now; draw(); });
+}).catch(error => {
+  said.textContent = String(error);
+  if (views) fetch('/world_picture?name=', { method: 'POST', body: 'failed: ' + error });
+});
+</script>
+</html>

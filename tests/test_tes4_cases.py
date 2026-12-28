@@ -29,6 +29,16 @@ def names():
     return index
 
 
+def test_a_redguard_case_numbers_its_records_from_00_with_a_master(tmp_path):
+    """Redguard's 00 is its own record at its load index, not its master Oblivion's."""
+    path = tmp_path / 'Redguard.esm'
+    fields = b''.join(b'MAST' + (len(m) + 1).to_bytes(2, 'little') + m + bytes(1) for m in (b'Skyrim.esm', b'Oblivion.esm'))
+    path.write_bytes(b'TES4' + len(fields).to_bytes(4, 'little') + bytes(16) + fields)
+    index = tes4_cases.Names()
+    tes4_cases.index_plugin(index, str(path), [*tes4_cases.VANILLA_MASTERS, 'oblivion.esm', 'redguard.esm'])
+    assert index.target('00C1EAB6') == '06C1EAB6'
+
+
 def test_a_target_is_a_reference_or_the_single_placement_of_a_base():
     """talk/activate/take take a ref EditorID, a uniquely placed base, or a TES4 FormID."""
     index = names()
@@ -64,8 +74,19 @@ def test_walk_and_hear_name_references_too():
     assert tes4_cases.prepared_line('walk Cell_Door\n', index) == 'walk 05000404\n'
     assert tes4_cases.prepared_line('walk 100 -20.5 3\n', index) == 'walk 100 -20.5 3\n'
     assert tes4_cases.prepared_line('hear 300 Baurus Stay close\n', index) == 'hear 300 05000303 Stay close\n'
+    assert tes4_cases.prepared_line('bye if not Baurus\n', index) == 'bye if not 05000303\n'
+    assert tes4_cases.prepared_line('bye if open\n', index) == 'bye if open\n'
     assert tes4_cases.prepared_line('hear 300 any\n', index) == 'hear 300 any\n'
     assert index.name_of('05000303') == 'baurusref'
+
+
+def test_strike_and_rest_name_references_too():
+    """A strike's target and a rest's bed become hex; a rest on the spot (`-`) stays."""
+    index = names()
+    assert tes4_cases.prepared_line('strike 3 Baurus\n', index) == 'strike 3 05000303\n'
+    assert tes4_cases.prepared_line('rest 13 Cell_Door GetStage MQ == 1\n', index) == \
+        'rest 13 05000404 GetStage MQ == 1\n'
+    assert tes4_cases.prepared_line('rest 24 - GetCurrentTime >= 23\n', index) == 'rest 24 - GetCurrentTime >= 23\n'
 
 
 def test_a_console_line_targets_its_reference_and_resolves_its_arguments():
@@ -117,6 +138,62 @@ def test_run_body_stops_at_the_first_rejected_line():
     assert tes4_cases.run_body(bridge, 'player.moveto Cell_Door\n', names()) == '1'
     reply = tes4_cases.run_body(bridge, 'player.moveto Cell_Door\nbogus thing\n', names())
     assert reply.startswith('0 "bogus thing: Script command')
+
+
+def test_a_scripted_game_over_is_counted_and_its_line_kept(tmp_path):
+    """The kill god mode refuses is counted; the case's errors still list it, and the next case starts at none."""
+    path = tmp_path / 'Papyrus.0.log'
+    path.write_text('')
+    log = tes4_cases.PapyrusLog(str(path))
+    path.write_text('[x] error:  (00000014): is invulnerable and cannot be killed..\n[x] error: other\n')
+    assert log.game_overs() == 1 and len(log.new_errors()) == 2 and log.game_overs() == 0
+
+
+def test_a_cast_at_an_actor_is_aimed_at_it():
+    """The player turns to the actor, down a slope too; a cast at a plain reference goes as the case faces it."""
+    spots = {'GetPos x': 'GetPos: X >> 100.00', 'GetPos y': 'GetPos: Y >> 0.00', 'GetPos z': 'GetPos: Z >> -100.00'}
+
+    class Slope(FakeBridge):
+        """The player at the origin, every other reference east of it and lower."""
+
+        def console(self, command, ref=None):
+            """`GetPos` by reference; every other line is recorded and accepted."""
+            if command in spots:
+                return 'GetPos: >> 0.00' if ref == tes4_cases.PLAYER else spots[command]
+            sent.append(command)
+            return ''
+
+    sent = []
+    tes4_cases.console(Slope({}), 'player.cast 05000505 BaurusRef right', names())
+    tes4_cases.console(Slope({}), 'player.cast 05000505 Cell_Door right', names())
+    assert sent == ['player.setangle z 90.0', 'player.setangle x 45.0', 'player.cast 05000505 05000303 right',
+                    'player.cast 05000505 05000404 right']
+
+
+def test_a_move_onto_an_actor_lands_in_front_of_it():
+    """The player never lands inside an actor; an offset the case names, and a move to a plain ref, stay as written."""
+    bridge = FakeBridge({'GetAngle z': 'GetAngle: Z >> 90.00', 'player.moveto 05000303 80 0 0': '',
+                         'player.moveto 05000303 0 0 9': '', 'player.moveto 05000404': ''})
+    for line in ('player.moveto BaurusRef', 'player.moveto BaurusRef 0 0 9', 'player.moveto Cell_Door'):
+        assert tes4_cases.run_body(bridge, line, names()) == '1'
+    assert [ref for command, ref in bridge.sent if command == 'GetAngle z'] == [0x05000303]
+
+
+def test_stepping_aside_leaves_the_line_of_fire():
+    """Beside the target, square to the caster's line, on the side the player is on."""
+    class Placed(FakeBridge):
+        """Answers GetPos from each reference's spot."""
+
+        def console(self, command, ref=None):
+            """The coordinate asked for, else the table's output."""
+            spots = {0x05000303: (100, 0), 0x05000404: (0, 0), 0x14: (50, side)}
+            if command.startswith('GetPos '):
+                return 'GetPos >> %.2f' % spots[ref]['xy'.index(command[-1])]
+            return super().console(command, ref)
+
+    for side, zero, landed in ((10, '0', 120), (-10, '-0', -120)):
+        bridge = Placed({'player.moveto 05000303 %s %d 0' % (zero, landed): ''})
+        assert tes4_cases.run_body(bridge, 'player.moveto BaurusRef aside Cell_Door', names()) == '1', bridge.sent
 
 
 class LoadingBridge(FakeBridge):

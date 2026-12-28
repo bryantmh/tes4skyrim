@@ -30,9 +30,9 @@ def test_isactor_is_a_cast_test():
 
 def test_actor_ai_commands_drive_enable_ai():
     """SetActorsAI/ToggleActorsAI/IsActorsAIOff use EnableAI and IsAIEnabled."""
-    assert 'actr.EnableAI(false)' in _convert('actr.SetActorsAI 0')
-    assert 'actr.EnableAI(!actr.IsAIEnabled())' in _convert('actr.ToggleActorsAI')
-    assert 'If (!actr.IsAIEnabled())' in _convert(
+    assert '(actr as Actor).EnableAI(false)' in _convert('actr.SetActorsAI 0')
+    assert '(actr as Actor).EnableAI(!(actr as Actor).IsAIEnabled())' in _convert('actr.ToggleActorsAI')
+    assert 'If (!(actr as Actor).IsAIEnabled())' in _convert(
         'if actr.IsActorsAIOff\nset n to 1\nendif')
 
 
@@ -48,8 +48,8 @@ def test_effect_subject_is_the_target_actor():
     """In a magic effect, Self is the effect: SetDestroyed and PlayGroup act on the target."""
     out = _convert('SetDestroyed 1\nPlayGroup Idle 1', 'ActiveMagicEffect',
                    'ScriptEffectStart')
-    assert 'TES4Polyfill.SetDestroyed(GetTargetActor(), TES4DestroyedRefs, true)' in out
-    assert 'Debug.SendAnimationEvent(GetTargetActor(), ' in out
+    assert 'TES4Polyfill.SetDestroyed(akTarget, TES4DestroyedRefs, true)' in out
+    assert 'Debug.SendAnimationEvent(akTarget, ' in out
     assert 'PlayAnimation' not in out
 
 
@@ -87,6 +87,6 @@ def test_gettalkedtopc_reads_the_talked_to_faction():
     """GetTalkedToPC, on a ref or bare, asks the actor's TES4TalkedToPC faction, which the runtime fills."""
     on_ref = _convert('if actr.GetTalkedToPC == 0\nset n to 1\nendif')
     assert 'Faction Property TES4TalkedToPC Auto' in on_ref
-    assert 'If !(actr.IsInFaction(TES4TalkedToPC))' in on_ref
+    assert 'If !((actr as Actor).IsInFaction(TES4TalkedToPC))' in on_ref
     assert 'If n == 0 && !(Self.IsInFaction(TES4TalkedToPC))' in _convert(
         'if n == 0 && GetTalkedToPC == 0\nset n to 1\nendif', 'Actor')

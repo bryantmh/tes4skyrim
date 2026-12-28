@@ -12,6 +12,8 @@ import struct
 import sys
 from pathlib import Path
 
+import pytest
+
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from tes5_import.packages import escort_when_near as ewn
@@ -68,3 +70,46 @@ def test_escort_points_at_the_installed_root():
 def test_no_installed_root_falls_back_to_vanilla_escort():
     ewn.set_escort_template_fid(0)
     assert ewn.escort_template() is ESCORT
+
+
+def test_a_player_escort_travels_while_the_player_is_near():
+    """Melvin (MQ06) stood facing the player whenever Escort's own search for the player's path failed."""
+    subs = _subs(ewn.lead_root_record(0x01000801))
+    assert [p.rstrip(bytes(1)) for s, p in subs if s == b'PNAM' and len(p) != 4] == [b'Travel', b'Wait']
+    gates = [struct.unpack_from('<B3xfHHII', p) for s, p in subs if s == b'CTDA']
+    assert [(g[2], g[4], g[5]) for g in gates] == [(0x027F, 11, 15)]
+
+
+@pytest.mark.parametrize('target, root', [('00000014', 0x01000801), ('00000E9E', 0x01000800)], ids=['player', 'npc'])
+def test_only_an_escort_of_the_player_uses_the_travel_root(target, root):
+    """An escorted NPC follows only while Escort leads it."""
+    ewn.set_escort_template_fid(0x01000800)
+    ewn.set_lead_template_fid(0x01000801)
+    try:
+        subs = _subs(convert_PACK({**_escort_rec(), 'PTDT.Target': target}, PackContext()))
+        assert struct.unpack('<III', next(p for s, p in subs if s == b'PKCU'))[1] == root
+    finally:
+        ewn.set_escort_template_fid(0)
+        ewn.set_lead_template_fid(0)
+
+
+def test_a_hold_stops_both_roots_and_the_host_names_both():
+    """A dead procedure behind a load door restarts through the hold, whichever root the escort uses."""
+    from tes5_import.packages import ambush_near
+    from tes5_import.packages.hosts import _listeners
+    hold = 0x01000802
+    ambush_near.set_ambush_template_fid(0x01000805)
+    ewn.set_escort_template_fid(0x01000800)
+    ewn.set_lead_template_fid(0x01000801)
+    ewn.set_escort_hold_fid(hold)
+    try:
+        for record in (ewn.escort_root_record(0x01000800), ewn.lead_root_record(0x01000801)):
+            assert struct.pack('<I', hold) in b''.join(data for sig, data in _subs(record) if sig in ('CTDA', b'CTDA'))
+        props = _listeners(0x01000803, [0x01000804])
+        assert (props['EscortRoot'], props['LeadRoot'], props['EscortHold']) == (0x01000800, 0x01000801, hold)
+        assert props['FollowRoot'] == 0x01000805
+    finally:
+        ambush_near.set_ambush_template_fid(0)
+        ewn.set_escort_template_fid(0)
+        ewn.set_lead_template_fid(0)
+        ewn.set_escort_hold_fid(0)

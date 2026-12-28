@@ -14,7 +14,7 @@ import pytest
 from tes4_export.redguard_formats import (HEIGHT_TABLE, WLD_SIZE, load_rob, load_texture_bank,
                                           load_world, load_world_ini)
 from tes4_export.redguard_media import RAW_SECTOR, SECTOR_DATA, SECTOR_HEADER, Cabinet, PlainFile, RawTrack
-from tes4_export.redguard_model import load_model, unwrap
+from tes4_export.redguard_model import load_model, map_like, unwrap
 from tes4_export.redguard_scene import (grid_point_to_skyrim, load_scene, skyrim_matrix,
                                         to_skyrim_point, transform)
 
@@ -115,6 +115,17 @@ def test_unwrap_brings_a_corner_back_by_whole_textures():
     assert model.faces[0].uv[2] == pytest.approx((64.0, 64.0))
 
 
+def test_map_like_takes_the_coordinates_of_the_same_faces():
+    """An animated model is drawn with the coordinates of its 3dfx copy; a model of other faces lends none."""
+    animated = load_model(_animated_v26(1, [_QUAD, _QUAD]))
+    copy = load_model(_model_v26([(0, 0), (16 * 64, 0), (0, 16 * 64), (0, 0)]))
+    assert map_like(animated, copy)
+    assert animated.faces[0].uv == copy.faces[0].uv
+    copy.faces[0].vertices = copy.faces[0].vertices[::-1]
+    assert not map_like(animated, copy)
+    assert not map_like(animated, None)
+
+
 def test_rob_segments():
     """OARC header, then 80-byte segment headers with the data size at 0x4C."""
     seg = bytearray(80)
@@ -137,6 +148,19 @@ def test_texture_bank_band_stride():
     pixels = bytes([1, 2]) + bytes(254) + bytes([3, 4])
     img = load_texture_bank(bytes(head) + bytes(rec) + pixels)[0]
     assert (img.width, img.height, img.pixels, img.average) == (2, 2, bytes([1, 2, 3, 4]), 9)
+
+
+def test_texture_bank_animation_is_its_first_frame():
+    """A record of several frames holds a frame table, then rows as (clear, solid, pixels) runs."""
+    head = bytearray(0x1B + 20)
+    struct.pack_into('<H', head, 0, 1)
+    struct.pack_into('<BII', head, 0x1B, 9, len(head), 0)
+    rec = bytearray(28)
+    struct.pack_into('<HH', rec, 4, 3, 2)
+    struct.pack_into('<IHH', rec, 14, 28, 0, 2)
+    frames = struct.pack('<II', 8, 8) + struct.pack('<HH', 3, 2) + bytes([1, 2, 5, 6]) + bytes([0, 1, 7, 1, 1, 8])
+    img = load_texture_bank(bytes(head) + bytes(rec) + frames)[0]
+    assert (img.width, img.height, img.pixels) == (3, 2, bytes([0, 5, 6, 7, 0, 8]))
 
 
 def test_world_quarters_and_heights():

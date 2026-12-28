@@ -88,13 +88,13 @@ save; you just lose these behaviors.
   against its quest's current (stage, log entry) pair; patched journal movies
   call `_root.TESRT_Runtime.GetObjectiveLog`.
   [tes_runtime_journal.md](../../docs/commentary/tes_runtime_journal.md#journal-stage-text)
-- **Alchemy apparatus** (`alchemy.cpp`, `alchemy_hooks.cpp`): selecting a
+- **Alchemy apparatus** (`alchemy.cpp`, `../legacy/alchemy_hooks.cpp`): selecting a
   staged apparatus in the inventory opens the alchemy bench; the brew is
   refused without a mortar, and each effect is scaled by OpenMW's
   `applyTools`, taken as a ratio. Read from the `<plugin>.apparatus.json`
   sidecars `tes5_import/record_types/apparatus.py` writes.
   [tes_runtime_alchemy.md](../../docs/commentary/tes_runtime_alchemy.md#alchemy-apparatus)
-- **Crafting bench** (`crafting.cpp`, API in `../common/crafting.h`): owns the
+- **Crafting bench** (`../legacy/crafting.cpp`, API in `../common/crafting.h`): owns the
   CraftingMenu swap and opens a bench for every part, the Morrowind part's
   enchanting service included.
   [tes_runtime_alchemy.md](../../docs/commentary/tes_runtime_alchemy.md#crafting-bench)

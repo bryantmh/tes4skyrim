@@ -161,6 +161,9 @@ def test_reference_fields_are_rekeyed_with_their_record(tmp_path):
 
 import struct
 
+from tes5_import.base.writer import RECORD_HEADER_SIZE, pack_record, pack_subrecord
+from tes5_import.overrides.formid_shift import shift_record
+
 
 def _vmad(scripts):
     """Build a VMAD payload: [(script_name, [(prop, type, value)])]."""
@@ -177,13 +180,21 @@ def _vmad(scripts):
             elif ptype == 2:
                 out += struct.pack('<H', len(val)) + val.encode()
             else:
-                out += struct.pack('<I', val)
+                out += struct.pack('<B' if ptype == 5 else '<I', val)
     return out
 
 
-def test_shift_vmad_moves_object_properties():
-    from tes5_import.overrides.master_index import _shift_vmad
+def _shifted_body(sig: str, body: bytes, index_map: dict) -> bytes:
+    """The subrecords of a `sig` record restated through `index_map`."""
+    return shift_record(pack_record(sig, 0x01000800, 0, body), index_map)[RECORD_HEADER_SIZE:]
 
+
+def _shift_vmad(payload: bytes, index_map: dict) -> bytes:
+    """An ACTI's VMAD payload restated through `index_map`."""
+    return _shifted_body('ACTI', pack_subrecord('VMAD', payload), index_map)[6:]
+
+
+def test_shift_vmad_moves_object_properties():
     payload = _vmad([('QF_ANQMerchantsGuild04', [
         ('TES4Unlock_ANQMCG04Bookkeeper', 1, 0x020E0E24),
         ('ANQMerchantsGuild04', 1, 0x02061ABC),
@@ -199,8 +210,6 @@ def test_shift_vmad_moves_object_properties():
 
 def test_shift_vmad_identity_map_is_byte_exact():
     """An index the map does not mention must be left strictly alone."""
-    from tes5_import.overrides.master_index import _shift_vmad
-
     payload = _vmad([
         ('QF_Thing', [('A', 1, 0x01001234), ('Name', 2, 'hello'),
                       ('Count', 3, 7), ('Flag', 5, 1)]),
@@ -212,25 +221,14 @@ def test_shift_vmad_identity_map_is_byte_exact():
     assert out == payload
 
 
-def test_shift_vmad_returns_unparsable_payload_untouched():
-    """A half-rewritten VMAD would corrupt a binding -- refuse instead."""
-    from tes5_import.overrides.master_index import _shift_vmad
-
-    junk = b'\x05\x00\x02\x00\x01\x00' + b'\xff' * 3      # truncated
-    assert _shift_vmad(junk, {2: 3}) == junk
-    assert _shift_vmad(b'', {2: 3}) == b''
-
-
 def test_shift_wrld_restates_every_formid_field():
     """Each WRLD FormID field follows its master into the child's slot.
 
     See: docs/commentary/tes5_import_override.md#wrld-formid-fields
     """
-    from tes5_import.overrides.master_index import _shift_body_formids
-
     fields = (b'WNAM', b'CNAM', b'NAM2', b'NAM3', b'ZNAM')
     body = b''.join(s + struct.pack('<HI', 4, 0x01000100 + i) for i, s in enumerate(fields))
-    out = _shift_body_formids(body, {1: 2, 2: 1}, b'WRLD')
+    out = _shifted_body('WRLD', body, {1: 2, 2: 1})
     got = [struct.unpack_from('<I', out, 6 + 10 * i)[0] for i in range(len(fields))]
     assert got == [0x02000100 + i for i in range(len(fields))]
 

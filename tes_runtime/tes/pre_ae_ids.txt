@@ -129,6 +129,7 @@ kScaleformAllocator
 kInventoryMenuVtable
 kInventoryMenuAccept
 kInventoryItemSelect
+kInventoryUpdate
 kInventoryCloseTween
 kItemListSelected
 kAlchemyMenuVtable
@@ -166,3 +167,34 @@ kActorMovementController
 kMovementControllerDrain
 kUpdateNonHighActors
 kLowMessagesJob
+
+# Enchanters (legacy/enchanting.cpp): the menu's user-event handler reads the same fields at the same offsets on
+# every build (tes/ids.h kEnchantMenuVtable).
+kEnchantMenuVtable
+kEnchantMenuUserEvent
+
+# Open and Lock spells (legacy/lock_spells.cpp): the table row by archetype number, the MagicTarget virtual that gives
+# its reference (slot 2, called at the same slot by both checks), and the reference's base form at +0x40.
+kArchetypeChecks
+kLockCheck
+kOpenCheck
+
+# The player's own voice and remarks (legacy/player_voice.cpp, player_sound.cpp, player_remarks.cpp). The topic
+# manager's selected node +0x18, topic list +0x20 and lock +0x40 are the same in TopicClicked and SelectTopic of both
+# builds; a ButtonEvent's value is at +0x28 on SE and +0x30 on VR (redguard_rope_prompt.h ButtonValueOffset).
+kDialogueTopicClicked
+kDialogueSkipText
+kStartTopic
+kSkipResponse
+kResourceIdFromPath
+kAudioManager
+kBuildSoundFromFile
+kSoundHandlePlay
+kSoundHandleStop
+kSoundHandleCategory
+kSoundHandleModel
+kSoundHandleVolume
+kSoundHandleDuration
+kSoundHandlePosition
+kSoundHandleSeek
+kActorGetRace

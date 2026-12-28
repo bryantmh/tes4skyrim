@@ -97,6 +97,18 @@ def test_voice_prune_discards_an_archived_stale_file(tmp_path):
     assert output_files.discarded(root) == {'sound\\voice\\mod.esm\\maleeven\\dead_1.fuz'}
 
 
+def test_voice_prune_keeps_a_line_whose_lip_track_failed(tmp_path):
+    """The .xwm written in place of an intended .fuz stays; one beside its .fuz goes."""
+    from asset_convert.audio.audio_converter import prune_stale_voice_files
+    output_files.forget()
+    voice = tmp_path / 'Mod' / 'sound' / 'voice' / 'mod.esm' / 'maleeven'
+    voice.mkdir(parents=True)
+    for name in ('silent_1.xwm', 'said_1.fuz', 'said_1.xwm'):
+        (voice / name).write_bytes(b'v')
+    wanted = {(voice / name).resolve() for name in ('silent_1.fuz', 'said_1.fuz')}
+    assert [f.name for f in prune_stale_voice_files({voice}, wanted)] == ['said_1.xwm']
+
+
 def test_grass_source_found_in_an_archived_master(tmp_path, monkeypatch):
     """A master's grass mesh that only its archive holds is found, and not owned by the child."""
     from asset_convert.nif import grass_profile

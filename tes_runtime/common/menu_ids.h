@@ -100,6 +100,8 @@ constexpr std::size_t kScaleformAllocSlot = 0x50;
 // and lost 247 px top and bottom -- measured as a 1580 px wide window running
 // off the bottom of the screen. kShowAll fits the whole stage, aspect kept.
 constexpr int kScaleModeShowAll = 1;
+// VR draws a menu into a square view that its plane then widens, so each of its own menus fits the stage exactly.
+constexpr int kScaleModeExactFit = 2;
 
 // UIMessage::type values, read off the base IMenu::ProcessMessage (0xf21bd0
 // on 1.6.659): it forwards ONLY type 6, whose data is a BSUIScaleformData
@@ -146,6 +148,9 @@ constexpr std::size_t kCharEventCodeOffset = 0x4;
 // closing calls it with false.
 constexpr std::uint64_t kControlMapSingleton = 400863;
 constexpr std::uint64_t kControlMapAllowTextInput = 68552;
+constexpr std::size_t kOffControlMapTextInput = 0x128;
+constexpr std::size_t kSeOffControlMapTextInput = 0x120;
+constexpr std::size_t kVrOffControlMapTextInput = 0x140;
 
 // GFxValue::SetString(this, const char*) (0x8c8830), which types a GFxValue as
 // a string before SetVariable copies it into the movie. A GFxValue is 0x18
@@ -166,6 +171,8 @@ constexpr std::uint64_t kGfxSetString = 51740;
 // offset, which is slot 2 -- an unrelated getter -- so SetVariable never ran
 // and every field stayed empty with nothing in the log to say so.
 // CreateFunction 0x0f (view, out value, GFxFunctionHandler*, refCon): a native function as a movie value.
+constexpr std::size_t kMovieViewCreateObjectSlot = 0x0d;
+constexpr std::size_t kMovieViewCreateArraySlot = 0x0e;
 constexpr std::size_t kMovieViewCreateFunctionSlot = 0x0f;
 constexpr std::size_t kMovieViewSetVariableSlot = 0x10;
 constexpr std::size_t kMovieViewGetVariableSlot = 0x11;

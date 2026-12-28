@@ -1,0 +1,66 @@
+# MQ31: Arantheal leads the player to the ruin (10, 20) and calls the Lightborn (30, 38). Esara's four seraphs die, then Esara (50, 60).
+case mq31_esara
+follow NarathzulAranthealGefRef
+until 9000 GetStageDone MQ31 20
+until 9000 GetStageDone MQ31 38
+follow
+until 3600 GetStageDone MQ31 40
+console MQ31SeraphimEsara01.kill
+console MQ31SeraphimEsara02.kill
+console MQ31SeraphimEsara03.kill
+console MQ31SeraphimEsara04.kill
+until 900 GetStageDone MQ31 50
+wait 60
+console EsaraRef.kill
+until 900 GetStageDone MQ31 60
+end
+
+# Saldrin and Morala fall next (70 to 80).
+case mq31_saldrin_morala
+wait 60
+console SaldrinRef.kill
+until 900 GetStageDone MQ31 70
+until 1800 GetStageDone MQ31 75
+wait 60
+console MoralaRef.kill
+until 900 GetStageDone MQ31 80
+end
+
+# Malphas heals himself at three wells (80 to 82). Nine energy stones feed them; the player takes all of them, the wells
+# go out, and he can die (90).
+case mq31_malphas
+until 3000 GetStageDone MQ31 82
+console MQ31ContRef01.removeallitems player
+console MQ31ContRef02.removeallitems player
+console MQ31ContRef03.removeallitems player
+until 300 MQ31Brunnen01Marker.GetDisabled == 1
+console MQ31ContRef04.removeallitems player
+console MQ31ContRef05.removeallitems player
+console MQ31ContRef06.removeallitems player
+until 300 MQ31Brunnen02Marker.GetDisabled == 1
+console MQ31ContRef07.removeallitems player
+console MQ31ContRef08.removeallitems player
+console MQ31ContRef09.removeallitems player
+until 300 MQ31Brunnen03Marker.GetDisabled == 1
+console MalphasRef.kill
+until 300 GetStageDone MQ31 90
+end
+
+# Arantheal leads the player into the tower's vault (95, 100), and there Tyr and Irlanda wait (105 to 125). Arkt kills him.
+case mq31_tower
+talk NarathzulAranthealGefRef
+bye if open
+until 300 GetStageDone MQ31 95
+follow NarathzulAranthealGefRef
+until 3000 NarathzulAranthealGefRef.GetInCell StormwendTurmgewoelbe == 1
+follow
+wait 10
+activate StormwendRuinenEingangRef
+until 300 player.GetInCell StormwendTurmgewoelbe == 1
+follow NarathzulAranthealGefRef
+until 9000 GetStageDone MQ31 100
+follow
+until 9000 GetStageDone MQ31 125
+until 3000 NarathzulAranthealGefRef.GetDead == 1
+until 1200 GetStageDone MQ32 10
+end

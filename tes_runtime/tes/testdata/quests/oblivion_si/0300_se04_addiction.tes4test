@@ -188,8 +188,9 @@ run
 player.moveto SEThadonRef
 wait 120
 approach SEThadonRef
-# His greeting is a goodbye monologue (no Dialogue Menu): it sets 200 and takes the Chalice.
-activate SEThadonRef
+# His greeting is a goodbye monologue (no Dialogue Menu): it sets 200 and takes the Chalice. `talk` clicks again when
+# the engine swallows a click (run p9).
+talk SEThadonRef
 until 900 GetStage SE04 >= 200
 until 300 player.GetItemCount SE04Chalice == 0
 bye if open

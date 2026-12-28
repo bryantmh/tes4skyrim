@@ -29,7 +29,7 @@ from asset_convert.havok.gun_vocabulary_falloutnv import (ATTACK_ACTIONS,
                                                           SHOT_EVENT,
                                                           GUN_CLASSES,
                                                           GUN_SET_PRECEDENCE,
-                                                          LOOP_ACTION,
+                                                          LOOP_ACTION, PAIR_BOTH, PAIR_LEFT, PAIR_RIGHT,
                                                           RELOAD_LETTERS,
                                                           SPIN_ACTIONS,
                                                           SPIN_PART_PHASES,
@@ -42,7 +42,7 @@ VANILLA_TYPES_ONLY = f'iRightHandType < {GUN_HAND_TYPE}'
 DIRECTION_BAND_VAR = 'iTES4GunDirBand'
 #: Variables the DLL sets per equipped gun, plus the graph's own counters.
 GUN_VARIABLES = ('iGunClass', 'iGunReload', 'iGunAttack', 'iGunClipSize',
-                 'iGunAuto', 'iGunShots', 'iGunZoom', DIRECTION_BAND_VAR)
+                 'iGunAuto', 'iGunShots', 'iGunZoom', 'iGunJam', DIRECTION_BAND_VAR)
 #: Keyboard movement steps Direction in eighths; one gait state per eighth.
 DIRECTION_BANDS = 8
 #: Raised as Direction enters band k.
@@ -57,23 +57,31 @@ ZOOM_BLEND_VAR = 'fGunZoom'
 PARAMETRIC_BLEND = 17
 #: REAL variable: the automatic loop clip's playbackSpeed, weaponSpeedMult x loop duration.
 LOOP_SPEED_VAR = 'fGunLoopSpeed'
+#: REAL variable: the reload clips' playbackSpeed, from the shooter's Agility.
+RELOAD_SPEED_VAR = 'fGunReloadSpeed'
 #: Events the gun clips raise for their own machines.
 GUN_EVENTS = ('TES4GunFireEnd', 'TES4GunReloadStart', 'TES4GunReloadEnd',
               'TES4GunAttackEnd', 'TES4GunReloadRequest', 'reloadStart',
-              'TES4GunFire', 'TES4GunAttach', 'TES4GunSpinFire', 'TES4GunLoopEnd', 'TES4GunSpinPass',
+              'TES4GunJam', 'TES4GunJamEnd', 'TES4GunFire', 'TES4GunAttach', 'TES4GunEject', 'TES4GunSpinFire', 'TES4GunLoopEnd', 'TES4GunSpinPass',
               *DIRECTION_BAND_EVENTS)
 #: A throw clip's Attach key: the next grenade is in hand, so FalloutRuntime shows the weapon again.
 ATTACH_EVENT = 'TES4GunAttach'
+#: An attack clip's Eject key, or its shot without one: the runtime throws the gun's shell casing.
+EJECT_EVENT = 'TES4GunEject'
 #: The event FalloutRuntime sends for the reload key.
 RELOAD_REQUEST = 'TES4GunReloadRequest'
+#: INT variable: the state the reload entry starts at, RELOAD_STATE unless a trigger pull jams.
+ENTRY_VAR = 'iGunEntry'
+#: The event FalloutRuntime sends for a trigger pull that jams.
+JAM_REQUEST = 'TES4GunJam'
+#: FalloutRuntime's roll for the reload under way. See: docs/commentary/tes_runtime_guns.md#jams
+JAM_AFTER_RELOAD = 'iGunJam == 1'
 #: A reload only while the magazine is not full.
 RELOAD_ALLOWED = 'iGunShots > 0'
 #: The engine's own ammo-equipped event, which vanilla routes to the crossbow reload.
 ENGINE_RELOAD = 'reloadStart'
 #: The engine's crossbow attack event; a gun's root never takes it (FalloutRuntime owns the click).
 CROSSBOW_ATTACK = 'crossbowAttackStart'
-#: Root transitions that must keep the crossbow's hand type only (no gun bash).
-BASH_EVENTS = ('bashStart', 'bashPowerStart')
 #: The vanilla attack-window pair bounding a re-attack transition, and its flags.
 ATTACK_WINDOW = ('AttackWinStart', 'AttackWinEnd')
 F_WINDOW = 'FLAG_DISABLE_CONDITION|FLAG_USE_INITIATE_INTERVAL'
@@ -148,7 +156,8 @@ class GunClips:
         self.state_prefix = manifest.get('state_prefix', 'TES4Gun')
         self.set_file = manifest.get('set_file', 'TES4Guns.txt')
         self.claim = {'set': self.set_file,
-                      'precedence': GUN_SET_PRECEDENCE.get(current_namespace().lower(), 0)}
+                      'precedence': manifest.get('precedence',
+                                                 GUN_SET_PRECEDENCE.get(current_namespace().lower(), 0))}
         self.by_key = {}
         for stem, c in self.classes.items():
             if stem in self.entries:
@@ -164,9 +173,11 @@ class GunClips:
 
     def find(self, cls, action, prefix='', letter=None, start=False,
              pitch=None, iron=False):
-        """The stem of one clip, or None."""
-        return self.by_key.get(self._key(prefix, cls, action, letter, start,
-                                         iron, pitch))
+        """The stem of one clip, or None; a pair's left and both-hands classes borrow what they lack of its first."""
+        own = self.by_key.get(self._key(prefix, cls, action, letter, start, iron, pitch))
+        if own is None and cls in (PAIR_LEFT, PAIR_BOTH):
+            return self.find(PAIR_RIGHT, action, prefix, letter, start, pitch, iron)
+        return own
 
     def spin_parts(self, stem) -> dict:
         """{phase: part event} the spin clip `stem` raises after its wind-up's own ({} unless it moves gun
@@ -611,14 +622,17 @@ def ready_machine(gb: GunGraphBuilder, cls, lower_bw, upper_bw):
 def fire_triggers(entry: dict) -> list:
     """The shot trigger at the clip's fire frame (a throw's `Release` key;
     FalloutRuntime launches the round on it), a throw's `Attach` key (the
-    next one in hand), and the attack window opening at FNV's `a:` key.
+    next one in hand), a gun's `Eject` key (the shot without one), and the
+    attack window opening at FNV's `a:` key.
     See: docs/commentary/tes_runtime_guns.md#the-shot
+    See: docs/commentary/tes_runtime_guns.md#casings
     """
     keys = entry.get('keys', {})
     t = (entry.get('hits') or [keys.get('release', 0.02)])[0]
     nxt = keys.get('next', max(t, entry['duration'] - 0.034))
     attach = [(keys['attach'], ATTACH_EVENT, False)] if 'release' in keys and 'attach' in keys else []
-    return attach + [(t, SHOT_EVENT, False),
+    eject = [] if 'release' in keys else [(max(t, keys.get('eject', t)), EJECT_EVENT, False)]
+    return attach + [(t, SHOT_EVENT, False), *eject,
             (nxt, ATTACK_WINDOW[0], False),
             (nxt, 'attackStop', False),
             (0.0, ATTACK_WINDOW[1], True),
@@ -758,11 +772,11 @@ def _reload_chain(gb: GunGraphBuilder, cls, letter, prefix=''):
     start = gb.clips.find(cls, 'reload', prefix, letter=letter, start=True)
     end = [(0.0, 'TES4GunReloadEnd', True)]
     main_clip = gb.clip(f'TES4Gun_{cls}_Reload{letter}{prefix}', main, False,
-                        triggers=end)
+                        triggers=end, speed_var=RELOAD_SPEED_VAR)
     if not start:
         return main_clip
     start_clip = gb.clip(f'TES4Gun_{cls}_Reload{letter}Start{prefix}', start,
-                         False, triggers=[(0.0, 'TES4GunReloadStart', True)])
+                         False, triggers=[(0.0, 'TES4GunReloadStart', True)], speed_var=RELOAD_SPEED_VAR)
     return gb.sm(f'TES4Gun_{cls}_Reload{letter}Chain{prefix}', [
         gb.state_c(0, 'Start', start_clip.ref,
                    [('TES4GunReloadStart', 1, None, 0, None)]),
@@ -793,15 +807,58 @@ def reload_msg(gb: GunGraphBuilder, cls):
     return gb.msg(f'TES4Gun_{cls}_Reload_MSG', gens, 'iGunReload')
 
 
+def _jam_gen(gb: GunGraphBuilder, cls, letter):
+    """One jam clip, with its sneak variant, raising TES4GunJamEnd at its end."""
+    def play(prefix):
+        """The clip of one stance."""
+        return gb.clip(f'TES4Gun_{cls}_Jam{letter}{prefix}', gb.clips.find(cls, 'jam', prefix, letter=letter), False,
+                       triggers=[(0.0, 'TES4GunJamEnd', True)])
+    stand = play('')
+    if not gb.clips.find(cls, 'jam', 'sneak', letter=letter):
+        return stand
+    return sneak_switch_gen(gb, f'TES4Gun_{cls}_Jam{letter}', stand, play('sneak'), sync=True)
+
+
+def jam_msg(gb: GunGraphBuilder, cls):
+    """One generator per RELOAD_LETTERS index: a gun jams with its reload letter's clip, and a letter without one
+    does not jam (the aim pose, over at once). None for a class without jam clips.
+    See: docs/commentary/tes_runtime_guns.md#jams
+    """
+    have = [x for x in RELOAD_LETTERS if gb.clips.find(cls, 'jam', letter=x)]
+    if not have:
+        return None
+    none = pose_gen(gb, cls, f'TES4Gun_{cls}_NoJam', triggers=[(0.02, 'TES4GunJamEnd', False)])
+    gens = [(_jam_gen(gb, cls, x) if x in have else none).ref for x in RELOAD_LETTERS]
+    return gb.msg(f'TES4Gun_{cls}_Jam_MSG', gens, 'iGunReload')
+
+
 #: Reload when the magazine the WEAP declares is spent (0 = unknown, never).
 RELOAD_COND = '(iGunClipSize > 0) && (iGunShots >= iGunClipSize)'
 #: While the trigger is held and the magazine lasts.
 SPIN_HELD = f'(iGunAuto == 1) && !({RELOAD_COND})'
 
 
+#: The fire machine's reload and jam states, the values of ENTRY_VAR.
+RELOAD_STATE, JAM_STATE = 2, 4
+
+
+def _after_shots(gb: GunGraphBuilder, reload_gen, jam) -> list:
+    """The Reload state (a worn gun may jam when it ends) and the Jam state, each where the class has clips."""
+    states = []
+    if reload_gen is not None:
+        out = [('TES4GunReloadEnd', 3, None, 0, None)]
+        if jam is not None:
+            out.insert(0, ('TES4GunReloadEnd', JAM_STATE, JAM_AFTER_RELOAD, 1, None))
+        states.append(gb.state_c(RELOAD_STATE, 'Reload', reload_gen.ref, out, True))
+    if jam is not None:
+        states.append(gb.state_c(JAM_STATE, 'Jam', jam.ref, [('TES4GunJamEnd', 3, None, 0, None)], True))
+    return states
+
+
 def fire_machine(gb: GunGraphBuilder, cls, reload_entry=False):
     """Fire (A/B alternate for automatics) -> reload or done; `reload_entry`
-    starts the machine at Reload (Done without a reload clip).
+    starts the machine at ENTRY_VAR's state, the reload or the jam (Done
+    without both clips).
 
     `iGunShots` is FalloutRuntime's; the transitions are instant since the fire
     clips end at the aim pose.
@@ -812,7 +869,7 @@ def fire_machine(gb: GunGraphBuilder, cls, reload_entry=False):
     done = pose_gen(gb, cls, f'TES4Gun_{cls}_Done',
                     triggers=[(0.02, 'attackStop', False),
                               (0.02, 'TES4GunAttackEnd', False)])
-    reload_gen = reload_msg(gb, cls)
+    reload_gen, jam = reload_msg(gb, cls), jam_msg(gb, cls)
 
     def fire_trans(other):
         """A fire state's exits: reload (at the clip end or on the re-attack
@@ -822,6 +879,8 @@ def fire_machine(gb: GunGraphBuilder, cls, reload_entry=False):
         out = [(FIRE_EVENT, other, None, 3, F_WINDOW, ATTACK_WINDOW),
                ('TES4GunFireEnd', other, 'iGunAuto == 1', 1, None),
                ('TES4GunFireEnd', 3, None, 0, None)]
+        if jam is not None:
+            out.insert(0, (JAM_REQUEST, JAM_STATE, None, 5, None))
         if reload_gen is not None:
             out[:0] = [(RELOAD_REQUEST, 2, RELOAD_ALLOWED, 5, None),
                        (ENGINE_RELOAD, 2, RELOAD_ALLOWED, 5, None),
@@ -831,17 +890,18 @@ def fire_machine(gb: GunGraphBuilder, cls, reload_entry=False):
         return out
     states = [gb.state_c(0, 'FireA', fire_a.ref, fire_trans(1), True),
               gb.state_c(1, 'FireB', fire_b.ref, fire_trans(0), True)]
-    if reload_gen is not None:
-        states.append(gb.state_c(2, 'Reload', reload_gen.ref,
-                                 [('TES4GunReloadEnd', 3, None, 0, None)],
-                                 True))
+    states += _after_shots(gb, reload_gen, jam)
     again = [(FIRE_EVENT, 0, None, 0, None)]
     if reload_gen is not None:
         again.insert(0, (FIRE_EVENT, 2, RELOAD_COND, 4, None))
+    if jam is not None:
+        again.insert(0, (JAM_REQUEST, JAM_STATE, None, 5, None))
     states.append(gb.state_c(3, 'Done', done.ref, again))
-    start = (2 if reload_gen is not None else 3) if reload_entry else 0
-    return gb.sm(f'TES4Gun_{cls}_Fire{"Reload" if reload_entry else ""}Behavior',
-                 states, start=start)
+    if not reload_entry:
+        return gb.sm(f'TES4Gun_{cls}_FireBehavior', states)
+    start = 3 if reload_gen is None else RELOAD_STATE
+    return gb.sm(f'TES4Gun_{cls}_FireReloadBehavior', states, start=start,
+                 bind_var=ENTRY_VAR if reload_gen is not None and jam is not None else None)
 
 
 def attack_machine(gb: GunGraphBuilder, cls, lower_bw, upper_bw,
@@ -862,12 +922,18 @@ def attack_machine(gb: GunGraphBuilder, cls, lower_bw, upper_bw,
                          lower_bw, upper_bw)
 
 
-def class_selector(gb: GunGraphBuilder, name, build, fallback=None):
+def class_selector(gb: GunGraphBuilder, name, build, fallback=None, per_hand=False):
     """MSG over GUN_CLASSES (iGunClass); a class `build` returns None for
     plays `fallback`, and absent classes (or both None) reuse the first.
-    None when no class builds one and there is no fallback."""
+    None when no class builds one and there is no fallback. A pair's classes share one generator unless
+    `per_hand` (its shots).
+    See: docs/commentary/asset_convert_falloutnv.md#pair-lines
+    """
     built = {}
     for c in gb.clips.present_classes():
+        if c in (PAIR_LEFT, PAIR_BOTH) and PAIR_RIGHT in built and not per_hand:
+            built[c] = built[PAIR_RIGHT]
+            continue
         gen = build(c)
         ref = fallback if gen is None else gen.ref
         if ref is not None:

@@ -17,6 +17,8 @@ through to the default (see CLAUDE.md, master-export blindness).
 
 from ..base.master_export import values_of
 from ..base.text_reader import get_formid
+from .greet_after_check import goodbye_greetings, greetings_after_a_check
+from .types_falloutnv import index_trigger_boxes
 
 # Every TES4 base signature a placed REFR/ACHR/ACRE (and so a package target)
 # can have.
@@ -203,9 +205,11 @@ def build_pack_indexes(by_type: dict, master_export: dict = None) -> dict:
     interior_cells = _build_interior_cells(_iter_bases)
     pack_runner_cells, pack_runner_refs = _build_pack_runners(
         _iter_bases, base_cell, base_refs)
+    index_trigger_boxes((r for _sig, r in _iter_bases(('PACK',))), (r for _sig, r in _iter_bases(('REFR',))))
 
     return dict(ref_base_sig=ref_base_sig, base_sig=base_sig,
                 base_placements=base_placements,
                 interior_cells=interior_cells, ref_cell=ref_cell,
                 pack_runner_cells=pack_runner_cells,
-                pack_runner_refs=pack_runner_refs, actor_pos=actor_pos)
+                pack_runner_refs=pack_runner_refs, actor_pos=actor_pos,
+                own_checks=greetings_after_a_check(by_type), goodbye_greets=goodbye_greetings(by_type))

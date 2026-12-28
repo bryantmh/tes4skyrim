@@ -15,6 +15,7 @@
 - [Loose .tga/.bmp textures are transcoded, not just copied](#loose-tgabmp-textures)
 - [The blacklist prune](#the-blacklist-prune)
 - [Texture repairs write in place, never by rename](#texture-repairs-write-in-place)
+- [Uncompressed DDS files are decoded with numpy](#uncompressed-dds-decoder)
 - [Uncompressed formats Skyrim cannot read become BGRA](#uncompressed-dds-formats)
 - [Morroblivion texture substitution](#morroblivion-texture-substitution)
   - [Pairing meshes through their records](#pairing-meshes-through-records)
@@ -805,6 +806,10 @@ other already-Skyrim mesh. Their LOD rocks rendered purple at a distance
 parsed and only its texture slots rewritten (`rewrite_tex_path`); one that
 names no texture is still copied as-is.
 
+A slot that names a texture of Skyrim's own keeps its path: Skyrim's archives hold it, and neither the mesh's tree nor its
+masters' do. A mesh the converter makes with a vanilla material (Redguard's waterfalls,
+`textures\effects\FXWhiteWater01.dds`) was sent to a file nothing ships.
+
 ### A master is resolved by `record_dir`, never by joining its name
 <a id="master-resolved-by-record-dir"></a>
 
@@ -1096,6 +1101,11 @@ one texture that fails to ship.
 
 **Code:** `asset_convert/texture/image_transcode.py`
 
+Pillow weighs color by alpha when it shrinks an RGBA image. That is right where alpha is opacity, and wrong for a normal
+map, whose alpha is its shine: near 0 the color rounds away, and every mip but the first became noise (faces in game were
+speckled with sunlight, while the full-size level looked right in every viewer). `coverage=False` shrinks the bands apart;
+a transcoded `_n` file and the made face textures use it.
+
 `tex_paths.as_dds` rewrites every `.tga`/`.bmp` reference in a converted NIF to
 `.dds`, because Morrowind and Oblivion both name the artist's source file while
 their archives ship the DDS and substitute the extension at load. Skyrim does
@@ -1173,6 +1183,15 @@ texture is read once, repaired in memory and written once, so the in-place
 write is safe. A
 deployment cut off by the old behavior has to be re-linked once. Guarded by
 `test_hard_linked_copy_receives_the_fix`.
+
+<a id="uncompressed-dds-decoder"></a>
+## Uncompressed DDS files are decoded with numpy
+
+**Code:** `asset_convert/texture/dds_rgb.py`
+
+Pillow's `DdsRgbDecoder` loops over the pixels in Python: 1.2 s for 1024x1024, 5 s for 2048x2048. `RgbDecoder` replaces it
+in every process that imports `dds_rgb` and gives the same bytes, Pillow's cut-off scaling included (a 5-bit 17 is 139,
+where `uncompressed_textures` rounds). Open a game's texture with `dds_rgb.open_image`.
 
 <a id="uncompressed-dds-formats"></a>
 ## Uncompressed formats Skyrim cannot read become BGRA

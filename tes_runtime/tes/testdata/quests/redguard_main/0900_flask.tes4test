@@ -1,0 +1,155 @@
+# Redguard (Redguard.esm): A Legendary Flask, after Iszara's journal (0800). UESP (Redguard:A Legendary Flask): Falicia
+# in the Mage's Guild tells of Joto; Archmage Jaganvir turns Cyrus into a gremlin; in at the Jail's window; "Joto Magic
+# Please Iszara!" gets him his body back; Dram kills Joto and fights; out over the Old Quarter's roofs; and the Flask is
+# dug up near Saintsport.
+
+# Falicia's confession, cut short: SCENE4 plays, and Cyrus stands outside as the gremlin (flag gremlin).
+case falicia_gremlin
+approach 0070360A
+activate 0070360A
+until 900 player.GetInCell RGMGUILD == 1
+wait 60
+approach 00B5DC09
+talk RGFALICIA
+ask "What do you know about soulgems, Falicia?"
+ask "Please, Falicia, I think you know why I'm asking."
+until 300 GetGlobalValue RGFlaggremlinscene == 1
+until 6000 player.GetInWorldspace RGISLAND == 1
+expect GetGlobalValue RGFlaggremlin == 1
+until 300 player.GetIsRace RGGremlinRace == 1
+# Redguard's gremlin runs as fast as Cyrus: a body .171 as high needs 585%.
+until 60 player.GetActorValue SpeedMult == 585
+wait 60
+shot gremlin -- Cyrus outside the Mage's Guild as a gremlin
+shot gremlin_body look 00000014 front 0 -- the player's own body: the gremlin, bare of Cyrus's gear
+# Ten people of the town have a talk of their own for the gremlin.
+approach 00804084
+talk RGMARIAH
+ask "Magic!"
+shot gremlin_talk -- Mariah answers the gremlin, whose words are all he has to choose from
+bye
+end
+
+# UESP: "jump onto the ledge to the right of the door and jump again in through the window". The Jail's steps end at
+# z 1426, the ledge is at 1490 (64 up), the window opens from it to the east.
+case jail_window
+place 14120 10530 1440 190
+wait 10
+expect player.GetPos z > 1410
+# Two steps back from the ledge, straight at it: he lets go of forward over it (6 of 6 landed).
+press 20 Forward!y<10410+Jump
+until 30 player.GetPos z > 1480 && player.GetPos y < 10445
+# A few steps along it to the window, which takes him near the top of a jump against the wall, 0.3 s of it, and its
+# script looks every 0.25 s: he jumps until it does.
+attempt
+place 14120 10383 1495 90
+wait 3
+press 20 Forward+Jump
+wait 25
+again 60 player.GetInCell RGJAILINT == 1
+end
+
+# "Joto Magic Please Iszara!": Chaa, Eng, Mee, Bak. Joto gives Cyrus his body back and his piece of the map; Dram
+# shoots him, and fights.
+case joto
+# The cell has just loaded and its scripts all start at once: the walk across to him takes a player this long.
+wait 60
+approach 008E2FEE
+wait 10
+talk RGJOTO
+ask "Chaa!"
+until 300 GetGlobalValue RGVarJOTO9 == 2
+ask "Eng!"
+until 300 GetGlobalValue RGVarJOTO9 == 3
+ask "Mee!"
+until 300 GetGlobalValue RGVarJOTO9 == 4
+ask "Bak!"
+until 300 GetGlobalValue RGFlagCyNoGrem == 1
+# Himself again, his pace with him.
+until 60 player.GetIsRace RGGremlinRace == 0
+until 60 player.GetActorValue SpeedMult == 100
+ask "Thank you. I'm Cyrus --"
+ask "Yes, yes, and I'm here"
+ask "Maybe. But keys are a problem."
+ask "But I swear"
+ask "How could that be?"
+ask "So you sent her there?"
+ask "But Iszara would not listen."
+ask "The precaution didn't work?"
+ask "So she abandoned any hopes"
+ask "Bastard. You -- bastard!"
+until 900 GetGlobalValue RGFlagafterjail == 1
+expect GetGlobalValue RGFlaggremlin == 0
+expect player.GetItemCount RGItem50JotosMapPiece == 1
+until 60 GetStageDone RGQuestFlask 47900 == 1
+shot corridor look 00986820 front 220 -- Dram stands in the corridor he shot Joto from, sword drawn
+until 900 00986820.GetCombatState == 1
+end
+
+# "One way out. Through me.": Dram falls, and vanishes in his own spell's blast.
+case jail_dram
+approach 00986820
+wait 60
+run
+00986820.kill
+until 900 00986820.GetDisabled == 1 || 00986820.GetPos z < -1000
+end
+
+# Up the right stairs to the outer door: it opens on the Old Quarter's wall, at night.
+case jail_out
+place -410 -140 -180
+wait 2
+# Three flights, up their middles: the walk's own path catches on the torch's pillar.
+steer -740 -140 0
+steer -740 64 23
+steer -330 64 215
+steer -330 290 215
+steer -760 290 396
+activate 002D8389
+until 900 player.GetInWorldspace RGISLAND == 1
+expect GetCurrentTime >= 20 || GetCurrentTime < 5
+shot wall -- out of the Jail into the night
+end
+
+# Off the walls. Cyrus climbed roofs all round the Old Quarter; one Potion of Leaping takes the short tower behind him
+# (283 up): straight up before its door, whose lintel stops his head, and in over the top. Its roof leads down to the
+# Jail's, and that to the front steps: a fall of 530, under Skyrim's 600 that hurts. A step off the wall itself (970)
+# killed him. God mode is off, so the health counts.
+case jail_roof
+defend
+console player.additem RGJumpPotion 1
+equip RGJumpPotion
+steer 14960 11600 2290
+run
+player.setangle z 180
+wait 3
+press 6 Jump+Forward@z>2560
+again 4 player.GetPos y < 11480
+console tgm
+steer 14960 10900 2290
+steer 14560 10900 2290
+steer 14170 10900 1910
+steer 13990 10900 1377
+until 60 player.GetPos z < 1500
+expect player.GetActorValue Health > 0
+console tgm
+end
+
+# "It's buried in a very square-shaped corner of this area. Dig and the chest containing the flask will be revealed."
+# The shovel is Gerrick's (redguard_merchants tries his shop).
+case flask_dug
+console player.additem RGItem43Shovel 1
+approach 00E905FE
+wait 20
+equip RGItem43Shovel
+until 900 00E905FE.GetDisabled == 0
+wait 60
+shot chest -- the chest has come up out of the ground
+# One use lifts the lid, the next takes the flask.
+activate 00E905FE
+hear 600 00969128 What's this
+wait 60
+activate 00E905FE
+until 900 player.GetItemCount RGItem51FlaskofLillandril >= 1
+until 60 GetStageDone RGQuestFlask 47630 == 1
+end

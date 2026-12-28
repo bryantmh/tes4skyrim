@@ -26,7 +26,7 @@ from .constants import ENGINE_GLOBAL_FORMIDS, mgef_family_keyword_name
 from .ctda_bool import bool_outcomes, count_operator
 from .equivalents import TES4_ITEM_FORMID_TO_SKYRIM
 from .objectives_falloutnv import objective_ctda
-from .conditions_falloutnv import (FALLOUT_AV_TO_TES5, FALLOUT_CTDA_SIZE, RUN_ON_REFERENCE,
+from .conditions_falloutnv import (FALLOUT_CONDITION_AVS, FALLOUT_CTDA_SIZE, RUN_ON_REFERENCE,
                                    authors_voice_type, fallout_ctda, fallout_function, fallout_global,
                                    fallout_run_on)
 from ..actors.karma_falloutnv import KARMA_AV, karma_faction, karma_global, rank_comparand
@@ -104,6 +104,9 @@ FUNC_GET_QUEST_RUNNING = 56    # GetQuestRunning(quest)
 FUNC_GET_GLOBAL_VALUE = 74     # GetGlobalValue(glob)
 #: IsInInterior(), run on the subject.
 FUNC_IS_IN_INTERIOR = 300
+#: GetInWorldspace(worldspace, or a FormList of them).
+FUNC_GET_IN_WORLDSPACE = 310
+FUNC_GET_PLAYER_TEAMMATE = 453
 #: IsInDialogueWithPlayer(), run on the subject: 267 vanilla HELO lines test == 1 to play only when talked to.
 FUNC_IS_IN_DIALOGUE_WITH_PLAYER = 249
 FUNC_GET_IS_VOICE_TYPE = 426   # GetIsVoiceType(vtyp)  — TES5-only, no TES4 source
@@ -515,13 +518,14 @@ def _player_global(raw: bytes, type_byte: int, func_idx: int, param1: int, offse
 
     Only the run-on-target (player) form of a stat moves: an NPC's own Fame read
     0 in Oblivion and still does, and an NPC's attribute has no global. A
-    GetHasNote, or a FO3/FNV Rad Level or Rad Resistance read, reads its
-    global whoever the subject is.
+    GetHasNote, a reputation or a FO3/FNV Rad Level or Rad Resistance read
+    reads its global whoever the subject is.
     See: docs/plans/character_sheet.md#bug-fame
     See: docs/commentary/morrowind_runtime.md#tes4-tables
     See: docs/commentary/tes5_import_notes_falloutnv.md#design
     """
-    flag = fallout_global(func_idx, param1, _remap_formid(param1, offset), func_idx in _AV_PARAM_FUNCS)
+    flag = fallout_global(func_idx, struct.unpack_from('<II', raw, 12), _remap_formid(param1, offset),
+                          func_idx in _AV_PARAM_FUNCS)
     if flag:
         return type_byte & ~CTDA_RUN_ON_TARGET, FUNC_GET_GLOBAL_VALUE, flag
     edid = _PLAYER_GLOBALS.get(param1)
@@ -719,7 +723,7 @@ def convert_ctda(raw: bytes, offset: 'int | None' = None,
         fields = _run_on_fields(type_byte, func_idx, run_on, reference,
                                 run_on_target_ref, drop_run_on_target)
     else:
-        av_table = FALLOUT_AV_TO_TES5 if len(raw) >= FALLOUT_CTDA_SIZE else _TES4_AV_TO_TES5
+        av_table = FALLOUT_CONDITION_AVS if len(raw) >= FALLOUT_CTDA_SIZE else _TES4_AV_TO_TES5
         params = _convert_params(func_idx, param1, param2, offset, av_table)
         fields = _run_on_fields(type_byte, func_idx, run_on, reference,
                                 run_on_target_ref, drop_run_on_target)
@@ -744,11 +748,22 @@ def _jail_ctda(type_byte: int, comp_raw: int) -> 'bytes | None':
                       RUN_ON_REFERENCE, PLAYER_REF_FID)
 
 
+#: GetLevel, in every game.
+_FUNC_GET_LEVEL = 80
+
+
 def _pack_ctda(type_byte: int, comp_raw: int, func_idx: int, param1: int, param2: int,
                run_on: int, reference: int) -> bytes:
     """One 32-byte TES5 CTDA, its parameter 3 unset."""
     return struct.pack('<B3xIHHIIII I', type_byte, comp_raw, func_idx, 0, param1, param2,
                        run_on, reference, 0xFFFFFFFF)
+
+
+def player_level_ctda(level: int, below: bool = False, is_or: bool = False) -> bytes:
+    """A TES5 CTDA: the player's level is at least `level`, or `below` it."""
+    operator = 0x80 if below else 0x60
+    return _pack_ctda(operator | (CTDA_OR if is_or else 0), struct.unpack('<I', struct.pack('<f', level))[0],
+                      _FUNC_GET_LEVEL, 0, 0, RUN_ON_REFERENCE, PLAYER_REF_FID)
 
 
 def _karma_ctda(raw: bytes, head: tuple, offset: int) -> 'bytes | None':
@@ -796,20 +811,34 @@ def _special_ctda(raw: bytes, head: tuple, offset: int) -> 'bytes | None':
     return _pack_ctda(type_byte, comp, FUNC_GET_FACTION_RANK, form, 0, run_on, reference) if form else b''
 
 
+def _closed_groups(steps: list) -> list:
+    """The converted pairs of `steps`: (whether the source's OR joins this condition to the next, its pairs, maybe none).
+
+    An OR left behind by a dropped member ends there, so it never joins the next group.
+    See: docs/commentary/tes5_import_conditions.md#a-dropped-members-or
+    """
+    out, start = [], 0
+    for joined, pairs in steps + [(0, [])]:
+        out += pairs
+        if not joined:
+            if len(out) > start and out[-1][0][0] & CTDA_OR:
+                out[-1] = (bytes([out[-1][0][0] & ~CTDA_OR]) + out[-1][0][1:], out[-1][1])
+            start = len(out)
+    return out
+
+
 def convert_ctda_list(rec: dict, offset: 'int | None' = None,
                       prefix: str = '') -> list:
     """Convert all of a record's TES4 conditions, repairing the OR chain.
 
     Reads [prefix]Condition[i].Raw (24-byte hex blobs) and returns a list of
     32-byte TES5 CTDAs. prefix selects nested condition lists (e.g.
-    'Target[2].' for quest target conditions). Dropping a condition that
-    participated in an OR group is safe — it's simply removed from the group —
-    but the LAST surviving condition must not retain a dangling OR flag, so we
-    clear it.
+    'Target[2].' for quest target conditions). A dropped condition
+    leaves its OR group.
     """
     if offset is None:
         offset = get_formid_index_offset()
-    out = []
+    steps = []
     i = 0
     while True:
         raw_hex = rec.get(f'{prefix}Condition[{i}].Raw')
@@ -821,13 +850,9 @@ def convert_ctda_list(rec: dict, offset: 'int | None' = None,
         try:
             ctda = convert_ctda(bytes.fromhex(raw_hex), offset)
         except (ValueError, struct.error):
-            continue
-        if ctda is not None:
-            out.append(ctda)
-    # Repair: a trailing OR flag with nothing after it is invalid.
-    if out and (out[-1][0] & CTDA_OR):
-        out[-1] = bytes([out[-1][0] & ~CTDA_OR]) + out[-1][1:]
-    return out
+            ctda = None
+        steps.append((int(raw_hex[:2], 16) & CTDA_OR, [] if ctda is None else [(ctda, None)]))
+    return [ctda for ctda, _name in _closed_groups(steps)]
 
 
 def convert_ctda_list_with_strings(rec: dict, script_vars: dict = None,
@@ -849,7 +874,7 @@ def convert_ctda_list_with_strings(rec: dict, script_vars: dict = None,
         offset = get_formid_index_offset()
     script_vars = script_vars or {}
     speak_as = is_speak_as_record(rec)
-    out = []
+    steps = []
     i = 0
     while True:
         raw_hex = rec.get(f'{prefix}Condition[{i}].Raw')
@@ -872,8 +897,7 @@ def convert_ctda_list_with_strings(rec: dict, script_vars: dict = None,
             pair = convert_script_var_ctda(
                 raw, script_vars, offset, ref, drop,
                 rec.get(f'{prefix}Condition[{i - 1}].Variable', ''))
-            if pair is not None:
-                out.append(pair)
+            steps.append((raw[0] & CTDA_OR, [] if pair is None else [pair]))
             continue
 
         try:
@@ -881,13 +905,9 @@ def convert_ctda_list_with_strings(rec: dict, script_vars: dict = None,
                                 drop_run_on_target=drop,
                                 in_speak_as_topic=speak_as)
         except (ValueError, struct.error):
-            continue
-        out.extend((c, None) for c in split_skill_ctdas(raw, ctda))
-
-    if out and (out[-1][0][0] & CTDA_OR):
-        fixed = bytes([out[-1][0][0] & ~CTDA_OR]) + out[-1][0][1:]
-        out[-1] = (fixed, out[-1][1])
-    return order_condition_groups(expand_cell_families(out))
+            ctda = None
+        steps.append((raw[0] & CTDA_OR, [(c, None) for c in split_skill_ctdas(raw, ctda)]))
+    return order_condition_groups(expand_cell_families(_closed_groups(steps)))
 
 
 def _group_cost(group: list) -> tuple:

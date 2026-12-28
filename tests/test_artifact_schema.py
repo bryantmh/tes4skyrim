@@ -31,6 +31,7 @@ def _schema_hash(art):
 # a contract change that breaks every file already on disk.
 # Literal digests -- deriving them from ARTIFACTS would make this test vacuous.
 FROZEN = {
+    'creature_bodies.json': (1, '4f53cda18c2baa0c'),
     'creature_projects.json': (1, '1538a9ac96e2b58a'),
 }
 

@@ -15,12 +15,11 @@ end
 
 # Menu expected: "RaceSex Menu" (TESGameSelect BeginChosenGame calls Game.ShowRaceMenu 0.5 s after the hand-off; the
 # TES4 engine showed the race menu on every new game and Nehrim's own scripts never open it).
-# God mode stands in for the player being strong enough for the troll and mage fights that follow (it is not a story
-# change).
+# God mode (--fast turns it on) stands in for the player being strong enough for the troll and mage fights that
+# follow; a case never toggles it again.
 case chargen_race_menu
 wait 60
 close RaceSex Menu
-console tgm
 end
 
 # The light fade runs in the start cell (MQ00LichtScript: 4 s, then 5 s, then SetStage MQ00 2). Stage 2's result

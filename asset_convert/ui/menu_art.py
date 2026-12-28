@@ -8,6 +8,9 @@ Two choices, made apart:
 - the ICONS: `morrowind` (`icons\\k`, `textures\\levelup`, the gold coin) or
   `oblivion` (`textures\\menus`).
 
+The packager builds every pair (`buildable`) and the player switches between
+them in the MCM; the choice here is the one they start with.
+
 Both come from the registered GAME INSTALLS (`source_registry.directories`,
 never imported mods), each indexed once for the file that marks its art --
 whatever the plugin is called, so Arktwend's Data Files supply Morrowind's and
@@ -31,18 +34,31 @@ from asset_convert.ui.menu_art_fallout import (TINTS, FalloutArt, FalloutIcons, 
 from asset_convert.ui.morrowind_menu_art import (FRAME, TEXTURES, MorrowindArt,
                                                  MorrowindIcons)
 from asset_convert.ui.oblivion_menu_art import OblivionArt
+from asset_convert.ui.pictures import PICTURE, fit_picture
+from asset_convert.ui import skyrim_icons
+from asset_convert.ui.skyrim_font import filled, skyrim_font
 from asset_convert.ui.skyrim_menu_art import SkyrimArt
+from asset_convert.ui.ttf_glyphs import mystic_cards
 from asset_convert.ui.ui_menus import to_image
 from script_convert.message_menus import birthsign_key
 
 #: conversion_config.json keys for the two choices, and the values each takes.
 MENU_STYLE_KEY, MENU_ICONS_KEY = 'menuStyle', 'menuIcons'
+#: Whether a new character is asked for a class and a birthsign: 'on' (the default) or 'off'.
+CHARGEN_MENUS_KEY, CHARGEN_OFF = 'chargenMenus', 'off'
 STYLE_MORROWIND, STYLE_SKYRIM, STYLE_OBLIVION = 'morrowind', 'skyrim', 'oblivion'
 STYLE_FALLOUT_GREEN, STYLE_FALLOUT_AMBER, STYLE_FALLOUT_WHITE = 'fallout_green', 'fallout_amber', 'fallout_white'
 FALLOUT_STYLES = (STYLE_FALLOUT_GREEN, STYLE_FALLOUT_AMBER, STYLE_FALLOUT_WHITE)
 STYLES = (STYLE_MORROWIND, STYLE_OBLIVION, STYLE_SKYRIM) + FALLOUT_STYLES
 ICONS_MORROWIND, ICONS_OBLIVION, ICONS_FALLOUT = 'morrowind', 'oblivion', 'fallout'
-ICON_SETS = (ICONS_MORROWIND, ICONS_OBLIVION, ICONS_FALLOUT)
+ICONS_SKYRIM, ICONS_SKYRIM_BLUE = 'skyrim', 'skyrim_blue'
+ICON_SETS = (ICONS_MORROWIND, ICONS_OBLIVION, ICONS_FALLOUT, ICONS_SKYRIM, ICONS_SKYRIM_BLUE)
+
+#: The look and icons of the game whose land the player is in, and the number the runtime knows it by.
+AUTOMATIC, AUTOMATIC_INDEX = 'automatic', 16
+
+#: The looks made of a game's own art, by the art they need; the others are drawn.
+STYLE_NEEDS = {STYLE_MORROWIND: ICONS_MORROWIND, STYLE_OBLIVION: ICONS_OBLIVION}
 
 #: The file that marks each game's menu art in an install.
 MORROWIND_MARK = TEXTURES + chr(92) + FRAME['top'] + '.dds'
@@ -52,20 +68,6 @@ OBLIVION_MARK = chr(92).join(('textures', 'menus', 'level_up', 'attributes_icons
 #: Oblivion's attribute icons (textures\menus\level_up\attributes_icons), in TES3 order.
 OB_ATTRIBUTES = ('strength', 'intelligence', 'willpower', 'agility', 'speed',
                  'endurance', 'personality', 'luck')
-
-#: Each Skyrim skill (actor value 6..23) as Oblivion pictures it (textures\menus\class\attributes).
-OB_SKILLS = {6: 'blade', 7: 'blunt', 8: 'marksman', 9: 'block', 10: 'armorer',
-             11: 'heavy_armor', 12: 'light_armor', 13: 'sneak', 14: 'security',
-             15: 'sneak', 16: 'alchemy', 17: 'speechcraft', 18: 'alteration',
-             19: 'conjuration', 20: 'destruction', 21: 'illusion',
-             22: 'restoration', 23: 'mysticism'}
-
-#: The custom skills, in custom_skills.cpp's order: their tooltip icons are TipCustom0..3.
-CUSTOM_SKILLS = ('guns', 'explosives', 'science', 'unarmored')
-
-#: Oblivion-style pictures for skills Oblivion has none for; nothing in them is Oblivion's, so they ship.
-SHIPPED_OBLIVION = Path(__file__).resolve().parents[1] / 'generated' / 'skill_icons' / 'oblivion'
-OB_MADE_SKILLS = {15: 'pickpocket', 23: 'enchanting'}
 
 #: The level-up picture's own size (Morrowind's 256x128), which Oblivion's tall paintings are fitted into.
 CLASS_PIXELS = (256, 128)
@@ -115,9 +117,11 @@ def _available(export_root: str) -> tuple:
 
 
 def available(export_root) -> dict:
-    """`{'morrowind': bool, 'oblivion': bool, 'fallout': bool}`: whose menu art an install supplies."""
+    """{icon set: whether an install supplies its art}."""
     morrowind, oblivion = _available(str(export_root))
-    return {ICONS_MORROWIND: morrowind, ICONS_OBLIVION: oblivion, ICONS_FALLOUT: has_fallout_art(export_root)}
+    skyrim = skyrim_icons.available()
+    return {ICONS_MORROWIND: morrowind, ICONS_OBLIVION: oblivion, ICONS_FALLOUT: has_fallout_art(export_root),
+            ICONS_SKYRIM: skyrim, ICONS_SKYRIM_BLUE: skyrim}
 
 
 # ---------------------------------------------------------------------------
@@ -132,18 +136,6 @@ def _drawn_coin():
     return image
 
 
-def fit_picture(image, size: tuple):
-    """`image`'s painted part, whole, centered in a transparent `size`."""
-    painted = image.crop(image.getbbox() or (0, 0, *image.size))
-    scale = min(size[0] / painted.width, size[1] / painted.height)
-    painted = painted.resize((max(1, round(painted.width * scale)),
-                              max(1, round(painted.height * scale))), Image.LANCZOS)
-    out = Image.new('RGBA', size, (0, 0, 0, 0))
-    out.alpha_composite(painted, ((size[0] - painted.width) // 2,
-                                  (size[1] - painted.height) // 2))
-    return out
-
-
 def sign_pictures(files, folder: str) -> dict:
     """{sign key: picture fitted into the class picture's shape} for every texture in `folder`."""
     out = {}
@@ -154,10 +146,22 @@ def sign_pictures(files, folder: str) -> dict:
     return out
 
 
-def shipped_oblivion(name: str):
-    """The shipped Oblivion-style picture `name`, RGBA, or None."""
-    path = SHIPPED_OBLIVION / f'load_image_{name}_small.png'
-    return Image.open(path).convert('RGBA') if path.is_file() else None
+#: Nehrim's own four birthsigns, painted as cards with a German title across the top of each: the share cut off.
+NEHRIM_CARDS = ('krieger', 'magier', 'paladin', 'schurke')
+CARD_FOLDER = chr(92).join(('textures', 'menus', 'birthsign'))
+CARD_TITLE = 0.15
+
+
+def nehrim_cards(files) -> dict:
+    """{sign key: card without its title} of Nehrim's signs, which every icon set shows; {} without Nehrim."""
+    out = {}
+    for key in NEHRIM_CARDS:
+        data = files.read(CARD_FOLDER + chr(92) + f'birthsign_the {key}.dds')
+        if data:
+            card = to_image(data)
+            card = card.crop(card.getbbox())
+            out[key] = fit_picture(card.crop((0, round(card.height * CARD_TITLE), *card.size)), PICTURE)
+    return out
 
 
 class OblivionIcons:
@@ -176,16 +180,6 @@ class OblivionIcons:
         return self._load('level_up', 'attributes_icons',
                           f'attributes_icon_{OB_ATTRIBUTES[index]}.dds')
 
-    def skill(self, av: int):
-        """Skyrim skill `av`'s picture: a shipped one where Oblivion has none, else its nearest Oblivion skill's."""
-        if av in OB_MADE_SKILLS:
-            return shipped_oblivion(OB_MADE_SKILLS[av])
-        return self._load('class', 'attributes', f'load_image_{OB_SKILLS[av]}_small.dds')
-
-    def custom(self, key: str):
-        """Custom skill `key`'s shipped picture, or None."""
-        return shipped_oblivion(key)
-
     def class_image(self, name: str):
         """The class painting for `name`, fitted whole into the level-up picture's shape."""
         image = self._load('level_up', 'class_creation', f'class_creation_{name}.dds')
@@ -197,21 +191,17 @@ class OblivionIcons:
 
     def birthsigns(self) -> dict:
         """{sign key: painting} for every sign an install paints."""
-        return sign_pictures(self.files, chr(92).join(('textures', 'menus', 'birthsign')))
+        return {key: image for key, image in sign_pictures(self.files, CARD_FOLDER).items() if key not in NEHRIM_CARDS}
 
 
 class NoIcons:
     """No install supplies icons: none, and a drawn coin."""
 
+    def __init__(self):
+        """No signs' cards either."""
+        self.cards = {}
+
     def attribute(self, _index: int):
-        """None."""
-        return None
-
-    def skill(self, _av: int):
-        """None."""
-        return None
-
-    def custom(self, _key: str):
         """None."""
         return None
 
@@ -232,35 +222,62 @@ class NoIcons:
 # The choice
 # ---------------------------------------------------------------------------
 
-def resolve(export_root, style=None, icons=None) -> tuple:
-    """`(style, icons)` as built: an unset style is Morrowind's when its art is
-    installed, else Skyrim's; unset or missing icons are Morrowind's, else
-    Oblivion's, else Fallout's, else None."""
+def buildable(export_root) -> tuple:
+    """`(looks, icon sets)` the registered installs can supply, in STYLES' and ICON_SETS' order."""
     have = available(export_root)
-    if style not in STYLES:
-        style = STYLE_MORROWIND if have[ICONS_MORROWIND] else STYLE_SKYRIM
-    if icons not in ICON_SETS or not have[icons]:
-        icons = next((name for name in ICON_SETS if have[name]), None)
+    return (tuple(s for s in STYLES if s not in STYLE_NEEDS or have[STYLE_NEEDS[s]]),
+            tuple(name for name in ICON_SETS if have[name]))
+
+
+def menu_index(names: tuple, name) -> int:
+    """The number the runtime reads for `name` of STYLES or ICON_SETS, or for AUTOMATIC; 0 for none."""
+    return AUTOMATIC_INDEX if name == AUTOMATIC else names.index(name) if name else 0
+
+
+def forget_installs() -> None:
+    """Drop what was read of the registered installs, whose list changed while the program runs."""
+    for read in (art_sources, _available, fallout_sources, fallout_font):
+        read.cache_clear()
+
+
+def resolve(export_root, style=None, icons=None) -> tuple:
+    """`(style, icons)` the menus start with: what is unset or has no art is AUTOMATIC, or the only one there is."""
+    styles, sets = buildable(export_root)
+    if style not in (*styles, AUTOMATIC):
+        style = AUTOMATIC if len(styles) > 1 else styles[0]
+    if icons not in (*sets, AUTOMATIC):
+        icons = AUTOMATIC if len(sets) > 1 else next(iter(sets), None)
     return style, icons
 
 
+def drawn(export_root, style=None, icons=None) -> tuple:
+    """`(style, icons)` one set of movies is drawn in. AUTOMATIC is Skyrim's, as in any place no converted game made; an
+    unset or missing style is Morrowind's when its art is installed, else Skyrim's; such icons are the first there are."""
+    styles, sets = buildable(export_root)
+    if style == AUTOMATIC or style not in styles:
+        style = STYLE_MORROWIND if style != AUTOMATIC and STYLE_MORROWIND in styles else STYLE_SKYRIM
+    icons = ICONS_SKYRIM if icons == AUTOMATIC else icons
+    return style, icons if icons in sets else next(iter(sets), None)
+
+
 def menu_art(export_root, style=None, icons=None):
-    """The art object for the chosen look and icons. A Morrowind look with no
-    install holding its art raises `MissingArtError` at the first texture."""
-    style, icons = resolve(export_root, style, icons)
+    """The art object for the look and icons `drawn` settles on."""
+    style, icons = drawn(export_root, style, icons)
     morrowind, oblivion = art_sources(str(export_root))
     tint = fallout_tint(style)
     icon_set = (MorrowindIcons(morrowind) if icons == ICONS_MORROWIND
                 else OblivionIcons(oblivion) if icons == ICONS_OBLIVION
                 else FalloutIcons(fallout_sources(str(export_root)), icon_tint(style)) if icons == ICONS_FALLOUT
+                else skyrim_icons.icon_set(icons == ICONS_SKYRIM_BLUE) if icons in (ICONS_SKYRIM, ICONS_SKYRIM_BLUE)
                 else NoIcons())
+    icon_set.cards = nehrim_cards(oblivion)
     if style == STYLE_MORROWIND:
         return MorrowindArt(morrowind, icon_set)
     if style == STYLE_OBLIVION:
         return OblivionArt(oblivion, icon_set)
     if style in FALLOUT_STYLES:
         return FalloutArt(tint, icon_set, fallout_font(str(export_root)))
-    return SkyrimArt(icon_set)
+    return SkyrimArt(icon_set, filled(skyrim_font(), mystic_cards()))
 
 
 def icon_tint(style) -> tuple:

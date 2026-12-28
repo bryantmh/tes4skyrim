@@ -15,9 +15,11 @@ from script_convert.constants import FORCE_GREET_QUEST
 from script_convert.pipeline import build_vmad_package_fragment
 from ..base.master_export import values_of
 from ..packages.greet_hold import HOLD_FRAGMENT
+from ..packages.greet_once import greet_once_template
 from ..packages.converter import (ANY_TIME_PSDT, build_pkdt, dialogue_gate,
                                   FORCEGREET_INTERRUPT, force_greet_inputs,
-                                  Inputs, package_markers, SPEED_RUN)
+                                  Inputs, package_markers, PLAYER_FID, SPEED_RUN)
+from ..packages.templates import TRAVEL
 from ..record_types.common import (get_formid, get_int, get_str,
                                    pack_formid_subrecord, pack_record,
                                    pack_string_subrecord, pack_subrecord,
@@ -26,10 +28,19 @@ from .converter import classify_topic, should_skip_dial
 
 #: The static package fragment script that empties a slot's alias (OnEnd).
 DONE_SCRIPT = 'TES4_ForceGreetDone'
+#: How near a StartConversation speaker comes. See: docs/commentary/tes5_import_package.md#how-near-the-speaker-comes
+TALK_DISTANCE = 200
 
 #: derive_formid sites; keys are the quest EditorID and (topic token, slot n).
 _QUEST_SITE = 'FORCE_GREET_QUST'
 _PACK_SITE = 'FORCE_GREET_PACK'
+_LEAD_PACK_SITE = 'FORCE_GREET_LEAD_PACK'
+
+#: TES4_ForceGreetDone's OnEnd fragment that opens the talk by activating the speaker.
+_ACTIVATE_FRAGMENT = 'Fragment_Activate'
+
+#: CTDA function GetIsID.
+_GET_IS_ID = 72
 
 #: The Hello subtype that converted GREETING lines live under: StartConversation's default topic.
 HELLO = (1, struct.unpack('<I', b'HELO')[0])
@@ -68,14 +79,15 @@ def _topic_input(key: str, dials: dict) -> tuple:
 
 
 def pool_package(edid: str, fid: int, alias_id: int, quest_fid: int,
-                 inputs: Inputs, pkdt: bytes, hold: bool = False, gate: bytes = b'') -> bytes:
+                 inputs: Inputs, pkdt: bytes, hold: bool = False, gate: bytes = b'',
+                 on_end: str = 'Fragment_0') -> bytes:
     """One pool slot's PACK: EDID VMAD PKDT PSDT [dialogue gate] [gate] QNAM PKCU <inputs> markers.
 
     `hold`: the conversation it forces keeps the player until a choice is answered. `gate`: packed CTDAs.
     """
     subs = pack_string_subrecord('EDID', edid)
     subs += pack_subrecord('VMAD', build_vmad_package_fragment(
-        DONE_SCRIPT, {'Slot': ('int', alias_id)}, on_begin=HOLD_FRAGMENT if hold else ''))
+        DONE_SCRIPT, {'Slot': ('int', alias_id)}, on_begin=HOLD_FRAGMENT if hold else '', on_end=on_end))
     subs += pack_subrecord('PKDT', pkdt)
     subs += pack_subrecord('PSDT', ANY_TIME_PSDT)
     subs += dialogue_gate(inputs.t) + gate
@@ -101,9 +113,32 @@ def template_package(edid: str, fid: int, quest_fid: int, inputs: Inputs, pkdt: 
 
 def _package(edid: str, fid: int, alias_id: int, quest_fid: int,
              topic: tuple) -> bytes:
-    """One slot's ForceGreet PACK."""
-    return pool_package(edid, fid, alias_id, quest_fid, force_greet_inputs(topic),
+    """One slot's ForceGreet PACK: the speaker seeks the player wherever they are, as StartConversation does.
+
+    See: docs/commentary/tes5_import_package.md#start-conversation-seeks-the-player
+    See: docs/commentary/tes5_import_package.md#a-scripted-greeting-is-given-once
+    See: docs/commentary/tes5_import_package.md#how-near-the-speaker-comes
+    """
+    inputs = force_greet_inputs(topic, TALK_DISTANCE, anywhere=True, template=greet_once_template())
+    return pool_package(edid, fid, alias_id, quest_fid, inputs,
                         build_pkdt(0, SPEED_RUN, FORCEGREET_INTERRUPT), hold=True)
+
+
+def _speaker_gate(speakers: set) -> bytes:
+    """CTDAs that pass for any of the NPC bases `speakers`."""
+    return b''.join(pack_subrecord('CTDA', struct.pack('<B3xfHHIIIIi', 1, 1.0, _GET_IS_ID, 0, npc, 0, 0, 0, -1))
+                    for npc in sorted(speakers))
+
+
+def _lead_package(edid: str, fid: int, alias_id: int, quest_fid: int, speakers: set) -> bytes:
+    """One slot's PACK for `speakers`, whose greeting leads on by itself: walk to the player, then be activated.
+
+    See: docs/commentary/tes5_import_dialogue.md#a-scripted-greeting-that-leads-on
+    """
+    inputs = Inputs(TRAVEL)
+    inputs.set('location', struct.pack('<iIi', 0, PLAYER_FID, TALK_DISTANCE))
+    return pool_package(edid, fid, alias_id, quest_fid, inputs, build_pkdt(0, SPEED_RUN, FORCEGREET_INTERRUPT),
+                        hold=True, gate=_speaker_gate(speakers), on_end=_ACTIVATE_FRAGMENT)
 
 
 def pool_quest(fid: int, edid: str, full: str, pack_fids: list) -> bytes:
@@ -130,17 +165,18 @@ def alias_quest(fid: int, edid: str, full: str, alias_bodies: list, vmad: bytes 
     return pack_record('QUST', fid, 0, subs)
 
 
-def write_force_greet_quest(writer, slots: dict, dials: dict) -> int:
+def write_force_greet_quest(writer, slots: dict, dials: dict, leading: set = frozenset()) -> int:
     """Mint the quest and one ForceGreet PACK per alias of `slots`.
 
     `slots` is build_force_greet_slots' {topic token: (first alias, count)};
-    alias ids are the packages' positions in its iteration order. Returns the
-    quest FormID, or 0 when the plugin has no player-targeted StartConversation.
+    alias ids are the packages' positions in its iteration order. A greeting slot
+    asks its `leading` speakers' package first. Returns the quest FormID, or 0
+    when the plugin has no player-targeted StartConversation.
     """
     if not slots:
         return 0
     quest_fid = writer.derive_formid(_QUEST_SITE, FORCE_GREET_QUEST)
-    pack_fids = []
+    bodies = []
     for key, (first, count) in slots.items():
         topic = _topic_input(key, dials)
         for n in range(count):
@@ -148,7 +184,12 @@ def write_force_greet_quest(writer, slots: dict, dials: dict) -> int:
             edid = f'TES4ForceGreet_{key or "Greeting"}_{n}'
             writer.add_record('PACK', _package(edid, fid, first + n,
                                                quest_fid, topic))
-            pack_fids.append(fid)
-    writer.add_record('QUST', pool_quest(quest_fid, FORCE_GREET_QUEST,
-                                         'TES4 Force Greets', pack_fids))
+            body = pack_formid_subrecord('ALPC', fid)
+            if leading and topic == HELLO:
+                lead = writer.derive_formid(_LEAD_PACK_SITE, (key, n))
+                writer.add_record('PACK', _lead_package(f'TES4ForceGreetLead_{key or "Greeting"}_{n}', lead,
+                                                        first + n, quest_fid, leading))
+                body = pack_formid_subrecord('ALPC', lead) + body
+            bodies.append(body)
+    writer.add_record('QUST', alias_quest(quest_fid, FORCE_GREET_QUEST, 'TES4 Force Greets', bodies))
     return quest_fid

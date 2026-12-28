@@ -30,7 +30,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspa
 
 from core.navmesh_options import set_navmesh_pins_dir
 from tes5_import.base.navmesh_pins import save_dir
-from tools.cellview import corpus, plugins, progress
+from tools.cellview import corpus, exterior, plugins, progress
 from tools.cellview.bake import (
     mesh_bake, mesh_node_pin, mesh_pin, mesh_save, mesh_to_esm, mesh_unpin, pinned_cells, plugin_cells,
     seams_for,
@@ -206,6 +206,10 @@ def _routes():
         '/seams': seams_job,
         '/geometry': lambda q: corpus.bake(q.get('cell', '')),
         '/score': lambda q: corpus.score(q.get('cell', '')),
+        '/world_scene': exterior.world_scene,
+        '/world_ground': exterior.world_ground,
+        '/world_model': exterior.world_model,
+        '/world_texture': exterior.world_texture,
     }
     post = {
         '/index': lambda q, p: index_plugin(q),

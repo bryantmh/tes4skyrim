@@ -109,6 +109,50 @@ aliases' update registrations (CK wiki, `RegisterForSingleUpdate`). The travel
 quest repeats the hold on every load until Nehrim is begun, which also repairs
 a save whose opening slipped through.
 
+## <a id="intro-movies"></a>Intro movies
+
+**Code:** `asset_convert/video.py` (`intro_video`), `PlayIntro` in
+`TESGameSelectQuest.psc`.
+
+Morrowind, Oblivion and Fallout 3 play their intro from the engine on New Game,
+not from a script, so scanning scripts for `PlayBink` never found them. The
+game's own ini, beside its Data folder, names the movie:
+
+| Game | Setting | Movie |
+|---|---|---|
+| Morrowind | `Morrowind.ini` `[Movies] New Game` (exe default `mw_intro.bik`) | `mw_intro.bik` |
+| Arktwend, Myar Aranath | the same key in their own `Morrowind.ini` | `arktintro.bik`, `maintro.bik` |
+| Oblivion, Nehrim | `sOblivionIntro` (exe default `OblivionIntro.bik`) | `OblivionIntro.bik` |
+| Fallout 3 | `Fallout_default.ini` `sIntroMovie` | `Fallout INTRO Vsk.bik` |
+| Morroblivion | its script's `SetStringIniSetting "SOblivionIntro:General\|mw_intro.bik"` | `mw_intro.bik` |
+| New Vegas | none: its exe never reads the `sIntroMovie` it ships; `VCG00` plays `FNVIntro.bik` | `FNVIntro.bik` |
+| Redguard | `MENU.INI` `movie_name[0]` ([its movies](asset_convert_redguard_movies.md)) | `INTRO.SMK`, made into Bink |
+
+The movie ships as `Video/<plugin> Intro.bik` (`Oblivion.esm Intro.bik`),
+because Oblivion and Nehrim both call theirs `OblivionIntro.bik`. Each
+`Begin...` function plays it, skippable, before anything else of that game
+happens, so the travel scroll's "Begin" shows it too.
+
+<a id="skipping"></a>**The skip key is Activate** (E, or A on a controller), not Escape. `PlayBink`'s
+`abInterruptible` lets the movie player's own input handler (`BGSMoviePlayer`, RVA `0x631ec0` on 1.6.1170) end
+the movie on a fresh press of the user event at `UserEvents` + 0x38, "Activate". Every intro and every Redguard
+movie is skippable; a converted `playbink` keeps the source script's own flag
+([flags](script_convert.md#playbink-flags)). Setting the handler's flag 15 s into Redguard's opening ended it and
+play began (2026-12-25).
+
+### <a id="letterbox"></a>Letterbox is off for every movie
+
+`PlayBink`'s letterbox flag picks the scale: on, screen width / movie width;
+off, screen height / movie height, centered (`MoviePlayer::ComputeRatio`,
+`references/fnv_decomp/src/staging/blk_00ec0000_od.cpp`; the same in Skyrim in
+game). On, a movie narrower than the screen loses its top and bottom: a 4:3
+movie on 16:9, a 16:9 movie on 21:9. Off, a movie wider than the screen loses
+its sides instead: a 16:9 movie on 16:10 loses 5% a side. 16:9 on 16:9 is the
+same either way. Every caller passes off (user, 2026-12-25): the intros here,
+converted `PlayBink` calls (`command_rows.py`), Redguard's `PlayMovie` and
+LegacyRuntime's Morrowind `PlayBink`. The screen's shape is no input:
+`GetINIInt` needs SKSE, which this plugin must not.
+
 ## <a id="starting-equipment"></a>Starting equipment
 
 Starting a game adds and equips what that game's own player record carried,
@@ -143,6 +187,38 @@ own translated scripts then play the opening when its cell loads. No race menu:
 the player is Cyrus. Both FormIDs are hashes of fixed export keys
 (`qust:RGStart`, `place:0:0`), so they stay put across builds
 ([tes4_export_redguard.md](tes4_export_redguard.md#new-game)).
+
+## <a id="default-race"></a>Default race
+
+A new game's race menu opens on the race of that game's own player record
+(NPC_ `Player`), not on Skyrim's Nord. As the menu opens, `PickRace` moves its
+list onto that race through the menu's own movie (`moveListUp` from the entry
+before it), exactly what the player's pick does. `Actor.SetRace` before the menu
+shows the right name but counts as a passing change: the menu then keeps the
+race's stock head and never loads its first preset.
+
+| Game | Authored race | Skyrim race |
+|---|---|---|
+| Oblivion, Morroblivion | Imperial | ImperialRace |
+| Morrowind, Myar Aranath (English) | Dark Elf | DarkElfRace |
+| Myar Aranath (German) | Imperial | ImperialRace |
+| Redguard | (Cyrus) | RedguardRace |
+| Nehrim | Alemanne | NordRace |
+| Arktwend | Nord | NordRace |
+| New Vegas, Fallout 3 | Caucasian | NordRace |
+
+Morroblivion does not override the player record, so it inherits Oblivion's.
+
+## <a id="two-wastelands"></a>Tale of Two Wastelands
+
+TTW's scripts ask two globals which wasteland the player is in: `bInDCWasteland` and `bInNVWasteland`. Its own start menu
+(`TTWStartScript`, on the main menu's new game) sets them, and a converted game never runs that. With both 0, no DLC of
+either wasteland can begin (`DelayDLCRedux.esp` tests them too). `EnterWasteland` sets the pair when a Fallout game begins and
+on every trip of the travel scroll; the train between the wastelands sets them itself.
+
+`SkipVault101` does what that menu does for a Mojave start: Vault 101 is behind the player, who holds Dad's note and looks
+for him, and Mojave Music Radio's country station is on. Beginning Fallout 3 takes it back, since the player is then born and
+walks out of the vault. Without `TaleOfTwoWastelands.esm` neither does anything.
 
 ## <a id="travel-scroll"></a>The travel scroll
 

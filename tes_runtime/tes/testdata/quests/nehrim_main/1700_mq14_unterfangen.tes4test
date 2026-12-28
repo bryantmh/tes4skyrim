@@ -1,0 +1,105 @@
+# MQ14 "Ein wahnwitziges Unterfangen": into the chancellor's rooms. Stages are TES4 numbers: 5/6 Taranor; 10 the plan
+# and his crystal; 12 the wall of Erothin; 15 to 20 the signal and the shot; 21 to 23 Barateon rides out; 24 the
+# bell tower; 25/26 the three orbs open the cage; 30 the scroll; 35 back at Taranor's, the quest's end.
+
+# On the way up through Cahbaet Taranor meets the player (6, MQ14TrigZone01), lays out the plan (10) and gives the
+# crystal.
+# Nobody follows, so the player is placed at the road's last bend and walks into the trigger.
+case mq14_taranors_plan
+console player.setpos z 15620
+console player.setpos x -129248
+console player.setpos y 90389
+wait 60
+walk MQ13Marker01
+until 900 GetStageDone MQ14 6
+hear 1800 TaranorRef Schlacht gut verlaufe
+ask "Die Soldaten vor dem Tor sind tot."
+until 1800 GetStageDone MQ14 10
+until 300 player.GetItemCount MQ14Kristall01 >= 1
+end
+
+# Below the chancellor's palace in Erothin (12), at night (after 21:00), the crystal gives the signal (15): Taranor's
+# great gun strikes the wall and the guards leave (16, 20).
+case mq14_signal
+console player.moveto MQ14Stage18TrigBoxRef
+until 900 GetStageDone MQ14 12
+console player.moveto ErothinTormarker02
+rest 24 - GetCurrentTime >= 22
+equip MQ14Kristall01
+button 0
+until 1800 GetStageDone MQ14 15
+until 1800 GetStageDone MQ14 20
+end
+
+# Over the wall's door to the roofs (21); below, Barateon rides out (22, 23).
+case mq14_barateon_rides_out
+until 300 ErothinFesteTuerWallAussenRef.GetLocked == 0
+approach ErothinFesteTuerWallAussenRef
+activate ErothinFesteTuerWallAussenRef
+wait 120
+console player.moveto 00213835
+until 900 GetStageDone MQ14 21
+console player.moveto 0000BB6B
+until 1800 GetStageDone MQ14 22
+until 3600 GetStageDone MQ14 23
+end
+
+# Through the gate tower to the roofs. A beam by its door leads up to the attic (the player is placed there), where
+# the lever stands that opens the grate; in the attic the bell falls to a shot (24).
+case mq14_bell_tower
+approach 002137E5
+activate 002137E5
+until 900 player.GetInCell ErothinFesteTorhausTurmL
+approach 00212C67
+activate 00212C67
+until 900 player.GetInWorldspace ErothinFeste
+console player.setpos z 4700
+console player.setpos x -35030
+console player.setpos y 99520
+wait 30
+activate 002137E8
+until 900 player.GetInCell ErothinFesteTorhausTurmLOben
+approach 00212D86
+activate 00212D86
+wait 60
+approach 00212D7D
+activate 00212D7D
+until 900 player.GetInWorldspace ErothinFeste
+until 300 ErothinFesteGittertuer01Ref.GetOpenState == 1
+walk -35057 99924 4682
+until 3600 GetStageDone MQ14 24
+end
+
+# From the roofs into the palace. Three levers light an orb for 7 seconds each; all three at once open the cage (25, 26).
+case mq14_three_orbs
+approach 002137B0
+activate 002137B0
+until 900 player.GetInCell ErothinInnererPalast
+approach 001F4179
+activate 001F417B
+activate 001F4179
+activate 001F417D
+until 900 GetStageDone MQ14 25
+until 1800 GetStageDone MQ14 26
+end
+
+# The floor opens and raises the chest with Barateon's scroll (30). The console's RemoveAllItems leaves a quest item, so
+# taking it is done in its two halves.
+case mq14_barateons_scroll
+until 1800 MQ14Truhe02Ref.GetDisabled == 0
+approach MQ14Truhe02Ref
+console player.additem MQ14RolleBarateon 1
+console MQ14Truhe02Ref.removeitem MQ14RolleBarateon 1
+until 900 GetStageDone MQ14 30
+end
+
+# Back at Taranor's, who knows the tower the scroll names (35); MQ15 begins (5).
+case mq14_back_at_taranors
+approach TaranorRef
+talk TaranorRef
+hear 1800 TaranorRef Habt Ihr etwas gefunden
+until 1800 GetStageDone MQ14 35
+until 900 GetStageDone MQ15 5
+bye if open
+wait 60
+end

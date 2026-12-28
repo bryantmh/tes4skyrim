@@ -3,6 +3,8 @@
 
 export struct RailStep { key: string, num: string, title: string, sub: string, state: string }
 export struct CheckItem { key: string, title: string, detail: string, status: string, tone: string, action: string, action2: string, highlight: bool, mono: bool }
+export struct SignRow { name: string, oblivion: string, morrowind: string }
+export struct ChoiceRow { key: string, title: string, detail: string, action: string, options: [string], current: int }
 export struct GameRow { key: string, name: string, sub: string, status: string, tone: string }
 export struct PluginRow { name: string, origin: string, archive: bool, base: bool, parts: bool, status: string, tone: string, checked: bool, locked: bool, clearable: bool }
 export struct ModeOpt { key: string, name: string, lines: string, need: string, ok: bool, tag: string, action: string }
@@ -40,34 +42,36 @@ export global Ui {
     callback tick();
     callback reload();
 
-    // ---- Setup
-    in-out property <[CheckItem]> skyrim-checks;
-    in-out property <[CheckItem]> tool-checks;
-    in-out property <[CheckItem]> place-checks;
+    // ---- Settings: what the converted games start with, and the preview of their menus
     in-out property <[string]> look-options;
     in-out property <int> look;
     in-out property <[string]> icon-options;
     in-out property <int> icons;
-    in-out property <[string]> chargen-options;
-    in-out property <int> chargen;
-    callback setup-act(string, int);
-    callback recheck();
-    callback set-look(int);
-    callback set-icons(int);
-    callback set-chargen(int);
-    // The menu preview dialog: its own look, icons and screen picks, and the screen drawn in them.
-    in-out property <int> preview-look;
-    in-out property <int> preview-icons;
+    in-out property <[ChoiceRow]> choice-rows;
+    // A choice by name: look, icons, or a choice row's key.
+    callback set-menu(string, int);
     in-out property <int> preview-screen;
     in-out property <[string]> preview-screens;
     in-out property <image> preview-image;
+    in-out property <string> preview-note;
     in-out property <bool> preview-busy;
     in-out property <string> preview-error;
-    callback open-menu-preview();
-    callback preview-pick(string, int);
-    callback preview-use();
-    // The pointer over the preview, as fractions of the drawn image (negative: away).
+    callback preview-pick(int);
+    // The pointer over the preview, as fractions of the drawn image (negative: away), and a click there.
     callback preview-hover(float, float);
+    callback preview-press(float, float);
+    in-out property <[SignRow]> sign-rows;
+    callback compare-signs();
+
+    // ---- Dependencies
+    in-out property <[CheckItem]> skyrim-checks;
+    in-out property <[CheckItem]> tool-checks;
+    in-out property <[CheckItem]> place-checks;
+    in-out property <string> dependencies-note;
+    in-out property <bool> dependencies-warn;
+    callback dependency-act(string, int);
+    callback dependencies-done();
+    callback recheck();
 
     // ---- Choose
     in-out property <[GameRow]> games;
@@ -81,7 +85,23 @@ export global Ui {
     // Whose animations Morrowind's thrown weapons play, asked with the mode.
     in-out property <[ModeOpt]> throw-options;
     in-out property <int> pending-throw;
+    // Whose creatures Redguard gets, asked with the models.
+    in-out property <[ModeOpt]> creature-options;
+    in-out property <int> pending-creatures;
     in-out property <string> mode-note;
+    // The question's words: above the cards, and in the change dialog.
+    in-out property <string> mode-title;
+    in-out property <string> mode-blurb;
+    in-out property <string> mode-dialog-title;
+    in-out property <string> mode-dialog-blurb;
+    // Where the game is played: the answer in its header, and the question's cards while it is asked.
+    in-out property <string> play-summary;
+    in-out property <bool> ask-play;
+    in-out property <[ModeOpt]> play-options;
+    in-out property <int> pending-play;
+    callback change-play();
+    callback locate-enderal();
+    callback use-play(int);
     in-out property <[PluginRow]> plugins;
     in-out property <string> filter: "all";
     in-out property <string> query;
@@ -159,6 +179,13 @@ export global Ui {
     callback lod-all-worlds(bool);
 
     // ---- Install
+    // The games to install into, empty when only Skyrim is on this PC (no switch is shown).
+    in-out property <[string]> install-games;
+    in-out property <int> install-game;
+    callback set-install-game(int);
+    // The mods the chosen game still needs built, "" when none.
+    in-out property <string> install-missing;
+    callback build-missing();
     in-out property <int> manager;
     in-out property <[string]> manager-options;
     in-out property <string> manager-where;
@@ -199,6 +226,10 @@ export global Ui {
     in-out property <string> pick-ok;
     in-out property <string> pick-extra;
     in-out property <bool> pick-bulk: true;
+    in-out property <string> pick-option;
+    in-out property <string> pick-option-detail;
+    in-out property <bool> pick-option-on;
+    callback pick-option-toggled(bool);
     callback pick-toggle(int, bool);
     callback pick-all(bool);
     callback pick-accept();
@@ -232,13 +263,19 @@ export global Ui {
     callback import-all(string, bool);
     callback import-go();
 
-    // ---- Dialog: Morrowind mode change
+    // ---- Dialog: mode change (Morrowind's mode, Redguard's models, Oblivion's item models)
     in-out property <int> mode-choice;
     in-out property <int> throw-choice;
+    in-out property <int> creature-choice;
     in-out property <string> patch-state;
     in-out property <bool> patch-rebuild;
+    // The groups of items Oblivion Remastered redraws, and whether at least one is ticked.
+    in-out property <[PickRow]> item-groups;
+    in-out property <bool> item-groups-ok: true;
+    callback item-group(int, bool);
     callback mode-switch();
-    // Export what a mode needs and switch to it (hybrid: Morrowind_ob.esm), from either mode question.
+    // A choice's button: export what a mode needs and switch to it (hybrid: Morrowind_ob.esm), or pick the
+    // remaster's folder.
     callback mode-action();
 
     // ---- Dialog: advanced
@@ -248,6 +285,7 @@ export global Ui {
     in-out property <string> mesh-folders;
     in-out property <int> parallax;
     in-out property <string> parallax-note;
+    in-out property <int> split-gauntlets;
     in-out property <bool> tex-only;
     in-out property <int> two-sided;
     in-out property <int> navgen;
@@ -260,6 +298,7 @@ export global Ui {
     callback adv-auto();
     callback adv-mesh-folders();
     callback set-parallax(int);
+    callback set-split-gauntlets(int);
     callback set-tex-only(bool);
     callback set-two-sided(int);
     callback set-navgen(int);

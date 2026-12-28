@@ -12,13 +12,13 @@ import shutil
 
 from asset_convert.collision.collision_extract import bounds_cache_is_current
 from asset_convert.sources import output_files
-from core.plugin_masters import master_chain, master_dir, masters_from_export_header
+from core.plugin_masters import is_fallout_header, master_chain, master_dir, masters_from_export_header
 from output_layout import assets_for
 from script_convert.cross_ref import CrossRefGraph
 from script_convert.static_scripts import STATIC_DIR, static_script_files
 from script_convert.ownership import drop_owners, read_owned, sibling_owned
 from tes5_import.base.mesh_bounds import load_mesh_bounds
-from tes5_import.base.text_reader import parse_export_file
+from tes5_import.base.text_reader import ExportRecords, parse_export_file
 from tes5_import.dialogue.converter import service_menu_kind
 
 #: The export subfolder of Papyrus sources an exporter wrote ready-made (Redguard's), shipped as written.
@@ -135,18 +135,17 @@ def build_xref(export_dir: str) -> CrossRefGraph:
     print(f'    {len(xref.formid_to_edid)} FormID->EditorID mappings')
     print(f'    {len(xref.script_formid_to_edid)} scripts, '
           f'{len(xref.quest_edids)} quests')
-    scpt_path = os.path.join(export_dir, 'SCPT.txt')
-    if os.path.exists(scpt_path):
-        xref.build_script_indexes(scpt_path)
-        if xref.ref_as_int:
-            print(f'    {len(xref.ref_as_int)} ref variables detected as '
-                  f'integer-only (cross-script)')
+    xref.build_script_indexes(export_dir)
+    if xref.ref_as_int:
+        print(f'    {len(xref.ref_as_int)} ref variables detected as '
+              f'integer-only (cross-script)')
     return xref
 
 
 def load_records(export_dir: str, sigs: tuple) -> dict:
     """signature -> parsed records; a missing export file is an empty list."""
-    out = {}
+    out = ExportRecords()
+    out.fallout = is_fallout_header(export_dir)
     for sig in sigs:
         path = os.path.join(export_dir, f'{sig}.txt')
         out[sig] = parse_export_file(path) if os.path.exists(path) else []

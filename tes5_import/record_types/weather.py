@@ -24,6 +24,7 @@ from .common import (
 from .sound import _SNDR_FOR_SOUN, get_soun_identity
 from .weather_falloutnv import NAM0_SLOTS, TES4_TIMES, to_four_times
 from .weather_effect import visual_effect
+from .weather_template import templated_climate
 
 
 _DEFAULT_IMGS = 0x00000161
@@ -1027,6 +1028,8 @@ def convert_CLMT(rec: dict) -> bytes:
 
     See: docs/commentary/tes5_import_weather.md#clmt
     """
+    if get_str(rec, 'Template'):
+        return templated_climate(rec)
     subs = b''
     edid = get_str(rec, 'EditorID')
     if edid:

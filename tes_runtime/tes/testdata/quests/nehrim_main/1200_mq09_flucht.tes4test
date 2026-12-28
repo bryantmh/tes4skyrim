@@ -1,0 +1,273 @@
+# MQ09 "Die Flucht": Melvin and the player break out of the dungeon of Erothin (ErothinKerker01, 02, 02b, 03). Stages
+# are TES4 numbers: 5/10 awake in the cell (MQ09MelvinScript takes the player's things and puts the shackles on);
+# 20 Melvin's greeting; 30 to 60 he opens both cells and sneaks to the stairs; 70 he charms the guard Reman; 80 Reman
+# leads; 90 Melvin's "Wir muessen dicht hinter ihm bleiben"; 100/105 the clerk Wolff; 110/115 the evidence room;
+# 116 the chest; 120 the charm ends; 125/130 the flight down the stairs; 135 to 155 the two keys and locks; 165/170
+# the cellar door; 175 to 180 four soldiers; 185 the well; 190/191 the cave-in; 196 the sluice gate; 220/225 the
+# hand wheel; 251 outside; 255 the monastery's drawbridge.
+
+# Melvin calls from the cell next door; walking up to him (within 250) brings his greeting "Euch scheint nichts zu
+# fehlen" (Goodbye, 20). The wait: `hear` turns the player, and a turn landing as
+# he opens his greeting cuts it. He opens his gate and the player's (30 to 50).
+case mq09_cell
+until 900 GetStageDone MQ09 10
+walk MelvinGefRef
+wait 60
+hear 1800 MelvinGefRef Euch scheint nichts zu fehlen
+until 900 GetStageDone MQ09 20
+until 1800 GetStageDone MQ09 40
+until 1800 GetStageDone MQ09 50
+shot main look MelvinGefRef back 170 -- stage 50: Melvin has come out and opened the player's cell
+end
+
+# Melvin sneaks to the stairs and charms Reman (70); their talk ends with "Jawohl, Herr. Folgt mir, Herr." (80), and
+# Melvin's greeting sets 90.
+case mq09_reman_charmed
+until 1800 GetStageDone MQ09 60
+shot main look MelvinGefRef front 200 -- stage 60: Melvin has sneaked over to the stairs
+until 3600 GetStageDone MQ09 70
+until 3600 GetStageDone MQ09 75
+shot main look MelvinGefRef front 260 -- stage 75: Melvin has walked round the charmed Reman and talks to him
+until 3600 GetStageDone MQ09 80
+hear 1800 MelvinGefRef dicht hinter ihm bleiben
+until 900 GetStageDone MQ09 90
+end
+
+# The player keeps within 270 of Reman with the shackles on, or the soldiers' script ends the game. Wolff stops them
+# (100, 105); Reman goes on to the evidence room (110, 115).
+case mq09_past_wolff
+follow RemanGefRef 60 close
+until 5400 GetStageDone MQ09 105
+until 5400 GetStageDone MQ09 115
+follow
+wait 60
+expect GameOver == 0
+end
+
+# The player's things are in the chest MQ09Truhe01Ref (116, silence lifted); Melvin puts Reman to sleep (120).
+case mq09_chest
+approach MQ09Truhe01Ref
+activate MQ09Truhe01Ref
+until 600 GetStageDone MQ09 116
+close ContainerMenu
+until 3600 GetStageDone MQ09 120
+shot main look MelvinGefRef front 250 -- stage 120: Melvin has come along to the evidence room and put Reman to sleep
+end
+
+# Reman, charmed, hands the key to whoever asks him (MQ09RemanScript); the door leads down to ErothinKerker02.
+case mq09_key_from_reman
+approach RemanGefRef
+activate RemanGefRef
+until 300 player.GetItemCount MQ09KeyReman == 1
+activate 001CF483
+until 900 player.GetInCell ErothinKerker02
+end
+
+# Down the stairs: the three soldiers 16 to 18 see them (125) and must die; Melvin says his lines on the way and 130 is
+# set at the gate room; there he goes to the locked gate (135). The player is placed at each landing, Melvin walks.
+case mq09_stairs
+run
+player.setpos x 1740
+player.setpos y 1200
+player.setpos z 8194
+until 1800 MelvinGefRef.GetDistance player < 200
+approach MQ09SoldatenMarker01
+until 1800 GetStageDone MQ09 125
+until 900 MelvinGefRef.GetDistance player < 400
+run
+player.setpos x 2160
+player.setpos y 1545
+player.setpos z 8450
+hear 1800 MelvinGefRef Verdammt! Links!
+defend
+until 5400 MQ09Soldat16Ref.GetDead && MQ09Soldat17Ref.GetDead && MQ09Soldat18Ref.GetDead
+run
+player.setpos x 2100
+player.setpos y 1629
+player.setpos z 8066
+until 1800 MelvinGefRef.GetDistance player < 200
+shot main look MelvinGefRef back 160 -- Melvin has come down the spiral stair to the player
+run
+player.setpos x 1615
+player.setpos y 2291
+player.setpos z 7874
+until 1800 MelvinGefRef.GetDistance player < 200
+run
+player.setpos x 2241
+player.setpos y 2503
+player.setpos z 7692
+until 1800 MelvinGefRef.GetDistance player < 200
+run
+player.setpos x 2620
+player.setpos y 2580
+player.setpos z 7492
+until 1800 MelvinGefRef.GetDistance player < 200
+run
+player.setpos x 2242
+player.setpos y 2300
+player.setpos z 7298
+until 1800 MelvinGefRef.GetDistance player < 200
+run
+player.setpos x 2640
+player.setpos y 2560
+player.setpos z 7108
+until 1800 MelvinGefRef.GetDistance player < 200
+run
+player.setpos x 2425
+player.setpos y 3164
+player.setpos z 6914
+until 1800 MelvinGefRef.GetDistance player < 200
+until 3600 GetStageDone MQ09 130
+run
+player.setpos x 2440
+player.setpos y 3560
+player.setpos z 6914
+until 3600 GetStageDone MQ09 135
+end
+
+# Two keys: taking the player's brings two more soldiers. Melvin asks for his (140, 145); both turn at once, on his word
+# (150), and the gate opens (155). He faces the bars, so the player is placed behind him.
+case mq09_two_keys
+approach 001D6165
+activate 001D6165
+until 300 player.GetItemCount MQ09KeyTorMelvin == 1
+approach 001D6164
+activate 001D6164
+until 300 player.GetItemCount MQ09KeyTorSpieler == 1
+defend
+until 5400 MQ09SoldatTor01.GetDead && MQ09SoldatTor02.GetDead
+run
+player.setpos x 2440
+player.setpos y 3560
+player.setpos z 6914
+until 1800 GetStageDone MQ09 140
+hear 1800 MelvinGefRef Habt Ihr beide Schl
+until 900 GetStageDone MQ09 145
+run
+player.setpos x 2400
+player.setpos y 3660
+player.setpos z 6914
+wait 60
+activate MQ09SchlossSpieler
+until 600 GetStageDone MQ09 150
+until 1800 GetStageDone MQ09 155
+end
+
+# Past three more soldiers to the cellar door: Melvin's greeting there (170) sends him to the magic lock.
+case mq09_cellar_door
+run
+player.setpos x 2150
+player.setpos y 4200
+player.setpos z 7106
+until 1800 MelvinGefRef.GetDistance player < 200
+run
+player.setpos x 840
+player.setpos y 3990
+player.setpos z 7106
+until 1800 MelvinGefRef.GetDistance player < 200
+run
+player.setpos x -310
+player.setpos y 3445
+player.setpos z 7106
+until 1800 MelvinGefRef.GetDistance player < 200
+run
+player.setpos x -600
+player.setpos y 2720
+player.setpos z 6726
+defend
+until 5400 001D768E.GetDead && 001D768F.GetDead && 001D7690.GetDead
+approach MQ09Kistenmarker01
+until 3600 GetStageDone MQ09 160
+until 3600 GetStageDone MQ09 165
+hear 1800 MelvinGefRef Ich kann die T
+until 900 GetStageDone MQ09 170
+bye
+end
+
+# Four soldiers come while he works (175 to 178) and attack the player, who stands by Melvin, or Melvin himself (a ghost
+# here, whom nobody can kill: the player fights for him); all dead, the door opens (180).
+case mq09_cellar_fight
+run
+player.setpos x -2560
+player.setpos y 5180
+player.setpos z 6722
+until 3600 GetStageDone MQ09 176
+defend MelvinGefRef
+until 5400 GetStageDone MQ09 177
+until 5400 GetStageDone MQ09 178
+until 5400 GetStageDone MQ09 180
+end
+
+# Melvin waits at the well (MQ09Brunnenmarker02) and the player jumps in: the trigger box at the bottom of the shaft
+# moves both to the drains of ErothinKerker02b (185).
+case mq09_well
+approach MQ09Brunnenmarker02
+until 1800 MelvinGefRef.GetDistance player < 250
+wait 60
+run
+player.setpos x -2303
+player.setpos y 5758
+player.setpos z 5500
+until 900 GetStageDone MQ09 185
+until 900 player.GetInCell ErothinKerker02b
+end
+
+# The passage caves in between the two (190); Melvin's farewell through the rocks holds the player for a minute (191).
+case mq09_cave_in
+walk 4168 4153 5038
+until 900 GetStageDone MQ09 190
+until 5400 GetStageDone MQ09 191
+end
+
+# Alone into ErothinKerker03: the sluice gate's hand wheel is missing (196).
+case mq09_sluice_gate
+approach 001D5852
+activate 001D5852
+until 900 player.GetInCell ErothinKerker03
+walk 5650 2374 6978
+until 900 GetStageDone MQ09 196
+end
+
+# The lever above sinks the six walls (MQ09Rad 20); then the wheel turns the bridge all the way round.
+case mq09_bridge
+approach 001D33A7
+activate 001D33A7
+until 1800 GetStageDone MQ09Rad 20
+approach 001D33A8
+activate 001D33A8
+until 1800 MQ09BrueckeRef.GetAngle Z > 265
+end
+
+# The hand wheel sits on the goblins' totem (220); on its stand (225) it raises the sluice gate, and the door behind
+# leads outside (251). The mesh ends at the gate, where no NPC ever goes, so the player runs through it on the keys.
+case mq09_hand_wheel
+approach 001D744E
+activate 001D744E
+until 600 GetStageDone MQ09 220
+approach MQ09RadSteander01
+activate MQ09RadSteander01
+until 600 GetStageDone MQ09 225
+wait 60
+activate MQ09RadStaender02
+wait 300
+run
+player.setpos x 5560
+player.setpos y 2420
+player.setpos z 6978
+player.setangle z 90
+press 12 Forward
+until 60 player.GetPos x > 6150
+walk 6780 1080 7090
+approach 001D7424
+activate 001D7424
+until 900 player.GetInWorldspace NehrimWorldspace
+walk -44080 93014 60
+until 900 GetStageDone MQ09 251
+end
+
+# The long way north to the monastery's drawbridge ends the quest (255) and begins MQ10.
+case mq09_monastery
+approach MQ10Klostermarker01
+until 1800 GetStageDone MQ09 255
+until 900 GetStageDone MQ10 10
+end

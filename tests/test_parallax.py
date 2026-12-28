@@ -22,7 +22,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from asset_convert.texture import parallax, texture_repair
-from asset_convert.texture.parallax import (classify_alpha,
+from asset_convert.texture.parallax import (alpha_coverage, classify_alpha,
                                     decode_alpha_plane,
                                     encode_bc4_dds, height_path)
 from asset_convert.nif.nifcore import NifFormat
@@ -170,6 +170,13 @@ class TestAlphaClassification:
         # 67 of the 130 flagged textures are this: vanilla Oblivion sets the
         # flag and ships no data, so Oblivion renders no parallax there either.
         assert classify_alpha(DXT1_DDS).kind == 'no_alpha'
+
+    def test_coverage_says_what_drawing_with_the_alpha_shows(self):
+        """DXT1 is solid until a block uses its clear index; a mask is a cutout; smooth or unreadable is soft."""
+        solid = _dds_header(4, 4, b'DXT1') + struct.pack('<HHI', 9, 5, 0xFFFFFFFF)
+        punched = _dds_header(4, 4, b'DXT1') + struct.pack('<HHI', 5, 9, 0x00000003)
+        blobs = (solid, punched, BINARY_DDS, EMPTY_DDS, HEIGHT_DDS, b'not a dds')
+        assert [alpha_coverage(b) for b in blobs] == ['opaque', 'cutout', 'cutout', 'opaque', 'soft', 'soft']
 
     def test_garbage_is_unreadable_not_height(self):
         assert classify_alpha(b'not a dds').kind == 'unreadable'

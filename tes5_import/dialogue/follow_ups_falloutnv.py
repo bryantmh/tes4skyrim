@@ -35,29 +35,72 @@ _CAPTURED: dict = {}
 LEAD_TOPIC_BY_QUEST: dict = {}
 LEAD_SPEAKERS_BY_QUEST: dict = {}
 
+#: Quests whose greetings a lower quest's Blocking lead topic would silence, so they get one too.
+_OUTRANKING: set = set()
+
 #: Converted PACK FormID -> the NPC bases whose AI list runs it.
 PACKAGE_SPEAKERS: dict = {}
 
 
-def plan_follow_ups(by_type: dict, writer, skipped_topics: set) -> int:
-    """Give every INFO with a follow-up in a kept topic its topic id; returns how many."""
+def plan_follow_ups(by_type: dict, writer, skipped_topics: set, source_floor) -> int:
+    """Give every INFO with a follow-up in a kept topic its topic id; returns how many.
+
+    The id comes after `source_floor` of every follow-up.
+    See: docs/commentary/tes5_import_dialogue.md#shared-lines-load-after-their-source
+    """
     for table in (FOLLOW_UP_TOPICS, _PLAN, _TARGETS, _CAPTURED, LEAD_TOPIC_BY_QUEST,
-                  LEAD_SPEAKERS_BY_QUEST, PACKAGE_SPEAKERS):
+                  LEAD_SPEAKERS_BY_QUEST, PACKAGE_SPEAKERS, _OUTRANKING):
         table.clear()
     infos = by_type.get('INFO', ())
-    parent = {get_formid(r, 'FormID'): get_formid(r, 'ParentDIAL') for r in infos}
+    by_fid = {get_formid(r, 'FormID'): r for r in infos}
     for rec in infos:
         targets = [get_formid(rec, f'FollowUp[{i}]') for i in range(get_int(rec, 'FollowUpCount'))]
-        targets = [fid for fid in targets if fid in parent and parent[fid] not in skipped_topics]
+        targets = [fid for fid in targets
+                   if fid in by_fid and get_formid(by_fid[fid], 'ParentDIAL') not in skipped_topics]
         if targets:
-            topic = writer.derive_formid('FOLLOWUP_DIAL', rec['FormID'])
+            topic = writer.derive_formid('FOLLOWUP_DIAL', rec['FormID'],
+                                         max(source_floor(by_fid[fid]) for fid in targets))
             FOLLOW_UP_TOPICS[get_formid(rec, 'FormID')] = topic
             _PLAN[topic] = (rec['FormID'], targets)
             _TARGETS.update(targets)
     for npc in by_type.get('NPC_', ()):
         for i in range(get_int(npc, 'AIPackageCount')):
             PACKAGE_SPEAKERS.setdefault(get_formid(npc, f'AIPackage[{i}]'), set()).add(get_formid(npc, 'FormID'))
+    _OUTRANKING.update(_outranking(by_type))
     return len(_PLAN)
+
+
+def _greeting_topics(by_type: dict) -> set:
+    """FormIDs of the plugin's GREETING topics."""
+    return {get_formid(d, 'FormID') for d in by_type.get('DIAL', ()) if d.get('EditorID', '').upper() == 'GREETING'}
+
+
+def leading_speakers(by_type: dict) -> set:
+    """NPC bases a greeting that leads on by itself names (GetIsID).
+
+    See: docs/commentary/tes5_import_dialogue.md#a-scripted-greeting-that-leads-on
+    """
+    greetings = _greeting_topics(by_type)
+    return set().union(*(read_getisid_fids(rec) for rec in by_type.get('INFO', ())
+                         if get_int(rec, 'FollowUpCount') and get_formid(rec, 'ParentDIAL') in greetings))
+
+
+def _outranking(by_type: dict) -> set:
+    """Quests with a greeting by a speaker of a lead quest's greetings and a higher priority than that quest.
+
+    See: docs/commentary/tes5_import_dialogue.md#a-lead-topic-never-outranks-a-higher-quest
+    """
+    greetings = _greeting_topics(by_type)
+    speakers, leads = {}, set()
+    for rec in by_type.get('INFO', ()):
+        if get_formid(rec, 'ParentDIAL') in greetings:
+            quest = get_formid(rec, 'QSTI.Quest')
+            speakers.setdefault(quest, set()).update(read_getisid_fids(rec))
+            if get_formid(rec, 'FormID') in FOLLOW_UP_TOPICS:
+                leads.add(quest)
+    priority = {get_formid(q, 'FormID'): get_int(q, 'DATA.Priority') for q in by_type.get('QUST', ())}
+    return {quest for quest, named in speakers.items() for lead in leads
+            if named & speakers[lead] and priority.get(quest, 0) > priority.get(lead, 0)}
 
 
 def capture_follow_up(info_fid: int, owner_qfid: int, packed: bytes) -> None:
@@ -92,18 +135,19 @@ def build_follow_up_topics(writer) -> tuple:
     return content, branches
 
 
-def lead_topic(writer, owner_qfid: int, edid: str, infos: list, children: bytes, offset: int) -> tuple:
-    """(DIAL bytes, DLBR bytes) of a Blocking copy of a quest greeting with a line that leads on, or (b'', b'').
+def lead_topic(writer, owner_qfid: int, edid: str, infos: list, children: bytes, offset: int, above: int) -> tuple:
+    """(DIAL, DLBR) bytes of a Blocking copy of a quest greeting that leads on or outranks one, or (b'', b'').
 
-    Every line is copied in order, so the first passing one still wins.
+    Every line is copied in order, so the first passing one still wins. The topic's id comes after `above`, the
+    greeting's own: See: docs/commentary/tes5_import_dialogue.md#shared-lines-load-after-their-source
     """
     lead = {get_formid(r, 'FormID'): r for r in infos if get_formid(r, 'FormID') in FOLLOW_UP_TOPICS}
-    if not lead:
+    if not lead and owner_qfid not in _OUTRANKING:
         return b'', b''
     source = {get_formid(r, 'FormID'): r['FormID'] for r in infos}
     copies = b''.join(shared_copy(body, fid, writer.derive_formid('GREETING_LEAD_INFO', source[fid]), flags)
                       for fid, flags, body in info_records(children) if fid in source)
-    topic = writer.derive_formid('GREETING_LEAD_DIAL', owner_qfid)
+    topic = writer.derive_formid('GREETING_LEAD_DIAL', owner_qfid, above)
     LEAD_TOPIC_BY_QUEST[owner_qfid] = topic
     for rec in lead.values():
         LEAD_SPEAKERS_BY_QUEST.setdefault(owner_qfid, set()).update(read_getisid_fids(rec, offset=offset))

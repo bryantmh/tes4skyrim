@@ -1,7 +1,7 @@
 """Building blocks of the converter's own package template roots (PKDT type 19 records with a procedure tree).
 
 Each root copies its procedure inputs, flags and editor names from vanilla templates; this module only lays the
-subrecords out. Roots: escort_when_near.py, ambush_near.py, sit_at.py.
+subrecords out. Roots: escort_when_near.py, ambush_near.py, sit_at.py, stand_at.py.
 See: docs/commentary/tes5_import_package.md#escort-restarts-when-the-target-returns
 """
 

@@ -10,17 +10,32 @@
 namespace tesruntime::pre_ae {
 
 constexpr IdRva kBuild1597[] = {
+    {11043, 0xf9e60},  // kStringFormat
     {11306, 0x1010e0},  // kMagicItemReleasePreload
+    {11616, 0x10e420},  // kExtraListSetHealth
+    {11703, 0x113740},  // kExtraListHealth
     {11704, 0x1137b0},  // kExtraListCount
     {11707, 0x113900},  // kExtraListSoulLevel
     {11717, 0x113e20},  // kExtraListInventoryChanges
+    {12002, 0x123a20},  // kExtraListHealthPerc
+    {12030, 0x125270},  // kExtraListGetUniqueId
+    {12326, 0x1320f0},  // kHandleOfRef
     {12329, 0x107480},  // kExtraListGetByType
     {13631, 0x1652d0},  // kUIAddMessage
+    {13663, 0x132bd0},  // kSpinLock
     {14552, 0x190480},  // kDescriptionGet
     {14617, 0x194230},  // kLookupFormByID
     {14774, 0x165f60},  // kRandomSource
     {15695, 0x1c9840},  // kBipedSkipEntry
     {15696, 0x1c98f0},  // kBipedBodyEntry
+    {15990, 0x1d64e0},  // kEntryHealth
+    {15995, 0x1d66e0},  // kEntryValue
+    {16016, 0x1d72c0},  // kEntryDamage
+    {16017, 0x1d7330},  // kEntryArmorRating
+    {16018, 0x1d73c0},  // kEntryName
+    {16052, 0x1d9450},  // kInventoryAddReference
+    {16147, 0x1ecc60},  // kInventorySetUniqueId
+    {16216, 0x1ee7e0},  // kExtraListHasType
     {17369, 0x218ce0},  // TESFlora Activate
     {17420, 0x21a4b0},  // TESFurniture Activate
     {17615, 0x21fbb0},  // TESObjectLIGH Activate
@@ -36,9 +51,17 @@ constexpr IdRva kBuild1597[] = {
     {17797, 0x228db0},  // kArmorSkill
     {17840, 0x229c20},  // TESObjectBOOK Activate
     {17887, 0x22b6d0},  // TESObjectCONT Activate
+    {17888, 0x22b990},  // kContainerActivateText
     {17922, 0x22cb50},  // TESObjectDOOR Activate
+    {17923, 0x22d1d0},  // kDoorActivateText
     {18101, 0x235230},  // TESObjectWEAP Activate
+    {19507, 0x2850e0},  // kRefSetup
+    {19664, 0x28cc60},  // kRefScaleFloat
+    {20194, 0x2a6670},  // kRefGetOwner
+    {20210, 0x2a6ee0},  // kRefIsAnOwner
     {20223, 0x2a74c0},  // kRefGetLock
+    {20543, 0x2b63b0},  // kWorldPersistentCell
+    {23826, 0x3388a0},  // kPerkRequirements
     {23933, 0x33c010},  // kQuestObjectiveSetState
     {24505, 0x355500},  // kSetPlayerEnemy
     {24715, 0x360c10},  // TESNPC Activate
@@ -46,23 +69,47 @@ constexpr IdRva kBuild1597[] = {
     {25003, 0x370910},  // kQuestEnsureStarted
     {25004, 0x370a30},  // kQuestSetStage
     {25028, 0x3714f0},  // kQuestGetStage
+    {25544, 0x38fb30},  // kPickTopicLine
+    {25616, 0x392e40},  // kTopicInfoEvent
     {26378, 0x3bcc70},  // kFollowSpacing
     {26410, 0x3bdf20},  // kWeaponDamage
+    {27193, 0x3e11c0},  // kActorValueDescription
     {27284, 0x3e5250},  // kWeaponSkillValue
     {28644, 0x40e370},  // kFollowProcedureUpdate
+    {34144, 0x542470},  // kActorCasterSpellCast
+    {34145, 0x5427b0},  // kActorCasterCheckCast
     {34517, 0x5530d0},  // kMagicTargetHasMagicEffect
     {35182, 0x56b600},  // kAddEventSink
     {35293, 0x570660},  // kGetSpeaker
+    {37235, 0x5d1280},  // kActorCanRun
+    {37257, 0x5d1f80},  // kActorJump
     {37258, 0x5d2190},  // kActorGetCharController
     {37367, 0x5d9bf0},  // kHelloApproach
+    {37427, 0x5df630},  // kTrespassAlarm
+    {37453, 0x5e18b0},  // kIsOverEncumbered
+    {37592, 0x5ed420},  // kActorDropSpeeds
+    {37941, 0x607fa0},  // kActorWorkOutSpeeds
+    {38273, 0x618920},  // kActorFallDamage
+    {38468, 0x621120},  // kActorRestoreModifier
     {38627, 0x628c20},  // kHitArmorXp
     {38746, 0x630e80},  // kActorDrinkPotion
     {38817, 0x6348a0},  // kActorGetSoulSize
+    {39002, 0x63caa0},  // kActorCanSprint
     {39632, 0x65e6a0},  // kHelloEvaluator
     {39639, 0x661be0},  // kActorFollowUpdate
+    {39806, 0x67a3e0},  // kProcessEquipped
     {40076, 0x686db0},  // kAlarmReaction
+    {40252, 0x692eb0},  // kActorHandsDamage
+    {40253, 0x693050},  // kActorEntryDamage
+    {40291, 0x694350},  // kActorDamage
     {40443, 0x69d2c0},  // kPlayerCanSleepHere
     {40488, 0x6a2540},  // kPlayerAdvanceSkill
+    {40501, 0x6a2fc0},  // kIsGodMode
+    {40621, 0x6b0570},  // kUpdateCrosshairs
+    {41559, 0x6e6130},  // kSkillProgress
+    {41564, 0x6e6620},  // kCountLegendary
+    {42892, 0x723320},  // kJumpAnimEvent
+    {44100, 0x74a950},  // kProjectileSetup
     {51053, 0x8582e0},  // kOpenBookMenu
     {51140, 0x85eaa0},  // kOpenContainerMenu
     {51646, 0x880160},  // kShowHudMessage
@@ -70,14 +117,25 @@ constexpr IdRva kBuild1597[] = {
     {52269, 0x8ab180},  // kShowMessageBox
     {52490, 0x8bde30},  // kToggleSleepWaitMenu
     {52518, 0x8c0b80},  // kPerksCanProcess
+    {52525, 0x8c20c0},  // kPerksInitSkills
+    {52527, 0x8c2ba0},  // kPerksDescriptionCard
+    {52533, 0x8c5920},  // kPerksAngle
+    {52534, 0x8c5b60},  // kPerksTurn
+    {52543, 0x8c7e50},  // kPerksInFront
     {52662, 0x8ce590},  // kTrainingMenuTrainCaller
     {52667, 0x8ce8e0},  // kTrainingMenuTrain
+    {52847, 0x8d5530},  // kFadeOutGame
+    {52939, 0x8da860},  // kPlayMenuSound
     {53966, 0x925f60},  // kVmContainerProcess
     {53967, 0x9263b0},  // kVmDeathProcess
     {53974, 0x9271e0},  // kVmHitProcess
     {53978, 0x927620},  // kVmMagicEffectApplyProcess
     {53994, 0x929580},  // kVmSleepStartProcess
     {53995, 0x9296b0},  // kVmSleepStopProcess
+    {54003, 0x92a510},  // kVmUniqueIdProcess
+    {54642, 0x949ce0},  // kActorAddPerk
+    {54644, 0x949d20},  // kActorHasPerk
+    {54645, 0x949d70},  // kActorRemovePerk
     {54647, 0x949db0},  // kActorRemoveSpell
     {54648, 0x949e10},  // kActorDispelSpell
     {54649, 0x949e70},  // kActorHasMagicEffect
@@ -140,12 +198,15 @@ constexpr IdRva kBuild1597[] = {
     {55580, 0x9795d0},  // kGameShowRaceMenu
     {55582, 0x9795f0},  // kGameShowTrainingMenu
     {55747, 0x980930},  // kSpellCast
+    {55778, 0x981d70},  // kEffectShaderPlay
+    {55779, 0x981ea0},  // kEffectShaderStop
     {55794, 0x982840},  // kFactionGetCrimeGold
     {55805, 0x9829a0},  // kFactionPlayerPayCrimeGold
     {55807, 0x982ab0},  // kFactionSendPlayerToJail
     {55809, 0x982c50},  // kFactionSetCrimeGold
     {55810, 0x982c70},  // kFactionSetCrimeGoldViolent
     {55843, 0x984fb0},  // kFactionSetPlayerExpelled
+    {55936, 0x988af0},  // kImageSpaceModifierApply
     {55987, 0x98adb0},  // kActorBaseDeadCount
     {56055, 0x98ef10},  // kCellIsAttached
     {56056, 0x98ef20},  // kCellIsInterior
@@ -165,6 +226,7 @@ constexpr IdRva kBuild1597[] = {
     {56198, 0x994790},  // kRefLock
     {56199, 0x994840},  // kRefMoveTo
     {56203, 0x9951f0},  // kRefPlaceAtMe
+    {56213, 0x996340},  // kRefPushActorAway
     {56220, 0x996950},  // kRefSay
     {56223, 0x996da0},  // kRefSetActorOwner
     {56224, 0x996dd0},  // kRefSetAngle
@@ -210,6 +272,7 @@ constexpr IdRva kBuild1597[] = {
     {82256, 0xeca860},  // kGfxObjectInvoke
     {82270, 0xecb0e0},  // kGfxReleaseManaged
     {82325, 0xece790},  // kGFxLoaderLoadMovie
+    {105544, 0x1291d40},  // kSetShaderMaterial
     {186204, 0x151f318},  // AlchemyItem vtable
     {186407, 0x1521f40},  // IngredientItem vtable
     {186591, 0x1524ff0},  // ScrollItem vtable
@@ -222,11 +285,14 @@ constexpr IdRva kBuild1597[] = {
     {189542, 0x15589a0},  // TESObjectARMO vtable
     {189577, 0x15592b8},  // TESObjectBOOK vtable
     {189633, 0x1559930},  // TESObjectCONT vtable
+    {189633, 0x1559930},  // kContainerVtable
     {189666, 0x155a620},  // TESObjectDOOR vtable
+    {189666, 0x155a620},  // kDoorVtable
     {189689, 0x155acc0},  // TESObjectMISC vtable
     {189786, 0x155c7e0},  // TESObjectWEAP vtable
     {189850, 0x155d498},  // TESSoulGem vtable
     {195816, 0x159fcd0},  // TESNPC vtable
+    {205828, 0x1637490},  // kActorCasterVtable
     {208040, 0x16635e0},  // kPlayerVtable
     {215975, 0x16bc168},  // kPerksHandlerVtable
     {217073, 0x16cdeb0},  // kVmContainerSink
@@ -235,12 +301,15 @@ constexpr IdRva kBuild1597[] = {
     {217097, 0x16cdfd0},  // kVmMagicEffectApplySink
     {217129, 0x16ce150},  // kVmSleepStartSink
     {217131, 0x16ce168},  // kVmSleepStopSink
+    {217147, 0x16ce228},  // kVmUniqueIdSink
     {237541, 0x176fdd0},  // kControllerManagerVtable
     {240560, 0x17a4fa8},  // kProxyControllerVtable
     {240580, 0x17a5628},  // kRigidBodyControllerVtable
     {240826, 0x17adb50},  // kInAirStateVtable
     {240833, 0x17add58},  // kOnGroundStateVtable
     {240836, 0x17ade30},  // kSwimmingStateVtable
+    {377230, 0x1de7420},  // kPerksTurnSlowness
+    {400267, 0x1ebe418},  // kActorValueTable
     {400315, 0x1ebead0},  // kProcessListsSingleton
     {400327, 0x1ebeb20},  // kMenuManagerSingleton
     {400445, 0x1ec0a70},  // kUIManagerSingleton
@@ -249,22 +318,39 @@ constexpr IdRva kBuild1597[] = {
     {400864, 0x2ec5bd8},  // kPlayerControlsSingleton
     {401099, 0x2eff988},  // kMenuTopicManagerSingleton
     {402775, 0x2f257a0},  // kGFxLoaderSingleton
+    {403450, 0x2f26b20},  // kTesSingleton
     {410196, 0x2f6b930},  // kFrameTimer
+    {411348, 0x3025f08},  // kD3dDevice
     {412058, 0x3032c50},  // kScaleformAllocator
 };
 
 constexpr IdRva kBuildVR[] = {
+    {11043, 0x10a410},  // kStringFormat
     {11306, 0x111690},  // kMagicItemReleasePreload
+    {11616, 0x11ea00},  // kExtraListSetHealth
+    {11703, 0x123d20},  // kExtraListHealth
     {11704, 0x123d90},  // kExtraListCount
     {11707, 0x123ee0},  // kExtraListSoulLevel
     {11717, 0x124400},  // kExtraListInventoryChanges
+    {12002, 0x134000},  // kExtraListHealthPerc
+    {12030, 0x135850},  // kExtraListGetUniqueId
+    {12326, 0x1428a0},  // kHandleOfRef
     {12329, 0x117a70},  // kExtraListGetByType
     {13631, 0x175a10},  // kUIAddMessage
+    {13663, 0x143380},  // kSpinLock
     {14552, 0x1a01b0},  // kDescriptionGet
     {14617, 0x1a3f60},  // kLookupFormByID
     {14774, 0x1766a0},  // kRandomSource
     {15695, 0x1d9fb0},  // kBipedSkipEntry
     {15696, 0x1da060},  // kBipedBodyEntry
+    {15990, 0x1e7080},  // kEntryHealth
+    {15995, 0x1e7280},  // kEntryValue
+    {16016, 0x1e7e60},  // kEntryDamage
+    {16017, 0x1e7ed0},  // kEntryArmorRating
+    {16018, 0x1e7f60},  // kEntryName
+    {16052, 0x1e9ff0},  // kInventoryAddReference
+    {16147, 0x1fd7d0},  // kInventorySetUniqueId
+    {16216, 0x1ff2c0},  // kExtraListHasType
     {17369, 0x22a5e0},  // TESFlora Activate
     {17420, 0x22bdb0},  // TESFurniture Activate
     {17615, 0x2314a0},  // TESObjectLIGH Activate
@@ -280,9 +366,17 @@ constexpr IdRva kBuildVR[] = {
     {17797, 0x23a0e0},  // kArmorSkill
     {17840, 0x23af50},  // TESObjectBOOK Activate
     {17887, 0x23ca20},  // TESObjectCONT Activate
+    {17888, 0x23cce0},  // kContainerActivateText
     {17922, 0x23dea0},  // TESObjectDOOR Activate
+    {17923, 0x23e530},  // kDoorActivateText
     {18101, 0x2465a0},  // TESObjectWEAP Activate
+    {19507, 0x296810},  // kRefSetup
+    {19664, 0x29e390},  // kRefScaleFloat
+    {20194, 0x2b7de0},  // kRefGetOwner
+    {20210, 0x2b8650},  // kRefIsAnOwner
     {20223, 0x2b8c30},  // kRefGetLock
+    {20543, 0x2c7b20},  // kWorldPersistentCell
+    {23826, 0x348160},  // kPerkRequirements
     {23933, 0x34b8d0},  // kQuestObjectiveSetState
     {24505, 0x364dc0},  // kSetPlayerEnemy
     {24715, 0x370510},  // TESNPC Activate
@@ -290,23 +384,47 @@ constexpr IdRva kBuildVR[] = {
     {25003, 0x3802b0},  // kQuestEnsureStarted
     {25004, 0x3803d0},  // kQuestSetStage
     {25028, 0x380ea0},  // kQuestGetStage
+    {25544, 0x39f3b0},  // kPickTopicLine
+    {25616, 0x3a26c0},  // kTopicInfoEvent
     {26378, 0x3ccac0},  // kFollowSpacing
     {26410, 0x3cd7a0},  // kWeaponDamage
+    {27193, 0x3f0b70},  // kActorValueDescription
     {27284, 0x3f4da0},  // kWeaponSkillValue
     {28644, 0x41dec0},  // kFollowProcedureUpdate
+    {34144, 0x546260},  // kActorCasterSpellCast
+    {34145, 0x5465a0},  // kActorCasterCheckCast
     {34517, 0x557380},  // kMagicTargetHasMagicEffect
     {35182, 0x571c00},  // kAddEventSink
     {35293, 0x576c00},  // kGetSpeaker
+    {37235, 0x5d9860},  // kActorCanRun
+    {37257, 0x5da540},  // kActorJump
     {37258, 0x5da750},  // kActorGetCharController
     {37367, 0x5e2270},  // kHelloApproach
+    {37427, 0x5e7c80},  // kTrespassAlarm
+    {37453, 0x5e9f30},  // kIsOverEncumbered
+    {37592, 0x5f5b30},  // kActorDropSpeeds
+    {37941, 0x610a20},  // kActorWorkOutSpeeds
+    {38273, 0x6214d0},  // kActorFallDamage
+    {38468, 0x629ed0},  // kActorRestoreModifier
     {38627, 0x631af0},  // kHitArmorXp
     {38746, 0x639d50},  // kActorDrinkPotion
     {38817, 0x63d770},  // kActorGetSoulSize
+    {39002, 0x645b10},  // kActorCanSprint
     {39632, 0x6679f0},  // kHelloEvaluator
     {39639, 0x66af30},  // kActorFollowUpdate
+    {39806, 0x683850},  // kProcessEquipped
     {40076, 0x690220},  // kAlarmReaction
+    {40252, 0x69c4b0},  // kActorHandsDamage
+    {40253, 0x69c650},  // kActorEntryDamage
+    {40291, 0x69d950},  // kActorDamage
     {40443, 0x6bd770},  // kPlayerCanSleepHere
     {40488, 0x6c30b0},  // kPlayerAdvanceSkill
+    {40501, 0x6c38a0},  // kIsGodMode
+    {40621, 0x6d31c0},  // kUpdateCrosshairs
+    {41559, 0x70d020},  // kSkillProgress
+    {41564, 0x70d510},  // kCountLegendary
+    {42892, 0x74dd30},  // kJumpAnimEvent
+    {44100, 0x775c20},  // kProjectileSetup
     {51053, 0x882580},  // kOpenBookMenu
     {51140, 0x889a30},  // kOpenContainerMenu
     {51646, 0x8ada40},  // kShowHudMessage
@@ -314,14 +432,22 @@ constexpr IdRva kBuildVR[] = {
     {52269, 0x8d7fe0},  // kShowMessageBox
     {52490, 0x8ead70},  // kToggleSleepWaitMenu
     {52518, 0x8ed870},  // kPerksCanProcess
+    {52525, 0x8eedb0},  // kPerksInitSkills
+    {52527, 0x8efad0},  // kPerksDescriptionCard
     {52662, 0x8fb660},  // kTrainingMenuTrainCaller
     {52667, 0x8fb9c0},  // kTrainingMenuTrain
+    {52847, 0x903080},  // kFadeOutGame
+    {52939, 0x90b1d0},  // kPlayMenuSound
     {53966, 0x9609b0},  // kVmContainerProcess
     {53967, 0x960e00},  // kVmDeathProcess
     {53974, 0x961c30},  // kVmHitProcess
     {53978, 0x962070},  // kVmMagicEffectApplyProcess
     {53994, 0x963fd0},  // kVmSleepStartProcess
     {53995, 0x964100},  // kVmSleepStopProcess
+    {54003, 0x964f60},  // kVmUniqueIdProcess
+    {54642, 0x9840d0},  // kActorAddPerk
+    {54644, 0x984110},  // kActorHasPerk
+    {54645, 0x984160},  // kActorRemovePerk
     {54647, 0x9841a0},  // kActorRemoveSpell
     {54648, 0x984200},  // kActorDispelSpell
     {54649, 0x984260},  // kActorHasMagicEffect
@@ -384,12 +510,15 @@ constexpr IdRva kBuildVR[] = {
     {55580, 0x9b3d70},  // kGameShowRaceMenu
     {55582, 0x9b3d90},  // kGameShowTrainingMenu
     {55747, 0x9bb6b0},  // kSpellCast
+    {55778, 0x9bcaf0},  // kEffectShaderPlay
+    {55779, 0x9bcc20},  // kEffectShaderStop
     {55794, 0x9bd5c0},  // kFactionGetCrimeGold
     {55805, 0x9bd720},  // kFactionPlayerPayCrimeGold
     {55807, 0x9bd830},  // kFactionSendPlayerToJail
     {55809, 0x9bd9d0},  // kFactionSetCrimeGold
     {55810, 0x9bd9f0},  // kFactionSetCrimeGoldViolent
     {55843, 0x9bfd30},  // kFactionSetPlayerExpelled
+    {55936, 0x9c3c70},  // kImageSpaceModifierApply
     {55987, 0x9c5f30},  // kActorBaseDeadCount
     {56055, 0x9c9d60},  // kCellIsAttached
     {56056, 0x9c9d70},  // kCellIsInterior
@@ -409,6 +538,7 @@ constexpr IdRva kBuildVR[] = {
     {56198, 0x9cf2b0},  // kRefLock
     {56199, 0x9cf360},  // kRefMoveTo
     {56203, 0x9cfd10},  // kRefPlaceAtMe
+    {56213, 0x9d0e60},  // kRefPushActorAway
     {56220, 0x9d1470},  // kRefSay
     {56223, 0x9d18c0},  // kRefSetActorOwner
     {56224, 0x9d18f0},  // kRefSetAngle
@@ -454,6 +584,7 @@ constexpr IdRva kBuildVR[] = {
     {82256, 0xf273b0},  // kGfxObjectInvoke
     {82270, 0xf27c30},  // kGfxReleaseManaged
     {82325, 0xf2b480},  // kGFxLoaderLoadMovie
+    {105544, 0x12ca650},  // kSetShaderMaterial
     {186204, 0x1596668},  // AlchemyItem vtable
     {186407, 0x1599290},  // IngredientItem vtable
     {186591, 0x159c340},  // ScrollItem vtable
@@ -466,11 +597,14 @@ constexpr IdRva kBuildVR[] = {
     {189542, 0x15d0570},  // TESObjectARMO vtable
     {189577, 0x15d0e88},  // TESObjectBOOK vtable
     {189633, 0x15d1500},  // TESObjectCONT vtable
+    {189633, 0x15d1500},  // kContainerVtable
     {189666, 0x15d21f0},  // TESObjectDOOR vtable
+    {189666, 0x15d21f0},  // kDoorVtable
     {189689, 0x15d2890},  // TESObjectMISC vtable
     {189786, 0x15d4400},  // TESObjectWEAP vtable
     {189850, 0x15d50d8},  // TESSoulGem vtable
     {195816, 0x1616e60},  // TESNPC vtable
+    {205828, 0x16aef00},  // kActorCasterVtable
     {208040, 0x16e2230},  // kPlayerVtable
     {215975, 0x1741c68},  // kPerksHandlerVtable
     {217073, 0x1756398},  // kVmContainerSink
@@ -479,12 +613,14 @@ constexpr IdRva kBuildVR[] = {
     {217097, 0x17564b8},  // kVmMagicEffectApplySink
     {217129, 0x1756638},  // kVmSleepStartSink
     {217131, 0x1756650},  // kVmSleepStopSink
+    {217147, 0x1756710},  // kVmUniqueIdSink
     {237541, 0x17f9e08},  // kControllerManagerVtable
     {240560, 0x182fef8},  // kProxyControllerVtable
     {240580, 0x1830578},  // kRigidBodyControllerVtable
     {240826, 0x1838aa0},  // kInAirStateVtable
     {240833, 0x1838ca8},  // kOnGroundStateVtable
     {240836, 0x1838d80},  // kSwimmingStateVtable
+    {400267, 0x1f82ac8},  // kActorValueTable
     {400315, 0x1f831b0},  // kProcessListsSingleton
     {400327, 0x1f83200},  // kMenuManagerSingleton
     {400445, 0x1f850f8},  // kUIManagerSingleton
@@ -493,7 +629,9 @@ constexpr IdRva kBuildVR[] = {
     {400864, 0x2f8aaa8},  // kPlayerControlsSingleton
     {401099, 0x2fc4878},  // kMenuTopicManagerSingleton
     {402775, 0x2fea518},  // kGFxLoaderSingleton
+    {403450, 0x2feb6f8},  // kTesSingleton
     {410196, 0x30c39f0},  // kFrameTimer
+    {411348, 0x317e798},  // kD3dDevice
     {412058, 0x318ce40},  // kScaleformAllocator
 };
 

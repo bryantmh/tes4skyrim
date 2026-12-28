@@ -28,16 +28,17 @@ from asset_convert.havok.gun_vocabulary_falloutnv import (ANIM_TYPE_CLASS,
 from ..actors.stat_factions import FALLOUT_SKILL_AVS
 from ..base.equivalents import WEAPON_ANIM_CROSSBOW, WEAPON_ANIM_HAND_TO_HAND
 from ..base.master_export import records_of
-from .bodypart_falloutnv import SIDECAR_DIR, source_file
-from .projectile_falloutnv import fuse_seconds, gun_ammo, is_lobber, mine_block
+from .bodypart_falloutnv import SIDECAR_DIR, form_row, source_file
+from .projectile_falloutnv import fuse_seconds, gun_ammo, is_junk_gun, is_lobber, mine_block
 from .scope_falloutnv import scope_model
 from .sound import get_soun_identity, sndr_editor_id
 from .common import (get_float, get_formid, get_int, get_str, pack_obnd, pack_record, pack_string_subrecord,
-                     pack_subrecord)
+                     pack_subrecord, prefix_path)
+from .weapon_mod_falloutnv import mod_rows
 from .world_falloutnv import is_fallout_source
 
 #: Skyrim.esm fArmorScalingFactor: the percent of a hit each armor point takes off (capped at fMaxArmorRating 80).
-_SKYRIM_PERCENT_PER_POINT = 0.12
+SKYRIM_PERCENT_PER_POINT = 0.12
 
 def is_gun(rec: dict) -> bool:
     """Whether the WEAP is a FO3/FNV firearm: its authored anim type has a gun class (FalloutRuntime routes it).
@@ -57,6 +58,18 @@ def weapon_flags(rec: dict) -> int:
     See: docs/commentary/tes4_export_falloutnv.md#embedded-weapons
     """
     return get_int(rec, 'DNAM.Flags1') & _KEPT_WEAPON_FLAGS
+
+
+#: DNAM Flags1 bits of a gun no player holds: embedded in an actor, non-playable.
+_NOT_HELD = 0x20 | 0x80
+
+#: DNAM Flags 2 bits an NPC goes by, the same in both games: player only, NPCs use ammo, range fixed, not in combat.
+_KEPT_FLAGS2 = 0x01 | 0x02 | 0x20 | 0x40
+
+
+def gun_flags2(rec: dict) -> int:
+    """The DNAM Flags 2 bits of a gun or thrown weapon that mean the same in Skyrim; 0 for anything else."""
+    return get_int(rec, 'DNAM.Flags2') & _KEPT_FLAGS2 if is_gun(rec) else 0
 
 
 def embedded_node_subs(rec: dict) -> bytes:
@@ -139,15 +152,27 @@ def add_hidden_round(rec: dict, writer, projectile: int) -> None:
 
 
 def add_thrown_ammo(rec: dict, writer) -> None:
-    """Add a FO3/FNV thrown weapon's hidden round, with its own projectile; nothing for any other WEAP."""
-    if writer is not None and is_thrown(rec):
+    """Add the hidden round, with the gun's own projectile, of a FO3/FNV thrown weapon or a gun that throws junk."""
+    if writer is not None and fires_hidden_round(rec):
         add_hidden_round(rec, writer, get_formid(rec, 'DNAM.Projectile'))
 
 
+def fires_hidden_round(rec: dict) -> bool:
+    """Whether the WEAP's round is a hidden one of its own: it throws itself, or junk."""
+    return is_thrown(rec) or (is_gun(rec) and is_junk_gun(rec))
+
+
 def _ammo_entries(rec: dict, plugin: str, writer) -> list:
-    """The sidecar's ammo list: the gun's rounds, or a thrown weapon's own hidden round."""
-    ammo = [thrown_ammo_id(rec, writer)] if is_thrown(rec) and writer else gun_ammo(rec)
-    return [{'id': f'{a & 0xFFFFFF:06X}', 'file': source_file(a, plugin)} for a in ammo]
+    """The sidecar's ammo list: the gun's rounds, or its own hidden round."""
+    ammo = [thrown_ammo_id(rec, writer)] if fires_hidden_round(rec) and writer else gun_ammo(rec)
+    return [form_row(a, plugin, writer.masters if writer else ()) for a in ammo]
+
+
+#: DNAM Flags1 bit "Don't Use 1st Person IS Animations".
+_NO_FIRST_AIM = 0x40
+
+#: DNAM Flags2 bits "No Jam After Reload" and "Don't Use 3rd Person IS Animations".
+_NO_JAM_AFTER_RELOAD, _NO_THIRD_AIM = 0x04, 0x100
 
 
 def gun_profile(rec: dict, plugin: str = '', writer=None) -> dict:
@@ -155,8 +180,8 @@ def gun_profile(rec: dict, plugin: str = '', writer=None) -> dict:
 
     Indices follow gun_graph_falloutnv: class into GUN_CLASSES, reload into
     RELOAD_LETTERS, attack into ATTACK_ACTIONS (-1 = the class default). A
-    thrown weapon has no magazine and fires its own hidden round; `flight`
-    marks a lobber's (a Havok body); `fuse` is its timer.
+    thrown weapon or a `hopper` gun (it throws junk) has no magazine and fires its
+    own hidden round; `flight` marks a lobber's (a Havok body); `fuse` is its timer.
     See: docs/commentary/tes_runtime_guns.md#ammo-restriction
     See: docs/commentary/asset_convert_falloutnv.md#holster-draw
     """
@@ -165,24 +190,34 @@ def gun_profile(rec: dict, plugin: str = '', writer=None) -> dict:
         return None
     reload = get_int(rec, 'DNAM.ReloadAnim', 0)
     attack = ATTACK_ANIMS.get(get_int(rec, 'DNAM.AttackAnim', 255))
-    thrown = is_thrown(rec)
+    thrown, junk = is_thrown(rec), is_junk_gun(rec)
     proj = get_formid(rec, 'DNAM.Projectile')
     return {'class': GUN_CLASSES.index(cls),
             'holster': HOLSTER_NODE[cls],
             'reload': reload if 0 <= reload < len(RELOAD_LETTERS) else 0,
             'attack': (ATTACK_ACTIONS.index(attack)
                        if attack in ATTACK_ACTIONS else -1),
-            'clip_size': 0 if thrown else get_int(rec, 'DATA.ClipSize', 0),
+            'clip_size': 0 if thrown or junk else get_int(rec, 'DATA.ClipSize', 0),
             'auto': 1 if get_int(rec, 'DNAM.Flags1', 0) & 0x02 else 0,
             'thrown': int(thrown),
-            'flight': int(thrown and is_lobber(proj)),
-            'fuse': fuse_seconds(proj) if thrown else 0.0,
+            'hopper': int(junk),
+            'pairs': int(not get_int(rec, 'DNAM.Flags1') & _NOT_HELD),
+            'flight': int(is_lobber(proj)),
+            'fuse': fuse_seconds(proj),
+            'no_reload_jam': int(bool(get_int(rec, 'DNAM.Flags2') & _NO_JAM_AFTER_RELOAD)),
+            'aims_third': int(not get_int(rec, 'DNAM.Flags2') & _NO_THIRD_AIM),
+            'aims_first': int(not get_int(rec, 'DNAM.Flags1') & _NO_FIRST_AIM),
+            'ammo_use': get_int(rec, 'DNAM.AmmoUse', 1),
+            'sight_usage': get_float(rec, 'DNAM.SightUsage', 0.0),
+            'range': [get_float(rec, f'DNAM.{end}Range', 0.0) for end in ('Min', 'Max')],
+            'fire_delay': [get_float(rec, f'DNAM.FireDelay{end}', 0.0) for end in ('Min', 'Max')],
+            'casing': prefix_path(get_str(rec, 'MOD2')),
             'dry_sound': dry_fire_sound(rec),
             'sight_fov': get_float(rec, 'DNAM.SightFOV', 0.0) or DEFAULT_SIGHT_FOV,
             'min_spread': get_float(rec, 'DNAM.MinSpread', 0.0),
             'spread': get_float(rec, 'DNAM.Spread', 0.0),
             'skill': FALLOUT_SKILL_AVS.get(get_int(rec, 'DNAM.Skill', -1), '').lower(),
-            'projectile': ({'id': f'{proj & 0xFFFFFF:06X}', 'file': source_file(proj, plugin)}
+            'projectile': (form_row(proj, plugin, writer.masters if writer else ())
                            if proj and not thrown else None),
             'ammo': _ammo_entries(rec, plugin, writer)}
 
@@ -192,12 +227,12 @@ DEFAULT_SIGHT_FOV = 65.0
 
 
 def write_gun_sidecar(records: list, plugin_out_dir: str,
-                      plugin_name: str, writer=None, scopes=None) -> str:
+                      plugin_name: str, writer, scopes=None) -> str:
     """Write every gun WEAP's profile for FalloutRuntime; the path ('' if none).
 
     Keyed by the plugin-local FormID with its owning file, resolved through
     the engine's load order at DataLoaded; `mines` carries the mine trigger's data,
-    `scope` the scope picture `scopes` ({Scope Model: movie}) drew for the gun.
+    `scope` the scope picture `scopes` ({Scope Model: movie}) drew for the gun, `mods` which kit makes which gun.
     """
     guns = {}
     for rec in records:
@@ -205,13 +240,14 @@ def write_gun_sidecar(records: list, plugin_out_dir: str,
         if prof is None:
             continue
         fid = get_formid(rec, 'FormID')
-        prof['file'] = source_file(fid, plugin_name)
+        prof['file'] = source_file(fid, plugin_name, writer.masters)
         prof['scope'] = (scopes or {}).get(scope_model(rec), '')
         guns[f'{fid & 0xFFFFFF:06X}'] = prof
     if not guns:
         return ''
     return write_runtime_sidecar(plugin_out_dir, plugin_name, 'guns', {
-        'guns': guns, 'mines': mine_block(lambda fid: source_file(fid, plugin_name))})
+        'guns': guns, 'mines': mine_block(lambda fid: source_file(fid, plugin_name, writer.masters)),
+        'mods': mod_rows(records, lambda fid: form_row(fid, plugin_name, writer.masters))})
 
 
 def write_runtime_sidecar(plugin_out_dir: str, plugin_name: str, kind: str, body: dict) -> str:
@@ -230,7 +266,7 @@ def write_runtime_sidecar(plugin_out_dir: str, plugin_name: str, kind: str, body
 _PIPBOY_BIT = 1 << 6
 
 
-def write_armor_sidecar(records: list, plugin_out_dir: str, plugin_name: str, unclaimed) -> str:
+def write_armor_sidecar(records: list, plugin_out_dir: str, plugin_name: str, masters, unclaimed) -> str:
     """Write the ARMOs FalloutRuntime handles: Pip-Boys and outfits drawing addons on slots they do not claim.
 
     `unclaimed(rec)` is the BOD2 mask of an ARMO's addon slots it leaves unclaimed. The path ('' if none).
@@ -238,8 +274,7 @@ def write_armor_sidecar(records: list, plugin_out_dir: str, plugin_name: str, un
     See: docs/commentary/tes4_export_falloutnv.md#biped-addons
     """
     def entry(rec, **extra):
-        fid = get_formid(rec, 'FormID')
-        return {'id': f'{fid & 0xFFFFFF:06X}', 'file': source_file(fid, plugin_name), **extra}
+        return {**form_row(get_formid(rec, 'FormID'), plugin_name, masters), **extra}
 
     pipboys = [entry(r) for r in records if get_int(r, 'BMDT.BipedFlags') & _PIPBOY_BIT]
     addons = [entry(r, slots=mask) for r, mask in ((r, unclaimed(r)) for r in records) if mask]
@@ -268,7 +303,7 @@ FNV_BIPED_SLOT_MAP = {
     16: 13,  # Mouth Object -> 43-Ears
     17: 17,  # Body AddOn 1 -> 47-Unnamed
     18: 18,  # Body AddOn 2 -> 48-Unnamed
-    19: 30,  # Body AddOn 3 -> 60-Misc (49 is the lower body)
+    19: 24,  # Body AddOn 3 -> 54-Unnamed (49 is the lower body, 60 the right forearm)
 }
 
 
@@ -287,7 +322,7 @@ def biped_slot_tables(oblivion_map: dict, oblivion_extra: dict) -> tuple:
 
 
 #: FO3/FNV ARMA coverage: a hand piece ends at the wrist, since the forearm is the Pip-Boy's slot.
-_FNV_COVERAGE_EXTRA = {3: []}
+_FNV_COVERAGE_EXTRA = {3: [], 29: []}
 
 
 def arma_coverage_table(oblivion_coverage: dict) -> dict:
@@ -303,7 +338,7 @@ def armor_rating(rec: dict) -> int:
 
     See: docs/commentary/tes4_export_falloutnv.md#armor-dr
     """
-    return round(get_int(rec, 'DNAM.DR') / _SKYRIM_PERCENT_PER_POINT)
+    return round(get_int(rec, 'DNAM.DR') / SKYRIM_PERCENT_PER_POINT)
 
 
 #: FLST FormID -> its LNAM FormIDs, and ARMA FormID -> record, in the export's FormID space; filled per run.

@@ -131,7 +131,7 @@ def test_a_finished_or_cancelled_run_sets_the_steps_back_to_automatic():
     from core.gui.run_view import RunView
 
     ui = SimpleNamespace(running=True, run_done=False)
-    session = SimpleNamespace(selection=SimpleNamespace(steps=["meshes", "sounds"]))
+    session = SimpleNamespace(selection=SimpleNamespace(steps=["meshes", "sounds"]), out_root=lambda: ".")
     screens = {n: _Screen() for n in ("choose", "loadorder", "install")}
     ctx = SimpleNamespace(ui=ui, session=session, screens=screens, toast=lambda _t: None)
     view = RunView.__new__(RunView)

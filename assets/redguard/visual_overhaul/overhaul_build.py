@@ -1,26 +1,21 @@
-"""The steps every Redguard Visual Overhaul build shares: Blender export, archive references and publishing.
+"""The steps every Redguard Visual Overhaul build shares: archive references, source textures and publishing.
 
 A model is replaced at every path the converted archive holds it under, found by model name, since the export writes
 models that draw alike once and keeps the first path. See: docs/commentary/assets_redguard_visual_overhaul.md#paths
 """
-import json
+from functools import lru_cache
+import io
 from pathlib import Path
 import re
-import subprocess
 
+from PIL import Image
+
+from asset_convert.sources import output_files
 from asset_convert.sources.bsa_extract import list_entries, read_bsa_files
-from core.subprocess_flags import POPEN_FLAGS
 
 ROOT = Path(__file__).resolve().parents[3]
 ARCHIVE = ROOT / "output/Redguard.esm/Redguard.bsa"
 OUTPUT = ROOT / "output/Redguard Visual Overhaul"
-
-
-def blender_geometry(blender, blend, exporter, scratch):
-    """Run `exporter` on `blend` in background Blender, writing into `scratch`; its geometry.json."""
-    subprocess.run([blender, "--background", "--factory-startup", str(blend), "--python-exit-code", "1",
-                    "--python", str(exporter), "--", str(scratch)], check=True, **POPEN_FLAGS)
-    return json.loads((Path(scratch) / "geometry.json").read_text())
 
 
 def model_path(name):
@@ -39,15 +34,30 @@ def model_references(archive, names):
     return {name.replace(chr(92), "/"): raw for name, raw in read_bsa_files(archive, wanted).items()}
 
 
+def archive_files(archive, paths):
+    """{forward-slash path: bytes} of the archive entries `paths`."""
+    return {name.replace(chr(92), "/").lower(): raw for name, raw in read_bsa_files(archive, set(paths)).items()}
+
+
+@lru_cache(None)
+def source_image(stem, folder="island"):
+    """The converted source texture `stem` as an RGB image, from scene `folder` when it has one there; "scene/stem" names the scene."""
+    folder, stem = stem.split("/") if "/" in stem else (folder, stem)
+    paths = [name.lower().replace(chr(92), "/") for name, *_ in list_entries(ARCHIVE)[2]]
+    found = sorted((p for p in paths if p.endswith(f"/{stem}.dds")), key=lambda p: f"/{folder}/" not in p)
+    with Image.open(io.BytesIO(archive_files(ARCHIVE, found[:1])[found[0]])) as image:
+        return image.convert("RGB")
+
+
 def publish(output, files, names):
     """Write `files` ({relative path: bytes}) under `output`, first deleting the models' meshes no longer built."""
     patterns = [model_path(name) for name in names]
     keep = {Path(rel).as_posix().lower() for rel in files}
     meshes = Path(output) / "meshes"
-    for old in meshes.rglob("*.nif") if meshes.is_dir() else ():
-        rel = old.relative_to(output).as_posix().lower()
+    for old in output_files.files_under(meshes, ".nif"):
+        rel = "meshes/" + old.replace(chr(92), "/")
         if rel not in keep and any(pat.fullmatch(rel) for pat in patterns):
-            old.unlink()
+            output_files.discard(Path(output) / rel)
     for rel, raw in files.items():
         target = Path(output) / rel
         target.parent.mkdir(parents=True, exist_ok=True)

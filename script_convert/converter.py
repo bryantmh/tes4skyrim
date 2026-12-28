@@ -23,6 +23,7 @@ from script_convert.command_rows import (
 )
 from script_convert import resolve_name as _resolve_name
 from script_convert import assemble as _assemble
+from script_convert.held_package import end_holds
 from script_convert import commands as _commands
 from script_convert import package_tests as _package_tests
 from script_convert.context import ScriptContext
@@ -116,6 +117,8 @@ class ScriptConverter:
     force_flee_slots: dict = {}
     #: UseWeapon key -> (first alias, slot count), from use_weapon_command.build_use_weapon_slots.
     use_weapon_slots: dict = {}
+    #: touch_cast_key -> (first alias, slot count), from touch_cast_calls.build_touch_cast_slots.
+    touch_cast_slots: dict = {}
     #: True for an FO3/FNV source, whose commands lack TES4's limits (SetScale's 0.5-2.0 clamp).
     fallout_source: bool = False
 
@@ -528,7 +531,8 @@ class ScriptConverter:
         self.sc = ScriptContext(property_refs=dict(prev.property_refs),
                                 scro_aliases=dict(prev.scro_aliases),
                                 quest_delay=prev.quest_delay,
-                                on_book=prev.on_book, on_item=prev.on_item, on_object=prev.on_object)
+                                on_book=prev.on_book, on_item=prev.on_item, on_object=prev.on_object,
+                                picked_up=prev.picked_up)
         return _assemble.build(self, name, source, extends, editor_id)
 
     def convert_fragment(self, source: str, extends: str = 'Quest') -> list[str]:
@@ -570,7 +574,7 @@ class ScriptConverter:
         for var in tree.variables:
             self.sc.local_vars.add(var.name.lower())
             self.sc.var_types[var.name.lower()] = TYPE_MAP.get(var.vtype.lower(), 'Int')
-        body = _script.emit_body(self, tree.body, extends, 1)
+        body = end_holds(self, _script.emit_body(self, tree.body, extends, 1))
         return [_script.fragment_local(self, v) for v in tree.variables] + body
 
 
@@ -928,10 +932,8 @@ class ScriptConverter:
                 # TES4 stored a test's answer in a `short`; Papyrus will not
                 # put a Bool (or a Float) in an Int without the cast.
                 return f'{target} = {self._cast(value, "Int")}'
-            # Int -> Float needs NOTHING: Papyrus converts freely UP, and the
-            # cast only differs from HEAD's output while changing no meaning.
-            if want == 'Float' and got == 'Int':
-                return f'{target} = {value}'
+            if want == 'Float' and got in ('Int', 'Bool'):
+                return f'{target} = {self._cast(value, want) if got == "Bool" else value}'
             # An ObjectReference into an Actor slot needs the downcast; the
             # reverse is implicit (Actor extends ObjectReference).  A property
             # typed as the SCRIPT attached to a record (`TES4_MS45MonsterScript`)
@@ -941,6 +943,8 @@ class ScriptConverter:
             if want == 'Actor' and (got == 'ObjectReference'
                                     or is_generated_script_type(got)):
                 return f'{target} = {self._cast(value, "Actor")}'
+            if got == 'Form' and want not in PAPYRUS_VALUE_TYPES:
+                return f'{target} = {self._cast(value, want)}'
         return f'{target} = {value}'
 
     def emit_command_statement(self, expr, extends: str) -> str:
@@ -1195,7 +1199,7 @@ class ScriptConverter:
         which reads None. Leave the name untyped instead -- the AddTopic unlock
         global is what actually drives the topic.
         """
-        key = (name or '').strip()
+        key = (name or '').strip().strip('"')
         if not key:
             return
         # A script LOCAL of the same name wins.  DABoethiaCageOpenScript01
@@ -1725,6 +1729,8 @@ class ScriptConverter:
         Returns None when this is not an enum-valued actor value, or when the
         operand is not a literal (a variable cannot be bucketed at conversion
         time), so the caller falls back to normal expression conversion.
+        The thresholds mirror actor_common.build_aidt: up to the calm line an
+        actor never initiates, from 106 it attacks everyone.
         """
         max_tier = ENUM_ACTOR_VALUES.get(sk_av.lower())
         if max_tier is None:
@@ -1740,9 +1746,8 @@ class ScriptConverter:
             return str(int(raw))
         if raw < 0:
             return '0'
-        # Mirror the record-side thresholds in tes5_import/record_types/
-        # actors.py so a scripted change lands on the same tier the NPC's AIDT
-        # was converted to: <=5 never initiates, >=106 attacks everyone.
+        if sk_av.lower() == 'aggression' and raw <= self.xref.calm_aggression:
+            return '0'
         ladder = ENUM_AV_LADDERS.get(sk_av.lower())
         if ladder is None:
             # Generic 0-100 → 0..max_tier proportional bucket.
@@ -1933,13 +1938,6 @@ class ScriptConverter:
             fids = self.xref.script_owner_actors(self.sc.edid) if self.sc.edid else []
         return self.xref.walk_speed_formula(fids)
 
-        if ref_name and not _resolve_name.names_self(self.sc, ref_name):
-            return self.xref.get_actor_packages_of_type(ref_name, pkg_type)
-        if self.sc.edid:
-            return self.xref.get_script_owner_packages_of_type(
-                self.sc.edid, pkg_type)
-        return []
-
     # Music cues converted for THIS plugin: {source_rel -> cue EditorID}.
     # Populated by set_music_cues() from the same music_tracks.json the importer
     # builds MUSC from, so the two sides cannot drift apart.
@@ -2104,9 +2102,10 @@ class ScriptConverter:
         """True when `target` names a GlobalVariable-typed property.
 
         A Papyrus global is an object written through SetValue(), never by
-        assignment.  Shared by the `set` and `let` assignment paths so both
-        spellings of a global write emit the same call.
+        assignment. A script's own `ref` that holds one is assigned like any other.
         """
+        if target.lower() in self.sc.local_vars:
+            return False
         tgt_low = target.lower().split('.')[-1]
         return self.sc.property_refs.get(
             target, self.sc.property_refs.get(tgt_low, '')) == 'GlobalVariable'
@@ -2415,7 +2414,7 @@ def _speak_as_tokens(pparts: list, fname_low: str):
         return None
     rest = tokens[2:] if fname_low == 'sayto' else tokens[1:]
     topic = (tokens[1] if fname_low == 'sayto' else tokens[0]).strip().strip('"')
-    for t in rest:
+    for t in (t.strip('"') for t in rest):
         if t and not t.lstrip('-').replace('.', '').isdigit():
             if re.fullmatch(r'\w+', t) and re.fullmatch(r'\w+', topic):
                 return topic, t

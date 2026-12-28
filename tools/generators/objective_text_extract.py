@@ -31,7 +31,9 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 
 from tes5_import.base.text_reader import parse_export_file, get_int, get_str
+from tes5_import.dialogue.morrowind_sidecar import EXPORT_DIALOGUE
 from tes5_import.dialogue.quest import pc_stage_texts
+from tes5_import.dialogue.quest_morrowind import journal_quests, quest_name
 
 
 def objective_slots(rec):
@@ -59,8 +61,29 @@ def objective_slots(rec):
     return out
 
 
+def journal_slots(export_dir):
+    """`extract` rows for a TES3 export: one per journal page, in index order.
+
+    See: docs/commentary/morrowind_runtime.md#objective-lines
+    """
+    plugin = os.path.basename(export_dir.rstrip('/\\'))
+    return [{'plugin': plugin, 'editor_id': quest['id'], 'formid': '',
+             'quest_name': quest_name(quest), 'stage': index, 'long': text,
+             'finished': finished}
+            for quest in journal_quests(export_dir, EXPORT_DIALOGUE).values()
+            for index, (text, finished) in sorted(quest['stages'].items())
+            if text.strip()]
+
+
+def is_tes3(export_dir):
+    """True when the export holds TES3 journals instead of quests."""
+    return os.path.isfile(os.path.join(export_dir, EXPORT_DIALOGUE[1]))
+
+
 def extract(export_dir):
     """[{plugin, editor_id, formid, quest_name, stage, long}] for one export."""
+    if is_tes3(export_dir):
+        return journal_slots(export_dir)
     path = os.path.join(export_dir, 'QUST.txt')
     if not os.path.isfile(path):
         return []
@@ -84,12 +107,13 @@ def extract(export_dir):
 
 
 def main():
+    """Command line entry: dump the slots, or their statistics."""
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('--plugin', nargs='+', default=[],
                     help='Plugin name(s) under export/, e.g. Oblivion.esm')
     ap.add_argument('--all', action='store_true',
-                    help='Every plugin under export/ that has a QUST.txt')
+                    help='Every plugin under export/ with quests or TES3 journals')
     ap.add_argument('--export-root', default='export')
     ap.add_argument('--out', help='Write JSON here (default: stdout)')
     ap.add_argument('--stats', action='store_true',
@@ -99,7 +123,8 @@ def main():
     plugins = list(args.plugin)
     if args.all:
         plugins = [d for d in sorted(os.listdir(args.export_root))
-                   if os.path.isfile(os.path.join(args.export_root, d, 'QUST.txt'))]
+                   if is_tes3(os.path.join(args.export_root, d))
+                   or os.path.isfile(os.path.join(args.export_root, d, 'QUST.txt'))]
     if not plugins:
         ap.error('give --plugin NAME... or --all')
 

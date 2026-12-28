@@ -1,0 +1,146 @@
+# MQ11 "Die Ruinen von Treomar": the library under the ruined city. Stages are TES4 numbers: 5/10 Callisto's task (the
+# temple door unlocks); 20 Aspheron, the archseraph, forbids the documents; 30 the report taken; 40/45 Kalrador hands
+# over the star map and leaves; 50 Callisto has the report; 55 Akarus has reported the soldiers; 56 down to the cellar.
+
+# Callisto waits in the room to be spoken to; that greeting sends the player to Treomar (10) and ends the talk itself.
+case mq11_callistos_task
+until 1800 GetStageDone MQ11 5
+approach CalistoRef
+wait 30
+activate CalistoRef
+hear 1800 CalistoRef keine, absolut keine Zeit
+until 900 GetStageDone MQ11 10
+until 300 MQ11TreomarDoor01.GetLocked == 0
+end
+
+# Into the temple.
+case mq11_temple
+approach MQ11TreomarDoor01
+activate MQ11TreomarDoor01
+until 900 player.GetInCell TreomarTempel
+end
+
+# Four activation stones belong on four holders round the hall (TreomarTempelScriptZoneScript: within 50). The player
+# picks each one up (one of it, not two) and drops it; moving it to its holder stands in for carrying it with the Grab
+# key. All four in place open the way of light down to the library.
+case mq11_stones
+approach TreomarTempelStein01Ref
+activate TreomarTempelStein01Ref
+until 120 player.GetItemCount MQ11TreomarTempelStein01 == 1
+run
+player.drop MQ11TreomarTempelStein01 1
+wait 30
+console TreomarTempelStein01Ref.moveto TreomarTempelHalterung01Ref
+until 300 TreomarTempelStein01StaticRef.GetDisabled == 0
+approach TreomarTempelStein02Ref
+activate TreomarTempelStein02Ref
+until 120 player.GetItemCount MQ11TreomarTempelStein02 == 1
+run
+player.drop MQ11TreomarTempelStein02 1
+wait 30
+console TreomarTempelStein02Ref.moveto TreomarTempelHalterung02Ref
+until 300 TreomarTempelStein02StaticRef.GetDisabled == 0
+approach TreomarTempelStein03Ref
+activate TreomarTempelStein03Ref
+until 120 player.GetItemCount MQ11TreomarTempelStein03 == 1
+run
+player.drop MQ11TreomarTempelStein03 1
+wait 30
+console TreomarTempelStein03Ref.moveto TreomarTempelHalterung03Ref
+until 300 TreomarTempelStein03StaticRef.GetDisabled == 0
+approach TreomarTempelStein04Ref
+activate TreomarTempelStein04Ref
+until 120 player.GetItemCount MQ11TreomarTempelStein04 == 1
+run
+player.drop MQ11TreomarTempelStein04 1
+wait 30
+console TreomarTempelStein04Ref.moveto TreomarTempelHalterung04Ref
+until 300 TreomarTempelStein04StaticRef.GetDisabled == 0
+until 300 TreomarTempelMagieweg01Ref.GetDisabled == 0
+end
+
+# Down the way of light on foot; within 400 the archseraph Aspheron comes to the player and forbids the documents (20).
+case mq11_aspheron
+run
+player.setpos x -206
+player.setpos y 5481
+player.setpos z 4190
+wait 30
+walk 2250 5480 3075
+wait 60
+hear 1800 AspheronRef Der heilige Streiter der Lichtgeborenen
+ask "Wer seid Ihr?"
+ask "Ich suche Dokumente."
+until 900 GetStageDone MQ11 20
+end
+
+# The player goes for the report all the same: Aspheron warns within 550 of it and fights within
+# 200 (MQ11AspheronSCN), and dies.
+case mq11_report
+walk 2700 5600 3075
+wait 60
+hear 900 AspheronRef Habe ich Euch nicht gewarnt
+walk 3257 5414 3075
+wait 60
+hear 900 AspheronRef Das reicht nun
+defend
+until 7200 AspheronRef.GetDead == 1
+approach MQ11BerichtAranthealRef
+take MQ11BerichtAranthealRef
+until 900 GetStageDone MQ11 30
+end
+
+# Kalrador, locked in for centuries, runs up, hands over the dwarves' star map (40) and leaves (45).
+# The player goes to meet him: from one in ten of the spots beside the report Kalrador halts 217 off, 17 short of his
+# greeting, until the player moves.
+case mq11_kalrador
+walk KalradorRef
+wait 60
+hear 3600 KalradorRef He, du da
+until 1800 GetStageDone MQ11 40
+until 300 player.GetItemCount Sternenkarte == 1
+until 900 GetStageDone MQ11 45
+until 900 KalradorRef.GetDisabled == 1
+end
+
+# Out of the temple and back to the monastery: its drawbridge comes down for the player (46), who crosses it.
+# The player comes up the road, as anyone must: put straight before the bridge, its script resets it on load and lowers
+# it in the same instant, and the lowered planks kept no collision (mc139: the player fell through).
+case mq11_back_to_the_monastery
+approach 001AF68E
+activate 001AF68E
+until 900 player.GetInWorldspace NehrimWorldspace
+approach 0022CB0F
+wait 60
+console player.moveto MQ10Klostermarker01
+until 900 GetStageDone MQ11 46
+approach BergklosterTuer01
+activate BergklosterTuer01
+until 900 player.GetInCell BergklosterKloster
+end
+
+# Callisto gets the report (50); Akarus runs in: soldiers, dozens of them (55, 56). Down to the cellar with Callisto.
+# The answers after Callisto's question are not checked: at test speed a line's voice file loads ~1.8 game seconds late,
+# so the speaker's own last line still runs when the next is asked for (headless_testing.md#a-line-starts-in-real-time).
+case mq11_soldiers_again
+approach CalistoRef
+wait 30
+activate CalistoRef
+hear 1800 CalistoRef Da seid Ihr ja endlich
+wait 30
+ask "Dieses Schriftstück."
+until 900 GetStageDone MQ11 50
+until 1800 AkarusRef.myState >= 3
+wait 1
+shot main -- Callisto asks Akarus how many soldiers there are
+hear 1800 AkarusRef Es sind wieder Soldaten aufgetaucht
+hear 1800 CalistoRef Wie viele sind es diesmal
+until 900 GetStageDone MQ11 55
+until 900 GetStageDone MQ11 56
+follow CalistoRef
+until 3600 CalistoRef.GetInCell BergklosterKlosterKeller
+follow
+approach 001A5E8A
+activate 001A5E8A
+until 900 player.GetInCell BergklosterKlosterKeller
+end

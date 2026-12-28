@@ -26,9 +26,6 @@ _TEXTURE_SETS = {}
 #: Source path whose TXST records this process has already indexed.
 _INDEXED_SOURCE = [None]
 
-#: TES4-layout CSTY keys; FO3/FNV lay CSTD and CSAD out differently, so they would be misread.
-_TES4_COMBAT_STYLE_KEYS = ("CSTD.", "CSAD.")
-
 #: LTEX ICON is relative to Textures\\Landscape\\; FO3/FNV TX00 spells that prefix out.
 _LANDSCAPE_PREFIX = 'landscape' + chr(92)
 
@@ -58,7 +55,7 @@ def superseded_keys(rec: Record) -> tuple:
     if rec.type == "QUST":
         return SUPERSEDED_QUEST_KEYS
     if rec.type == "CSTY":
-        return _TES4_COMBAT_STYLE_KEYS
+        return ("CSTD.", "CSAD.")
     if rec.type == "IDLE":
         return SUPERSEDED_IDLE_KEYS
     return ()

@@ -9,49 +9,50 @@
 # Karick's greeting at stage 5 ("Ihr, Ihr! Koennt Ihr mir helfen?"); "Helmproblem" (NQ00KarickTopic01) sets stage 10 and
 # adds the topic "Seife" to Merre and Porim.
 case karick_helmet
-walk Karickref
 talk Karickref
 hear 300 Karickref Helmproblem
 ask "Helmproblem"
 bye
-expect GetStageDone NQ00Karick 10
+until 600 GetStageDone NQ00Karick 10
 end
 
-# Merre's greeting (INFO 001AB968) adds "Seife"; in SchattenrufMinePart07 at stage 10 his "Seife" answer sets stage 15
-# and gives Tate the topic.
+# Merre's greeting (INFO 001AB968) is a Goodbye line: it adds "Seife" and ends the conversation, so no topic list
+# follows it (a Goodbye greeting closes the menu: DialogMenu::SetGoodbyeState, fnv_decomp, Oblivion's lineage). Porim,
+# beside her after the escort, answers "Seife" at stage 10 (INFO 001A9DA9) and sets stage 15.
 case karick_merre_suggests_soap
-talk MerreRef
-hear 300 MerreRef Karick
+approach MerreRef
+wait 30
+activate MerreRef
+hear 300 MerreRef Seife versuchen
+talk MQ01PorimRef
 ask "Seife"
-hear 300 MerreRef Seife... mmh
-bye
-expect GetStageDone NQ00Karick 15
+hear 300 MQ01PorimRef Seife? Die haben wir hier
+bye if open
+until 300 GetStageDone NQ00Karick 15
 end
 
 # Out of the mine (door 0000E5CF) to Tate on the wall. His "Seife" answer (INFO 0000A5D3) sets stage 19; MQ01TateScript
 # then has Branick call down from the wall ("Die Seife ist hier oben ...", NQ00Soldat01) and 9.5 s later sets stage 20,
 # which makes the mages hittable (NQ00MagierScript).
 case karick_tate_refuses
-walk 0000E5CF
+console player.moveto 0000E5CF
 activate 0000E5CF
 until 600 player.GetInCell SchattenrufMinePart07 == 0
-walk WachsoldatTateRef
 talk WachsoldatTateRef
 ask "Seife"
 hear 300 WachsoldatTate Seife, was
-bye
-expect GetStageDone NQ00Karick 19
+until 600 GetStageDone NQ00Karick 19
 hear 900 WachsoldatBranickRef Die Seife ist hier oben
 until 1200 GetStageDone NQ00Karick 20
 end
 
 # The player attacks one of the mages (MQ01Kampfmagier0N); NQ00MagierScript sees GetAttacked, the mages stop, two
-# fireballs hit the wall and stage 21 is set. A spell the player casts at the mage stands in for the player's attack
-# (Nehrim's own 1Feuerball, Rank I; the player's starting DefaultPlayerSpell only restores health). MQ01TateScript then
-# has Tate warn the player ("Mist! Volle Deckung!") and sets stage 25.
+# fireballs hit the wall and stage 21 is set. The player punches the mage (OnHit Player; a console fireball cast from
+# beside him hit the rock between them, run n21). MQ01TateScript then has Tate warn the player ("Mist! Volle Deckung!")
+# and sets stage 25.
 case karick_provoke_mage
-walk MQ01Kampfmagier01Ref
-console player.cast 1Feuerball MQ01Kampfmagier01Ref
+approach MQ01Kampfmagier01Ref
+punch 3 MQ01Kampfmagier01Ref
 until 600 GetStageDone NQ00Karick 21
 hear 600 WachsoldatTate Volle Deckung
 until 900 GetStageDone NQ00Karick 25
@@ -60,29 +61,25 @@ end
 # The shelling shook soap loose onto the ground below the wall; two pieces (NQ00KarickScript counts Seife >= 2) set
 # stage 30. The soap are placed refs without EditorIDs (0000A476, 0000A475); where they ended up is physics.
 case karick_collect_soap
-walk 0000A476
 take 0000A476
-walk 0000A475
 take 0000A475
 until 300 GetStageDone NQ00Karick 30
-expect player.GetItemCount Seife >= 2
+until 60 player.GetItemCount Seife >= 2
 end
 
 # Back to Karick: "Seife" (INFO 0000B47F) sets stage 35 and takes the soap; his next greeting (INFO 0000B481, "Es hat
-# geklappt!") sets stage 40.
+# geklappt!") sets stage 40. KarickScript opens that talk itself at 35: a click as it opens cuts his line off (n74).
+# Two seconds later his script's reward box opens; it is answered here, as the game refuses a checkpoint save under it.
 case karick_soap_given
-walk 00001BC2
+console player.moveto 00001BC2
 activate 00001BC2
 until 600 player.GetInCell SchattenrufMinePart07
-walk Karickref
 talk Karickref
 ask "Seife"
 hear 300 Karickref Ihr habt Seife
-bye
-expect GetStageDone NQ00Karick 35
-expect player.GetItemCount Seife == 0
-talk Karickref
-hear 300 Karickref Es hat geklappt
-bye
-expect GetStageDone NQ00Karick 40
+until 600 GetStageDone NQ00Karick 35
+until 60 player.GetItemCount Seife == 0
+hear 900 Karickref Es hat geklappt
+until 600 GetStageDone NQ00Karick 40
+button 0
 end

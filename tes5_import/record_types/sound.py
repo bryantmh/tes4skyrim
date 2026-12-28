@@ -10,6 +10,7 @@ import struct
 from asset_convert.sources import source_files
 
 from ..base.tes5_reader import REC_HDR, decompress, first_sub
+from ..base.vanilla_quests import engine_sound_edid
 from .sound_falloutnv import MENU_SOUNDS
 from .common import (
     prefix_path,
@@ -151,6 +152,31 @@ def master_sound_descriptor(master_index, soun_fid: int) -> int:
     return struct.unpack('<I', sdsc)[0] if sdsc and len(sdsc) == 4 else 0
 
 
+#: What `sound_descriptor` resolves with, and the output FormIDs of this plugin's SOUNs that carry a file.
+_links = {'writer': None, 'master_index': None}
+_sounding = set()
+
+
+def begin_sound_links(writer, soun_records, master_index=None) -> None:
+    """Start a plugin: its SOUNs that get an SNDR, and its masters' records."""
+    _links.update(writer=writer, master_index=master_index)
+    _sounding.clear()
+    _sounding.update(get_formid(r, 'FormID') for r in soun_records if get_str(r, 'FNAM.Filename'))
+
+
+def sound_descriptor(soun: int) -> int:
+    """The SNDR of a SOUN link -- this plugin's or a master's -- 0 when it has none.
+
+    See: docs/commentary/tes5_import_sound.md#a-link-to-a-masters-sound
+    """
+    writer = _links['writer']
+    if not soun or writer is None:
+        return 0
+    if soun in _sounding:
+        return writer.derive_formid('SNDR', soun)
+    return master_sound_descriptor(_links['master_index'], soun)
+
+
 #: TES4 SOUN id (low 24) -> (EditorID, FNAM); loaded up front (incl. the MASTER export) for the weather classifier.
 _SOUN_IDENTITY = {}
 
@@ -187,7 +213,7 @@ def _shipped_name(name: str) -> str:
     return stem + '.wav' if ext.lower() == '.mp3' else name
 
 
-def _sound_path(name: str) -> str:
+def sound_path(name: str) -> str:
     """One SNDR ANAM value: `tes4\\<path>`, relative to `Sound\\`."""
     return prefix_path(_shipped_name(name))
 
@@ -199,7 +225,7 @@ def _sound_anam_paths(filename: str) -> list:
 
     See: docs/commentary/tes5_import_sound.md#anam-paths
     """
-    literal = [_sound_path(filename)]
+    literal = [sound_path(filename)]
     if os.path.splitext(filename)[1]:
         return literal
     if not _SOUND_SOURCE_DIR:
@@ -208,7 +234,7 @@ def _sound_anam_paths(filename: str) -> list:
     rel = filename.replace('/', '\\').strip('\\')
     src = os.path.join(_SOUND_SOURCE_DIR, 'sound', *rel.split('\\'))
     entries = source_files.listdir(src)
-    variants = [_sound_path(f'{rel}\\{e}') for e in entries
+    variants = [sound_path(f'{rel}\\{e}') for e in entries
                 if e.lower().endswith(_AUDIO_EXTS)]
     return variants or literal
 
@@ -242,7 +268,7 @@ def _sndr_record(rec: dict, writer, edid: str, filename: str) -> tuple:
     subs += pack_formid_subrecord('GNAM', _AUDIO_CATEGORY_UI if menu else _sndr_gnam(tes4_flags, is_2d))
     for anam in _sound_anam_paths(filename):
         subs += pack_string_subrecord('ANAM', anam)
-    subs += pack_formid_subrecord('ONAM', _sndr_onam(writer, is_2d, min_dist, max_dist))
+    subs += pack_formid_subrecord('ONAM', sound_output_model(writer, is_2d, min_dist, max_dist))
     looped = bool(tes4_flags & _TES4_SND_LOOP) or (fid & 0x00FFFFFF) in _ATTACK_LOOPS
     lnam_value = 0x00000800 if looped else 0
     subs += pack_subrecord('LNAM', struct.pack('<I', lnam_value))
@@ -264,7 +290,7 @@ def _sndr_gnam(tes4_flags: int, is_2d: bool) -> int:
     return 0x000172A1
 
 
-def _sndr_onam(writer, is_2d: bool, min_dist: float, max_dist: float) -> int:
+def sound_output_model(writer, is_2d: bool, min_dist: float, max_dist: float) -> int:
     """The Sound Output Model FormID; required, or the CK reports it missing.
 
     See: docs/commentary/tes5_import_sound.md#onam-3d-max-zero
@@ -283,11 +309,12 @@ def convert_SOUN(rec: dict, writer=None) -> tuple:
     EDID OBND SDSC.
 
     See: docs/commentary/tes5_import_sound.md#sndx-field-scaling
+    See: docs/commentary/tes5_import_sound.md#sound-names-that-clash-with-skyrim
     """
     subs = b''
     edid = get_str(rec, 'EditorID')
     if edid:
-        subs += pack_string_subrecord('EDID', edid)
+        subs += pack_string_subrecord('EDID', engine_sound_edid(edid))
     subs += pack_obnd()
 
     sndr_fid = 0

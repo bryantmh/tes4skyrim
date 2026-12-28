@@ -15,12 +15,16 @@ from .redguard_formats import WLD_SIZE
 WATER_TILES = frozenset((0, 5, 30, 31))
 #: The one ground all water tiles are laid as.
 WATER_KEY = min(WATER_TILES)
+#: Pictures that are steps of one painted transition (mean colors within 14 of 255), laid as the one they are steps of.
+ALIKE = {34: 2, 29: 28, 33: 28, 35: 37, 36: 37, 38: 37, 42: 3, 47: 46, 9: 4, 13: 4, 40: 4, 41: 4}
 #: Ground tiles a WLD can name (its texture byte's low six bits).
 TILES = 64
 #: Colour distance (of 255) under which a picture's four corners make it plain ground.
 PLAIN_SPREAD = 30
 #: Ground textures a quadrant can hold.
 MAX_GROUNDS = 6
+#: Share of a quadrant under which a ground is a scrap that makes way for the greens' rim, or a trail.
+SCRAP = 0.14
 #: Rounds after which a crowded quadrant gives up the world's rarest ground instead of its own least.
 BY_WORLD_PASS = 30
 MAX_PASSES = 2000
@@ -110,7 +114,8 @@ class TileMix:
 
 
 def ground_shares(mix: TileMix, usable) -> np.ndarray:
-    """(tile, row, column) shares of every vertex: its grid points' grounds by nearness, water as one, summing to 1."""
+    """(tile, row, column) shares of every vertex: its grid points' grounds by nearness, summing to 1; water is one
+    ground, and so are pictures that look alike."""
     n = VERTS_PER_SIDE
     gx = np.broadcast_to(np.arange(n) / 2.0, (n, n))
     gz = np.broadcast_to((WLD_SIZE - np.arange(n) / 2.0)[:, None], (n, n))
@@ -122,9 +127,10 @@ def ground_shares(mix: TileMix, usable) -> np.ndarray:
         grounds = mix.points[np.clip(z0 + dz, 0, WLD_SIZE), np.clip(x0 + dx, 0, WLD_SIZE)]
         for k in range(4):
             np.add.at(shares, (grounds[..., k], rows, cols), f / 4)
-    for tile in WATER_TILES - {WATER_KEY}:
-        shares[WATER_KEY] += shares[tile]
-        shares[tile] = 0
+    for tile, laid in (dict.fromkeys(WATER_TILES - {WATER_KEY}, WATER_KEY) | ALIKE).items():
+        if usable(laid):
+            shares[laid] += shares[tile]
+            shares[tile] = 0
     for tile in range(TILES):
         if shares[tile].any() and not usable(tile):
             shares[tile] = 0
@@ -138,12 +144,24 @@ def quadrant(qx: int, qy: int) -> tuple:
     return np.s_[:, qy * QUAD_STEP:qy * QUAD_STEP + QUAD, qx * QUAD_STEP:qx * QUAD_STEP + QUAD]
 
 
+def whole_shares(shares: np.ndarray) -> np.ndarray:
+    """A quadrant's `shares` (a row a ground, first the BASE, which takes what the rest leave) as whole 255ths adding up
+    to 255 at every vertex, so a ground of no share shows nowhere. See: docs/commentary/tes4_export_redguard.md#grass-hair
+    """
+    parts = np.array(shares, float)
+    parts[0] += np.maximum(1 - parts.sum(0), 0)
+    parts *= 255 / parts.sum(0)
+    whole = np.floor(parts)
+    rank = np.argsort(np.argsort(whole - parts, axis=0, kind='stable'), axis=0, kind='stable')
+    return (whole + (rank < np.round(255 - whole.sum(0)))).astype(int)
+
+
 class Crowding:
     """Grounds taken out of quadrants holding more than six, from the vertices themselves so neighbours stay alike."""
 
-    def __init__(self, shares: np.ndarray, mix: TileMix):
-        """Work on `shares` in place; `mix` picks the ground nearest in colour."""
-        self.shares, self.mix = shares, mix
+    def __init__(self, shares: np.ndarray, mix: TileMix, rims: np.ndarray, trail=(None, None)):
+        """Work on `shares` in place; quadrants of `rims` leave a twin room, the `trail`'s keep its ground."""
+        self.shares, self.mix, self.rims, self.trail = shares, mix, rims, trail
         self.common = shares.sum((1, 2))
         self.side = (shares.shape[1] - 1) // QUAD_STEP
 
@@ -160,12 +178,17 @@ class Crowding:
         return merged
 
     def _settle(self, qx: int, qy: int, by_world: bool) -> int:
-        """Take grounds out of one quadrant until it holds six; how many."""
+        """Take grounds out of one quadrant until it holds six, and in the early passes a rim's scrap too; how many."""
         block, taken = self.shares[quadrant(qx, qy)], 0
+        trod = self.trail[0] is not None and bool(self.trail[1][quadrant(qx, qy)[1:]].any())
         while True:
             totals = block.sum((1, 2))
+            if trod:
+                totals[self.trail[0]] = np.inf
             kept = [int(t) for t in np.flatnonzero(totals)]
-            if len(kept) <= MAX_GROUNDS:
+            room = int(self.rims[qy, qx]) + trod
+            scrap = (not by_world and len(kept) > MAX_GROUNDS - room and totals[kept].min() < SCRAP * QUAD * QUAD)
+            if len(kept) <= MAX_GROUNDS and not scrap:
                 return taken
             least = min(kept, key=lambda t: (self.common[t], t) if by_world else (totals[t], t))
             kept.remove(least)

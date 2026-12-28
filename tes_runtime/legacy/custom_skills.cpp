@@ -16,7 +16,6 @@ namespace tesruntime::mw {
 
 namespace {
 
-constexpr int kCombat = 0, kMagic = 1, kStealth = 2;
 constexpr int kTes3Unarmored = 17;
 
 // One skill. The four numbers are its Skyrim model's AVSK (Skyrim.esm AVIF):
@@ -24,18 +23,24 @@ constexpr int kTes3Unarmored = 17;
 struct Def {
     const char* key;
     const char* name;
-    int group;
     int tes3;
     float useMult, useOffset, improveMult, improveOffset;
 };
 
-// Guns: AVMarksman. Explosives: AVDestruction (one use per blast). Science: AVLockpicking. Unarmored: AVLightArmor.
-// See: docs/commentary/tes_runtime_custom_skills.md#which-skill-which-game-which-numbers
+// Guns and Explosives: AVMarksman's rate for the bow's share of a bow's hit, since a gun's damage is all its own.
+// Science: AVLockpicking three times over, for the few terminals there are. Unarmored: AVLightArmor.
+// Medicine: AVRestoration three times over per point healed, as a Stimpak heals a few times a fight.
+// See: docs/commentary/tes_runtime_custom_skills.md#pace
+constexpr float kDamageUse = 9.3f * 0.45f;
+constexpr float kHackUse = 3.0f;
+constexpr float kHealUse = 2.4f * 3.0f;
 constexpr Def kDefs[kCustomSkillCount] = {
-    {"guns", "Guns", kCombat, -1, 9.3f, 0.0f, 2.0f, 0.0f},
-    {"explosives", "Explosives", kCombat, -1, 1.35f, 0.0f, 2.0f, 0.0f},
-    {"science", "Science", kMagic, -1, 45.0f, 10.0f, 0.25f, 300.0f},
-    {"unarmored", "Unarmored", kStealth, kTes3Unarmored, 4.0f, 0.0f, 2.0f, 0.0f},
+    {"guns", "Guns", -1, kDamageUse, 0.0f, 2.0f, 0.0f},
+    {"explosives", "Explosives", -1, kDamageUse, 0.0f, 2.0f, 0.0f},
+    {"science", "Science", -1, 45.0f * kHackUse, 10.0f * kHackUse, 0.25f, 300.0f},
+    {"unarmored", "Unarmored", kTes3Unarmored, 4.0f, 0.0f, 2.0f, 0.0f},
+    {"energyweapons", "Energy Weapons", -1, kDamageUse, 0.0f, 2.0f, 0.0f},
+    {"medicine", "Medicine", -1, kHealUse, 0.0f, 2.0f, 0.0f},
 };
 
 // Skyrim's base skill, where a new character's skills start.
@@ -55,6 +60,7 @@ const Def& D(CustomSkill skill) { return kDefs[static_cast<int>(skill)]; }
 
 std::string LevelKey(const Def& def) { return def.key; }
 std::string XpKey(const Def& def) { return std::string(def.key) + ".xp"; }
+std::string LegendaryKey(const Def& def) { return std::string(def.key) + ".legendary"; }
 
 // The experience the next point takes at `level`: Skyrim's
 // improveMult * level^fSkillUseCurve + improveOffset (PlayerSkills::AdvanceSkill).
@@ -79,6 +85,14 @@ void StoreLevel(const Def& def, float level) {
     if (def.tes3 >= 0) SetActorSkill(kPlayer, def.tes3, level);
 }
 
+// The level a skill of its own takes over from the one that stood in for it; 0 for any other.
+float InheritedLevel(CustomSkill skill) {
+    const Def& guns = D(CustomSkill::Guns);
+    if (skill == CustomSkill::EnergyWeapons) return State().HasVar(kOwner, LevelKey(guns)) ? StoredLevel(guns) : 0.0f;
+    if (skill == CustomSkill::Medicine && Hooks().actorValue) return Hooks().actorValue(kPlayer, "Restoration");
+    return 0.0f;
+}
+
 }  // namespace
 
 bool CustomSkillActive(CustomSkill skill) { return Defined(D(skill)); }
@@ -96,18 +110,11 @@ std::string CustomSkillName(CustomSkill skill) {
     return own.empty() ? def.name : own;
 }
 
-std::string CustomSkillDescription(CustomSkill skill) {
-    const Def& def = D(skill);
-    if (def.tes3 >= 0) {
-        const SkillDef* row = FindSkill(def.tes3);
-        return row ? row->description : std::string();
-    }
-    return SkillText(std::string("desc.") + def.key);
+int CustomSkillAttribute(CustomSkill skill) {
+    if (const SkillDef* row = D(skill).tes3 >= 0 ? FindSkill(D(skill).tes3) : nullptr) return row->attribute;
+    const std::string governing = SkillText(std::string("govern.") + D(skill).key);
+    return governing.empty() ? -1 : std::atoi(governing.c_str());
 }
-
-int CustomSkillGroup(CustomSkill skill) { return D(skill).group; }
-
-int CustomSkillTes3(CustomSkill skill) { return D(skill).tes3; }
 
 bool CustomSkillByKey(const std::string& key, CustomSkill* out) {
     for (int i = 0; i < kCustomSkillCount; ++i) {
@@ -123,14 +130,25 @@ float CustomSkillLevel(CustomSkill skill) { return StoredLevel(D(skill)); }
 void StartCustomSkill(CustomSkill skill) {
     const Def& def = D(skill);
     if (State().HasVar(kOwner, LevelKey(def))) return;
-    StoreLevel(def, kStartLevel);
-    Log("skills: %s starts at %.0f", def.key, kStartLevel);
+    const float level = std::clamp(std::floor(InheritedLevel(skill)), kStartLevel, kMaxLevel);
+    StoreLevel(def, level);
+    Log("skills: %s starts at %.0f", def.key, level);
 }
 
 void SetCustomSkillLevel(CustomSkill skill, float level) {
     const Def& def = D(skill);
     StoreLevel(def, std::clamp(std::floor(level), 0.0f, kMaxLevel));
     Log("skills: %s set to %.0f", def.key, StoredLevel(def));
+}
+
+int CustomSkillLegendary(CustomSkill skill) { return static_cast<int>(State().Var(kOwner, LegendaryKey(D(skill)))); }
+
+void MakeCustomSkillLegendary(CustomSkill skill, float level) {
+    const Def& def = D(skill);
+    SetCustomSkillLevel(skill, level);
+    State().SetVar(kOwner, XpKey(def), 0.0f);
+    State().SetVar(kOwner, LegendaryKey(def), static_cast<float>(CustomSkillLegendary(skill) + 1));
+    Log("skills: %s made legendary (%d)", def.key, CustomSkillLegendary(skill));
 }
 
 // One point gained at `level`: Skyrim's notice and Morrowind's level progress, through a
@@ -142,15 +160,17 @@ static void Gained(CustomSkill skill, float level) {
         CreditSkillIncrease(D(skill).tes3, 1);
         return;
     }
-    const std::string governing = SkillText(std::string("govern.") + D(skill).key);
-    if (!governing.empty()) CreditAttributeIncrease(std::atoi(governing.c_str()), 1);
+    const int attribute = CustomSkillAttribute(skill);
+    if (attribute >= 0) CreditAttributeIncrease(attribute, 1);
 }
 
 int UseCustomSkill(CustomSkill skill, float points) {
     const Def& def = D(skill);
     float level = std::floor(StoredLevel(def));
     if (!CustomSkillActive(skill) || level >= kMaxLevel || points <= 0.0f) return 0;
-    float xp = State().Var(kOwner, XpKey(def)) + def.useMult * points + def.useOffset;
+    const float paid = def.useMult * points + def.useOffset;
+    float xp = State().Var(kOwner, XpKey(def)) + paid;
+    Log("skills: %s +%.0f (%.0f of %.0f at %.0f)", def.key, paid, xp, Threshold(def, level), level);
     int gained = 0;
     while (level < kMaxLevel && xp >= Threshold(def, level)) {
         xp -= Threshold(def, level);

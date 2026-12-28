@@ -442,6 +442,11 @@ the grass `landscape/grass` copy, the creature merge-failure copy); copies alias
 source key, and anything left over falls to the backfill. `_write_weight_variants`
 can also *delete* the base file, so a fragment can carry a removal.
 
+**The SpeedTree stage is a producer too** (`spt_converter._convert_job`), since 2026-12-22. Before that a
+`--speedtrees-only` run left the caches as they were: 93 Nehrim trees lost their collision in the NIF, and the next
+import still built navmesh around the old shapes (5 of 4,003 NAVMs changed, none of them from the trees). Folding also
+kept the old soup of a mesh rebuilt WITHOUT collision, as it only ever added entries; a rebuilt mesh now loses it.
+
 **A pool worker must write each record as it is produced — buffering loses them.**
 `mp.Pool` TERMINATES its children rather than letting them exit, so an `atexit`
 hook registered in the pool initializer mostly never runs: measured, a 4-worker
@@ -516,7 +521,9 @@ subdir.
 The engine reaches combat music **ONLY** through DOBJ's BTMS default object
 (hardcoded to vanilla `MUSCombat`), so a Battle MUSC that nothing points at can
 never play. The master's DOBJ is overridden, copying every other entry unchanged
-— the same full-array override each official DLC ships.
+— the same full-array override each official DLC ships. The last game loaded wins
+that entry, so LegacyRuntime shares the fights out among the games
+([battle music](tes_runtime_battle_music.md)).
 
 ## <a id="morrowind-lockpicks"></a>Morrowind lockpicks become Skyrim's Lockpick or Skeleton Key
 

@@ -7,6 +7,7 @@
 #include <string>
 
 #include "activation.h"
+#include "actor_stats.h"
 #include "addresses.h"
 #include "conversation.h"
 #include "conversation_modal.h"
@@ -14,6 +15,8 @@
 #include "custom_skills.h"
 #include "dialogue_state.h"
 #include "game_calls.h"
+#include "game_calls_internal.h"
+#include "journal_stats.h"
 #include "ids_pre_ae.h"
 #include "log.h"
 #include "main_thread.h"
@@ -23,12 +26,18 @@
 #include "part.h"
 #include "paths.h"
 #include "peers.h"
+#include "perk_calls.h"
+#include "perk_powers.h"
+#include "past_follower.h"
+#include "player_strike.h"
+#include "redguard_motion.h"
 #include "redguard_rope.h"
 #include "script_tables.h"
 #include "skyrim_persuasion.h"
 #include "stats_sheet.h"
 #include "store.h"
 #include "topic_events.h"
+#include "traps.h"
 
 namespace tesruntime::mw {
 
@@ -63,13 +72,16 @@ void OnDataLoaded() {
         InstallSkyrimPersuasion(g_messaging) ? "ok" : "FAILED");
     InstallGameCalls();
     Log("rope: Redguard ropes %s", redguard::InstallRopes(g_messaging) ? "listening" : "NOT listening");
+    Log("redguard motion: %s", redguard::InstallMotion(g_messaging) ? "listening" : "NOT listening");
     InstallActivation();
+    InstallTraps(g_messaging);
     // Only a converted game with attributes -- one whose sidecar staged its
     // skills, Morrowind or TES4 -- has attributes to show or raise; a Fallout
     // game's custom skills need the sheet too.
     Log("sheet: %zu skill row(s) staged, custom skills %s", SkillCount(),
         AnyCustomSkillDefined() ? "defined" : "none");
     if (SkillCount() || AnyCustomSkillDefined()) InstallCharacterSheet();
+    InstallJournalStats();
     StartObjectTick();
 }
 
@@ -107,6 +119,10 @@ bool CustomSkillUse(const char* skill, const char* setting) {
 // called, since the hooks install on kMessage_DataLoaded.
 void FillPeers() {
     Peers& peers = PeerCalls();
+    Hooks().playerPress = [](const std::string& controls, bool down) {
+        const auto press = PeerCalls().press;
+        return press && press(controls.c_str(), down);
+    };
     peers.pickMenu = [](const char* name) {
         const auto pick = Hooks().menuPick;
         return name && pick && pick(name);
@@ -115,10 +131,28 @@ void FillPeers() {
     peers.customSkillLevel = [](void* actor, const char* skill, float* out) {
         return actor && skill && out && gamecalls::ActorCustomSkill(actor, skill, out);
     };
+    peers.falloutForm = [](std::uint32_t form) { return gamecalls::IsFalloutForm(form); };
+    peers.perkHeld = [](const char* star) { return PerkRanksHeld(star); };
+    peers.playerAttribute = [](int index, float* out) {
+        if (!SheetEnabled()) return false;
+        *out = ActorAttribute("player", index);
+        return true;
+    };
+    peers.combatTarget = gamecalls::CombatTargetOf;
+    peers.reevaluate = gamecalls::ReevaluatePackage;
+    peers.gamePaused = [] {
+        const auto paused = Hooks().gamePaused;
+        return paused && paused();
+    };
     peers.gameMs = [] {
         const auto clock = Hooks().frameClockMs;
         return clock ? clock() : 0u;
     };
+    peers.steer = [](float x, float y, float z, bool walking) { Hooks().playerSteer(x, y, z, walking); };
+    peers.steerThen = [](float x, float y, float z) { Hooks().playerSteerThen(x, y, z); };
+    peers.steerDone = [] { return Hooks().playerWalkDone(); };
+    peers.steerStuck = [] { return Hooks().playerWalkStuck(); };
+    peers.steerStop = [] { Hooks().playerWalkStop(); };
     peers.setPace = [](float speed) {
         const auto pace = Hooks().setPaceTarget;
         if (pace) pace(speed);
@@ -129,6 +163,14 @@ void FillPeers() {
         if (kill) kill(ally);
         return kill != nullptr;
     };
+    peers.strike = [](const char* target) {
+        return target && gamecalls::PlayerStrike(target);
+    };
+    peers.punch = [](const char* target) {
+        const auto punch = Hooks().playerPunch;
+        return target && punch && punch(target);
+    };
+    peers.pastFollower = gamecalls::PlayerPastFollower;
     peers.position = [](std::uint32_t ref, int axis) {
         const auto position = Hooks().testPosition;
         return position ? position(ref, axis) : 0.0f;
@@ -165,12 +207,24 @@ const Part& MorrowindPart() {
         p.load = mw::Load;
         p.message = mw::OnMessage;
         p.vm = mw::CaptureVm;
-        p.save = mw::SaveState;
-        p.loadRecord = mw::LoadStateRecord;
-        p.loaded = mw::FinishStateLoad;
+        p.save = [](SKSESerializationInterface* intfc) {
+            mw::SaveState(intfc);
+            redguard::SaveMotion(intfc);
+        };
+        p.loadRecord = [](SKSESerializationInterface* intfc, std::uint32_t type, std::uint32_t version,
+                          const std::string& body) {
+            return redguard::LoadMotionRecord(intfc, type, version, body) ||
+                   mw::LoadStateRecord(intfc, type, version, body);
+        };
+        p.loaded = [](bool found) {
+            mw::FinishStateLoad(found);
+            mw::gamecalls::ForgetDetected();
+            mw::gamecalls::ForgetUsedItems();
+        };
         p.revert = [] {
             mw::RevertState();
             redguard::RevertRopes();
+            redguard::RevertMotion();
         };
         return p;
     }();

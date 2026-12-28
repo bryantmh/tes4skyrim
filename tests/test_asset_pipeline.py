@@ -1,9 +1,9 @@
-"""convert_meshes: a --mesh-subdirs run converts the named NIFs and nothing else."""
+"""convert_meshes: a --mesh-subdirs run converts the named NIFs and their effect phases, nothing else."""
 import pytest
 
 from asset_convert import asset_pipeline
 
-POST_PASSES = ('_profile_hair_and_grass', '_split_magic_art',
+POST_PASSES = ('_split_magic_art', '_profile_hair_and_grass',
                '_copy_and_fix_textures')
 
 
@@ -28,9 +28,9 @@ def calls(tmp_path, monkeypatch):
 
 
 def test_filtered_run_converts_only_the_meshes(calls):
-    """A --mesh-subdirs run stops after the NIF batch: no whole-tree pass runs."""
+    """A --mesh-subdirs run stops after the NIFs and their effect phases: no whole-tree pass runs."""
     asset_pipeline.convert_meshes('Test.esm', mesh_subdirs=['dungeons/a.nif'])
-    assert calls == ['batch']
+    assert calls == ['batch', '_split_magic_art']
 
 
 def _member(exp, plugin, sig, model):
@@ -76,7 +76,7 @@ def test_a_current_tree_runs_only_the_plugins_own_passes(calls):
     asset_pipeline.convert_meshes('Test.esm')
     calls.clear()
     asset_pipeline.convert_meshes('Test.esm')
-    assert calls == ['_profile_hair_and_grass', '_split_magic_art', 'ltex_normals']
+    assert calls == ['_split_magic_art', '_profile_hair_and_grass', 'ltex_normals']
 
 
 def test_a_changed_source_reruns_the_shared_work(calls, tmp_path):

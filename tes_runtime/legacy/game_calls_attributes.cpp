@@ -17,6 +17,7 @@
 // See: docs/commentary/morrowind_runtime.md#attribute-effects
 // See: docs/commentary/morrowind_runtime.md#skill-cap
 
+#include "enchanting.h"
 #include "game_calls_internal.h"
 
 #include <algorithm>
@@ -33,13 +34,16 @@
 
 #include "actor_stats.h"
 #include "attribute_screen.h"
+#include "crafting.h"
 #include "karma.h"
 #include "engine_ids.h"
 #include "hook.h"
 #include "ids.h"
+#include "limbs.h"
 #include "leveling.h"
 #include "log.h"
 #include "main_thread.h"
+#include "perk_powers.h"
 #include "object_tick.h"
 #include "script_tables.h"
 
@@ -80,6 +84,8 @@ using AdvanceSkillFn = void (*)(void* player, std::uint32_t skill, float points,
                                 void* form, std::uint32_t unk);
 using TrainFn = void (*)(void* menu);
 
+using DrinkFn = bool (*)(void* actor, void* potion, void* extraData);
+DrinkFn g_drinks = nullptr;
 AdvanceSkillFn g_advanceSkill = nullptr;
 TrainFn g_train = nullptr;
 
@@ -90,6 +96,10 @@ std::size_t g_skillsOffset = 0;
 // `mov rcx, [rcx + disp32]`, the load AdvanceSkill opens with.
 constexpr std::uint8_t kLoadSkills[] = {0x48, 0x8b, 0x89};
 constexpr int kSkyrimSkills = 18;
+
+// Nerd Rage! raises Strength to Fallout's 10.
+constexpr int kStrength = 0;
+constexpr float kRageStrength = 100.0f;
 
 std::string DamageKey(int attribute) { return "a" + std::to_string(attribute); }
 
@@ -210,25 +220,39 @@ void PayAbsorbs() {
 }
 
 float AttributeEffect(const std::string& actor, int tes3Index) {
+    if (tes3Index < 0 || tes3Index >= kAttributeCount) return 0.0f;
     const auto found = g_effects.find(Lower(actor));
-    if (found == g_effects.end() || tes3Index < 0 || tes3Index >= kAttributeCount) {
-        return 0.0f;
-    }
-    return found->second[tes3Index];
+    const float effect = found == g_effects.end() ? 0.0f : found->second[tes3Index];
+    if (tes3Index != kStrength || !NerdRages() || Lower(actor) != kPlayerId) return effect;
+    return std::max(effect, kRageStrength - ActorBaseAttribute(kPlayerId, kStrength));
 }
 
 // A hit with a weapon that trains a custom skill pays that skill instead.
 // See: docs/commentary/tes_runtime_custom_skills.md#engine-facts-161170
 void AdvanceSkillHook(void* player, std::uint32_t skill, float points, void* form,
                       std::uint32_t unk) {
+    LendBench(player);
+    if (enchanting::TakeSkillUse()) return;
     CustomSkill custom;
     if (WeaponTrainsSkill(form, skill, &custom) && CustomSkillActive(custom)) {
         // Explosives trains from its blasts' hits (NoteSkillHit), so its impact pays nothing twice.
-        if (custom != CustomSkill::Explosives) UseCustomSkill(custom, points);
+        // The engine hands every pellet the whole gun's damage as points; a pellet is its share of the shot.
+        if (custom != CustomSkill::Explosives) {
+            PaySkillUse(custom, points / static_cast<float>(WeaponProjectiles(form)));
+        }
         return;
     }
     if (SkillCapped(static_cast<int>(skill))) return;
     g_advanceSkill(player, skill, points, form, unk);
+}
+
+// An actor drinks, eats or injects an item; the player's use is noted.
+bool DrinkPotionHook(void* actor, void* potion, void* extraData) {
+    const std::uint32_t item = FormIdOf(potion);
+    if (actor == PlayerRef()) limbs::NoteMedicine(!IsStimpak(item));
+    const bool drank = g_drinks(actor, potion, extraData);
+    if (drank && actor == PlayerRef()) NoteUsedItem(item);
+    return drank;
 }
 
 // Refused before the trainer takes any gold, with Morrowind's own line.
@@ -309,46 +333,19 @@ void FillLevelProgress() {
     });
 }
 
-// The player's {points, pointsMax} toward the next point of Skyrim skill
-// `skill`, as a fraction.
-float SkillProgress(const char* skill) {
-    int av = -1;
-    for (int i = ids::kFirstSkillValue; i < ids::kFirstSkillValue + kSkyrimSkills; ++i) {
-        const char* name = SkillName(i);
-        if (name && skill && _stricmp(name, skill) == 0) av = i;
-    }
-    const std::uint8_t* data = SkillData();
-    if (av < 0 || !data) return -1.0f;
-    const std::size_t at = ids::kSkillDataFirst +
-                           static_cast<std::size_t>(av - ids::kFirstSkillValue) * ids::kSkillDataStride;
-    float points = 0.0f, most = 0.0f;
-    std::memcpy(&points, data + at + sizeof(float), sizeof(float));
-    std::memcpy(&most, data + at + 2 * sizeof(float), sizeof(float));
-    return most > 0.0f ? std::clamp(points / most, 0.0f, 1.0f) : -1.0f;
-}
-
-// The byte offset of the slot in `vtable` holding `fn`, or 0 when none does:
-// the slot is found, not assumed, because VR's Actor has more virtuals.
-std::size_t SlotOf(std::uintptr_t vtable, std::uintptr_t fn) {
-    if (!vtable || !fn) return 0;
-    const auto* slots = reinterpret_cast<const std::uintptr_t*>(vtable);
-    for (std::size_t i = 1; i < ids::kMaxPlayerVirtuals; ++i) {
-        if (slots[i] == fn) return i * sizeof(void*);
-    }
-    return 0;
-}
-
 void InstallSkillCap() {
     const std::uintptr_t advance =
         Resolve("PlayerCharacter::AdvanceSkill", ids::kPlayerAdvanceSkill, nullptr);
     const std::uintptr_t vtable =
         Resolve("PlayerCharacter vtable", tesruntime::ids::kPlayerVtable, nullptr);
-    const std::size_t slot = SlotOf(vtable, advance);
     g_skillsOffset = SkillsOffset(advance);
-    g_advanceSkill = slot ? reinterpret_cast<AdvanceSkillFn>(SwapVtableSlot(
-                                "PlayerCharacter::AdvanceSkill", vtable, slot, advance,
-                                reinterpret_cast<void*>(&AdvanceSkillHook)))
-                          : nullptr;
+    // Whatever holds the slot is called on: another mod may have put its own function there first.
+    g_advanceSkill = reinterpret_cast<AdvanceSkillFn>(
+        PatchVtableSlot(reinterpret_cast<void**>(vtable), IsVr() ? ids::kAdvanceSkillSlotVr : ids::kAdvanceSkillSlot,
+                        reinterpret_cast<void*>(&AdvanceSkillHook), "PlayerCharacter::AdvanceSkill"));
+    const std::uintptr_t drink = Resolve("Actor::DrinkPotion", ids::kActorDrinkPotion, nullptr);
+    g_drinks = reinterpret_cast<DrinkFn>(drink);
+    const bool drinks = PatchAllCalls(drink, reinterpret_cast<void*>(&DrinkPotionHook), "Actor::DrinkPotion") > 0;
     const std::uintptr_t caller =
         Resolve("TrainingMenu train caller", ids::kTrainingMenuTrainCaller, nullptr);
     const std::uintptr_t train = Resolve("TrainingMenu train", ids::kTrainingMenuTrain, nullptr);
@@ -357,8 +354,8 @@ void InstallSkillCap() {
     if (site && PatchCall(site, reinterpret_cast<void*>(&TrainHook), "TrainingMenu train")) {
         g_train = reinterpret_cast<TrainFn>(train);
     }
-    Log("attributes: skill cap on use %s, on trainers %s; skill progress at player+0x%zx",
-        g_advanceSkill ? "hooked" : "NOT hooked", g_train ? "hooked" : "NOT hooked",
+    Log("attributes: skill cap on use %s, on trainers %s; items used %s; skill progress at player+0x%zx",
+        g_advanceSkill ? "hooked" : "NOT hooked", g_train ? "hooked" : "NOT hooked", drinks ? "hooked" : "NOT hooked",
         g_skillsOffset);
 }
 
@@ -428,7 +425,6 @@ void WatchAttributes(std::uint32_t actorId, std::uint32_t casterId, const Runtim
 
 void InstallAttributeCalls(GameHooks& hooks) {
     hooks.attributeEffect = AttributeEffect;
-    hooks.skillProgress = SkillProgress;
     hooks.levelProgress = LevelProgress;
     hooks.fillLevelProgress = FillLevelProgress;
     hooks.syncAttributeGlobals = SyncAttributeGlobals;

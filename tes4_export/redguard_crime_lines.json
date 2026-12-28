@@ -1,0 +1,23 @@
+[
+ {"key": "arrest_fine", "topic": "GREETING", "text": "By order of the Emperor, stop right there! You have committed crimes against Stros M'Kai and her people. What say you in your defense?"},
+ {"key": "arrest_no_fine", "topic": "GREETING", "text": "Stop right there, criminal! You've broken the law, and you haven't the gold to pay for it. It's a cell for you."},
+ {"key": "jail", "topic": "RGServeSentence", "text": "I thought as much. It's off to the cells with you. Any stolen goods stay with us."},
+ {"key": "resist", "topic": "RGResistArrest", "text": "Then pay with your blood!"},
+ {"key": "fine", "topic": "RGPayFine", "text": "Good enough. I'll just confiscate any stolen goods you're carrying, then you're free to go."},
+ {"key": "steal_1", "topic": "Steal", "text": "Hey, you! Put that back!"},
+ {"key": "steal_2", "topic": "Steal", "text": "Hey! That doesn't belong to you!"},
+ {"key": "assault_1", "topic": "Assault", "text": "Stop! You've broken the law!"},
+ {"key": "assault_2", "topic": "Assault", "text": "That's enough.", "recorded": "zcx7"},
+ {"key": "murder_1", "topic": "Murder", "text": "Murder! You'll hang for this!"},
+ {"key": "murder_2", "topic": "Murder", "text": "Murderer! You'll pay for that with your life!"},
+ {"key": "trespass_1", "topic": "Trespass", "text": "You're not supposed to be in here."},
+ {"key": "trespass_2", "topic": "Trespass", "text": "This is your last warning. Get out of here, now!"},
+ {"key": "trespass_3", "topic": "Trespass", "text": "Not the time. Move along.", "recorded": "zdx8"},
+ {"key": "trespass_4", "topic": "Trespass", "text": "You! That's off limits. I'm not going to warn you again.", "recorded": "9ppe"},
+ {"key": "attack_1", "topic": "Attack", "text": "Surrender, now!", "recorded": "zb34"},
+ {"key": "attack_2", "topic": "Attack", "text": "You won't escape!", "recorded": "za30"},
+ {"key": "attack_3", "topic": "Attack", "text": "Taste the steel of Empire!", "recorded": "zc07"},
+ {"key": "attack_4", "topic": "Attack", "text": "You've already lost.", "recorded": "zb22"},
+ {"key": "attack_5", "topic": "Attack", "text": "You'll pay for that one!", "recorded": "zb58"},
+ {"key": "attack_6", "topic": "Attack", "text": "You're a fool. You should just surrender.", "recorded": "zc19", "without": [0.9, 1.75]}
+]

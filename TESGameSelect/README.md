@@ -20,7 +20,7 @@ Supported games, in menu order:
 | Arktwend | Arktwend's own opening — Melee monastery | `Arktwend_English.esm` |
 | Myar Aranath | Myar Aranath's own opening | `MA_RoK_Eng v0001.esm` (the English translation) |
 | Mojave | FalloutNV's `VCG00` stage 0 — the shallow grave | `FalloutNV.esm` |
-| Capital Wasteland | Fallout 3's `CG00` stage 0 — the birth in Vault 101 | `Fallout3.esm` (vanilla or Tale of Two Wastelands) |
+| Capital Wasteland | Fallout 3's `CG00` stage 0 — the birth at Project Purity | `Fallout3.esm` (vanilla or Tale of Two Wastelands) |
 
 **The TES3 games are the odd ones out.** Every other game is started by
 setting a stage on its character-generation quest. Vanilla Morrowind and
@@ -92,8 +92,9 @@ so nothing of Helgen runs until you have chosen:
    unconditional, so the menu is never empty. A hidden button does not
    renumber the others, so the button pressed is directly the game id.
 4. **Skyrim:** the vanilla fragment's two lines are replayed and stage 10 runs
-   the opening. **Another game:** its starting equipment is added and worn, the
-   player moves to its start marker, its opening is started, the race menu is
+   the opening. **Another game:** its intro movie plays (if the mod
+   ships one), its starting equipment is added and worn, the player moves to
+   its start marker, its opening is started, and the race menu is
    shown for the TES4 games (the TES4 engine popped it on a new game). `MQ101`
    stays waiting at stage 0, so nothing of Helgen runs until the scroll begins
    Skyrim. It is never stopped: `MQ101` is a Run Once quest, and a stopped one

@@ -1,0 +1,13 @@
+{
+ "models": {
+  "tv_seat":  {"name": "Chair", "at": [2, 0], "facing": 90, "floor": -36, "lowered": [-3.5, 1.5, 7]},
+  "camp3":    {"name": "Chair", "at": [2, 0], "facing": 90, "floor": -36, "lowered": [-3.5, 1.5, 7]},
+  "furnchr1": {"name": "Chair", "at": [0, 2], "facing": 0, "floor": -28},
+  "mg_chr00": {"name": "Chair", "at": [0, 3], "facing": 0, "floor": -29, "lowered": [-0.5, 10.5, 9]},
+  "mg_chr01": {"name": "Chair", "at": [0, 3], "facing": 0, "floor": -29, "lowered": [-0.5, 10.5, 9]},
+  "gypbench": {"name": "Bench", "at": [0, 4], "facing": 0, "floor": -38},
+  "newbed":   {"name": "Bed", "sleep": true, "at": [0, 5], "facing": 180, "floor": -23},
+  "ar_bunk":  {"name": "Bunk", "sleep": true, "at": [0, 0], "facing": 0, "floor": -23},
+  "jailbunk": {"name": "Bunk", "sleep": true, "at": [0, -19], "facing": 90, "floor": -31}
+ }
+}

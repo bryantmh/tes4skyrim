@@ -30,8 +30,12 @@ from asset_convert.havok.behavior_vocabulary import movement_type_names
 import re
 import shutil
 
+from asset_convert.havok.creature_masters import complete_from_masters
+from asset_convert.havok.creature_bodies import (PartStage, convert_rider_bodies, creature_records,
+                                                 model_dir, part_sets_by_folder, rig_file, rig_names_by_folder)
+from asset_convert.havok.creature_mesh import extract_death_pile, source_hidden_attachment_nodes
 from asset_convert.havok.creature_sounds import sound_data_by_folder
-from asset_convert.havok.hkx_skeleton import add_skeleton_node
+from asset_convert.havok.hkx_skeleton import RIG_NIF, add_skeleton_node, rig_path
 from asset_convert.havok.mount import SADDLE_BONE
 from asset_convert.havok.weapon_node_falloutnv import HAND_BONE, WEAPON_BONE, embedded_gun_nodes
 from asset_convert.havok.creature_split_morrowind import (source_dirs,
@@ -43,12 +47,15 @@ from asset_convert.havok.npc_anim_morrowind import convert_npc_anims
 from asset_convert.havok.npc_graph_morrowind import (build_npc_graphs,
                                                      remove_npc_graphs)
 from asset_convert.havok.npc_graph_morrowind import vanilla_targets as npc_targets
+from asset_convert.havok.rope_graph_redguard import build_rope_graphs
+from asset_convert.nif.nif_converter import convert_nif
+from asset_convert.nif.shaders import master_texture_roots
 from asset_convert.paths import EXPORT
 from asset_convert.sources import output_files, source_files
 from asset_convert.sources.source_files import largest_first
 from asset_convert.sources.hybrid_assets import read_creatures
 from asset_convert.sources.source_view import GENERATED
-from core.plugin_masters import export_root
+from core.plugin_masters import export_root, is_redguard_export, is_tes3_export
 from concurrent.futures import ProcessPoolExecutor, as_completed
 
 
@@ -108,37 +115,24 @@ def _clear_stale_nifs(proj_dir):
             pass
 
 
-def _convert_parts(creature_dir, proj_dir, parts_dir, tex_fallback,
-                   converted, attachments, nif_failures, named_parts):
-    """Convert every source NIF: skeletons in place, parts into staging.
+def _convert_parts(creature_dir: str, proj_dir: str, stage: PartStage, named_parts: set, rig: str = RIG_NIF) -> None:
+    """Convert every source NIF: skeletons in place, parts into `stage`.
 
     A `skeleton*` NIF is a skeleton unless a CREA names it in NIFZ
     (`named_parts`): Morrowind's skeleton creature ships `skeleton_body.nif`.
-    Attachment nodes are read from the SOURCE first, because convert_nif
-    strips the `Prn` extra data the merge needs.
+    `rig` itself always becomes the project's `RIG_NIF`, and a part too when named.
     """
-    from asset_convert.nif.nif_converter import convert_nif
-    from asset_convert.havok.creature_mesh import source_attachment_node
-
     for fn in source_files.listdir(creature_dir):
-        if not fn.lower().endswith('.nif'):
+        low = fn.lower()
+        if not low.endswith('.nif'):
             continue
         src = os.path.join(creature_dir, fn)
-        if fn.lower().startswith('skeleton') and fn.lower() not in named_parts:
-            dst = os.path.join(proj_dir, 'character assets', fn.lower())
-            convert_nif(src, dst, creature=True, tex_fallback=tex_fallback)
-            continue
-        dst = os.path.join(parts_dir, fn.lower())
-        try:
-            attachments[dst] = source_attachment_node(src)
-        except Exception:
-            pass
-        res = convert_nif(src, dst, creature=True,
-                          tex_fallback=tex_fallback)
-        if res.get('error'):
-            nif_failures.append((fn, res['error']))
-            continue
-        converted[fn.lower()] = dst
+        if low == rig or low.startswith('skeleton') and low not in named_parts:
+            convert_nif(src, os.path.join(proj_dir, 'character assets', RIG_NIF if low == rig else low), creature=True,
+                        tex_fallback=master_texture_roots(creature_dir))
+            if low not in named_parts:
+                continue
+        stage.add(src)
 
 
 def _convert_creature(creature_dir: str, name: str, out_meshes_dir: str,
@@ -146,7 +140,8 @@ def _convert_creature(creature_dir: str, name: str, out_meshes_dir: str,
                       sound_slots: dict = None,
                       sound_chances: dict = None,
                       attr_speed: int = 0,
-                      namespace: str = '', gun_node: str = None) -> dict:
+                      namespace: str = '', gun_node: str = None, swing_casts: bool = False,
+                      rig: str = RIG_NIF) -> dict:
     """Full conversion of one creature folder. Returns its manifest
     (with added 'skeleton_nif'/'bodies' keys) or raises.
 
@@ -154,55 +149,36 @@ def _convert_creature(creature_dir: str, name: str, out_meshes_dir: str,
     folder actually use (e.g. dog's [('dogbody.nif','doghead.nif',
     'dogeyes01.nif'), ('wolfbody.nif',...), ...]).  Each set is merged into
     ONE skinned NIF named after its body part (vanilla one-file layout).  If
-    None, every .nif in the folder is treated as one set."""
+    None, every .nif in the folder is treated as one set.  rig: the skeleton's
+    file name."""
     from asset_convert.havok.hkx_behavior import generate_creature_project
     from asset_convert.havok.hkx_xml import convert_hkx_to_amd64
-    from asset_convert.nif.nif_converter import convert_nif
-    from asset_convert.nif.shaders import master_texture_roots
-    from asset_convert.havok.creature_mesh import (
-        extract_death_pile, merge_creature_body, source_attachment_node,
-        source_hidden_attachment_nodes)
 
     manifest = generate_creature_project(creature_dir, name, out_meshes_dir,
                                          fps=fps, sound_slots=sound_slots,
                                          sound_chances=sound_chances,
                                          attr_speed=attr_speed,
-                                         namespace=namespace, gun_node=gun_node)
+                                         namespace=namespace, gun_node=gun_node, swing_casts=swing_casts, rig=rig)
+    manifest['rig'] = rig
     proj_dir = os.path.join(out_meshes_dir, manifest['dir'])
     tex_fallback = master_texture_roots(creature_dir)
 
     _widen_hkx_to_amd64(proj_dir, convert_hkx_to_amd64)
     _clear_stale_nifs(proj_dir)
 
-    # Convert every non-skeleton part NIF once into an ISOLATED staging dir.
-    # Merges must never read a file another merge has written: creature
-    # variants (goblin tribes, zombie limb combos, sheep fleeces) SHARE parts
-    # across their NIFZ sets, and the old in-place layout let later merges
-    # pick up earlier whole-body merge outputs as "parts" — compounding the
-    # entire body into every subsequent file (mangled overlapping geometry,
-    # 70x file sizes, quadratic merge times).
-    # Attachment nodes the SOURCE skeleton hides at rest (ghost's
-    # AttachmentsShrink is the only one in all of Oblivion) -- the
-    # merge re-applies the bit to the shapes hanging off them.
-    src_skel = next(
-        (os.path.join(creature_dir, f)
-         for f in source_files.listdir(creature_dir)
-         if f.lower().startswith('skeleton')
-         and f.lower().endswith('.nif')), None)
-    hidden_nodes = (source_hidden_attachment_nodes(src_skel)
-                    if src_skel else set())
+    src_skel = rig_path(creature_dir, rig)
+    hidden_nodes = source_hidden_attachment_nodes(src_skel)
 
     parts_dir = os.path.join(proj_dir, '_parts')
-    converted = {}       # lower filename -> pristine converted part path
-    attachments = {}     # converted part path -> attachment node name
-    nif_failures = []
+    stage = PartStage(parts_dir)
+    converted, nif_failures = stage.converted, stage.failures
 
     # A dissolving creature (ghost/wraith) leaves an AUTHORED pile that
     # lives inside skeleton.nif under the node its death clip reveals.
     # Lift it into its own NIF so the import can place Oblivion's own
     # ectoplasm rather than Skyrim's DefaultAshPileGhost.
     death_pile = None
-    if src_skel and manifest.get('dissolves_on_death'):
+    if manifest.get('dissolves_on_death'):
         pile_name = f'{name.lower()}deathpile.nif'
         try:
             # Extract to a staging path first: the pile comes straight out of
@@ -228,46 +204,14 @@ def _convert_creature(creature_dir: str, name: str, out_meshes_dir: str,
         except Exception as e:
             nif_failures.append((pile_name, f'{type(e).__name__}: {e}'))
     manifest['death_pile'] = death_pile
-    _convert_parts(creature_dir, proj_dir, parts_dir, tex_fallback,
-                   converted, attachments, nif_failures,
-                   {p for pset in part_sets or () for p in pset})
+    _convert_parts(creature_dir, proj_dir, stage, {p for pset in part_sets or () for p in pset}, rig)
 
-    # A single Oblivion creature folder holds several DISTINCT creatures (dog,
-    # wolf, skeletal-hound) each with its own NIFZ part set.  Merge EACH set
-    # into one skinned NIF (whole animal under one root), the vanilla layout —
-    # the engine renders only the single BODY-slot ARMA, so separate head/eyes
-    # NIFs never show.  Merged names are unique per set (first part's stem,
-    # numbered on collision); the exact set→file mapping ships in the
-    # manifest as body_map so the record side never has to re-derive it.
+    if not part_sets and not converted:
+        stage.add_rig_body(src_skel)
     if not part_sets:
         part_sets = [tuple(converted.keys())] if converted else []
-    bodies = []          # merged NIF filenames (one per distinct part set)
-    body_map = {}        # '|'.join(pset) -> merged NIF filename
-    used_stems, used = set(), set()
-    for pset in part_sets:
-        paths = [converted[p] for p in pset if p in converted]
-        if not paths:
-            continue
-        base_stem = os.path.splitext(os.path.basename(pset[0]))[0]
-        stem, n = base_stem, 2
-        while stem in used_stems:
-            stem = f'{base_stem}_{n:02d}'
-            n += 1
-        used_stems.add(stem)
-        merged_name = f'{stem}.nif'
-        try:
-            merge_creature_body(
-                paths, os.path.join(proj_dir, merged_name),
-                skeleton_path=os.path.join(proj_dir, 'character assets',
-                                           'skeleton.nif'),
-                attachments=attachments,
-                hidden_nodes=hidden_nodes)
-        except Exception as e:
-            nif_failures.append((merged_name, f'{type(e).__name__}: {e}'))
-            shutil.copy2(paths[0], os.path.join(proj_dir, merged_name))
-        bodies.append(merged_name)
-        body_map['|'.join(pset)] = merged_name
-        used.update(paths)
+    bodies, body_map, used = stage.merge(
+        part_sets, proj_dir, os.path.join(proj_dir, 'character assets', 'skeleton.nif'), hidden_nodes)
 
     # Parts no set consumed stay as standalone meshes next to the merges.
     for fn_l, p in converted.items():
@@ -284,76 +228,6 @@ def _convert_creature(creature_dir: str, name: str, out_meshes_dir: str,
               encoding='utf-8') as f:
         json.dump(manifest, f)
     return manifest
-
-
-# TES4 CREA CSDT sound type -> the clip roles that should fire it, as
-# (clip-role, position) where position is 'start' | 'end' | 'foot'.
-#
-# Skyrim voices a creature from ANIMATION ANNOTATIONS, not from the actor
-# record: a census of all 5118 vanilla Skyrim NPC_ records finds only 36 CSDT
-# entries total (31 Hit, 4 Attack, 1 Left Foot) and ZERO Idle/Aware/Death,
-# while 23 of the 33 wolf/bear voice SNDRs are referenced by no record at all —
-# they are bound purely by name from `SoundPlay.<SNDR EditorID>` triggers in
-# animationdata.  Oblivion instead put the whole voice in the CREA record and
-# its .kf files carry almost no sound keys (exactly 1 of the goblin's 56, the
-# bow string), so converting the records alone leaves every creature silent.
-# This table moves that data across: each CSDT slot becomes a trigger on the
-# clip that represents it.
-CSDT_TO_CLIP = {
-    0: ('locomotion', 'foot'),    # Left Foot
-    1: ('locomotion', 'foot'),    # Right Foot
-    2: ('locomotion', 'foot'),    # Left Back Foot
-    3: ('locomotion', 'foot'),    # Right Back Foot
-    6: ('attacks', 'start'),      # Attack
-    8: ('death', 'start'),        # Death (only creatures WITH a death anim)
-    # 4 (Idle) and 5 (Aware) must NOT be annotated onto the base clips: the
-    # Idle/CombatStance clips LOOP, so an embedded SoundPlay fires every
-    # cycle — the confirmed "same squeak over and over, even after death"
-    # bug (the ragdoll wrapper states also play the idle clip as their pose
-    # source). They become dedicated single-play vocal states instead,
-    # paced by the engine's own idle system (ActionIdle / ActionIdleWarn
-    # IDLE records — the vanilla WolfIdleHowl / WolfIdleWarn pattern). See
-    # hkx_behavior.generate_creature_project + tes5_import/creature_idles.
-    # 7 (Hit) is driven by the engine's own hit event, and is the ONE slot
-    # vanilla still writes on the record (31/36) — left to the CSDT array.
-}
-
-
-def foot_tags(slots: dict) -> dict:
-    """{footstep tag: SOUN EditorID} for a creature's CSDT foot slots (0-3).
-
-    The tag is simultaneously the animation event the clips fire AND the
-    FSTP.ANAM string the engine matches that event against — vanilla FSTPs
-    carry exactly the event name (NPCWolfFootFrontWalkFootstep ANAM=FootFront).
-    Both sides MUST derive it from this one function, or the fired event and
-    the record tag drift apart and every footstep goes silent.
-
-    Quadrupeds (an authored back-foot slot) collapse to the vanilla wolf pair
-    FootFront/FootBack; bipeds get FootLeft/FootRight like vanilla two-legged
-    creatures. Slot layout: 0=LeftFoot, 1=RightFoot, 2=LBackFoot, 3=RBackFoot.
-    """
-    slots = slots or {}
-    front = slots.get(0) or slots.get(1)
-    back = slots.get(2) or slots.get(3)
-    if back:
-        out = {'FootBack': back}
-        if front:
-            out['FootFront'] = front
-        return out
-    if not front:
-        return {}
-    return {'FootLeft': slots.get(0) or front,
-            'FootRight': slots.get(1) or front}
-
-
-def foot_enum_map(slots: dict) -> dict:
-    """Oblivion kf 'Enum: <X>' foot text key (lowercased, spaces stripped) →
-    the Skyrim footstep event to fire, consistent with foot_tags()."""
-    if 'FootLeft' in foot_tags(slots):
-        return {'left': 'FootLeft', 'right': 'FootRight',
-                'backleft': 'FootLeft', 'backright': 'FootRight'}
-    return {'left': 'FootFront', 'right': 'FootFront',
-            'backleft': 'FootBack', 'backright': 'FootBack'}
 
 
 def _speed_attr_by_folder(export_dir: str) -> dict:
@@ -385,62 +259,9 @@ def _speed_attr_by_folder(export_dir: str) -> dict:
     return out
 
 
-def _part_sets_by_folder(export_dir: str) -> dict:
-    """folder(lower) -> list of distinct NIFZ part sets (each a tuple of
-    lowercase .nif filenames), read from the CREA export.
-
-    A single creature folder holds several distinct creatures (dog/wolf/
-    skeletal-hound) each listing its own body parts in NIFZ.  Each distinct
-    set is merged into its own whole-animal NIF, so the record side can point
-    each CREA at the right merged mesh."""
-    from tes5_import.base.text_reader import parse_export_file
-
-    crea_path = os.path.join(export_dir, 'CREA.txt')
-    if not os.path.exists(crea_path):
-        return {}
-    out = {}
-    for rec in parse_export_file(crea_path):
-        model = (rec.get('Model.MODL') or '').replace('/', '\\')
-        parts = [p for p in model.lower().split('\\') if p]
-        folder = parts[-2] if len(parts) >= 2 else ''
-        if not folder:
-            continue
-        n = int(rec.get('NIFZCount', 0) or 0)
-        pset = tuple((rec.get(f'NIFZ[{i}]') or '').lower()
-                     for i in range(n))
-        pset = tuple(p for p in pset if p.endswith('.nif'))
-        if pset:
-            out.setdefault(folder, [])
-            if pset not in out[folder]:
-                out[folder].append(pset)
-    return out
-
-
 def _crea_model_dirs(export_dir: str) -> set:
-    """The mesh directories CREA records point their Model.MODL at, as
-    lowercase paths relative to the meshes root (Model.MODL is already
-    meshes-relative: "Creatures\\Rat\\skeleton.nif").
-
-    Used to break ties when two folders share a leaf name (Morrowind_ob has
-    both meshes\\characters\\draugr — a humanoid body-part folder — and
-    meshes\\creatures\\aa_blood\\draugr, which is the one its CREA records
-    actually reference). Picking by what the records use beats any
-    walk-order heuristic."""
-    from tes5_import.base.text_reader import parse_export_file
-
-    crea_path = os.path.join(export_dir, 'CREA.txt')
-    if not os.path.exists(crea_path):
-        return set()
-    out = set()
-    for rec in parse_export_file(crea_path):
-        model = (rec.get('Model.MODL') or '').replace('/', '\\')
-        model = model.replace('\\\\', '\\').lower().lstrip('\\')
-        parts = [p for p in model.split('\\') if p]
-        if parts and parts[0] == 'meshes':
-            parts = parts[1:]
-        if len(parts) >= 2:
-            out.add('\\'.join(parts[:-1]))
-    return out
+    """Every `model_dir` the CREA records use; of two folders with one leaf name, the one named here wins."""
+    return {folder for rec in creature_records(export_dir) if (folder := model_dir(rec))}
 
 
 def _remove_unnamespaced_projects(meshes_dir: str, log=print) -> None:
@@ -460,6 +281,17 @@ def _remove_unnamespaced_projects(meshes_dir: str, log=print) -> None:
             shutil.rmtree(p, ignore_errors=True)
             log(f'  [cleanup] removed pre-namespace project tree '
                 f'actors\\{current_namespace()}\\{d}')
+
+
+def _remove_non_ascii_projects(meshes_dir: str) -> None:
+    """Drop the project trees older builds named with letters outside ASCII.
+
+    See: docs/commentary/asset_convert_creature.md#ascii-project-names
+    """
+    for manifest in manifests_under(meshes_dir).values():
+        folder = os.path.join(meshes_dir, manifest['dir'])
+        for rel in () if manifest['dir'].isascii() else output_files.files_under(folder):
+            output_files.discard(os.path.join(folder, rel))
 
 
 def manifests_under(meshes_dir: str) -> dict:
@@ -506,7 +338,7 @@ def humanoid_appends(export_dir: str, out_meshes_dir: str, workers: int = None,
                      log=print) -> dict:
     """The fragment appends of what a plugin adds to the humanoid project.
 
-    FO3/FNV guns, else a Morrowind plugin's thrown weapons, else (with
+    Redguard's rope swinging, else FO3/FNV guns, else a Morrowind plugin's thrown weapons, else (with
     `NPC_ANIMS`) the animation files its NPCs name; {} for none of them.
     The plugin's behavior patches are rewritten from scratch. thrown_morrowind
     is imported here: it reaches gun_anim_falloutnv, which imports this module.
@@ -515,6 +347,8 @@ def humanoid_appends(export_dir: str, out_meshes_dir: str, workers: int = None,
     from asset_convert.havok.thrown_morrowind import convert_thrown_clips
 
     reset_patches(out_meshes_dir, gun_targets() + npc_targets())
+    if is_redguard_export(export_dir):
+        return build_rope_graphs(out_meshes_dir, os.path.join(str(EXPORT), 'humanoid_graph'), log)
     guns = convert_guns(export_dir, out_meshes_dir, workers, log)
     if guns:
         return guns
@@ -543,7 +377,7 @@ def _folder_files(meshes_root: str) -> list:
 def _creature_folders(export_dir: str, meshes_root: str, names, log) -> list:
     """(folder, leaf name, referenced by a CREA) for every animated creature folder.
 
-    A creature is ANY folder holding a skeleton.nif plus .kf animations, at
+    A creature is ANY folder holding a rig (`rig_file`) plus .kf animations, at
     any depth: Morrowind_ob nests 67 such folders where Oblivion keeps them
     flat, and a depth-1 scan found 16 of them. A folder of Morrowind source
     models no CREA points at is skipped: its `skeleton.nif` is a model.
@@ -551,12 +385,12 @@ def _creature_folders(export_dir: str, meshes_root: str, names, log) -> list:
     """
     referenced = _crea_model_dirs(export_dir)
     sources = source_dirs(export_dir) - referenced
-    wanted = {n.lower() for n in names} if names else None
+    wanted, rigs = {n.lower() for n in names} if names else None, rig_names_by_folder(export_dir)
     candidates = []
     for cdir, lower in _folder_files(meshes_root):
-        if 'skeleton.nif' not in lower:
-            continue
         name = os.path.basename(cdir)
+        if not rig_file(lower, rigs.get(name.lower(), ())):
+            continue
         if wanted is not None and name.lower() not in wanted:
             continue
         if name.lower() in _EXCLUDE and wanted is None:
@@ -633,14 +467,14 @@ def _convert_pool(dirs, export_dir, out_meshes_dir, workers, namespace,
     part sets per folder each merge into their own whole-animal NIF; CSDT
     sound slots are replayed as annotations and vocal idle states.
     """
-    part_sets = _part_sets_by_folder(export_dir)
+    part_sets = part_sets_by_folder(export_dir)
     sound_data = sound_data_by_folder(export_dir)
     sound_slots = {f: {t: e for t, (e, _c) in s.items()}
                    for f, s in sound_data.items()}
     sound_chances = {f: {t: c for t, (_e, c) in s.items()}
                      for f, s in sound_data.items()}
     speed_attrs = _speed_attr_by_folder(export_dir)
-    gun_nodes = embedded_gun_nodes(export_dir)
+    gun_nodes, rigs = embedded_gun_nodes(export_dir), rig_names_by_folder(export_dir)
     projects, errors, done = {}, {}, 0
     ordered = largest_first(dirs, key=lambda d: source_files.tree_size(d[0]))
     for size, batch in memory_batches(ordered, workers or _WORKERS, CREATURE_WORKER_MB):
@@ -650,7 +484,8 @@ def _convert_pool(dirs, export_dir, out_meshes_dir, workers, namespace,
                                 sound_slots.get(name.lower()),
                                 sound_chances.get(name.lower()),
                                 speed_attrs.get(name.lower(), 0),
-                                namespace, gun_nodes.get(name.lower())):
+                                namespace, gun_nodes.get(name.lower()), is_tes3_export(export_dir),
+                                rig_file({f.lower() for f in source_files.listdir(cdir)}, rigs.get(name.lower(), ()))):
                     name for cdir, name in batch}
             for fut in as_completed(futs):
                 done += 1
@@ -687,11 +522,13 @@ def _project_summary(all_manifests) -> dict:
         'behavior_hkx': m['behavior_hkx'],
         'body_dir': m['body_dir'],
         'skeleton_nif': m['skeleton_nif'],
+        'rig': m.get('rig', RIG_NIF),
         'bodies': m.get('bodies', []),
         'body_map': m.get('body_map', {}),
         'attacks': m.get('attacks', []),
         'movement_types': m.get('movement_types', movement_type_names(name)),
         'speeds': m.get('speeds', {}),
+        'bite_travel': m.get('bite_travel'),
         'has_ragdoll': m.get('has_ragdoll', False),
         'dissolves_on_death': m.get('dissolves_on_death', False),
         'death_duration': m.get('death_duration', 0.0),
@@ -772,8 +609,10 @@ def convert_creatures(export_dir: str, out_meshes_dir: str,
         return {'projects': {}, 'errors': {}}
     dirs = _pick_creature_dirs(_creature_folders(export_dir, meshes_root, names, log)
                                + _borrowed_creatures(export_dir, names), log) if names != [] else []
+    complete_from_masters(export_dir, dirs, log)
     namespace = _namespace_for(out_meshes_dir)
     _remove_unnamespaced_projects(out_meshes_dir, log)
+    _remove_non_ascii_projects(out_meshes_dir)
     log(f'  Converting {len(dirs)} creatures '
         f'({workers or _WORKERS} workers, namespace {namespace})...')
     projects, errors = _convert_pool(dirs, export_dir, out_meshes_dir,
@@ -796,6 +635,7 @@ def convert_creatures(export_dir: str, out_meshes_dir: str,
     write_artifact(os.path.join(export_dir, 'creature_projects.json'),
                    os.path.basename(os.path.normpath(export_dir)),
                    _project_summary(all_manifests))
+    convert_rider_bodies(export_dir, out_meshes_dir, names, namespace, workers or _WORKERS, log)
     return {'projects': projects, 'errors': errors}
 
 

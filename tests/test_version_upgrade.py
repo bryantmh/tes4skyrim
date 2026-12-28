@@ -571,6 +571,17 @@ def test_one_unresolvable_step_does_not_drag_in_the_resolvable_ones(
     assert plan["steps"] == ["meshes"]
 
 
+def test_a_scoped_step_is_owed_only_by_its_plugins(state, monkeypatch):
+    """`5. Import (for Nehrim.esm)` re-ticks Import for Nehrim and leaves Oblivion up to date."""
+    monkeypatch.setattr(v, "current_version", lambda: "0.586")
+    _table(monkeypatch, {"0.586": ["5. Import (for Nehrim.esm)"]})
+    for key, _ in v.STEP_KEYS:
+        for plugin in ("Oblivion.esm", "nehrim.esm"):
+            v.record_step_run(key, plugin, "0.585")
+    assert v.upgrade_plan("Oblivion.esm")["steps"] == []
+    assert v.upgrade_plan("nehrim.esm")["steps"] == ["import_"]
+
+
 def test_no_steps_reads_as_up_to_date_even_when_installed_looks_old(
         state, monkeypatch):
     """`upgraded` and an empty step list can disagree, and the list wins.
@@ -866,7 +877,7 @@ def test_parser_agrees_with_what_release_notes_actually_writes(monkeypatch):
     monkeypatch.setattr(rn, "steps_for_paths", lambda *a, **k: (steps, [], False))
 
     notes = rn.build_notes("0.581", "0.58", "HEAD")
-    assert v._CHECKLIST_HEADING in notes, "heading drifted from release_notes"
+    assert v.CHECKLIST_HEADING in notes, "heading drifted from release_notes"
     assert v.steps_from_tag_message(notes) == steps
 
 
@@ -982,7 +993,7 @@ def test_a_saved_table_older_than_this_release_is_fetched_again(monkeypatch):
 
 def test_a_checklist_from_before_a_renumbering_matches_by_name():
     """0.696's "3. Meshes" and "6. Import", and older renamed steps, read as today's steps, not as nothing."""
-    body = (f"{v._CHECKLIST_HEADING}\n\n  [x] 1. Export\n  [x] 2. Extract\n  [x] 3. Meshes\n"
+    body = (f"{v.CHECKLIST_HEADING}\n\n  [x] 1. Export\n  [x] 2. Extract\n  [x] 3. Meshes\n"
             "  [x] 6. Import\n  [x] 8. Scripts\n  [x] 9. Pack BSAs\n  [x] Patch Skyrim\n  [x] Convert UI\n")
     assert v.steps_from_tag_message(body) == [
         "1. Export", "2. Meshes", "5. Import", "7. Scripts", "Body Slot Patch", "Convert Oblivion UI"]

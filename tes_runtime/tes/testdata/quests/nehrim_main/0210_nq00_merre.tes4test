@@ -10,7 +10,7 @@ hear 300 MerreRef Ich bin Merre
 ask "Arbeiten"
 ask "Natürlich"
 bye
-expect GetStageDone NQ00Merre 10
+until 600 GetStageDone NQ00Merre 10
 end
 
 # The player carries each loose brick (NQRatteStaticZiegel0N, grabbed with the Grab key in Oblivion) to its hole;
@@ -30,7 +30,6 @@ end
 case merre_reward
 talk MerreRef
 hear 300 MerreRef saubere Arbeit
-bye
-expect GetStageDone NQ00Merre 25
-expect GetStageDone NQ00Karick 5
+until 600 GetStageDone NQ00Merre 25
+until 600 GetStageDone NQ00Karick 5
 end

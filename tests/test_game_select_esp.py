@@ -24,7 +24,7 @@ from tools.release.make_game_select_esp import (
     MQ101_VANILLA_FRAGMENT_SCRIPT, MQ101_VANILLA_STAGE0_ENTRIES, OP_NOT_EQUAL,
     PLAYER_SCRIPT_NAME, QUEST_TYPE_NONE, SCRIPT_NAME, SCROLL_SCRIPT_NAME,
     SGE_FLAGS, TRAVEL_SCRIPT_NAME, TRAVEL_STAY, TRAVEL_VARIANTS,
-    _skip_script_entry, build_plugin, prologue_for, travel_label, travel_props,
+    skip_script_entry, build_plugin, prologue_for, travel_label, travel_props,
     write_seq)
 from tes5_import.base.conditions import CTDA_OR
 from tes5_import.base.tes5_reader import records
@@ -117,7 +117,7 @@ def _decode_quest_vmad(vmad):
     for _ in range(script_count):
         nlen = struct.unpack_from('<H', vmad, pos)[0]
         names.append(vmad[pos + 2:pos + 2 + nlen].decode())
-        pos = _skip_script_entry(vmad, pos)
+        pos = skip_script_entry(vmad, pos)
     frag_count = struct.unpack_from('<H', vmad, pos + 1)[0]
     pos += 3
     pos += 2 + struct.unpack_from('<H', vmad, pos)[0]
@@ -374,7 +374,7 @@ def test_mq101_takeover_script_properties_bound(built, vanilla):
         if ours[pos + 2:pos + 2 + nlen].decode() == MQ101_SCRIPT_NAME:
             props, _end = _script_props(ours, pos)
             break
-        pos = _skip_script_entry(ours, pos)
+        pos = skip_script_entry(ours, pos)
     assert props == {'Selector': FID_QUST,
                      'HoldingCellMarker': FID_HOLDING_CELL_MARKER,
                      'GameHour': FID_GAMEHOUR, 'StashChest': FID_STASH_CHEST,

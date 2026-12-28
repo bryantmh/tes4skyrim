@@ -65,3 +65,21 @@ conversion_config.json
 # Hand-editing artifacts from tools/cellview (local ground truth, not shipped)
 tests/navmesh_authored/
 tests/navmesh_fixed/
+
+# Redguard grass: the pack of its own it once was.
+redguard_grass/
+
+# Redguard guard voices: the pack, and the takes and listening page its build.py makes.
+redguard_voices/
+redguard_her_voices/
+
+# Redguard voice treble pack: downloaded by the export (or built).
+redguard_treble/
+
+# Oblivion Remastered item models: the downloaded unpacker, and the packages it unpacks during a conversion.
+/remaster/
+
+# Redguard visual overhaul: the pack users download (or pack.py builds), and Blender files no build reads.
+redguard_overhaul/
+assets/redguard/visual_overhaul/**/*.blend
+assets/redguard/visual_overhaul/**/*.blend[0-9]

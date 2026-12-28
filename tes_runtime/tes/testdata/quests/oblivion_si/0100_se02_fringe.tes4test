@@ -39,7 +39,7 @@ end
 # sets 50) which offers "Lead on." (INFO 0008E4F5, goodbye: 60, SEJayredIceVeinsRef.LeadToGardens 1, a lockpick). With
 # LeadToGardens 1 his package SE02JayredEscortPlayerToGardens leads to XSE02JayredFindBones (-50378 360), 10000 units west and
 # past SE02GardenCourtyardGateRef (locked). An escort walks on only while the player is close behind, so the player follows
-# (`follow`) and he stops at the gate, saying SE02JayredSayUnlockGate ("Hurry! Pick that lock open.", GetLocked, within 512).
+# (`follow`, by `setpos`: a teleport waits out every search for a way past the locked gate) and he stops at the gate, saying SE02JayredSayUnlockGate ("Hurry! Pick that lock open.", GetLocked, within 512).
 case se02_jayred_lead
 run
 set gamehour to 15
@@ -55,7 +55,7 @@ until 300 GetStage SE02 >= 50
 ask "Lead on."
 until 300 GetStage SE02 >= 60
 bye if open
-follow SEJayredIceVeinsRef
+follow SEJayredIceVeinsRef 100 setpos
 hear 9000 SEJayredIceVeinsRef Hurry
 follow
 end
@@ -74,7 +74,7 @@ SE02GardenCourtyardGateRef.unlock
 wait 30
 activate SE02GardenCourtyardGateRef
 defend SEJayredIceVeinsRef
-follow SEJayredIceVeinsRef
+follow SEJayredIceVeinsRef 100 setpos
 until 9000 SEJayredIceVeinsRef.EscortedPlayerToGardens == 1
 until 9000 GetStage SE02 >= 70
 hear 3600 SEJayredIceVeinsRef From these Gatekeeper bones

@@ -38,7 +38,7 @@ def base_map(props):
     return None
 
 
-def _axes(desc):
+def axes(desc):
     """((S, T, C, max_method) for U, same for V); identity without a transform."""
     if desc is None or not desc.has_texture_transform:
         return (1.0, 0.0, 0.0, False), (1.0, 0.0, 0.0, False)
@@ -47,7 +47,7 @@ def _axes(desc):
             (desc.tiling.v, desc.translation.v, desc.center_offset.v, is_max))
 
 
-def _offset(scale, translate, center, is_max):
+def shader_offset(scale, translate, center, is_max):
     """The Skyrim offset of one axis."""
     return scale * (translate - center) + center if is_max else translate
 
@@ -57,10 +57,10 @@ def apply_static_uv(shader, desc, clamp=None):
 
     See: docs/commentary/asset_convert_shader.md#fallout-shader-clamp
     """
-    u, v = _axes(desc)
+    u, v = axes(desc)
     shader.uv_scale.u, shader.uv_scale.v = u[0], v[0]
-    shader.uv_offset.u = _offset(*u)
-    shader.uv_offset.v = _offset(*v)
+    shader.uv_offset.u = shader_offset(*u)
+    shader.uv_offset.v = shader_offset(*v)
     if clamp is None and desc is not None:
         clamp = int(desc.clamp_mode)
     if clamp is not None:
@@ -69,7 +69,7 @@ def apply_static_uv(shader, desc, clamp=None):
 
 def translate_affine(desc, op):
     """(a, b) mapping an animated translate onto the Skyrim offset, or None."""
-    scale, _, center, is_max = _axes(desc)[_AXIS_OF[op]]
+    scale, _, center, is_max = axes(desc)[_AXIS_OF[op]]
     if not is_max or scale == 1.0:
         return None
     return scale, center * (1.0 - scale)
@@ -77,7 +77,7 @@ def translate_affine(desc, op):
 
 def scale_offset_affine(desc, op):
     """(a, b) deriving the Skyrim offset from an animated scale, or None."""
-    _, translate, center, is_max = _axes(desc)[_AXIS_OF[op]]
+    _, translate, center, is_max = axes(desc)[_AXIS_OF[op]]
     if not is_max or translate == center:
         return None
     return translate - center, center

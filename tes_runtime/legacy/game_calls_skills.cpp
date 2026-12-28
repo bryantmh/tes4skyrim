@@ -27,11 +27,14 @@
 #include "actor_stats.h"
 #include "addresses.h"
 #include "attribute_buffs.h"
+#include "condition.h"
 #include "custom_skills.h"
 #include "hook.h"
 #include "ids.h"
 #include "log.h"
 #include "main_thread.h"
+#include "perk_calls.h"
+#include "perk_powers.h"
 #include "script_tables.h"
 
 namespace tesruntime::mw {
@@ -39,8 +42,14 @@ namespace gamecalls {
 
 namespace {
 
-constexpr CustomSkill kFalloutSkills[] = {CustomSkill::Guns, CustomSkill::Explosives,
-                                          CustomSkill::Science};
+constexpr CustomSkill kFalloutSkills[] = {CustomSkill::Guns, CustomSkill::EnergyWeapons, CustomSkill::Explosives,
+                                          CustomSkill::Science, CustomSkill::Medicine};
+
+// Points per rank of Daddy's Boy in Science and Medicine and of Gun Nut in Guns and Smithing, and Cyborg's in Energy
+// Weapons. Comprehension: a skill book's second point. perk_stars.py's texts give the same numbers.
+constexpr float kDaddysBoy = 5.0f, kGunNut = 5.0f, kCyborgEnergy = 10.0f;
+constexpr const char* kSmithingValue = "Smithing";
+// No skill passes this.
 
 // What Unarmored's armor rating is held under, in the co-save.
 constexpr const char* kHoldOwner = "customskill|hold";
@@ -101,6 +110,12 @@ struct SkillForm {
     float blast;
 };
 std::map<std::uint32_t, SkillForm> g_weapons, g_books, g_effects;
+// The items that heal as a Stimpak does, and the Health each restores.
+std::map<std::uint32_t, SkillForm> g_heals;
+// The other medicine for limbs: a Doctor's Bag, Hydra.
+std::map<std::uint32_t, SkillForm> g_limbItems;
+// RadAway and Rad-X, and the effect every withdrawal of a game's drugs carries.
+std::map<std::uint32_t, SkillForm> g_radItems, g_withdrawals;
 
 // When each explosive weapon's blast last paid Explosives: a blast's hits on
 // every actor in range are one use.
@@ -113,6 +128,10 @@ std::map<std::uint32_t, SkillForm>* ItemMap(const std::string& kind, float* sign
     *sign = kind == "damage" ? -1.0f : 1.0f;
     if (kind == "weapon") return &g_weapons;
     if (kind == "book") return &g_books;
+    if (kind == "heal") return &g_heals;
+    if (kind == "limb") return &g_limbItems;
+    if (kind == "radiation") return &g_radItems;
+    if (kind == "withdrawal") return &g_withdrawals;
     return &g_effects;
 }
 
@@ -141,6 +160,13 @@ void HoldSkillEffects(void* player) {
             if (found != g_effects.end()) bonus[static_cast<int>(found->second.skill)] += found->second.sign * magnitude;
         });
     }
+    const float raised = kDaddysBoy * static_cast<float>(PerkRanksHeld("daddysboy"));
+    bonus[static_cast<int>(CustomSkill::Science)] += raised;
+    bonus[static_cast<int>(CustomSkill::Medicine)] += raised;
+    const float guns = kGunNut * static_cast<float>(PerkRanksHeld("gunnut"));
+    bonus[static_cast<int>(CustomSkill::Guns)] += guns;
+    HoldPlayerModifier(kHoldOwner, kSmithingValue, guns);
+    if (PerkRanksHeld("cyborg")) bonus[static_cast<int>(CustomSkill::EnergyWeapons)] += kCyborgEnergy;
     for (int i = 0; i < kCustomSkillCount; ++i) SetCustomSkillBonus(static_cast<CustomSkill>(i), bonus[i]);
 }
 
@@ -167,7 +193,8 @@ bool ActorSkillLevel(void* actor, CustomSkill skill, float* out) {
 float WeaponDamageHook(void* owner, void* weapon, void* ammo, float x3, float f5, bool b6) {
     void* outer = t_weapon;
     t_weapon = weapon;
-    const float damage = g_weaponDamage(owner, weapon, ammo, x3, f5, b6);
+    const float launcher = condition::TakeLauncherFactor();
+    const float damage = g_weaponDamage(owner, weapon, ammo, x3, f5, b6) * launcher;
     t_weapon = outer;
     return damage;
 }
@@ -221,7 +248,7 @@ void* SkipEntryHook(void* biped) {
             uncovered = static_cast<int>(t_roll % ids::kArmorRollSides) >= tally.total;
         }
         const char* frame = static_cast<const char*>(_AddressOfReturnAddress()) + sizeof(void*);
-        if (uncovered) UseCustomSkill(CustomSkill::Unarmored, *reinterpret_cast<const float*>(frame + g_pointsDisp));
+        if (uncovered) PaySkillUse(CustomSkill::Unarmored, *reinterpret_cast<const float*>(frame + g_pointsDisp));
     }
     return g_skipEntry(biped);
 }
@@ -267,7 +294,7 @@ std::int32_t ArmorRollHook(void* actor) {
     const std::int32_t skill = g_armorRoll(actor);
     if (skill < 0 && CustomSkillActive(CustomSkill::Unarmored)) {
         const char* frame = static_cast<const char*>(_AddressOfReturnAddress()) + sizeof(void*);
-        UseCustomSkill(CustomSkill::Unarmored, *reinterpret_cast<const float*>(frame + g_pointsDisp));
+        PaySkillUse(CustomSkill::Unarmored, *reinterpret_cast<const float*>(frame + g_pointsDisp));
     }
     return skill;
 }
@@ -323,8 +350,8 @@ void SyncSkillFactions(void* player) {
     }
 }
 
-// The share of OpenMW's armor weights no worn armor piece covers.
-float UncoveredShare(void* player) {
+// The biped slots the player's light and heavy pieces cover.
+std::uint32_t CoveredSlots(void* player) {
     std::uint32_t covered = 0;
     ForEachCarried(player, [&](void* form) {
         if (At<std::uint8_t>(form, ids::kOffFormType) != ids::kFormTypeArmor ||
@@ -334,6 +361,11 @@ float UncoveredShare(void* player) {
         }
         covered |= At<std::uint32_t>(form, ids::kOffArmorSlots);
     });
+    return covered;
+}
+
+// The share of OpenMW's armor weights that `covered` leaves bare.
+float UncoveredShare(std::uint32_t covered) {
     float share = 0.0f;
     for (const Cover& cover : kCovers) {
         if (!(covered & cover.slots)) share += cover.weight;
@@ -343,7 +375,8 @@ float UncoveredShare(void* player) {
 
 // OpenMW's unarmored rating per uncovered slot, (fUnarmoredBase1 * skill) *
 // (fUnarmoredBase2 * skill), over the uncovered share; a Morrowind armor
-// point converts as one Skyrim armor point (tes4_export morrowind ARMO).
+// point converts as one Skyrim armor point (tes4_export morrowind ARMO). The
+// Unarmored tree's rating perks multiply it.
 void HoldUnarmoredArmor(void* player) {
     float target = 0.0f;
     if (CustomSkillActive(CustomSkill::Unarmored) && SheetEnabled()) {
@@ -351,7 +384,8 @@ void HoldUnarmoredArmor(void* player) {
         const float skill = CustomSkillLevel(CustomSkill::Unarmored);
         const float rating = GmstNumber("fUnarmoredBase1", 0.0f) * skill *
                              GmstNumber("fUnarmoredBase2", 0.0f) * skill;
-        target = rating * UncoveredShare(player);
+        const std::uint32_t covered = CoveredSlots(player);
+        target = rating * UncoveredShare(covered) * UnarmoredPerkScale(covered);
     }
     static float logged = -1.0f;
     if (target != logged) {
@@ -380,8 +414,24 @@ bool WeaponTrainsSkill(void* weapon, std::uint32_t av, CustomSkill* out) {
     return true;
 }
 
+bool IsFalloutForm(std::uint32_t form) {
+    return std::any_of(g_weapons.begin(), g_weapons.end(), [form](const auto& weapon) {
+        return weapon.first >> 24 == form >> 24;
+    });
+}
+
+void PaySkillUse(CustomSkill skill, float points) {
+    RunOnGameThread([skill, points]() { UseCustomSkill(skill, points); });
+}
+
+int WeaponProjectiles(void* weapon) {
+    void* ranged = weapon ? At<void*>(weapon, ids::kOffWeaponRanged) : nullptr;
+    return ranged ? std::max<int>(1, At<std::uint8_t>(ranged, ids::kOffRangedProjectiles)) : 1;
+}
+
 void NoteSkillHit(std::uint32_t target, std::uint32_t source, bool byPlayer) {
-    if (!byPlayer || !source || target == ids::kPlayerRefFormId || !IsActorRef(RefByRuntimeId(target))) return;
+    void* victim = byPlayer && source && target != ids::kPlayerRefFormId ? RefByRuntimeId(target) : nullptr;
+    if (!victim || !IsActorRef(victim)) return;
     ResolveItems();
     const auto found = g_weapons.find(source);
     if (found == g_weapons.end() || found->second.skill != CustomSkill::Explosives) return;
@@ -389,7 +439,8 @@ void NoteSkillHit(std::uint32_t target, std::uint32_t source, bool byPlayer) {
     std::uint64_t& last = g_blasts[source];
     if (now - last < kOneBlastMs) return;
     last = now;
-    UseCustomSkill(CustomSkill::Explosives, found->second.blast);
+    // No blast takes more than its victim has, so a quest's huge bomb pays for the victim, not for its size.
+    UseCustomSkill(CustomSkill::Explosives, std::min(found->second.blast, RefBaseValue(victim, "Health")));
 }
 
 void ReadSkillBook(void* book) {
@@ -401,7 +452,40 @@ void ReadSkillBook(void* book) {
     std::snprintf(key, sizeof(key), "%08X", FormIdOf(book));
     if (State().HasVar(kBooksOwner, key)) return;
     State().SetVar(kBooksOwner, key, 1.0f);
-    TrainCustomSkill(found->second.skill, 1);
+    TrainCustomSkill(found->second.skill, PerkRanksHeld("comprehension") ? 2 : 1);
+}
+
+void NoteUsedItem(std::uint32_t item) {
+    ResolveItems();
+    const auto found = g_heals.find(item);
+    if (found != g_heals.end()) PaySkillUse(found->second.skill, found->second.blast);
+}
+
+bool IsStimpak(std::uint32_t item) {
+    ResolveItems();
+    return g_heals.count(item) != 0;
+}
+
+std::vector<LimbMedicine> LimbMedicines() {
+    ResolveItems();
+    std::vector<LimbMedicine> out;
+    for (const auto& heal : g_heals) out.push_back({heal.second.form, heal.second.blast, true});
+    for (const auto& item : g_limbItems) out.push_back({item.second.form, item.second.blast, false});
+    return out;
+}
+
+std::vector<void*> RadiationMedicines() {
+    ResolveItems();
+    std::vector<void*> out;
+    for (const auto& item : g_radItems) out.push_back(item.second.form);
+    return out;
+}
+
+std::vector<void*> Withdrawals() {
+    ResolveItems();
+    std::vector<void*> out;
+    for (const auto& spell : g_withdrawals) out.push_back(spell.second.form);
+    return out;
 }
 
 void ShowSkillIncreased(const std::string& text) {
@@ -412,6 +496,9 @@ void TickCustomSkills() {
     RunOnGameThread([]() {
         void* player = PlayerRef();
         if (!player) return;
+        for (CustomSkill skill : kFalloutSkills) {
+            if (CustomSkillActive(skill)) StartCustomSkill(skill);
+        }
         HoldSkillEffects(player);
         SyncSkillFactions(player);
         HoldUnarmoredArmor(player);

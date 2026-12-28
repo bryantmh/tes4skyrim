@@ -1,4 +1,4 @@
-// Step 2: pick a game, then the plugins in it. A Morrowind game asks for its mode first.
+// Step 2: pick a game, then the plugins in it. Morrowind asks for its mode first, Redguard for its models.
 
 import { ListView, LineEdit, ScrollView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
@@ -30,10 +30,36 @@ component GameCard {
     touch := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
 }
 
+// An answer already given for the game, with the button that asks again.
+component Answer {
+    in property <string> text;
+    callback change();
+    horizontal-stretch: 0;
+    HorizontalLayout {
+        spacing: 8px;
+        alignment: center;
+        Rectangle {
+            horizontal-stretch: 0;
+            height: 26px;
+            border-radius: 13px;
+            border-width: 1px;
+            border-color: Theme.accent;
+            background: Theme.accent-soft;
+            HorizontalLayout {
+                padding-left: 12px;
+                padding-right: 12px;
+                Text { text: root.text; color: Theme.accent; font-weight: 600; font-size: 12.5px; vertical-alignment: center; }
+            }
+        }
+        Btn { text: "Change"; small: true; clicked => { root.change(); } }
+    }
+}
+
 // A row of option cards, the current one outlined; an option that is not ok cannot be picked.
 component ChoiceCards {
     in property <[ModeOpt]> options;
     in-out property <int> current;
+    callback action();
     HorizontalLayout {
         spacing: 12px;
         for opt[i] in root.options: Rectangle {
@@ -44,6 +70,7 @@ component ChoiceCards {
             opacity: opt.ok || opt.action != "" ? 1 : 0.5;
             horizontal-stretch: 1;
             preferred-width: 0px;
+            min-width: 0px;
             TouchArea { enabled: opt.ok; mouse-cursor: opt.ok ? pointer : default; clicked => { root.current = i; } }
             VerticalLayout {
                 padding: 14px;
@@ -58,7 +85,7 @@ component ChoiceCards {
                 Text { text: opt.need; font-size: 12.5px; color: opt.ok ? Theme.fg : Theme.warn; wrap: word-wrap; }
                 if opt.action != "": HorizontalLayout {
                     alignment: start;
-                    Btn { text: opt.action; small: true; clicked => { Ui.mode-action(); } }
+                    Btn { text: opt.action; small: true; clicked => { root.action(); } }
                 }
             }
         }
@@ -75,22 +102,52 @@ component ModeAsk {
     VerticalLayout {
         padding: 20px;
         spacing: 14px;
-        Text { text: "How should Morrowind be converted?"; font-family: Theme.display-font; font-size: 22px; color: Theme.fg; }
-        Muted { text: "Applies to Morrowind.esm, Tribunal, Bloodmoon and every Morrowind mod."; }
-        ChoiceCards { options: Ui.mode-options; current <=> Ui.pending-mode; }
-        Text { text: "Thrown weapons"; font-weight: 600; font-size: 16px; color: Theme.fg; }
-        Muted { text: "Which animations darts, throwing stars and throwing knives play. New Vegas's are read from your own install."; }
-        ChoiceCards { options: Ui.throw-options; current <=> Ui.pending-throw; }
+        Text { text: Ui.mode-title; font-family: Theme.display-font; font-size: 22px; color: Theme.fg; }
+        Muted { text: Ui.mode-blurb; }
+        ChoiceCards { options: Ui.mode-options; current <=> Ui.pending-mode; action => { Ui.mode-action(); } }
+        if Ui.throw-options.length > 0: Text { text: "Thrown weapons"; font-weight: 600; font-size: 16px; color: Theme.fg; }
+        if Ui.throw-options.length > 0: Muted { text: "Which animations darts, throwing stars and throwing knives play. New Vegas's are read from your own install."; }
+        if Ui.throw-options.length > 0: ChoiceCards { options: Ui.throw-options; current <=> Ui.pending-throw; }
+        if Ui.creature-options.length > 0: Text { text: "Creatures"; font-weight: 600; font-size: 16px; color: Theme.fg; }
+        if Ui.creature-options.length > 0: Muted { text: "Skyrim has no goblins, zombies or ogres of its own."; }
+        if Ui.creature-options.length > 0: ChoiceCards { options: Ui.creature-options; current <=> Ui.pending-creatures; }
         HorizontalLayout {
             spacing: 12px;
             Btn {
                 text: Ui.mode-options.length > 0 ? "Use " + Ui.mode-options[Ui.pending-mode].name : "Use";
                 kind: "primary";
                 enabled: Ui.mode-options.length > 0 && Ui.mode-options[Ui.pending-mode].ok
-                    && Ui.throw-options.length > 0 && Ui.throw-options[Ui.pending-throw].ok;
+                    && (Ui.throw-options.length == 0 || Ui.throw-options[Ui.pending-throw].ok)
+                    && (Ui.creature-options.length == 0 || Ui.creature-options[Ui.pending-creatures].ok);
                 clicked => { Ui.use-mode(Ui.pending-mode); }
             }
             Muted { text: Ui.mode-note; vertical-alignment: center; }
+        }
+    }
+}
+
+component PlayAsk {
+    Rectangle {
+        border-radius: Theme.r-lg;
+        border-width: 1px;
+        border-color: Theme.accent;
+        background: Theme.surface-2;
+    }
+    VerticalLayout {
+        padding: 20px;
+        spacing: 14px;
+        Text { text: "Where will you play it?"; font-family: Theme.display-font; font-size: 22px; color: Theme.fg; }
+        Muted { text: "The conversion is the same. This turns on the mods the game needs there and picks where they install."; }
+        ChoiceCards { options: Ui.play-options; current <=> Ui.pending-play; action => { Ui.locate-enderal(); } }
+        HorizontalLayout {
+            spacing: 12px;
+            Btn {
+                text: Ui.play-options.length > 0 ? "Play in " + (Ui.pending-play == 2 ? "both" : Ui.play-options[Ui.pending-play].name) : "";
+                kind: "primary";
+                enabled: Ui.play-options.length > 0 && Ui.play-options[Ui.pending-play].ok;
+                clicked => { Ui.use-play(Ui.pending-play); }
+            }
+            Muted { text: "Changeable at any time; nothing converts again."; vertical-alignment: center; }
         }
     }
 }
@@ -254,29 +311,13 @@ export component ChooseView {
                 padding-top: 12px;
                 Text { text: Ui.game-name; font-family: Theme.display-font; font-size: 22px; color: Theme.fg; vertical-alignment: center; }
                 Text { text: Ui.game-path; font-family: Theme.mono-font; font-size: 12.5px; color: Theme.muted; vertical-alignment: center; overflow: elide; }
-                if Ui.game-mode != "": HorizontalLayout {
-                    horizontal-stretch: 0;
-                    spacing: 8px;
-                    alignment: center;
-                    Rectangle {
-                        horizontal-stretch: 0;
-                        height: 26px;
-                        border-radius: 13px;
-                        border-width: 1px;
-                        border-color: Theme.accent;
-                        background: Theme.accent-soft;
-                        HorizontalLayout {
-                            padding-left: 12px;
-                            padding-right: 12px;
-                            Text { text: Ui.game-mode; color: Theme.accent; font-weight: 600; font-size: 12.5px; vertical-alignment: center; }
-                        }
-                    }
-                    Btn { text: "Change"; small: true; clicked => { Ui.open-dialog("mode"); } }
-                }
+                if Ui.game-mode != "": Answer { text: Ui.game-mode; change => { Ui.open-dialog("mode"); } }
+                if Ui.play-summary != "": Answer { text: Ui.play-summary; change => { Ui.change-play(); } }
                 Btn { text: "Remove from list"; kind: "link"; small: true; clicked => { Ui.remove-game(); } }
             }
             if Ui.ask-mode: ModeAsk { }
-            if Ui.game >= 0 && !Ui.ask-mode: VerticalLayout {
+            if Ui.ask-play && !Ui.ask-mode: PlayAsk { }
+            if Ui.game >= 0 && !Ui.ask-mode && !Ui.ask-play: VerticalLayout {
                 spacing: 8px;
                 HorizontalLayout {
                     spacing: 8px;

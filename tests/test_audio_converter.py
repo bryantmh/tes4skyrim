@@ -12,6 +12,8 @@ from pathlib import Path
 
 import pytest
 
+from asset_convert import paths
+from asset_convert.audio import audio_converter
 from asset_convert.audio.audio_converter import (
     VOICE_FILENAME_RE,
     VOICE_OUTPUT_VERSION,
@@ -339,6 +341,26 @@ def test_organize_voice_files_converts_the_source_lip(tmp_path):
     fuz = (tmp_path / 'output' / 'sound' / 'Voice' / plugin / 'TES4MaleNord' / 'hello_0000a1b2_1.fuz').read_bytes()
     lip_size = struct.unpack_from('<I', fuz, 8)[0]
     assert fuz[12:12 + lip_size] == skyrim_lip((voice_src / 'hello_0000a1b2_1.lip').read_bytes())
+
+
+# ---------------------------------------------------------------------------
+# find_lipgenerator
+# ---------------------------------------------------------------------------
+
+def test_lipgenerator_is_found_in_every_folder_a_player_may_use(tmp_path, monkeypatch):
+    """Beside the launcher, inside app/, in the Skyrim chosen in Setup, then in the registered one."""
+    data, app = tmp_path / 'data' / 'lipgen', tmp_path / 'app'
+    games = {True: tmp_path / 'chosen' / 'Data', False: tmp_path / 'registered' / 'Data'}
+    monkeypatch.setattr(paths, 'LIPGEN', data)
+    monkeypatch.setattr(paths, 'EXTERNAL', app)
+    monkeypatch.setattr(audio_converter, 'load_config', lambda: {'tes5DataPath': 'x'})
+    monkeypatch.setattr(audio_converter, 'find_game_path', lambda game, config=None: str(games[bool(config)]))
+    assert find_lipgenerator() is None
+    folders = [data, app / 'lipgen'] + [g.parent / 'Tools' / 'LipGen' / 'LipGenerator' for g in games.values()]
+    for folder in reversed(folders):
+        folder.mkdir(parents=True)
+        (folder / 'LipGenerator.exe').touch()
+        assert find_lipgenerator() == str(folder / 'LipGenerator.exe')
 
 
 # ---------------------------------------------------------------------------
@@ -821,3 +843,24 @@ def test_a_voice_types_own_folder_beats_a_take_routed_from_another(tmp_path):
     _organize_copies(extract, tmp_path / 'output', {0xA1B2: ('new_prefix', ['TES4MaleNord'])})
     out = tmp_path / 'output' / 'sound' / 'Voice' / 'Test.esm' / 'TES4MaleNord' / 'new_prefix_0000a1b2_1.wav'
     assert out.read_bytes() == (voice / 'Nord' / 'M' / 'greet_hello_0000a1b2_1.wav').read_bytes()
+
+
+@needs_ffmpeg
+def test_a_changed_voice_source_remakes_that_plugin_only_once(tmp_path):
+    """Voices and sounds already there are kept until the export names another source for them; then all are remade."""
+    source, extract = tmp_path / 'extract' / 'Test.esm', tmp_path / 'extract'
+    voice = source / 'sound' / 'voice' / 'Test.esm' / 'Nord' / 'M'
+    voice.mkdir(parents=True)
+    _make_wav(voice / 'src_topic_0000a1b2_1.wav')
+    _make_wav(source / 'sound' / 'line.wav')
+
+    def run():
+        """Files made by one sounds stage."""
+        return convert_sounds('Test.esm', str(extract), str(tmp_path / 'output'))['total']
+
+    assert run() == 2 and run() == 0
+    note = record_dir(str(extract), 'Test.esm') / audio_converter.VOICE_SOURCE_NAME
+    note.write_text('"pack one"')
+    assert run() == 2 and run() == 0
+    note.write_text('')
+    assert run() == 2 and run() == 0

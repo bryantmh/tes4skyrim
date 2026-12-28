@@ -30,6 +30,10 @@ void RegisterGunScope(void* weapon, const std::string& movie) {
     g_scopes[weapon] = movie;
 }
 
+bool HasGunScope(void* weapon) {
+    return g_scopes.count(weapon) != 0;
+}
+
 bool InstallGunScope() {
     if (g_scopes.empty()) return true;
     const bool ok = Overlay().Install();

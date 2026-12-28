@@ -18,11 +18,13 @@ import os
 from asset_convert.havok.animation_data import crc_triple_lines
 from asset_convert.havok.behavior_patch import patch_root
 from asset_convert.havok.gun_graph_falloutnv import (
-    BASH_EVENTS, CROSSBOW_ATTACK, ENGINE_RELOAD, FIRE_EVENT, GUN_EVENTS, GUN_VARIABLES,
-    LOOP_SPEED_VAR, RELOAD_ALLOWED, RELOAD_REQUEST, VANILLA_TYPES_ONLY, ZOOM_BLEND_VAR, GunClips,
+    CROSSBOW_ATTACK, ENGINE_RELOAD, ENTRY_VAR, FIRE_EVENT, GUN_EVENTS, GUN_VARIABLES,
+    JAM_REQUEST, LOOP_SPEED_VAR, RELOAD_ALLOWED, RELOAD_REQUEST, RELOAD_SPEED_VAR, RELOAD_STATE, VANILLA_TYPES_ONLY, ZOOM_BLEND_VAR, GunClips,
     GunGraphBuilder,
-    attack_machine, class_selector, equip_gen, loco_machine, ready_machine,
+    attack_machine, class_selector, equip_gen, loco_machine, pose_stems, ready_machine,
     unequip_gen)
+from asset_convert.havok.gun_pair_falloutnv import single_stem
+from asset_convert.havok.gun_vocabulary_falloutnv import ATTACK_ACTIONS, GUN_CLASSES
 from asset_convert.havok.gun_moves_falloutnv import (SPRINT_SELECTORS,
                                                      jump_replacements,
                                                      sprint_selector)
@@ -67,7 +69,9 @@ def _prepare(g: HumanoidGraph, clips: GunClips) -> GunGraphBuilder:
     """Add the gun tables to a graph; a builder whose ids follow the file's."""
     for v in GUN_VARIABLES:
         g.add_variable(v)
+    g.add_variable(ENTRY_VAR, RELOAD_STATE)
     g.add_variable(LOOP_SPEED_VAR, 1.0, 'REAL')
+    g.add_variable(RELOAD_SPEED_VAR, 1.0, 'REAL')
     g.add_variable(ZOOM_BLEND_VAR, 0.0, 'REAL')
     parts = [e['part_event'] for e in clips.entries.values() if e.get('parts')]
     parts += [e for stem in clips.entries for e in clips.spin_parts(stem).values()]
@@ -177,24 +181,42 @@ def patch_1hm(g: HumanoidGraph, clips: GunClips, patch_dir: str) -> list:
     gb.silent_weights = _silent_weights(g, gb, upper_bw)
     attack = class_selector(
         gb, 'TES4Gun_Attack_MSG',
-        lambda c: attack_machine(gb, c, *fire_bw))
+        lambda c: attack_machine(gb, c, *fire_bw), per_hand=True)
     reload = class_selector(
         gb, 'TES4Gun_ReloadEntry_MSG',
-        lambda c: attack_machine(gb, c, *fire_bw, True))
+        lambda c: attack_machine(gb, c, *fire_bw, True), per_hand=True)
+    blends = attack_blends(gb, f'iRightHandType == {clips.hand_type}')
     g.splice(gb.render(ready))
-    _gun_root_states(g, clips, attack.ref, reload.ref)
+    _gun_root_states(g, clips, attack.ref, reload.ref, blends)
     g.extend_type_slots(clips.hand_type,
                         {'1HM_Readied_BehaviorGraph': ready.ref})
-    g.widen_type_conditions(LAST_VANILLA_TYPE, clips.hand_type, BASH_EVENTS)
+    g.widen_type_conditions(LAST_VANILLA_TYPE, clips.hand_type)
     g.write(patch_dir)
     return gb.generators
 
 
-def _gun_root_states(g: HumanoidGraph, clips: GunClips, attack_ref: str, reload_ref: str):
-    """Two root states: the attack entered on TES4GunFire, and the
+def attack_blends(gb: GunGraphBuilder, gun: str) -> list:
+    """(transition effect ref, condition, priority) of the attack's entry for every blend length FNV keys from the
+    aim into an attack: the commonest for any gun (`gun`), each other one for the class and attack pairs keying it.
+    See: docs/commentary/tes_runtime_guns.md#shot-pose
+    """
+    by_length = {}
+    for cls in gb.clips.present_classes():
+        aim = [s for s in pose_stems(gb.clips, cls) or () if s]
+        for action in gb.clips.attacks_of(cls):
+            effect = gb.crossfade(aim, [gb.clips.timing_stem(cls, action)])
+            by_length.setdefault(effect.ref, []).append(
+                f'((iGunClass == {GUN_CLASSES.index(cls)}) && (iGunAttack == {ATTACK_ACTIONS.index(action)}))')
+    common = max(by_length, key=lambda ref: len(by_length[ref]))
+    return [(ref, gun if ref == common else f'({gun}) && ({" || ".join(pairs)})', 1 if ref == common else 2)
+            for ref, pairs in by_length.items()]
+
+
+def _gun_root_states(g: HumanoidGraph, clips: GunClips, attack_ref: str, reload_ref: str, blends: list):
+    """Two root states: the attack entered on TES4GunFire with `blends` (attack_blends), and the
     same machine started at Reload, entered on the reload request and on
     the engine's own reloadStart (ammo equipped) while the magazine is not
-    full; both leave on TES4GunAttackEnd. The vanilla crossbow transitions
+    full, or at Jam on a jammed trigger pull; both leave on TES4GunAttackEnd. The vanilla crossbow transitions
     on reloadStart and crossbowAttackStart are gated to the vanilla hand types,
     so a second gun hand type finds them gated already.
     See: docs/commentary/tes_runtime_guns.md#bash-and-reload-events
@@ -210,9 +232,12 @@ def _gun_root_states(g: HumanoidGraph, clips: GunClips, attack_ref: str, reload_
         g.gate_transitions(event, VANILLA_TYPES_ONLY)
     reload_cond = f'({gun}) && ({RELOAD_ALLOWED})'
     for entry in (0, 1, 2):
-        for event, to, cond in ((FIRE_EVENT, attack, gun),
-                                (RELOAD_REQUEST, reload, reload_cond),
-                                (ENGINE_RELOAD, reload, reload_cond)):
+        for effect, cond, priority in blends:
+            g.add_transition(g.state_of(root, entry), FIRE_EVENT, attack,
+                             condition=cond, priority=priority, first=True, effect=effect)
+        for event, to, cond in ((RELOAD_REQUEST, reload, reload_cond),
+                                (ENGINE_RELOAD, reload, reload_cond),
+                                (JAM_REQUEST, reload, gun)):
             g.add_transition(g.state_of(root, entry), event, to,
                              condition=cond, priority=1, first=True)
 
@@ -325,10 +350,20 @@ def patch_behaviors(clips: GunClips, patch_dir: str, work_dir: str,
     return generators
 
 
+def _engine_events(generators: list) -> list:
+    """`generators` without the events only the graph and FalloutRuntime know, which the engine never looks up.
+
+    See: docs/commentary/asset_convert_falloutnv.md#pair-lines
+    """
+    own = {g['name']: ('TES4Gun', single_stem(g['stem'])) for g in generators}
+    return [{**g, 'events': [(t, e) for t, e in g['events'] if not e.startswith(own[g['name']])]}
+            for g in generators]
+
+
 def register_clips(clips: GunClips, generators: list, patch_dir: str,
                    work_dir: str, view=VIEWS[0]) -> dict:
     """Patch the view's character files to register the clips; the fragment appends."""
-    animdata = register_animations(clips.entries, generators, patch_dir,
+    animdata = register_animations(clips.entries, _engine_events(generators), patch_dir,
                                    work_dir, view[2], clips.claim)
     animsetdata = []
     for _rel, project in view[2]:

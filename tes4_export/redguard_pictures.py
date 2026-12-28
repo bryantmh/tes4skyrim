@@ -68,8 +68,8 @@ def write_pictures(run, pictures: list, form_list, xmarker: str) -> tuple:
         (textures / f'{stem}.dds').write_bytes(encode_dds(Image.fromarray(rgba, 'RGBA')))
         h, w = rgba.shape[:2]
         title = next((t for prefix, t in TITLES if stem.startswith(prefix)), stem)
-        page = (f'<p align="center"><IMG src="{PICTURE_FOLDER}/{stem}.png" width="{PAGE_WIDTH}" '
-                f'height="{PAGE_WIDTH * h // max(1, w)}"></p>')
+        page = (f'<DIV align="center"><IMG src="{PICTURE_FOLDER}/{stem}.dds" width={PAGE_WIDTH} '
+                f'height={PAGE_WIDTH * h // max(1, w)}>')
         fid = run.form_id(f'book:picture:{rel}')
         run.out['BOOK'].append((fid, [f'EditorID=RGPicture{stem.title().replace("_", "")}', f'FULL={escape_value(title)}',
                                       f'DESC={escape_value(page)}', f'DATA.Flags={NOTE_FLAGS}',

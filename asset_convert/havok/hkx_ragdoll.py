@@ -31,17 +31,9 @@ Unit/convention notes (all verified against the vanilla deer dump):
     local frame; translation = pivot.
   - Constraint entities order = (child body, parent body) — the nif stores
     the constraint on the child body with entities[0] = itself.
-  - THE BODY FRAME IS NOT THE BONE FRAME (2026-07-16, the mangled-ragdoll
-    root cause): a blend-collision bhkRigidBody's rotation/translation hold
-    the body's BIND-POSE WORLD transform (translation×7 == the bone's world
-    position on every Oblivion skeleton; verified dog 26/26 — vanilla Skyrim
-    skeleton.nif blend bodies use the same convention in metre units).
-    Capsule vertices, COM, and constraint pivots/axes are authored in that
-    body-local frame, so converting them to our bone-local ragdoll frames
-    needs the full bone-from-body transform (R_body_world @ R_bone_world^T
-    row-convention + the world offset), NOT translation-as-offset.  The old
-    "fold body.translation in as an offset" displaced every capsule by the
-    bone's world position and dropped the rotation entirely.
+  - A plain bhkRigidBody's frame IS its bone's frame; a bhkRigidBodyT's own
+    transform is an offset from the bone (`body_offset`).
+    See: docs/commentary/asset_convert_creature.md#ragdoll-body-frame
   - Vanilla creature ragdoll constraints have maxFrictionTorque 0.0 across
     the board (dog census) — Oblivion descriptor frictions (≈10) freeze
     joints into distorted poses in Skyrim's solver.  Synthetic rock joints
@@ -63,7 +55,7 @@ from asset_convert.havok.hkx_xml import fmt_vec
 from asset_convert.havok import hkx_xml
 from asset_convert.havok.ragdoll_bone_words import (AXIAL_WORDS, bone_words,
                                                     is_loose_bone)
-from asset_convert.havok.hkx_ragdoll_morrowind import attach_synthetic_bodies
+from asset_convert.havok.hkx_ragdoll_morrowind import attach_synthetic_bodies, capsule_mesh_bodies
 from asset_convert.nif.nifcore import NifFormat
 from asset_convert.sources import source_files
 
@@ -250,6 +242,17 @@ def is_marker_body(node, body):
     if radius is not None and float(radius) <= 0.01:
         return True     # zero-volume marker (alit's EnableCollisions)
     return float(getattr(body, 'mass', 0.0)) <= _MARKER_MAX_MASS
+
+
+def body_offset(body) -> tuple:
+    """(R, t) taking body space to its bone's space, `v @ R + t` in game units: only a bhkRigidBodyT has one.
+
+    See: docs/commentary/asset_convert_creature.md#ragdoll-body-frame
+    """
+    if not isinstance(body, NifFormat.bhkRigidBodyT):
+        return np.eye(3), np.zeros(3)
+    q = body.rotation
+    return quat_to_mat_row((q.x, q.y, q.z, q.w)), v4(body.translation, OB_TO_GAME)
 
 
 def node_local(node):
@@ -493,6 +496,7 @@ def read_rig(skeleton_nif_path: str):
     with source_files.open_binary(skeleton_nif_path) as f:
         data.read(f)
     attach_synthetic_bodies(data, skeleton_nif_path)
+    capsule_mesh_bodies(data)
     return data
 
 
@@ -534,20 +538,7 @@ def extract_ragdoll(skeleton_nif_path: str, bones: list):
 
     body_of = {id(n): n.collision_object.body for n in plan['body_nodes']}
 
-    # bone-from-body transform per body node: the body's rotation/translation
-    # are its BIND WORLD transform (see module docstring) while our ragdoll
-    # bone frames are the anim bone frames — row convention
-    # v_bone = v_body @ R_delta + t_delta.
-    xf_of = {}
-    for n in plan['body_nodes']:
-        body = body_of[id(n)]
-        q = body.rotation
-        R_bw = quat_to_mat_row((q.x, q.y, q.z, q.w))
-        t_bw = v4(body.translation, OB_TO_GAME)
-        R_bone, t_bone = plan['worlds'][id(n)]
-        R_delta = R_bw @ R_bone.T
-        t_delta = (t_bw - t_bone) @ R_bone.T
-        xf_of[id(n)] = (R_delta, t_delta)
+    xf_of = {nid: body_offset(body) for nid, body in body_of.items()}
 
     def _to_bone(nid, v, is_point):
         R_delta, t_delta = xf_of[nid]

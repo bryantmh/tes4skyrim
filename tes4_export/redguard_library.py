@@ -6,22 +6,27 @@ the scene's own .ROB segment (embedded, or naming a loose .3DC), else a loose
 3dart .3D/.3DC file. See: docs/commentary/tes4_export_redguard.md#library
 """
 
+import numpy as np
+
 from .redguard_formats import (ROB_EXTERNAL, load_palette, load_rob,
                                load_texture_bank, load_world, load_world_ini)
-from .redguard_model import load_model
+from .redguard_model import load_model, map_like
 from .redguard_scene import load_scene
 from .redguard_script import flag_table, function_names, load_rtx
 from .redguard_soup import load_programs
+from .redguard_treble import line_wav
 
 ART = '3dart'
+#: The 3dfx renderer's copies of the models, v4.0.
+FX_ART = 'fxart'
 
 
 class RedguardLibrary:
     """Cached access to Redguard's parsed files over a `RedguardFiles` source."""
 
-    def __init__(self, files):
-        """Wrap `files` (see redguard_media.open_redguard)."""
-        self.files = files
+    def __init__(self, files, treble=None):
+        """Wrap `files` (see redguard_media.open_redguard); `treble` restores the recordings (redguard_treble.Treble)."""
+        self.files, self._treble = files, treble
         self._robs, self._models, self._palettes, self._banks, self._scenes = {}, {}, {}, {}, {}
         self.world_ini = load_world_ini(files.read('WORLD.INI').decode('latin1'))
         self._scripts, self._rtx, self._rtx_bytes, self._functions = {}, None, None, None
@@ -43,6 +48,16 @@ class RedguardLibrary:
         return self._models[key]
 
     def _find_model(self, scene: str, name: str):
+        """The model as drawn; one with frames takes its texture coordinates from the 3dfx copy.
+
+        See: docs/commentary/tes4_export_redguard.md#animated-uvs
+        """
+        model = self._art_model(scene, name)
+        if model is not None and model.frames and self.files.exists(f'{FX_ART}/{name}.3DC'):
+            map_like(model, load_model(self.files.read(f'{FX_ART}/{name}.3DC')))
+        return model
+
+    def _art_model(self, scene: str, name: str):
         """Resolve a model through the scene's ROB, then loose files."""
         segments, data = self.rob(scene)
         segment = segments.get(name)
@@ -73,12 +88,9 @@ class RedguardLibrary:
         img = self.bank(bank_id).get(image)
         if img is None:
             return None
-        colors = self.palette(palette)
-        rgba = bytearray(img.width * img.height * 4)
-        for i, index in enumerate(img.pixels):
-            if index:
-                rgba[i * 4:i * 4 + 4] = bytes(colors[index]) + b'\xff'
-        return img.width, img.height, bytes(rgba)
+        colors = np.array([(*color, 255) for color in self.palette(palette)], np.uint8)
+        colors[0] = 0
+        return img.width, img.height, colors[np.frombuffer(bytes(img.pixels), np.uint8)].tobytes()
 
     def scene(self, name: str):
         """The parsed maps/<name>.RGM."""
@@ -134,6 +146,10 @@ class RedguardLibrary:
         if self._rtx_bytes is None:
             self._rtx_bytes = self.files.read('english.rtx')
         return self._rtx_bytes
+
+    def recording(self, tag: str) -> bytes:
+        """A line's recording as a .wav, its treble restored when the library has it; b'' when it was never recorded."""
+        return line_wav(self.rtx_bytes(), tag, self.rtx_entries()[tag], self._treble)
 
     def rtx(self) -> dict:
         """{tag: text} of ENGLISH.RTX."""

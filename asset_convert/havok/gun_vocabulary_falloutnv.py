@@ -26,12 +26,18 @@ MORROWIND_THROWN_TYPE, MORROWIND_THROWN_HAND_TYPE = 11, 14
 
 #: The prefix FNV gives weapon nodes its actor clips animate (##Clip, ##Slide).
 PART_PREFIX = '##'
-#: Which game's gun set wins when two installed plugins ship one (CreatureRuntime keeps the highest; New Vegas's).
-GUN_SET_PRECEDENCE = {'falloutnv': 2, 'fallout3': 1}
+#: Which game's gun set wins when two installed ones ship one (the highest); a DLC's is raised over its masters'.
+GUN_SET_PRECEDENCE = {'falloutnv': 2, 'fallout3': -1000000}
 #: Appended to a first-person clip's part sequence and event; FalloutRuntime's parts.cpp spells it too.
 FIRST_PERSON_PART_SUFFIX = '_1st'
+#: A gun in each hand, by the gun that fires: right, left, both; the clips are made from PAIR_SOURCE_CLASS's.
+PAIR_RIGHT, PAIR_LEFT, PAIR_BOTH = PAIR_CLASSES = ('2gr', '2gl', '2gb')
+#: The class whose guns can be held in pairs; gun_pair.cpp spells its index too.
+PAIR_SOURCE_CLASS = '1hp'
+#: The classes of one gun, all a creature ever holds.
+SINGLE_CLASSES = ('1hp', '2hr', '2ha', '2hh', '2hl', '1gt', '1lm', '1md')
 #: The classes in graph order: iGunClass is an index into this tuple.
-GUN_CLASSES = ('1hp', '2hr', '2ha', '2hh', '2hl', '1gt', '1lm', '1md')
+GUN_CLASSES = (*SINGLE_CLASSES, *PAIR_CLASSES)
 #: The hand type FalloutRuntime writes for a gun (vanilla stops at 12, crossbow).
 GUN_HAND_TYPE = 13
 #: A creature graph's equip stance for that hand type (its `<class>equip` / `<class>unequip` clips).
@@ -50,6 +56,8 @@ DRAW_EVENTS = ('BowDraw', 'arrowAttach', 'bowDrawn')
 RELEASE_EVENT, RELEASED_EVENT = 'attackRelease', 'BowRelease'
 #: Raised when a shot ends: bow next attack, then no attack (UseWeapon counts the shot on either).
 SHOT_EXIT_EVENTS = ('bowReset', 'attackStop')
+#: 1 while a creature stands in its gun's aim stance: a gun in hand, in combat.
+STANCE_VAR = 'iGunStance'
 #: Declared by a graph that holds a shot drawn until RELEASE_EVENT; FalloutRuntime tests for it.
 DRAW_HOLD_VAR = 'iGunDrawHold'
 #: Events a creature graph with shot clips adds.
@@ -85,6 +93,16 @@ LOOP_ACTION = 'attackloop'
 SPIN_ACTIONS = ('attackspin', 'attackspin2')
 #: A spin attack's part phases: the held loop (`Fire` to `Loop` key), the stop (the clip's first, resting frame).
 SPIN_PART_PHASES = ('_loop', '_stop')
+
+
+def aim_state(cls: str) -> str:
+    """The clip generator name of gun class `cls`'s stance in a creature graph."""
+    return f'GunAim_{cls}'
+
+
+def aim_stem(cls: str) -> str:
+    """The animation file stem of that stance."""
+    return f'gunaim{cls}'
 
 
 def spin_part_event(event: str, phase: str) -> str:

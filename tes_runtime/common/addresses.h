@@ -19,6 +19,11 @@ std::uintptr_t ScanSignature(const char* pattern);
 std::uintptr_t Resolve(const char* debugName, std::uint64_t stableId,
                        const char* signature);
 
+// The vtable of the class whose MSVC RTTI name is `rtti` (".?AVButtonEvent@@")
+// in the game exe, found through its type descriptor and complete object
+// locator: the same on every exe build. 0 when absent.
+std::uintptr_t VtableNamed(const char* rtti);
+
 // Swaps the virtual at byte `slotOffset` of `vtable` for `replacement`, when
 // that slot holds `expected`. Returns the function it held, or null when
 // either address is 0 or the slot holds anything else -- nothing is written.

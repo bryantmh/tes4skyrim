@@ -21,6 +21,7 @@ from .common import (VENDOR_KYWD, get_float, get_formid, get_int, get_str,
                      pack_record, pack_string_subrecord, pack_subrecord)
 from .magic import (AV_ALTERATION, AV_CONJURATION, AV_DESTRUCTION, AV_ILLUSION,
                     AV_NONE, AV_RESTORATION, SCHOOL_TO_AV, mgef_school)
+from .sound import master_subrecord
 from .spell_tomes_morrowind import morrowind_sales
 
 #: AIDT.Services bit Spells, the same bit in both games.
@@ -56,10 +57,25 @@ _TOME_ART = {
 #: (remapped) merchant FormID -> the tome FormIDs it sells.
 _tomes_by_actor: dict = {}
 
+#: The masters' converted records, for telling a master's tome in a merchant's inventory.
+_state = {'master_index': None}
+
 
 def tome_items(actor_fid: int) -> list:
     """`(tome FormID, 1)` for each spell this merchant sells; [] for anyone else."""
     return [(fid, 1) for fid in _tomes_by_actor.get(actor_fid, ())]
+
+
+def without_tomes(run: list) -> list:
+    """A master's `(CNTO/COED, payload)` run without the tomes its conversion added."""
+    kept, dropping = [], False
+    for sig, payload in run:
+        if sig == b'CNTO':
+            edid = master_subrecord(_state['master_index'], struct.unpack_from('<I', payload)[0], b'BOOK', b'EDID')
+            dropping = bool(edid) and edid.startswith(tuple(p.encode() for p in _TOME_EDID.values()))
+        if not dropping:
+            kept.append((sig, payload))
+    return kept
 
 
 def _indexes(by_type: dict, master_export: dict) -> dict:
@@ -166,6 +182,7 @@ def create_spell_tomes(by_type: dict, writer, ctx, export_dir: str,
     `tes3_tables`, the chain `chain_tables` read.
     """
     _tomes_by_actor.clear()
+    _state['master_index'] = getattr(ctx, 'master_index', None)
     master_export = getattr(ctx, 'master_export', None) or {}
     indexes = _indexes(by_type, master_export)
     spells = indexes['SPEL']

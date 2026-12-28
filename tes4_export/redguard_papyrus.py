@@ -19,21 +19,31 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from .redguard_routes import talk_starts
+from .redguard_script import tag_string
 from .redguard_soup import TASK, AssignStmt, CallStmt, Flag, FnValue, IfStmt, JumpStmt, Local, Num, Other, OtherStmt
 
 TABLE = json.loads(Path(__file__).with_name('redguard_papyrus.json').read_text(encoding='utf-8'))
 #: What a statement became: Skyrim's own behavior, approximated, no Skyrim counterpart, or held by the dialogue.
 NATIVE, APPROXIMATE, NO_EFFECT, DIALOGUE = 'native', 'approximate', 'noeffect', 'dialogue'
 CATEGORIES = (NATIVE, APPROXIMATE, NO_EFFECT, DIALOGUE)
-#: The most items a script's menu holds (nine a page).
-MENU_SLOTS = 63
 #: Tasks that may run again until done: a block of their own (TMRgSoup.Retry).
 RETRIED = ('SyncWithGroup', 'SyncWithUser', 'WaitOnTasks', 'WaitNonMulti', 'menuProc')
-#: Calls a conversation's responses already do (redguard_routes' give, attack and load events).
-RESPONDED = ('AddItem', 'DropItem', 'SubItem', 'beginCombat', 'LoadWorld')
+#: Calls a conversation's responses already do (redguard_routes' give, attack, load and movie events).
+RESPONDED = ('AddItem', 'DropItem', 'SubItem', 'beginCombat', 'LoadWorld', 'QueueMovie')
+#: What Cyrus says at the most he could carry: no more gold, not all of it now, no more of this potion.
+REFUSALS = ('cxgp', 'cgp1', 'cxpt')
 SPOKEN = ('RTX', 'rtxAnim', 'RTXp', 'RTXpAnim')
+#: (a call, another, what the other becomes in a script that makes the first).
+TOLD_APART = (('S_ResetGlobalFlag(', 'S_TestGlobalFlag(', 'S_TestOwnFlag('),
+              ('S_TorchActivate(', 'S_ACTIVATE(', 'S_BareActivate('),
+              ('S_LoadWorld(', 'S_projectileAI(', 'S_None('), ('S_adjustHealth(', 'S_projectileAI(', 'S_None('))
 CAMERA_NAMES = ('XResetCamera', 'updatePlayerViewAttrib', 'cameraController')
 ENDS = ('return', 'endint')
+#: A line of a block that only moves, turns or waits, by fixed amounts; and the block a line goes on to.
+STROKE = re.compile(r'\s*(Task\(S_(RotateByAxis|RotateToAxis|MoveByAxis|MoveAlongAxis|Wait)\([-\d, ]+\), \d+\)|If !TaskRunning\(\d+\)'
+                    r'|MultiBegin\(\)|MultiAt\(\d+, S_(RotateByAxis|RotateToAxis|MoveByAxis|MoveAlongAxis)\([-\d, ]+\)\)'
+                    r'|EndIf|EndTo\(\d+\)|Go\(\d+\))')
+NEXT_BLOCK = re.compile(r'(?:Task\(.*, |EndTo\(|Go\()(\d+)\)$')
 OPS = {1: '({} + {})', 2: '({} - {})', 3: '({} * {})', 4: 'Div({}, {})', 5: 'Shl({}, {})', 6: 'Shr({}, {})',
        7: 'BitAnd({}, {})', 8: 'BitOr({}, {})', 9: 'BitXor({}, {})'}
 CMPS = ('==', '!=', '<', '>', '<=', '>=')
@@ -92,8 +102,8 @@ class Output:
     global_locals: frozenset
     entry_block: int
     interrupt: bool
-    menus: list = field(default_factory=list)
     cyrus_lines: frozenset = frozenset()
+    others_lines: dict = field(default_factory=dict)
     talk_menus: list = field(default_factory=list)
 
 
@@ -138,7 +148,6 @@ class Addresses:
 @dataclass
 class State:
     """One translation's running state."""
-    actor: str
     strings: list
     ctx: object
     global_locals: frozenset
@@ -153,12 +162,11 @@ class State:
     talk_menus: list = field(default_factory=list)
     converse_at: set = field(default_factory=set)
     temp: int = 0
-    menus: list = field(default_factory=list)
-    menu: int = -1
     call_address: int = -1
     on_player: bool = False
     on_object: str = ''
     cyrus_lines: set = field(default_factory=set)
+    others_lines: dict = field(default_factory=dict)
     consts: dict = field(default_factory=dict)
     merged: set = field(default_factory=set)
 
@@ -214,18 +222,18 @@ class Translator:
         ins = []
         flatten(program.body, ins)
         addresses = Addresses(ins)
-        st = State(name, program.strings, ctx, frozenset(global_locals), talks=talks)
+        st = State(program.strings, ctx, frozenset(global_locals), talks=talks)
         entry = addresses.index(program.entry) if program.entry > 0 else 0
         starts = self._leaders(ins, addresses, entry)
         talk = self._conversation(st, ins, addresses, entry, program) if talks else set()
         blocks = self._blocks(st, ins, starts, addresses, talk)
         head = [f'ScriptName {name} extends TMRgSoup', '{' + description.replace('{', '(').replace('}', ')') + '}', '']
-        head += self._variables(st, program.locals) + ['', 'Function Dispatch(Int b)']
+        head += self._variables(st, program.locals) + ['', *steady(blocks), 'Function Dispatch(Int b)']
         _dispatch(head, starts, 0, len(starts) - 1, '  ')
-        source = '\n'.join(head + ['EndFunction', ''] + blocks) + '\n'
+        source = _told_apart('\n'.join(head + ['EndFunction', ''] + blocks) + '\n')
         return Output(name, source, sum(st.counts.values()), st.counts, st.by_function, st.objects, st.places, [],
-                      st.global_locals, entry, program.entry > 0, st.menus, frozenset(st.cyrus_lines),
-                      st.talk_menus)
+                      st.global_locals, entry, program.entry > 0, frozenset(st.cyrus_lines),
+                      st.others_lines, st.talk_menus)
 
     def _leaders(self, ins: list, addresses: Addresses, entry: int) -> list:
         """Block starts: 0, the entry, and every start an instruction makes."""
@@ -280,7 +288,7 @@ class Translator:
         if x.kind == 'cond':
             st.count('if', NATIVE)
             pre = []
-            cond = self.condition(st, x.stmt, pre)
+            cond = self.condition(st, x.stmt, pre, self._carry_limit(ins, i))
             false = x.false if x.false < len(ins) else -1
             return pre + [f'  If {cond}', f'    Go({nxt})', '  Else', f'    Go({false})', '  EndIf']
         if x.kind == 'jump':
@@ -423,11 +431,37 @@ class Translator:
         last = parts[-1][1]
         return f'({acc} + 1)' if last == 10 else f'({acc} - 1)' if last == 11 else acc
 
-    def condition(self, st: State, f: IfStmt, pre: list) -> str:
-        """An if's comparisons joined left to right."""
+    def _held(self, value) -> bool:
+        """The value is how many of an item Cyrus holds."""
+        return isinstance(value, FnValue) and self.name(value.function) == 'HaveItem'
+
+    def _carry_limit(self, ins: list, i: int):
+        """Which way an item count in condition `i` always goes, so Cyrus never refuses; None when no limit.
+
+        See: docs/commentary/tes4_export_redguard.md#carry-limits
+        """
+        if not any(self._held(lhs) for lhs, *_ in ins[i].stmt.conditions):
+            return None
+        if self._refuses(ins, i + 1):
+            return False
+        return True if self._refuses(ins, ins[i].false) else None
+
+    def _refuses(self, ins: list, at: int) -> bool:
+        """The code from `at` says one of REFUSALS before it branches."""
+        for x in ins[at:]:
+            if x.kind != 'exec':
+                return False
+            if isinstance(x.stmt, CallStmt) and self.name(x.stmt.function) in SPOKEN:
+                tag = x.stmt.args[0] if x.stmt.args else None
+                return isinstance(tag, Num) and tag_string(tag.v) in REFUSALS
+        return False
+
+    def condition(self, st: State, f: IfStmt, pre: list, limit: bool = None) -> str:
+        """An if's comparisons joined left to right; `limit` stands for a comparison of an item count."""
         acc, conj = None, 0
         for lhs, cmp, rhs, c in f.conditions:
             term = f'({self.expr(st, lhs, pre)} {CMPS[cmp] if cmp < 6 else ">="} {self.expr(st, rhs, pre)})'
+            term = str(limit) if limit is not None and self._held(lhs) else term
             acc = term if acc is None else f'({acc} || {term})' if conj == 2 else f'({acc} && {term})'
             conj = c
         return acc or 'True'
@@ -443,6 +477,8 @@ class Translator:
             return f'G{v.index}.GetValueInt()' if v.index in st.global_locals else f'v{v.index}'
         if isinstance(v, FnValue):
             return self._fn_value(st, v, pre)
+        if isinstance(v, Other) and v.what == 'scriptrv':
+            return '(Caught() as Int)'
         found = self.parse_field(v.what) if isinstance(v, Other) else None
         return f'GetField({self.object_expr(st, found[0])}, {found[1]})' if found and found[1] > 0 else '0'
 
@@ -488,6 +524,8 @@ class Translator:
             expr, category = self.function_call(st, name, call.args, pre, False)
         st.on_player, st.call_address, st.on_object = False, -1, ''
         st.count(name, category)
+        mark = st.ctx.log_mark(name)
+        pre += ['  S_AddLog({}, {})'.format(*mark)] if mark else []
         other = bool(call.target) and call.target != 'Me'
         out += pre + ([f'  {self.on(st, call.target)}'] if other else [])
         out += self._call_body(call, name, expr, nxt) + (['  On(None)'] if other else [])
@@ -542,6 +580,25 @@ class Translator:
                 walk(s.body)
         walk(body)
         return [k for k, _ in sorted(counts.items(), key=lambda kv: (-kv[1][0], kv[1][1]))]
+
+
+def steady(blocks: list) -> list:
+    """The `Steady` function naming the blocks that only move, turn or wait, if two or more follow each other.
+
+    See: docs/commentary/tes4_export_redguard.md#chained-strokes
+    """
+    leads, start = {}, None
+    for line in blocks:
+        if line.startswith('Function B'):
+            start = int(line[len('Function B'):-2])
+            leads[start] = []
+        elif line and line != 'EndFunction':
+            leads[start].append(line)
+    after = {b: {int(n) for line in lines for n in NEXT_BLOCK.findall(line)} for b, lines in leads.items()
+             if lines and all(STROKE.fullmatch(line) for line in lines)}
+    if not any(n in after for ends in after.values() for n in ends):
+        return []
+    return ['Bool Function Steady(Int b)', '  Return ' + ' || '.join(f'b == {b}' for b in sorted(after)), 'EndFunction', '']
 
 
 def _returns_seconds(expr: str, name: str, lib: dict) -> bool:
@@ -638,9 +695,12 @@ def _line(tr: Translator, st: State, name: str, args: tuple, pre: list) -> tuple
     cyrus, tag = name.startswith('RTXp'), a.const(0)
     if tag is None:
         return 'Line(-1, "", 0.0, False)', APPROXIMATE
-    index, text, seconds = (-1, '', 0.0) if st.in_dialogue else st.ctx.line(tag, cyrus, st.on_object)
+    silent = st.in_dialogue or not (cyrus or st.on_object) and st.ctx.greeting(tag)
+    index, text, seconds = (-1, '', 0.0) if silent else st.ctx.line(tag, cyrus, st.on_object)
     if cyrus and index >= 0:
         st.cyrus_lines.add(index)
+    elif st.on_object and index >= 0:
+        st.others_lines[index] = st.on_object.upper()
     return f'Line({index}, "{escape(text)}", {number(seconds)}, {cyrus})', NATIVE
 
 
@@ -660,14 +720,14 @@ def _ambient_sound(tr: Translator, st: State, _name: str, args: tuple, pre: list
 
 
 def _show_item(tr: Translator, st: State, name: str, args: tuple, pre: list) -> tuple:
-    """ShowItem: the item viewer's text as a line; the close-up has no counterpart."""
+    """ShowItem: what the item viewer says, always the item's own words; the close-up has no counterpart."""
     a = _Args(tr, st, args, pre)
     a.rest(0)
-    item, tag = a.const(0), a.const(1)
+    item = a.const(0)
     if name == 'ShowItemNoRtx' or item is None:
         return f'S_None() ; {name}: the item close-up', NO_EFFECT
-    text = st.ctx.line(tag, True)[1] if tag and st.ctx.has_rtx(tag) else st.ctx.item_text(item)
-    return (f'S_ShowText("{escape(text)}")', APPROXIMATE) if text else ('S_None() ; ShowItem: no text', NO_EFFECT)
+    text = st.ctx.item_text(item)
+    return (f'S_ShowText("{escape(text)}", {item})', APPROXIMATE) if text else ('S_None() ; ShowItem: no text', NO_EFFECT)
 
 
 def _open_shell(tr: Translator, st: State, name: str, args: tuple, pre: list):
@@ -685,18 +745,27 @@ def _open_shell(tr: Translator, st: State, name: str, args: tuple, pre: list):
 
 
 def _add_log(tr: Translator, st: State, _name: str, args: tuple, pre: list) -> tuple:
-    """AddLog: the log quest's stage."""
+    """AddLog: the entry's quest and stage."""
     tag = _Args(tr, st, args, pre).const(0)
-    return (f'S_AddLog({st.ctx.log_stage(tag)})', NATIVE) if tag is not None else ('S_AddLog(0)', APPROXIMATE)
+    if tag is None:
+        return 'S_None() ; AddLog: entry worked out at run time', APPROXIMATE
+    entry = st.ctx.log_entry(tag)
+    return ('S_AddLog({}, {})'.format(*entry) if entry else 'S_None() ; AddLog: no text'), NATIVE
 
 
 def _load_world(tr: Translator, st: State, _name: str, args: tuple, pre: list) -> tuple:
-    """LoadWorld(map, marker, facing): nothing where a load door does it, else a move to the place."""
+    """LoadWorld(map, marker, facing): the load door its script opens, nothing where
+    one does it alone, else a move to the place. A map kept in a flag is the one the flag starts with.
+
+    See: docs/commentary/tes4_export_redguard.md#maps-by-time-of-day
+    """
     a = _Args(tr, st, args, pre)
     held = st.consts.get(key_of(args[0])) if args and a.const(0) is None else None
     the_map = a.const(0) if a.const(0) is not None else held
+    if the_map is None and args and isinstance(args[0], Flag):
+        the_map = st.ctx.flag_start(args[0].index)
     if st.ctx.load_world_is_door(the_map, a.const(1), held is not None):
-        return 'S_None() ; LoadWorld: the load door here does this', NATIVE
+        return 'S_OpenDoor()' if st.ctx.opens_door() else 'S_None() ; LoadWorld: the load door here does this', NATIVE
     st.places.append((the_map, a.const(1), a.const(2)))
     return f'S_LoadWorld({len(st.places) - 1})', NATIVE if the_map is not None else APPROXIMATE
 
@@ -741,39 +810,24 @@ def _activate(tr: Translator, st: State, name: str, args: tuple, pre: list) -> t
 
 
 def _menu_new(_tr: Translator, st: State, _name: str, _args: tuple, _pre: list) -> tuple:
-    """menuNew outside the dialogue: a new message-box menu; in it, the menu whose pick `menuProc` waits for."""
-    if st.in_dialogue:
-        st.talk_menu = st.call_address
-        return 'S_None() ; menuNew', DIALOGUE
-    st.menus.append([])
-    st.menu = len(st.menus) - 1
-    return 'S_menuNew()', NATIVE
+    """menuNew: the menu whose pick `menuProc` waits for."""
+    st.talk_menu = st.call_address
+    return 'S_None() ; menuNew', DIALOGUE
 
 
 def _menu_add(tr: Translator, st: State, _name: str, args: tuple, pre: list) -> tuple:
-    """menuAddItem: a button of the current menu."""
-    a = _Args(tr, st, args, pre)
-    tag = a.const(0)
-    if st.in_dialogue or st.menu < 0 or tag is None:
-        a.rest(0)
-        return 'S_None() ; menuAddItem', APPROXIMATE
-    items = st.menus[st.menu]
-    if tag not in items and len(items) < MENU_SLOTS:
-        items.append(tag)
-    if tag not in items:
-        return f'S_None() ; menuAddItem (more than {MENU_SLOTS} items)', APPROXIMATE
-    return f'S_menuAddItem({items.index(tag)}, {a.of(2)})', NATIVE
+    """menuAddItem: a topic of the dialogue's."""
+    _Args(tr, st, args, pre).rest(0)
+    return 'S_None() ; menuAddItem', DIALOGUE
 
 
 def _menu_proc(_tr: Translator, st: State, _name: str, _args: tuple, _pre: list) -> tuple:
-    """menuProc: show the current menu; in a talker's conversation, wait for the player's pick in the dialogue."""
-    if st.in_dialogue and st.talks and st.talk_menu >= 0:
-        if st.talk_menu not in st.talk_menus:
-            st.talk_menus.append(st.talk_menu)
-        return f'S_TalkMenu({st.talk_menus.index(st.talk_menu)})', DIALOGUE
-    if st.in_dialogue or st.menu < 0:
-        return 'S_None() ; menuProc', DIALOGUE if st.in_dialogue else APPROXIMATE
-    return f'S_menuProc({st.menu})', NATIVE
+    """menuProc: wait for the player's pick in the talker's dialogue."""
+    if not st.talks or st.talk_menu < 0:
+        return 'S_None() ; menuProc', DIALOGUE
+    if st.talk_menu not in st.talk_menus:
+        st.talk_menus.append(st.talk_menu)
+    return f'S_TalkMenu({st.talk_menus.index(st.talk_menu)})', DIALOGUE
 
 
 def _line_up(_tr: Translator, st: State, _name: str, _args: tuple, _pre: list):
@@ -789,7 +843,47 @@ def _responded(name: str, call: CallStmt) -> bool:
     if name == 'beginCombat':
         return call.target in (None, 'Me')
     known = [isinstance(a, Num) for a in call.args[:2]]
+    if name == 'QueueMovie':
+        return known == [True]
     return name in RESPONDED and len(known) == 2 and all(known) and (name == 'LoadWorld' or call.args[1].v != 0)
+
+
+def _told_apart(source: str) -> str:
+    """The calls that mean something else in a script which also makes another (TOLD_APART).
+
+    See: docs/commentary/tes4_export_redguard.md#global-flags
+    See: docs/commentary/tes4_export_redguard.md#any-hand
+    See: docs/commentary/tes4_export_redguard.md#flask-catches
+    """
+    for other, call, meant in TOLD_APART:
+        if other in source:
+            source = source.replace(call, meant)
+    return source
+
+
+def _push_animation(tr: Translator, st: State, _name: str, args: tuple, pre: list) -> tuple:
+    """PushAnimation: a prop drawn with its groups plays the clip, for its time, and who casts with it casts.
+
+    See: docs/commentary/tes4_export_redguard.md#animation-groups
+    """
+    a = _Args(tr, st, args, pre)
+    own = not (st.on_player or st.on_object)
+    spell = None if st.on_player else st.ctx.cast(a.const(0), st.on_object)
+    if spell is not None:
+        return f'S_PushCast({spell})', NATIVE
+    clip = own and st.ctx.pushed(a.const(0), a.const(1))
+    return (f'S_PushAnimation("{clip[0]}", {clip[1]:.2f})', NATIVE) if clip else ('S_None() ; PushAnimation', NO_EFFECT)
+
+
+def _flat_animate(tr: Translator, st: State, _name: str, args: tuple, pre: list):
+    """FlatAnimate, a flat picture's burst: on a person, the light in which he comes or goes by magic.
+
+    See: docs/commentary/tes4_export_redguard.md#scripted-casts
+    """
+    if st.on_player or not st.ctx.person(st.on_object):
+        return None
+    _Args(tr, st, args, pre).rest(0)
+    return 'S_Burst()', APPROXIMATE
 
 
 def _plain(call: str):
@@ -802,7 +896,7 @@ _SPECIAL = {
     'AmbientSound': _ambient_sound, 'ShowItem': _show_item, 'ShowItemNoRtx': _show_item, 'OpenShell': _open_shell,
     'shootPlayer': _open_shell, 'PlayerLineUp': _line_up,
     'AddLog': _add_log, 'LoadWorld': _load_world, 'SetAttribute': _set_attribute, 'SetMyAttr': _set_attribute,
-    'ViewGXA': _view_gxa, 'InRectangle': _in_rectangle,
+    'PushAnimation': _push_animation, 'FlatAnimate': _flat_animate, 'ViewGXA': _view_gxa, 'InRectangle': _in_rectangle,
     'ACTIVATE': _activate, 'TorchActivate': _activate, 'menuNew': _menu_new, 'menuAddItem': _menu_add,
     'menuProc': _menu_proc, 'menuSelection': _plain('S_menuSelection()'), 'ActiveItem': _plain('S_ActiveItem()'),
 }

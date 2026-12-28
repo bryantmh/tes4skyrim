@@ -19,6 +19,7 @@
 - [Skinned shape = red triangle: NiSkinPartition still in STRIP format (SOLVED 2026-08-01)](#skinned-shape-red-triangle-niskinpartition)
 - [Dangling back-references to old_root after NiNode→BSFadeNode (skin case SOLVED 2026-08-01)](#dangling-back-references-oldroot-after)
 - [NIF furniture marker conversion (rewritten 2026-07 — fixed backwards/floating NPCs)](#nif-furniture-marker-conversion)
+- [A keyed transform controller on the root moves to an inner node](#root-transform-controller)
 - [NIF analyzer tools](#nif-analyzer-tools)
 - [SpeedTree (.spt) conversion](#speedtree-conversion)
 - [Book inventory art (INAM reading rigs) — books were invisible with no text when opened (SOLVED 2026-07-18)](#book-inventory-art-books-were)
@@ -355,6 +356,16 @@ The data is now rebuilt as a `BSStripPSysData` with the authored strip fields
 prefix, in the source's byte order (a short, then 9 bytes, all zero in every
 Fallout strip mesh).
 
+<a id="mesh-particles"></a>**Mesh particle systems keep a NiMeshPSysData (2026-12-25).** The same two faults, for
+`NiMeshParticleSystem` (Oblivion's and Nehrim's rain): the plain `NiPSysData` ends at 0xA0-odd bytes and the class's
+update (SkyrimSE+0xDD9740) reads the meshes' node at +0xA8, whatever lies there on the heap. Most of the time that did
+no harm; in Nehrim MQ28 it crashed the game as Ostian's tower blew up (`RainHeavy02`, +0xDD976A, r8 = 0x800000008).
+The block now keeps its class and its own fields: pool size (u32), fill flag (u8), generation count (u32) and counts,
+the meshes' node (ref). Vanilla's one mesh with them, `fxdragoncrashfurrow01.nif`, has that very layout after the 70-byte
+prefix (`install_mesh_psys`). The meshes hang off `NiPSysMeshUpdateModifier`, not the scene tree, so the walk visits
+them there (`_walk_particle_meshes`); before, they shipped with no shader. Not seen drawing in game yet: the only placed
+one (Nehrim 0019A37A) hangs 29,000 units up, out of any player's sight.
+
 ### <a id="billboard-axis-fix"></a>Billboards ship as authored — both engines run the same billboard math
 
 A pure-geometry billboard keeps its authored rotation and mode; no axis
@@ -492,6 +503,7 @@ The blocks READ fine (they inherit `NiParticles` → `NiGeometry`, so PyFFI pars
 - <a id="morrowind-particles-invisible"></a>**Every field the upgrade builds from scratch must be written, never left to PyFFI's default** — the first version loaded (no red triangle) but rendered nothing: every candle, torch and fire was invisible. Census of 150 converted Morrowind meshes (344 systems) against 150 vanilla Skyrim meshes (267 systems) and the 13 converted Oblivion fire meshes (37 systems), each unanimous: `NiPSysUpdateCtlr.frequency` was **0.0 on 344/344** (PyFFI's default; 1.0 on 267/267 vanilla and 37/37 Oblivion), so the simulation clock never advanced; `NiPSysEmitter.initial_color` was **(0,0,0,0) on 344/344**, a transparent black birth color; and **0/344 carried a color modifier** against 267/267 vanilla, because the legacy `NiParticleColorModifier` was dropped on the claim that the Oblivion path would add one — it only rewrites a modifier the source already has. Now the update controller takes the legacy controller's frequency, the birth color is opaque white, and every system carries a color modifier. Negative emitter start times (23 vanilla systems) load fine, but the engine emits nothing while the clock is below zero — see [the emit window](#morrowind-emit-window). Object-space systems (26 vanilla) are vanilla-legal and left alone.
 - **A freshly built controller MUST carry `target`, or the game crashes.** `NiTimeController::m_pTarget` (x64 offset 0x38) is loaded and dereferenced with NO null check: `mov rax,[rcx+0x38]` then `mov rbx,[rax+0x18]` (stable ID 74716 +0x3c; 1.6.659 RVA 0xd517fc) — the engine then walks `[rbx+0x40]` down the target's children calling a vtable method, so it wants the owning NiParticleSystem. A null there is an instant EXCEPTION_ACCESS_VIOLATION reading 0x18 the moment the system updates. This shipped once and crashed on a Morrowind candle; the Oblivion path never hit it because authored sources already carry `target`, and it is invisible to every structural check. Both controllers get `target = psys`, and `visibility_interpolator` gets a true NiBoolInterpolator (40/40 vanilla emitter controllers carry one; 0 are null). Update-controller flags are 0x4c, not the emitter's 0x48.
 - <a id="morrowind-emit-window"></a>**The controller keeps Morrowind's own cycle; the emit window becomes the emitter-active keys.** A Morrowind `NiParticleSystemController` has two time ranges: its cycle (`start_time`..`stop_time`, e.g. 0..1.33 on `light_pitfire00.nif`) and an emit window (`emit_start_time`..`emit_stop_time`, e.g. −1.33..1.33). OpenMW (`nifosg/controller.cpp`, `ParticleSystemController`) runs the clock over the cycle and emits while the clock is inside the window. The first upgrade wrote the emit window as the Skyrim controller's cycle instead. That broke every system whose window starts below zero (113 of 451 controllers in `morrowind_assets`): with a constant emitter-active interpolator, Gamebryo emits only over `[0, now]` (`fnv_decomp` `nipsysemitterctlr.cpp`, the posed path of `NiPSysEmitterCtlr_Update` → `EmitParticlesInInterval(..., 0.0f, newTime, ...)`), so the negative half of each loop emitted nothing and 1-second fire particles died out — fires that blink out and back every 2.7 s. It also looped the 102 partial windows (summon effects: cycle 0..3, emit 0..1.53) as if they emitted the whole time. Now the controller takes the source cycle (shifted to start at 0 or later when it begins below zero; 2 controllers), keeps the source cycle type (loop or clamp), and a window that doesn't cover the cycle becomes step `NiBoolData` keys on the emitter-active interpolator.
+- <a id="morrowind-array-emitter"></a>**A `NiBSPArrayController` emits along the emitter's bones (2026-12-22).** It picks a random node under `emitter` and a random point between that node and its parent (OpenMW `handleParticleEmitter`/`Emitter::emitParticles`, flag 0x8 "at node"; 0x10 is "at vertex"). Written as a point emitter, a whole-body aura shrank to one glowing ball at `Bip01 Pelvis`. Every one of Morrowind's 74 is on a creature (three atronachs, ascended sleeper, bonewalker, Dagoth Ur, dremora, dwarven specter), all flagged 0x8. Skyrim's `BSPSysArrayEmitter` is NOT usable: it collects only child GEOMETRY (`AsGeometry`, 1.6.1170 RVA 0xe1bdc0; the mode at +0x78 that would take nodes is not in the file), and with no source the whole actor vanished. Vanilla's storm atronach cloak shows the way (`fxatronachstormcloak.nif`): a `NiPSysMeshEmitter`, emission from FACE_SURFACE of hidden `NiTriShape`s. So each bone with child bones gets one hidden shape, a sliver from its origin to each child, shared by every emitter over that bone. The shape needs normals and `keep_flags` 51 (459 of 482 vanilla emitter meshes): with neither, the engine reads freed vertex data and the game crashes when the creature appears. **A model may name 100 emitter meshes in all**: cloning it lists every (system, mesh) pair in a 0x640-byte stack array with no bounds check (1.6.1170 RVA 0xe55100, called at 0xe53d30), and Dagoth Ur's eight systems (236) crashed the game. So a system hidden at rest gets none, and one that would pass 100 stays a point emitter. An emitter node without child bones stays a point emitter.
 - Modifier `order` is not set here: `_skyrimize_modifiers` sorts and stamps the whole chain against `_PSYS_ORDER` on the second pass, which is the single source of that vocabulary.
 - The parent `NiBSParticleNode` and `NiLODNode` are separately handled by `_REWRITE_AS_NINODE` — see [legacy block types](#legacy-block-types); an emitter fix alone is not enough for these files.
 - Vanilla Skyrim candles use a `BSValueNode`/AddonNode pointing at a shared flame effect instead of an in-mesh system. That was rejected: it needs new ADDN records and would DISCARD the authored rate/cone/lifetime each mesh carries. In-mesh `NiParticleSystem` is equally vanilla-legal (599 files).
@@ -502,6 +514,22 @@ PyFFI creates a block with `getattr(NifFormat, block_type)` and raises `ValueErr
 - `_install_legacy_block_types` (patch 15) registers each name in `_LEGACY_NINODE_BLOCKS` as a runtime `NiNode` subclass. Both `references/nif 0.10.0.0.xml` and `references/nif 0.9.2.0.xml` declare it `<niobject name="NiCollisionSwitch" inherit="NiNode">` with **no fields of its own**, so the NiNode layout reads it byte-for-byte; OpenMW agrees (`niffile.cpp`: `construct<NiNode, RC_NiCollisionSwitch>`).
 - The node's purpose — toggling collision on its subtree — rides in the standard NiNode flags (bit 0x20 = collision disabled), so nothing extra is parsed. It converts as the NiNode it is; Skyrim takes collision from the bhk tree, not from this node.
 - Add a name to the tuple, not a new function, when another bare-NiNode legacy type turns up.
+- `NiAlphaAccumulator` and `NiClusterAccumulator` (`_EMPTY_BLOCKS`) are draw-order helpers with no bytes of their own (OpenMW `NiAccumulator::read` is empty). Nine Tamriel Data and OAAB meshes hold one (GitHub #118). They hang from a `NiSortAdjustNode`, which SkyrimSE.exe 1.6.1170 does not name either, so `convert_legacy_nodes` rewrites that node as a `NiNode`.
+
+### <a id="flipbook-nodes"></a>Flipbook nodes (`NiFltAnimationNode`)
+
+OAAB's nixie tubes (`oaab/l/dwrv_nixie*.nif`, GitHub #119) hold this node, which nif.xml never declared, so the whole
+file failed. It is a `NiSwitchNode` plus a float `Duration` (OpenMW `NiFltAnimationNode::read`): the children show one
+after another, each for `Duration / children`, forever. With flag `0x40` (swing) they play forward and back, each for
+`Duration / (2 * children)` (`nifloader.cpp:prepareSequenceNode`).
+
+Skyrim names no such node. `flipbook_morrowind.mark_flipbook` rewrites it as a `NiNode` whose children each get a node
+of their own, the first drawn and colliding at rest. `play_flipbooks` adds each one's show/hide track to the object's
+sequences: the looping Idle an AutoPlay node gets, or the mesh's own text-key groups. The converter's node walk resets
+every node's flags, so a frame hidden at rest carries `_mw_frame_hidden` through it; without that all frames showed at
+once on an item no record places as scenery. Seen in
+game 2026-12-26 as a static, on a mesh built from four Morrowind items: each shows for its second, in order, forever.
+No OAAB mesh was at hand.
 
 ## Orphaned blocks in `data.roots` — the [EXC] `'<block>' object has no attribute 'controller'` failures (SOLVED 2026-07-20)
 <a id="orphaned-blocks-dataroots-exc-block"></a>
@@ -960,18 +988,31 @@ skinned body parts under `meshes/creatures/`:
 **Code:** `apply_rest_visibility` in `asset_convert/nif/sequences.py`
 
 Oblivion drives per-node visibility from a `NiVisController` inside a
-`NiControllerSequence`. Where that sequence is script-triggered, Skyrim leaves it
-unplayed until the script fires — but the NODE still renders, because the engine
-only applies the sequence's keys while it is playing. So geometry Oblivion keeps
-hidden until mid-effect is visible from the moment the cell loads.
+`NiControllerSequence`. Skyrim leaves a script-triggered sequence unplayed until
+the script fires, but still renders the NODE, so the node's own hidden bit has to
+hold the state Oblivion loads the object into.
 
-`se11sheopooffx` is the case in point: its `Forward` sequence holds `Cone01` at
-visibility 0 until t=0.3 and hides it again at 12.93, and nothing ever plays the
-sequence (the STAT has no script), so the cone renders permanently — a large
-black cone over the effect. Applying the t=0 value as the node's authored rest
-state matches what the object looks like before its animation is triggered, which
-is the correct resting appearance in both engines. A node visible at t=0 is
-untouched.
+**What Oblivion loads it into** (`Oblivion.exe` 0x4e36eb-0x4e377e, the same code as
+FNV's `TESObjectREFR::InitAnimation`), for an object whose root has a
+`NiControllerManager` and which is not an open/close form:
+
+1. `Idle` and `SpecialIdle` are activated, whichever exist, and keep running.
+2. With neither, sequence 0 of the manager is activated, the object is updated once
+   at that sequence's first key, and the manager is stopped. The pose stays.
+
+So `resting_sequences` is the load sequences, else the first, and a node is hidden
+when one of those starts it hidden. A node no resting sequence controls keeps its
+authored flag.
+
+The rule before 2026-12-22 hid a node that ANY sequence starts hidden. Meshes that
+swap parts between states lost every part: 105 Better Cities buildings and windows
+hold a lit and an unlit pane on the same spot (`Unequip`, `Stagger`, `CastSelf`),
+and both shipped hidden, leaving empty window frames. The mod's readme says they are
+"unlit by default", which is sequence 0. Meshes whose hidden set changes: Better
+Cities 122 of 125 with visibility channels, Oblivion.esm 7 of 28, Shivering Isles 13
+of 29 (its others run `Idle` as AutoLoop, below), Nehrim 165 of 188 (147 of them
+harvest plants, which their `OnLoad` script already showed). Better Cities checked in
+game on the windows, Nehrim on a mushroom, unpicked and picked.
 
 **AutoPlay/AutoLoop sequences are skipped.** They RUN from cell load, so their
 own keys restore the node's visibility; baking the t=0 value in would hide
@@ -1198,6 +1239,107 @@ Two coupling notes:
   sees the old floating geometry.
 - Changing navmesh output invalidates the shared cache tag (a SHA-1 over
   `tes5_import/navmesh/*.py`), so the cache needs republishing.
+
+### <a id="root-transform-controller"></a>A keyed transform controller on the root moves to an inner node
+
+**Code:** `move_root_controller` in `asset_convert/nif/nif_passes.py`
+
+Part of the mechanism behind this rule is a reading, not a confirmed engine
+fact, so what was seen, what the files show and what is read from them are
+kept apart.
+
+**Seen in game** (a converted build, before this rule; a player's report read
+against the cell's records). A floor ring that a cell builds from eight copies
+of one mesh, each turned by its placement, showed as a single slowly turning
+piece, and the player could walk where the other copies are placed, which is
+read as each copy's collision standing where that copy is placed. That mesh's
+root carries an ACTIVE `NiTransformController` with rotation keys. A
+neighbouring ring built the same way from a sister mesh, whose root controller
+is INACTIVE, showed complete. With this rule's output for the ring loaded over
+the same build, the same player reported that the floor looked correct. That
+shows the rule's effect on that mesh, not what the engine does with the
+controller.
+
+**Shown by the meshes.** In Oblivion.esm, Knights.esp, DLCFrostcrag.esp and
+one third-party plugin, 22 meshes carry a transform controller on the root
+outside a controller manager, each chain exactly one `NiTransformController`.
+8 are inactive. Of the 14 active ones, 11 hold no key data (the interpolator's
+pose leaves translation and rotation unset) and 3 hold keys: the ring
+(rotation keys that move), a staircase (constant rotation keys) and a
+third-party mesh (translation keys that move).
+
+Vanilla Skyrim ships both shapes on placed statics.
+`architecture/whiterun/wrinteriors/wrintwallststrwina.nif`, placed turned in
+`WhiterunBreezehome`, carries an active root controller with no key data, the
+shape the converter writes for the eleven: that is why a keyless controller is
+left alone. `dlc02/dungeons/icecastle/dlc02icedoorstatic.nif`, seven tilted
+copies in `DLC2CastleKarstaagRuins01`, carries one with rotation keys that
+move: how the game draws those seven was not looked at, and it is a direct
+test of the reading below. Vanilla's always-turning statics carry the bare
+controller on a child `NiNode`, with the collision on the root.
+
+**The reading.** That a root's own rotation does not survive placement is the
+established part: see [the root transform wrapper](#root-rotation-wrapper).
+The rest is read from the look above, not confirmed by an engine source or a
+controlled test: an active transform controller that targets the root and
+holds keys is taken to write the root every frame, over the placement, so each
+copy is drawn at the controller's rotation (or position, or scale) instead of
+its own. The copies of the ring would lie on top of each other, which fits the
+single turning piece. An inactive controller is read as never writing the
+root, which fits the sister mesh, and one without a key as having nothing to
+write, which fits the vanilla wall. What Oblivion does with a controller on
+the root is not determined.
+
+So when the root's own controller chain holds no `NiControllerManager`, and
+one of its own transform controllers (`NiTransformController` or
+`NiKeyframeController`, flag bit 5 clear: no manager drives it) is ACTIVE
+(flag bit 3 set) and holds at least one key, the root's own transform
+controllers move, in their order, to an inner `NiNode` that also takes the
+root's children, and each one's target becomes that node. Every other
+controller of the chain stays on the root in its old order with its target
+unchanged. Every other root is left exactly as it was; a set pose without a
+key does not count, and no mesh of those sources has one.
+
+- **Which node.** A root the [wrapper](#root-rotation-wrapper) already split
+  reuses the wrapper's node, which holds the root's own transform. Otherwise a
+  new identity node named `<root> Anim` is added. The name differs from the
+  root's on purpose: `_node_is_animated` matches by name, and a mover sharing
+  it would mark the root's body as animated. So with a new node a body the
+  source marks keyframed (Oblivion motion system 6) on the root, or hoisted to
+  it, now takes the static branch; before this rule it stayed keyframed. None
+  of the three meshes has one (their bodies are fixed, motion system 7). On a
+  wrapped root the wrapper's node keeps the root's name, so such a body stays
+  keyframed there. The difference between the two cases is known and not
+  removed.
+- **Order.** It runs after `_hoist_root_collision`, so a child's collision is
+  already on the root, and before `convert_root_collision`, so the body is
+  converted knowing the root is still. The hoist skips a wrapped root: there a
+  child's collision stays below the wrapper's node, and whether it follows
+  that node in game was not looked at.
+- **Where it runs.** On every root `_convert_one_root` walks but a sky mesh's.
+  Nothing places a sky mesh, and vanilla's two turning skies carry the
+  controller on the root. A `NiNode` root with no children is moved too.
+- **Exempt**, as in the wrapper: skinned meshes and rig roots. A root with a
+  controller manager is the [accum-root](#accum-root-classification) class and
+  is not touched. A `NiPathController` or `NiLookAtController` on a root is
+  not moved either; none is in those sources.
+- **Grass.** A grass model must keep its geometry directly under the root
+  ([grass
+  conversion](asset_convert_terrain.md#grass-conversion-record-invariants-shader)),
+  and `_flatten_grass_root` keeps a node that carries a controller. So
+  `apply_grass_profile` first puts the controllers this rule moved back on the
+  root of the grass copy (`_controllers_back_on_root`), from the node it added
+  or, on a turned root, from the wrapper's node (the root's only child, named
+  like the root), and the flattening then removes the node: a grass model
+  comes out as it did before this rule.
+  None of the 97 grass models of Oblivion.esm holds a controller.
+
+**Deferred: collision that turns with the picture.** The collision stays
+static on the root, so for a mover whose keys really move the picture leaves
+its body behind (by the files; not looked at). Of the three meshes that is the
+ring. Letting the body follow the mover (vanilla's pattern: body under the
+mover, keyframed) is not built; it touches the base record's type as well as
+the mesh. `stats['root_controllers_moved']` counts every moved root.
 
 ### <a id="root-named-controlled-blocks"></a>Root-named controlled blocks are stripped
 
@@ -1701,46 +1843,9 @@ indexing vertex 15. LODGen happened to tolerate that; the next tool would not.
 ## SpeedTree (.spt) conversion
 <a id="speedtree-conversion"></a>
 
-> 🛑 **GROUND TRUTH IS `Oblivion.exe`, NOT the billboards.** The game statically
-> links SpeedTreeRT 4.x with symbols intact — the RNG, the child-placement
-> rules, the spline evaluator and the level struct are all decompiled in
-> **[speedtree_engine_decomp.md](asset_convert_speedtree.md)**. Read that
-> before changing `spt_generator.py`. The "compare against the billboards"
-> advice below is SUPERSEDED for anything structural: the generator was already
-> fitted to those images, so an A/B can never reveal a 3D error.
-> Known-wrong today: golden-angle azimuth (engine uses `uniform(-180,180)`),
-> the `MAX_STEMS_PER_LEVEL` caps (engine uses a smooth per-level density
-> falloff), and the crown-shell culls.
-
-**Real procedural, rewritten 2026-07-05 — replaces the asset-matching hack**: `asset_convert/speedtree/spt_parser.py` + `spt_generator.py` + `spt_converter.py` decode the Oblivion SpeedTreeCAD-4.x `.spt` binary and bake procedural tree geometry directly into a Skyrim NIF that matches the Oblivion tree's silhouette. `python -m asset_convert.speedtree.spt_converter <trees_src> <nif_dst> [--export-dir <dir>]`. The old `assets/speedtrees/` asset-matching + `_spt_to_skyblivion` is GONE (those were custom Skyblivion creations, not real conversions).
-
-- **`.spt` format** is documented in `references/spttools-master/FORMAT` (GPL sptparser reference). It's a flat stream of `<int32 section_id><payload>` chunks. `spt_parser.py::parse_spt` consumes EVERY section (strict — unknown id raises) into an `SptTree`: levels (trunk=0, branch levels, leaves=last; count in section 1014), shape curves as ASCII "BezierSpline" strings (section 6000-6017), leaf maps (4003 texture / 4005 size / 4004 origin), composite-map UV quads (section 10002), collision primitives (12002/3/4), floor, flares, roughness. Parses 113/113 Oblivion.esm SPTs byte-exact, and 547/547 across every exported plugin (see the newer-CAD note below).
-- **BezierSpline** (`spt_parser.BezierSpline`): header `lo hi variance`, then control points `x y tan_u tan_v tan_weight`. `eval(x)` = `lo + curve_y(x)*(hi-lo)` where x∈[0,1] is position along the parent. Constant params have lo==hi. `eval_var` adds the stored ±variance.
-- **Scale**: world_units = `stored_value * Size * 10` (`WORLD_SCALE=10`). Verified against the TREE records' billboard heights (`textures/trees/billboards/<stem>.dds` are the ENGINE'S OWN renders — the definitive ground truth; decode them for A/B comparison) — median generated/actual height ratio ≈ 1.0.
-- **Generation model** (`spt_generator.build_tree`): recursive stems. Child count per parent = `parent.child_freq * parent.stored_length` (250*0.05=12 on deadbush, 80*0.6=48 on oak). Children spawn in the `[child_first, child_last]` window; SHAPE curves (length/radius/start-angle/gravity/flexibility) evaluate at `x_rel` = position WITHIN the window (NOT absolute parent position — cottonwood forks its whole fan inside the trunk's [0,0.1] window). Start angle = degrees from parent axis. Azimuth = golden-angle spiral + jitter.
-- **Gravity semantics** (revised 2026-07-10 after in-game feedback — an earlier "target pitch = 90°−|g−1|·90°" model bent cottonwood's fork limbs DOWN toward horizontal into a wide "wing" the billboard doesn't show): the value sets a bend DIRECTION and RATE — **0<g≤1 bends toward straight UP at rate g** (limbs spread at their start angle near the base then grow back vertical — cottonwood forks g 0.2-0.4, dogwood g 0.25-0.6; every normal trunk stores g=1 = stay vertical), **g>1 wraps over and bends toward the GROUND at rate g−1** (forsythia canes g=3 flop; willow branches store 2..4), g=0 = no influence (redwood, Camoran-paradise trunks — they wander on disturbance alone). The rate is scaled by the FLEXIBILITY value (6002) × GRAVITY PROFILE (6017 — starts at 0.5 at the base, so limbs curve from the moment they fork). Do NOT gate it by the flexibility PROFILE (6003): that ramp is 0 at the base, which left cottonwood's 60°-spread forks lying on their sides for their whole lower half. Willow branches (gravity 2-4, flex 0) HOLD their start angle — the weeping look is the leaf curtains, not the branches.
-- **Weeping willow drape**: leaf-LEVEL gravity (section 6001 on the last level) = 90 means leaves hang straight down as long curtains. Modelled as vertical STRANDS of 4 stacked leaf cards reaching ~32% of tree height below each attachment — the only way to reproduce the solid teardrop crown that hangs far below the branches. Ordinary leaves (leaf gravity 0) get one card.
-- **Leaf cards**: size = section 4005 * Size (NOT section 4006 — that's the pre-multiplied product but it's STALE in ~15 shrubs, e.g. buckthorn stores 0.08 where 4005*Size=3.6). Two crossed quads. UVs come from the composite-map quad (section 10002) cropping the shipped composite leaf DDS — which is the TREE record's ICON field, resolved at convert time (`_resolve_leaf_tex`).
-- **EVERY leaf texture reference must be resolved through `tex_idx` — the SPT names the artist's .tga, not the shipped .dds (fixed 2026-07-27, `dementiatree10` missing leaves)**: `build_tree_nif` had two paths. The composite path (`g['texture'] == '__composite__'`) went through `_resolve_leaf_tex`, which validates `stem in tex_idx` and so can only ever emit a real file. The **per-map else-branch built `LEAF_TEX_DIR + stem + '.dds'` straight from the SPT string with no validation**, happily writing a path to a file that does not exist → leaves render untextured. Measured scope on the converted tree set: **137/143 leaf refs resolved, 6 broken across 4 NIFs** (`dementiatree01/04/10` + `treems14canvasfreesu`) — small, but invisible until you look, because the composite path masks it everywhere else. Two renamings account for all 6, both handled by the shared `match_tex_stem` (literal stem → trailing composite `c` → leaf-map variant number): `MTreeLeaves02c.tga` → `mtreeleaves02.dds`, and `TreeMS14CanvasLeaves01SU.tga` → `treems14canvasleavessu.dds` (three per-map variants collapse onto ONE shipped atlas). Anchor the variant-number strip on `leaves|needles` and not on "first 2-digit run", or `TreeMS14…` loses its model number instead. Audit it with a scan that checks each converted tree NIF's `textures[0]` against the filesystem — the count should be 0 missing.
-- **Newer-CAD trees: the roots twist pair and the 50000 texture-coordinate block (fixed 2026-08-20, Tamriel Landscape Pack)**: 183 of 547 exported SPTs (all TamRes / Tamriel Landscape Pack; **no vanilla Oblivion tree is affected**) were authored by a later SpeedTreeCAD that writes two things the parser did not handle. Both are now supported, and the fix is provably additive — all 364 previously-parsing trees are value-identical and their generated geometry is bit-identical.
-  1. **The roots block carries its own 15003/15002 pair, bare and REVERSED.** Outside the roots block the sections come in `15000`-opened `15002,15003` pairs, one per level. Inside `40000..40001` the pair appears once with no opener and in the order `15003,15002`, and it belongs to the roots level. The handler ignored `in_roots`, so `twist_idx` ran one past the last level, `_level_by_seq` returned `None`, and the parse died with `'NoneType' object has no attribute 'random_v_offset'`. Guard it exactly like the `16002` flare and `26002` roughness groups: when `in_roots`, target `tree.roots_level` and **do not advance the counter**.
-  2. **Section 50000 is the per-layer texture-coordinate block** (`FORMAT` lines 367-387 + `sptparser.c` case 50004-50018). It holds `50002..50003` groups, each one texture layer: `50004` U tile, `50005` V tile, `50006/50007` U/V absolute, `50008` twist, `50009` random V offset, `50010` V offset, `50011/50012` clamp, `50013-50016` left/right/bottom/top crop, `50017` U offset, `50018` sync-to-diffuse. There are **7 layers per level** (diffuse, detail, normal, height, specular, user1, user2 — the same seven filenames as `70002..70008`), and the block covers **trunk + branch levels + leaves + roots**, so the group count is always **`(num_levels + 1) * 7`** — verified 28/35/42 for 3/4/5 levels across all 183 files, 0 exceptions, matching the FORMAT note "count occurrences of 50002: 28 35 42 49, the difference is 7". Layer 0 is diffuse and duplicates the older per-level `6013-6016`/`15002`/`15003` values. Stored on `SptTree.tex_layers` as `TexLayer`; empty for older-CAD trees, which omit the block entirely. `70000/70001` also had to become markers (their `70002..70008` payloads were already in `_PATTERNS`).
-- **Leaf textures: the ICON is the AUTHORED source; the stem-collapse rule is a narrow patch, do NOT widen it** (audited 2026-08-20, `tools/lod/spt_leaf_tex_audit.py`). The SPT's `4003` leaf-map string and the `70002` diffuse filename under `60003` both store the ARTIST'S path (`C:\Hope\IDV\GreyPoplar\TreeGreyPoplarLeavesSU.tga`) — they agree with each other and neither is what shipped. The authored answer is the **TREE record's ICON**, which resolves **literally in 354/354 records** across Oblivion + Nehrim; `match_tex_stem`'s collapse regex is needed for **0** of them. (The ICON is the *composite* texture and the per-group fallback — a per-map leaf group whose OWN stem ships still wins, e.g. Nehrim's `treecottonwoodsu` groups keep `treecottonwoodleavessu` rather than the record's `Nehrim_Southshrub_SU01`. Verified 2026-08-20: modelling `build_tree_nif`'s exact per-group selection reproduces every shipped NIF's texture set, 146 variants sampled across Oblivion/Nehrim/TamRes, 0 mismatches.) Measured over all 662 tree variants, dropping the collapse rule changes the shipped texture for only **8** — exactly the documented `dementiatree01/04/10`, `treems14canvasfreesu`, and 4 Nehrim stems. So the rule earns its place at that width and nothing more: **widening it (trailing letter `leaves01a`, underscore `leaves_1`) buys only trees that have no TREE record at all** and is pure heuristic — CLAUDE.md "look for the AUTHORED indicator".
-- **A resource pack's SPTs have NO TREE records and are never placed.** TamRes/Tamriel Landscape Pack ship 69 SPTs with **0** TREE records (Oblivion: 139/139 have one). Their trees are raw art for other plugins to reference, so an unresolved leaf texture there is invisible in-game. Of the 42 trees that resolve to no leaf texture, only **7 are placed**, and all 7 are legitimately leafless — `shrubdeadbush`, `treekvatchburnt`, `dtree02` (no leaf maps), and Anequina's two cacti, whose leaf maps are literally `FileLoadError.tga`. **No in-game tree is missing foliage art**; do not "fix" this by inventing a name-matching rule.
-- **Auditing leaf textures per-plugin is MASTER-BLIND.** `tex_index` over one plugin's `textures/trees` reported Valenwood as 0/58 resolved and Oblivion as 67/139; merging the masters' tree-texture dirs (as `convert_spt_directory` already does) gives 58/58 and 136/139. Any tree-texture audit must merge master dirs or every dependent plugin looks catastrophically broken.
-- **Spline variance is a MAGNITUDE — take `abs()`** (fixed 2026-08-20). `BezierSpline.eval_var` called `rng.uniform(-variance, variance)`, which raises `ValueError: high - low < 0` on a negative stored variance. `reddeliciousappletree.spt` level 3 stores `length` as `lo=-0.03 hi=0.08 variance=-0.007` — 3 occurrences across all 547 trees (one tree × 3 plugin copies). The sign carries no meaning; the flare code already used `abs()` on its `*_var` fields, so this just makes the spline path agree.
-- **Composite quad convention (2026-07-10)**: section 10002 quads are 4 corner pairs in order **TC0..TC3 = TR, TL, BL, BR in TGA space where v runs UP** (corner layout per the FORMAT doc's embedded-texcoords dialog). Sampling the shipped DDS requires **v_dds = 1 − v_tga** — the SpeedTreeRT texture flip that ck-cmd enables (`SetTextureFlip(true)` in `references/ck-cmd-master/src/spt/sptconvert.cpp`). Using quad v directly as DDS v swaps vertically-stacked atlas crops: dogwood rendered ONLY flowers because its leaves crop (TGA bottom half) sampled the DDS top half where the flowers live. Leaf-map 4004 origin (card pivot) is in the same TGA v-up space.
-- **Blossom rules** (sections 3000/3002 + per-map 4000 flag): maps flagged blossom (dogwood flowers, azalea/hydrangea/rhododendron blooms — 6 SPTs total) are placed only at branch positions x ≥ blossom_distance (3000) and take blossom_weight (3002, e.g. dogwood 0.23) of the eligible picks; ordinary leaf maps share the rest uniformly.
-- **Bark UVs** (sections 6013-6016 + 15002/15003, semantics per `references/spttools-master/speedtreecadnotesv4`): U = u_tile repeats around the circumference plus a Twist (15003) spiral along the length; V = v_tile repeats where the **v_abs flag (6016) means the count is exact; otherwise it scales with the stem's STORED length** (dogwood trunk 12 × 0.8 = 9.6 repeats — lands square texels against its U density on every sampled tree); random_v_offset (15002) de-syncs bark phase per stem. The tube seam column must be DUPLICATED (n_az+1 columns, last u = u_tile) — a modulo wrap swept the whole texture backwards across one face of every trunk (the "bad trunk UV" stripe).
-- **Branch curvature**: gravity bend is a **linear-rate arc** (constant curvature, `min(gap, step)` per ring toward straight up/down per the gravity semantics above), `GRAVITY_RESPONSE = 8.0` rad capacity at rate×flex = 1. An exponential approach (rotate by gap×frac) slows near the target and left every branch a straight stick. Ring caps must stay near the STORED segment counts (`_RING_CAP` 16/10/6 — oak trunk stores 18, cottonwood limbs 13); crushing them to 3-6 rings flattens every curve. **Disturbance** (6000, variance 15-50° in real trees) is a **ZERO-MEAN snake**: the bend direction oscillates along the stem (sine, random phase, 1.2-2.6 turns) about a slightly-drifting azimuth, so stems curve in-out-in with no net flop. Two failed models: a fresh random direction per ring averages into fuzz (stem reads straight); a persistent one-way azimuth accumulates the variance as NET drift and lays branches over on their sides.
-- **Fork limb sizing**: the radius curve over the spawn window IS the limb-size variation (cottonwood forks store 0.03→0.01, a 3× spread; its "trunk" is a 72-unit stub — the level-1 limbs are the visible trunks). Cap child radius only at the parent's radius at the attach point; capping at 0.85×prad flattened the forks to near-identical thickness. Start-angle curves over the window matter the same way (cottonwood: 60°→0° — early limbs spread, later ones vertical).
-- **Tube winding**: front faces MUST wind so the geometric normal aligns with the radial vertex normals (>80% positive dot vs vanilla), else the trunk renders visible only from INSIDE (the "U-shaped view inside the tree" bug).
-- **NIF structure** = vanilla flora (verified vs `references/Skyrim Meshes/meshes/plants/florasnowberry01.nif` and `landscape/trees/wrtempletree01.nif` Gildergreen): `BSLeafAnimNode` root (flags 14) + `BSXFlags=130` + one bark `NiTriShape` (BSLightingShaderProperty, vertex colors) + leaf `NiTriShape`s (composite texture, `NiAlphaProperty` flags 0x92EC thr 128, shader SLSF2_Tree_Anim + Double_Sided + Vertex_Colors, SLSF1_Vertex_Alpha). ALWAYS set `uv_scale=(1,1)` on PyFFI-created shaders (defaults to (0,0)=invisible).
-- **Collision = EXACT trunk mesh** (not a fat capsule): the generator collects the trunk + thick-limb (base radius ≥ `COLLISION_MIN_RADIUS`=5hu) tube triangles into a soup; `spt_converter._make_collision` builds `bhkMoppBvTreeShape→bhkCompressedMeshShape` from it via `cms_builder.build_cms_collision` (the real Havok MOPP bridge). Plain identity static bhkRigidBody, CMS target = root BSLeafAnimNode, wood material, layer 1. Matches Gildergreen exactly. Falls back to a trunk capsule only if the bridge fails. A capsule sized to the whole trunk AABB is ~2× too fat — use the mesh.
-- **One NIF PER TREE RECORD** (named `<editorid>.nif`): Oblivion resolves each TREE record's leaf composite texture from its ICON field and seeds the generator from its SNAM seed, so records sharing one `.spt` (e.g. ShrubVineMapleSU + TestToddTree03) genuinely differ. Manifest read from `<export>/TREE.txt` by `load_tree_manifest`.
-- **TREE record import** (`tes5_import/record_types/items.py::convert_TREE`): MODL → `tes4\speedtrees\<editorid>.nif`; OBND derived from the TES4 billboard dims (real world size); adds PFPC (0) + CNAM (12 wind floats — the BSLeafAnimNode params TES4 has no source for).
-- **Preview/iteration tool**: `python tools/lod/spt_preview.py <spt_or_dir> [--views 0,90] [--out dir]` renders the generated geometry to PNG with real leaf textures AND pastes Oblivion's own billboard render beside it for A/B comparison. This is how the generator semantics were validated — ALWAYS compare against the billboards, never guess.
-- Stats: 113 Oblivion.esm SPTs → 116 tree-record NIFs, 0 fail, all 116 collision-sane + MOPP-clean. Tests: `tests/test_spt_convert.py` (19 tests: parser, generator, NIF builder, TREE import).
+Moved to [asset_convert_speedtree.md](asset_convert_speedtree.md). The TREE record import
+(`convert_TREE` in `tes5_import/record_types/items.py`) names `tes4\speedtrees\<editorid>.nif`, takes OBND
+from the billboard's size, and adds PFPC (0) and CNAM (12 wind floats, which the source has no values for).
 
 ## Book inventory art (INAM reading rigs) — books were invisible with no text when opened (SOLVED 2026-07-18)
 <a id="nif-texture-path-basename"></a>

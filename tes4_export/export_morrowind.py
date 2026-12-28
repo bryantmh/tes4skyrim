@@ -18,23 +18,25 @@ import time
 from collections import Counter
 
 from output_layout import assets_for, record_dir
+from core.morrowind_options import (MORROWIND_SOURCE_KEY, SOURCE_HYBRID, SOURCE_MORROBLIVION, SOURCE_VANILLA,
+                                    VANILLA_MASTERS)
 from core.plugin_masters import masters_from_export_header
 from asset_convert.sources import asset_refs
 
-from .morroblivion import (MORROBLIVION_PREFIX, MorroblivionModels,
-                           remap_vanilla_models)
-from .morrowind_patch import PATCH_NAME, blacklisted_bases
+from .morroblivion import MORROBLIVION_PREFIX, MorroblivionModels, morroblivion_exports, remap_vanilla_models
+from .morrowind_patch import PATCH_NAME, blacklisted_bases, patch_probes
 from .morroblivion_hybrid import VANILLA_PLUGINS, apply_hybrid, owner_roots, remove_copies
 from .morroblivion_markers import copied_markers, read_markers
 from .morroblivion_origin import OriginShifts
 from .morrowind_armor import add_body_models, master_records
 from .morrowind_cell import (FLAG_HAS_WATER, FLAG_INTERIOR,
-                             FLAG_QUASI_EXTERIOR, parse_cell)
+                             FLAG_QUASI_EXTERIOR, is_masterless_add_on, parse_cell)
 from .derived_formids import derive_unique
 from .morrowind_ids import (IdIndex, encode_editor_id, exterior_key,
                             interior_key, land_key, load_master_doors,
                             persistent_key, load_index, marker_formid)
 from .morrowind_markers import MarkerBuilder, marker_lines
+from .morrowind_master_refs import MasterPlacements
 from .morrowind_travel import travel_marker_records
 from .morrowind_pathgrid import pathgrid_records
 from .morrowind_region import region_records
@@ -75,15 +77,6 @@ EXPORTERS = {**MORROWIND_ITEM_EXPORTERS, **MORROWIND_ACTOR_EXPORTERS,
 
 #: TES3 allocates this many magic effect indices.
 _MAGIC_EFFECT_COUNT = 143
-
-#: conversion_config.json key choosing which converted plugins a Morrowind mod borrows from.
-MORROWIND_SOURCE_KEY = 'morrowindSource'
-SOURCE_VANILLA = 'vanilla'
-SOURCE_MORROBLIVION = 'morroblivion'
-SOURCE_HYBRID = 'hybrid'
-
-#: The vanilla ESMs Morroblivion replaces wholesale.
-VANILLA_MASTERS = ('morrowind.esm', 'tribunal.esm', 'bloodmoon.esm')
 
 #: SkyrimClimate (0x812), the climate vanilla Tamriel itself uses.
 _SKYRIM_CLIMATE = '00000812'
@@ -143,6 +136,7 @@ class MorrowindContext:
         self.region_cells = {}
         self._master_weat = None
         self.pending_teleports = []
+        self.master_placements = None
         self.doors_by_cell = {}
         self.own_doors = {}
         self.gap_ids = {}
@@ -397,7 +391,7 @@ class MorrowindContext:
 
 
 def _refused_ids(export_root: str, masters) -> frozenset:
-    """Morrowind ids whose Morroblivion base wears a mesh we refuse.
+    """Morrowind ids whose Morroblivion base wears a mesh we refuse, or is a probe.
 
     Only when the compatibility patch is a master, because it is what supplies
     the vanilla record in their place.
@@ -408,7 +402,7 @@ def _refused_ids(export_root: str, masters) -> frozenset:
         return frozenset()
     morroblivion = [n for n in names
                     if n.lower().startswith(MORROBLIVION_PREFIX)]
-    return frozenset(blacklisted_bases(export_root, morroblivion))
+    return frozenset(blacklisted_bases(export_root, morroblivion) | patch_probes(export_root))
 
 
 def load_context(export_root: str, masters=(), declared=()) -> MorrowindContext:
@@ -500,7 +494,7 @@ def run_export(file_name: str, source: str, export_dir: str,
     mode = (config or {}).get(MORROWIND_SOURCE_KEY, SOURCE_VANILLA)
     if mode == SOURCE_MORROBLIVION and not morroblivion_allowed(file_name, source):
         print(f'[{file_name}] ERROR: {file_name} is a vanilla Morrowind master '
-              'or has no masters, so it is never built in Morroblivion mode. '
+              'or stands alone, with no masters, so it is never built in Morroblivion mode. '
               'Export again with --morrowind-source vanilla, or choose '
               'Settings > Morrowind source > Vanilla.')
         return False
@@ -520,6 +514,8 @@ def run_export(file_name: str, source: str, export_dir: str,
     forget_reads()
     total = sum(result['counts'].values())
     print(f"  Wrote {total} records to {result['output']}")
+    if result['unplaced']:
+        print(f"  {result['unplaced']} edited or deleted placements of a master have no converted placement")
     if result['dropped']:
         print(f"  Skipped {result['dropped']} references whose base object "
               f'is not converted')
@@ -539,13 +535,17 @@ def converted_master_dirs(export_dir: str, plugin: str, source_path: str,
     The plugin's own MAST chain, in its order. In Morroblivion mode every
     converted `Morrowind_ob*` export comes first, then the compatibility patch
     supplying what Morroblivion lacks, and the three vanilla ESMs it replaces
-    are dropped, so those three are never reported missing.
+    are dropped, so those three are never reported missing. A masterless
+    add-on outside that mode takes whichever of the three are converted.
     See: docs/commentary/tes4_export_morrowind.md#masters
     """
     names = read_masters(source_path)
     if mode == SOURCE_MORROBLIVION:
         names = morroblivion_exports(export_dir) + [PATCH_NAME] + [
             n for n in names if n.lower() not in VANILLA_MASTERS]
+    elif is_masterless_add_on(source_path):
+        names = [n.capitalize() for n in VANILLA_MASTERS
+                 if os.path.isfile(os.path.join(str(record_dir(export_dir, n.capitalize())), '_HEADER.txt'))]
     found, missing = [], []
     for name in names:
         if name.lower() == plugin.lower():
@@ -559,22 +559,12 @@ def converted_master_dirs(export_dir: str, plugin: str, source_path: str,
 
 
 def morroblivion_allowed(plugin: str, source_path: str) -> bool:
-    """Whether Morroblivion mode may build this plugin: a dependent mod only.
+    """Whether Morroblivion mode may build this plugin: an add-on only.
 
     See: docs/commentary/tes4_export_morrowind.md#masters
     """
-    return (plugin.lower() not in VANILLA_MASTERS
-            and bool(read_masters(source_path)))
-
-
-def morroblivion_exports(export_dir: str) -> list:
-    """Every converted Morroblivion plugin, the ESM ahead of its patches."""
-    if not os.path.isdir(export_dir):
-        return []
-    names = [n for n in os.listdir(export_dir)
-             if n.lower().startswith(MORROBLIVION_PREFIX)]
-    return sorted(names, key=lambda n: (not n.lower().endswith('.esm'),
-                                        n.lower()))
+    return plugin.lower() not in VANILLA_MASTERS and (
+        bool(read_masters(source_path)) or is_masterless_add_on(source_path))
 
 
 def export_plugin(source_path: str, export_dir: str, masters=(), hybrid: bool = False) -> dict:
@@ -593,6 +583,7 @@ def export_plugin(source_path: str, export_dir: str, masters=(), hybrid: bool = 
     header, records = read_file(source_path)
     ctx = _plugin_context(export_dir, masters, records, plugin)
     _load_part_tables(ctx, source_path, records, export_dir)
+    ctx.master_placements = MasterPlacements(ctx, source_path)
     own_meshes = assets_for(record_dir(export_dir, plugin)) / 'meshes'
     ctx.morroblivion = MorroblivionModels(
         export_dir, masters, source_path, own_meshes)
@@ -628,6 +619,7 @@ def export_plugin(source_path: str, export_dir: str, masters=(), hybrid: bool = 
     print(f'  Text code page: {header.page.codec}')
     return {'plugin': plugin, 'output': out_dir, 'counts': counts,
             'dropped': sum(ctx.unresolved.values()),
+            'unplaced': ctx.master_placements.missing,
             'unlinked_doors': ctx.unlinked_doors,
             'persisted_partners': ctx.persisted_partners}
 
@@ -825,7 +817,8 @@ def magic_effect_records(records, ctx: MorrowindContext) -> list:
     nor a master supplies; a stub over a master's authored effect would hide it."""
     out = []
     for index, lines in synthesized_effects(authored_indices(records),
-                                           getattr(ctx, 'effect_ranges', None)):
+                                           getattr(ctx, 'effect_ranges', None),
+                                           getattr(ctx, 'game_settings', None)):
         if not ctx.index.lookup(effect_editor_id(index)):
             out.append((ctx.resolve(effect_editor_id(index), 'MGEF'), lines))
     return out
@@ -940,6 +933,8 @@ def _collect_cell(rec, ctx: MorrowindContext, out: dict) -> None:
         cells, placements = _interior_cell(cell, ctx)
     else:
         cells, placements = _exterior_cells(cell, ctx)
+    if ctx.master_placements:
+        placements.extend(ctx.master_placements.deletions(cell.refs))
     out['CELL'].extend(cells)
     for signature, form_id, lines in placements:
         out[signature].append((form_id, lines))
@@ -1179,6 +1174,11 @@ def _emit_refs(refs, parent_cell: str, ctx: MorrowindContext,
         if not lines:
             continue
         form_id = ctx.next_ref_id(parent_cell)
+        placed = ctx.master_placements and ctx.master_placements.take(ref)
+        if placed:
+            form_id = placed.form_id
+            if placed.flags & _PERSISTENT:
+                _make_persistent(lines, ctx)
         signature = _PLACEMENT_SIGNATURES.get(
             ctx.base_signature(ref.record_id), 'REFR')
         if ctx.base_signature(ref.record_id) == 'DOOR':
@@ -1244,6 +1244,8 @@ def ref_lines(ref, parent_cell: str, ctx: MorrowindContext):
         key = ctx.resolve(ref.key)
         if key:
             lines.append(f'XLOC.Key={key}')
+    if ref.trap:
+        lines.append(f'MorrowindTrap={escape_value(ref.trap)}')
     return lines
 
 

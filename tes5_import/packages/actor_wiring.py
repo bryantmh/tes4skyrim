@@ -143,13 +143,11 @@ def authored_packages(rec: dict) -> list:
 
 
 def default_package_list(pack_fids, standing_list: int) -> int:
-    """DPLT: hold in place when every authored package is quest-owned, else `standing_list`.
+    """DPLT: hold in place unless a non-quest package is authored, then `standing_list`.
 
-    Oblivion leaves an actor with no valid package standing where it is.
     See: docs/commentary/tes5_import_package.md#quest-only-actors-hold-in-place
     """
-    fids = [f for f in pack_fids if f]
-    if fids and all(f in _QUEST_PACKAGES for f in fids):
+    if all(f in _QUEST_PACKAGES for f in pack_fids if f):
         return stand_still_list()
     return standing_list
 

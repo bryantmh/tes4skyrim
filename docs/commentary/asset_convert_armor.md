@@ -21,6 +21,21 @@ The same rule governs the body-splice fill: a fill partition takes the piece's
 primary biped slot, because an ARMA only renders partitions for slots it claims
 — a slot-49 pants ARMA culls a partition-32 fill, leaving invisible skin holes.
 
+## <a id="clothing-in-the-shield-slot"></a>Clothing in the shield slot (2026-12-22)
+
+**Code:** `asset_convert/character/worn_flags.py`, read by `equipment.convert_ARMO` and `wearable_plan`
+
+Five pieces of Nehrim's eyewear (Dorian's gold monocle, goggles, spectacles, two eyepatches; all CLOT) sit in TES4's Shield
+slot, so they can be worn under a hood or helmet. The meshes are skinned to the head. Skyrim's loader for slot 39 takes the
+model's first child as a node, not a skinned shape: loading Dorian in Erothin's dungeon (`ErothinKerker01`, the first
+cell of MQ09) read the child list of the shape "Arms" and crashed the game (1.6.1170, `SkyrimSE+0x21A197`, null read).
+
+A shield is an ARMO in every plugin; clothing never is one. So a CLOT's shield bit is read as the Left Ring bit, in the
+ARMO/ARMA slots and in the mesh's skin partition alike, and the item no longer takes the left hand. Nehrim wears about 55
+other pieces of the same eyewear set in the ring slots, one of them on the very mesh Dorian's monocle uses, and a mesh
+has one partition; a slot of its own (44 was tried) left the monocle on a partition its armature does not claim. Census:
+Nehrim 5, Morrowind_ob 1 (`fbmwbmdraugrcloth`, a whole-body costume that lists every slot), Oblivion and Knights 0.
+
 ## <a id="biped-slot-conversion"></a>Biped slots: equipment conflicts vs body coverage
 
 **Code:** `tes5_import/record_types/common.py` `_convert_biped_flags`
@@ -44,7 +59,7 @@ meshes carry partitions [141, 131]. Vanilla helmets are modelled around that
 hairline but tight Oblivion helms are not (crown hidden, sides poke through the
 shell). Covering 41 suppresses the partition-141 geometry so all hair is hidden:
 `BIPED_SLOT_EXTRA` (ARMO) and `ARMA_BODY_COVERAGE_EXTRA` (ARMA), Hair-slot helm
-ARMA adds 41 + 43-Ears.
+ARMA adds 41, and [43-Ears](#ears-slot) where the mesh covers them.
 
 When two worn addons claim one slot, the higher ARMA DNAM priority draws it
 (CK wiki `ArmorAddon`: naked body 0, torso 5, gloves over sleeves 10).
@@ -69,6 +84,23 @@ Which table supplies the bits depends on the source game: Oblivion's 16-bit
 set uses `BIPED_SLOT_MAP`, FO3/FNV's 20-bit set `FNV_BIPED_SLOT_MAP` — they
 share only bits 0-2, see
 [tes4_export_falloutnv.md](tes4_export_falloutnv.md#fnv-biped-slots).
+
+### <a id="ears-slot"></a>The Ears slot goes to gear that covers the ears
+
+**Code:** `asset_convert/character/ear_cover.py`, `_hides_ears` in `equipment.py`.
+
+Slot 43 hides partition 143 of Skyrim's head mesh, the upper half of both ears. Every converted hat claimed it, so the sky
+showed through Boone's head under his beret, and likewise under every cowboy hat, fedora and party hat.
+
+A hat claims it when at least half of that partition's 50 points have the fitted mesh beside them (a ray straight out from
+each). Vanilla does the same: over its 64 human head gear armatures the 26 that claim slot 43 cover 0.56 to 1.00 of the
+points (Yngol's helmet, skinned elsewhere, aside) and the 10 open hats that cover none do not. By this rule 22 of 61
+hats of New Vegas free the ears, 5 of 20 of Fallout 3, 5 of 107 of Nehrim and none of Oblivion's 46. Morrowind gear, whose part list
+names what it covers, is not measured.
+
+A record that names its own slots (`Skyrim.BipedSlots`, the garments of Redguard's overhaul) is not measured either: it hides the
+ears when it names 43. Until 2026-12-27 its mesh was looked for in the export, where the overhaul's is not, so it counted as covering
+them, and the sky showed through Avik's head under his turban (slots 31, 41 and 42) and through three people's under the headscarf.
 
 ## <a id="arma-race-lists"></a>Armature race lists: every race AND its vampire race
 
@@ -238,6 +270,18 @@ filled by `hair_plan.plugin_source_heads`), and both the skinned path
 (`body_wrap._fit_head_gear`) and the rigid Prn path
 (`head_gear.fit_prn_head_blocks`) fit through it when the destination is Skyrim.
 
+### <a id="children-hair"></a>Children's hair sits on Skyrim's child head
+
+Fallout's child races (RACE `DATA` flag 0x4: Caucasian, Hispanic, Asian and African
+American child) wear hair modeled on `HeadChild.NIF`/`HeadChildFemale.NIF`. Fitted to
+the grown Skyrim head like every other hair, it sank into `ChildHead.nif`: Little
+Lamplight's girls were bald with a few dark patches. A child is now a head family of
+its own (`hair_plan.CHILD`), so a hair a child wears gets an extra variant (`__ch`,
+EditorID suffix `Kid`: `HairMessy01Child` is a hair of its own, valid races `HeadPartsChildren` 0x000A803C). Its mesh is
+carried by the same head-to-head mapping the baked faces use
+(`HeadTransfer.seated`), which keeps each vertex's distance from the skin. The hairs
+grown people share with children (`HairBun`, `HairDefault`) keep their grown variant.
+
 ### <a id="race-packs"></a>Race packs: beast hair fits through its own head pair
 
 **Code:** `asset_convert/character/race_packs.py` (read by `head_fit` and `hair_plan`).
@@ -251,6 +295,17 @@ Skyrim orcs use the shared human head, and the Oblivion orc scalp differs from t
 0.36 mean (the orc-specific differences are brow and jaw, where hair never sits), so orc hair fits
 through the human pair. The table lives in its own module so the import stage can route hair by
 it without loading the fitting code and scipy.
+
+### <a id="source-head-space"></a>A source head is measured about its own head bone
+
+**Code:** `read_head`, `head_bone_origin` in `source_head.py`
+
+Vanilla Fallout heads store their vertices about `Bip01 Head` (z -7.4..15.1)
+and carry the skeleton offset in the skin data. A replacer may store the same
+head in skeleton space: the one in this New Vegas install (`HeadMaleHD`) spans
+z 105.4..127.9. Read as face space, that threw every pair of glasses about 117
+units down. `read_head` subtracts the place the shape's own bind puts the head
+bone, which is ~0 for the vanilla heads.
 
 ### The source head is shifted to meet the target's nose first
 <a id="source-head-nose-shift"></a>
@@ -802,8 +857,8 @@ The record's part list is the authored coverage:
   the 44 forearm-ring vertices it was meant to reach. A second ARMA per
   knee-covering piece (calves 38 + the ARMO's slots, priority 1, holding
   only the calf fill in its own `_calves` mesh, the main ARMA dropping 38)
-  made those greaves invisible in game. Knee greaves still carry ankle skin
-  over boots: every shape of the worn mesh, fill included, is partition 49.
+  made those greaves invisible in game. What
+  replaced it: [the calves stay the body's](#knee-skin).
 
 `PART_PARTITIONS` was measured on `malebody_0.nif`: Skyrim's 34 is only the
 ForearmTwist2 ring above the wrist (44 verts), the rest of the forearm, the
@@ -850,6 +905,212 @@ Helmets: an open helm fills only the Hair part (18 of 58 vanilla helmets), so
 the exporter drops the Head bit and the ARMA stops hiding the face
 ([equipment slots](tes4_export_morrowind.md#equipment-slots)).
 
+### <a id="knee-skin"></a>Greaves and robes leave the calves to the body
+
+A Morrowind part list names the knee apart from the ankle; Skyrim's calf slot
+38 holds both. Until 2026-12-22 a knee claimed 38, which hid the calf, so the
+converter baked the ankle's skin into the greaves. Boots could not hide it
+(every shape of the worn mesh is partition 49), and a strip of it showed on
+the outer calf of glass greaves with glass boots. In `Morrowind.esm` 61
+records list knees without ankles: 8 greaves and 53 robes.
+
+The knee is now fill-only (`FILL_REACH`): it claims nothing, the body patch's
+own Calves addon goes on drawing, and boots hide that addon. Boots without
+greaves still fill the bare knee.
+
+The calves file reaches 2.5 units higher than the baked skin did, so on its
+own this pushed skin through the back of the glass kneepiece's cuff.
+None of the cuff's vertices are under the skin (pushing sunk vertices out moved
+0 of them); the calf bulges through the flat faces between them. So
+`seat_over_body` casts from the skin inward and pushes out every face it finds
+just beneath, rigid parts included, at both weights. Trimming the calves file
+instead would leave a hole under every other game's gear.
+
+## <a id="body-splice-surface"></a>The splice clip measures to the source skin's surface
+
+**Code:** `_proximity_mask` in `skin_replacement.py`.
+
+Skyrim body triangles are spliced in where they lie within 3.8 units of the
+body skin the armor embedded. Until 2026-12-22 that distance was to the skin's
+VERTICES. Fallout's body has edges up to 9.2 units long, so a Skyrim vertex in
+the middle of a large triangle was over 3.8 from any corner and its triangles
+were dropped: 6 to 66 per raider outfit, the see-through holes in the bare back
+of `ArmorRaider01` and `ArmorRaider02`. It is now the distance to the surface.
+Sampled effect: 19 of 20 Fallout 3 body pieces with skin gained triangles, 0 of
+12 in Oblivion, 1 of 8 in Nehrim (8 triangles).
+
+## <a id="neck-fill"></a>A collar cut for the source game's longer neck
+
+**Code:** `asset_convert/character/neck_fill.py`, `_splice_nif` in `skin_replacement.py`.
+
+The head mesh brings the neck in every game, but Fallout's reaches down to z 105.4 in front and Oblivion's to 106.8,
+where Skyrim's ends at 109.3. Boone's and Gob's shirt (`WastelandClothing05`, collar at 106.8) covers the end of
+Fallout's neck; fitted to Skyrim's body its collar sits at 108.4, 0.9 under the neck, and the ground showed through the
+ring between them. The naked body has the skin that belongs there, but an outfit hides it with slot 32.
+
+An outfit that hides the body therefore gets the band of Skyrim's body within 3.9 units of the neck's edge, the
+difference between the two games' necks. It is left out where the armor covers all of it, and trimmed under the collar
+like every spliced skin. Morrowind outfits state their neck in the part list and children have their own body.
+
+## <a id="ringed-skin"></a>A patch of skin ringed by kept skin is kept
+
+**Code:** `body_cutouts.py`, `_splice_nif` in `skin_replacement.py`.
+
+Skyrim's female bust and belly stand up to 9.6 units off Fallout's posed skin, past the 3.8-unit clip, so the middle
+of the chest and midriff was dropped from outfits that bare them (`ArmorRaider01/03/04`, `OutfitProstitute01/02/03`,
+`Underwear`, `PrewarNegligee`): a see-through hole ringed by skin. A dropped patch that touches no border of the body
+file (neck, wrists, ankles) and lies within 10 units of the source skin is now kept. Skin under closed clothing
+reaches a border, so it still goes; what armor covers is trimmed afterwards.
+
+Skyrim's female body also has openings of its own, one on each breast and round the hips, that only its underwear
+shape covers (every rim point within 1.4 units of it; the neck, wrists and ankles are 6-54 away). Those rims do not
+count as borders. Where an outfit leaves more than 30% of such an opening bare, the underwear over it is spliced too, as
+a vanilla character wears it; without it the bust was see-through above every raider and prostitute top. Only the
+bare part and 6 units round it are spliced: the whole briefs lay over 113 square units of the back of
+`OutfitProstitute02`'s skirt (30 now), while a cut 1.5 units under the cloth opened 40-unit slits at the waist. Only the
+item's own slots are filled (bra 32, briefs 49; `opening_fills`'s `claimed`): the body still draws the others, and
+Oblivion's bare-backed shirt (`clothes/lowerclass/03/f/shirt.nif`, 32 alone) had gained a second pair of briefs.
+
+"Covers" means armor within 1.5 units of the point's normal line, from 1.5 under the skin to 6 over it (5 under for
+underwear, since a tight garment may sit sunk in Skyrim's larger hips). A kept patch that armor covers is dropped:
+keeping them all made skin poke through 42 clothed pieces.
+
+## <a id="skin-patch"></a>Skin over a mostly covered bust
+
+**Code:** `asset_convert/character/skin_patch.py`, `body_cutouts.opening_fills`.
+
+Skyrim's bra-shaped openings (z 95-103 on each side) reach higher than many outfits' cups, so the pre-war negligee
+showed a strip of Skyrim's bra above its lace, where New Vegas shows plain skin. Skyrim's texture is painted with
+plain, featureless skin inside those openings too. Where armor covers more than half of the opening, the part still bare
+is filled with skin: a small grid laid in the skin's own texture map, placed by a thin-plate spline through the skin
+around it, so it meets the rim exactly. Where armor covers less (`OutfitProstitute01`'s tape crosses leave 67-73% bare)
+the underwear stays.
+
+The patch joins the spliced skin shape. As shapes of their own the patches shared the skin's shader block, and the game
+hung in its batch renderer as soon as the negligee was drawn.
+
+## <a id="sunk-armor"></a>Armor sunk in the spliced skin is pushed out over it
+
+**Code:** `seat` in `morrowind_fill.py`, called by `splice_body_geometry`.
+
+Skyrim's back, hips and forearms are fuller than Oblivion's and Fallout's, so tight clothing ended up to 2 units under
+the spliced skin, which showed through it: 400 square units of back and arms on Nehrim's four `battledress.nif` gowns,
+143 on the female arena raiments. Armor vertices up to 2 units behind the nearest skin triangle are now moved 0.2 in
+front of it, as Morrowind pieces already were. On the 48 worst Oblivion and Nehrim pieces 45 improved (400 -> 55,
+143 -> 50, 84 -> 2.5) and none got worse.
+
+Pushing whole faces out as well (what `seat_over_body` does) was tried and dropped: it raised a layer hidden behind
+the open neckline of `middleclass/01/f/shirt.nif` through the chest and dented the hem of Sheogorath's gown.
+
+## <a id="spliced-skin-colors"></a>Spliced skin keeps the body's vertex colors
+
+**Code:** `_take_colors` in `skin_replacement.py`.
+
+Every skin shape in Skyrim's body, hand and foot files has vertex colors, all white, and its shader sets
+`SLSF2_Vertex_Colors`. The splice copied the shader and not the colors, so the flag named data the shape lacked. No
+visible fault was traced to it: the white or blue skin on the enchanted arena raiment is the item's
+[enchantment glow](../audits/worn_armor_sweep_2026-12-22.md#enchantment-glow).
+
+## <a id="body-splice-files"></a>Which body file replaces a source skin shape
+
+**Code:** `body_nifs` in `skin_replacement.py`.
+
+The skin's texture names the file (`upperbody`, `leg`, `hand`, `foot`), but Oblivion textures whole legs, and Nehrim
+whole torsos, with `footmale.dds`/`footfemale.dds`. Taken literally the splice brought back only Skyrim's feet:
+`LowerPants07/08` floated above bare feet with no calves, and the male arena raiment had no legs. So a hand or foot
+texture also draws from the body file when the piece claims slot 32 or 49 (it hides that body, so what the source
+showed of it must come back), or when its bones are torso bones. Gauntlets and boots claim neither, and keep to the
+named file: calf skin baked into boots would show through greaves.
+
+The same feet texture also paints bare hands: the male Leather Bracers, wrist irons, Fur, Orcish, Blackwood and MQ15
+bracers, the arena raiments, and the Shivering Isles robes, shirts and finery (22 meshes of Oblivion, 9 of Nehrim). They
+were worn with no hands at all. Foot skin with vertices on the finger bones therefore draws from the hands file; every item
+using these meshes claims the hand slot.
+
+Fallout paints the feet on the body texture (`UpperBodyMale.dds`), and Skyrim's body file ends at the ankle, so an
+outfit showing bare feet got none: Little Lamplight's sandals walked on their own below cut-off ankles. A body-textured
+skin with vertices on the toe bones therefore draws from the feet file too. That is 21 worn meshes of Fallout 3 and 31
+of New Vegas (children's outfits, raider armor 03 and 04, Doctor Li, the 1950s dresses, underwear) and none of
+Oblivion's 968, whose toe skin always carries a foot texture. Skyrim's foot is larger than a child's
+shoe and showed through it, so such a foot is drawn onto the source's own foot skin (`_shod`), which its shoe was
+modeled around, and eases back to Skyrim's over the top 4 units, where it meets the leg.
+
+## <a id="split-gauntlets"></a>Oblivion gauntlets split into a left and a right item
+
+**Code:** `tes4_export/gauntlet_pairs.py`, `core/gauntlet_option.py`, `asset_convert/character/hand_pairs.py`.
+
+Optional and off by default (Advanced > Meshes > Gauntlets, `--split-gauntlets`, config key `splitGauntlets`). It covers
+Oblivion, Nehrim and the plugins that depend on them. Fallout is left alone, and Morroblivion's compatibility patch
+already splits its own pairs.
+
+The split is the last thing an export does: it rewrites the exported text. The import, meshes, scripts, outfits and
+dependent plugins then see ordinary one-sided gloves (`MorrowindWearableType`), as they do in Morroblivion mode.
+
+- **The item.** The authored record becomes the right hand and keeps its FormID, EditorID and enchantment, so whatever
+  asks about the item still finds it. The left hand is a new record without the enchantment, which would otherwise count
+  twice. Weight, value and armor rating are halved, the odd point going to the right.
+- **Who holds it.** Actors, creatures and containers get both hands. A leveled list gets a "use all" list
+  (`TES4HandPair<FormID>`), so one roll still gives one pair.
+- **Placed pairs.** The left hand is a new reference level with the right one, along the model's x or y. A pair leaning on
+  something would otherwise have one hand inside the table. The hands part evenly around the pair's middle, on the sides
+  where their hulls come nearest (iron: 10 units with the left hand on the one side, 15 on the other), so neither hangs
+  over a shelf's edge. They start 2 units apart and 2 above the pair's bottom: each half's collision reaches 0.7 units
+  past the glove, and hands that touch at the start are thrown apart.
+- **Scripts.** `additem`, `removeitem`, `equipitem` and their variants are repeated for the left hand. The added line ends
+  in `;TES4 left hand`, which `scro_refs.py` skips when it matches source lines to compiled statements.
+- **What stays whole.** Items with a script, quest items, items a record other than a script names (a bound weapon's
+  effect, a package's target), and meshes that do not separate into two hands.
+
+New FormIDs are hashed from the authored one and stay under the plugin's highest id, so no other generated id moves.
+`_HAND_PAIRS.json` beside the records lists what split. A dependent plugin reads its masters' tables, and the Choose
+screen compares the file with the option to know which plugins to convert again.
+
+| Export | Items split | Whole | Actors, containers | Leveled lists | Scripts | Placed pairs |
+|---|---|---|---|---|---|---|
+| Oblivion.esm | 128 | 3 | 555 | 67 | 8 | 79 |
+| Nehrim.esm | 171 | 1 | 665 | 17 | 4 | 76 |
+
+Each half hides its own [forearm](#forearm-slots).
+
+## <a id="split-skyrim-gauntlets"></a>Skyrim's own gauntlets split by the body patch
+
+**Code:** `tools/creature/patch_gauntlets.py`, `asset_convert/character/gauntlet_files.py`.
+
+Optional and off by default (a checkbox in the body patch's plugin list, `--split-skyrim-gauntlets`, config key
+`splitSkyrimGauntlets`). It does to the user's Skyrim load order what `--split-gauntlets` does to a converted game, on
+the winning version of every record:
+
+- The original record becomes the right hand (slot 59), so quests, conditions and the enchantment stay with it. The left
+  hand (slot 33) is new. An enchanted pair made from a template uses the template's plain left hand.
+- Containers, actors, outfits and leveled lists give both hands. Formlists are left alone: vanilla's three pair up with
+  other lists by position.
+- A recipe becomes one per hand and shares the ingredients, the odd one going to the right. Improving at a workbench
+  costs its full material per hand. A recipe that uses up a pair takes both hands.
+- Placed pairs get their left hand beside them, inside copies of the winning CELL and WRLD records. WRLD copies leave
+  out `OFST` and `RNAM`, which index into their own file.
+- Each worn model is split by its bones, each weight file by its own, and the halves must match in size because the game
+  blends the two files. (Vanilla's first-person glass, Forsworn and Thalmor gloves list their vertices in a different order
+  in each weight file.) BodySlide's morph file (`BODYTRI`) is renumbered to the vertices each half keeps.
+
+<a id="split-leveled-references"></a>**References that place an item from a leveled list** (`XLIB`; 106 in vanilla can
+place gauntlets) take a single item, and the engine gave them nothing when the entry chosen was the list giving both
+hands: three of four spots shot in game were empty. They name a copy of their list that gives right hands, and get a
+reference beside them with the left-hand copy when the list gives nothing but gauntlets (102 of 106), spaced for the
+largest it can give. Each hand is chosen on its own, so a list of several materials can place an unmatched pair. A quest alias makes one item from a list the same
+way: the gauntlets of a list with nothing else (the Nightingale set's) stay pairs, and a mixed one (one in vanilla, the
+bandit loot of `WE25`) gives right hands wherever it is used.
+
+A ground half built from the worn model (15 of vanilla's 48) hangs from the original ground model's `BSFadeNode` root,
+drops bare-skin fingers, and has its shader's skinned flag cleared: with that flag on an unskinned shape, Hide gauntlets
+lay on the table and drew nothing.
+
+An item stays a pair when it is unplayable, has a script, is named by a script property or a quest alias, or when a
+model has unskinned parts, a piece reaching both hands, or cannot be read. In vanilla all 165 worn models and all 50
+ground models split, and no triangle is weighted to both arms.
+
+The patch with this option is not light (ESL): a light plugin has too few FormIDs for hashed ones, which are what keep
+ids the same when the load order changes.
+
 ## <a id="exact-skin-cut"></a>Exact cut along a reference body's part border
 
 **Code:** `asset_convert/character/mesh_cut.py`.
@@ -874,7 +1135,7 @@ leaving holes on one side and skin poking through armor on the other.
 
 | Slot | Body section | Skyrim | Oblivion | Morrowind |
 |---|---|---|---|---|
-| 32 | torso, forearm ring (34) | cuirass, clothes | upper body | cuirass, shirt, robe |
+| 32 | torso, forearms (34 left, 60 right) | cuirass, clothes | upper body | cuirass, shirt, robe |
 | 49 | pelvis, thighs, calves (38) | slot-32 items, by the patch | lower body | greaves, pants, skirt, robe |
 | 33 | left hand | gauntlets | hands | left gauntlet, bracer, glove |
 | 59 | right hand | gauntlets, by the patch | hands | right gauntlet, bracer, glove |
@@ -936,6 +1197,24 @@ The waist is cut along the border between Oblivion's `upperbody` and
 `lowerbody` fitted onto the Skyrim body; the hands split by the side of the
 bones each triangle is weighted to.
 
+### <a id="forearm-slots"></a>Each arm has its own forearm slot
+
+**Code:** `body_slots.split_arms` and `split_sleeves`, `tools/creature/patch_sleeves.py`, `ARMA_BODY_COVERAGE_EXTRA`,
+`morrowind_coverage.PART_PARTITIONS`.
+
+Skyrim has one forearm slot (34) for both arms. A left gauntlet claiming it bared the right wrist, and one leaving it
+alone let the sleeves of Skyrim's clothes poke through the gauntlet (fine clothes under split iron gauntlets). Now 34 is
+the left forearm and 60 the right, as 33 and 59 are for the hands. Nothing in vanilla or a converted plugin used 60 but
+Fallout's Body AddOn 3 (one addon each in FO3 and FNV), which moved to 54.
+
+- The body's forearm ring is cut by the side of the bones, like the hands. The torso addon claims both slots.
+- A gauntlet claims the forearm of each hand it covers; cuirasses claim both. Races gain 60 so it draws in first person.
+- Skyrim's own sleeves are one partition for both arms, so the body patch ships a copy of every sleeved model of the load
+  order with only its partitions changed, and points the addon at it. Shapes, vertex order and body-morph files stay as
+  they were. Vanilla: 366 of 424 forearm-claiming models, 137 MB. After such a model is rebuilt (BodySlide), the patch
+  needs building again.
+- Converted clothes and cuirasses need no copy: their sleeves lie in the torso partition.
+
 ## <a id="split-pair-gauntlets"></a>Two-handed wearables split into left and right halves
 
 **Code:** `body_slots.write_hand_side`, `asset_convert/character/hand_pairs.py`.
@@ -955,6 +1234,12 @@ The gap patch splits that item's meshes back into halves
 
 Each half converts like any worn piece: the record's `MorrowindWearableType`
 gives it slot 33 or 59 in `_classify_wearable`.
+
+### <a id="split-names"></a>Names of the halves
+
+Each half is one glove, so its name loses the pair's plural: "Leather Gauntlets" gives "Leather Gauntlet (R)" and "(L)"
+(`_PAIR_WORDS` in `tes4_export/gauntlet_pairs.py`; the user, 2026-12-26). A name without one of those words, such as
+"Manacles", keeps its own and gets the letter.
 
 ### <a id="split-pair-ground-models"></a>Ground models: split by piece, else built from the worn hand
 
@@ -1005,6 +1290,13 @@ Each half is written as `armor\split\<model>_left_gnd.nif` / `_right_gnd.nif`
 ### <a id="skin-bind-pose-bake"></a>Baking a skinned mesh to its bind pose
 
 **Code:** `skin_retarget.bake_geoms_to_bind_pose`.
+
+<a id="bind-to-source-rest"></a>**A file whose nodes are in another pose binds to the source skeleton's rest.** The
+engine skins to the actor's skeleton and ignores the bone nodes a wearable carries. New Vegas's `prosmale03` carries
+nodes in Oblivion's arm pose (hand 15.8 units off) around a bind made for Fallout's, so baking onto its nodes lifted
+its arms and the pose then left them there: no elbows, bracelets floating beside the wrists. Every other worn mesh of
+the four games (2,345) has its nodes within 4 units of rest and keeps them: taking the rest for those too moved 427
+New Vegas meshes by 0.1-3 units and made 41 pieces poke more.
 
 A vertex's bind pose is its stored position blended over its bones'
 `B_i @ W_i`: B_i the bone's skin transform, W_i the bone's world transform.
@@ -1204,7 +1496,9 @@ For scale, the same poses stretch the Skyrim body's own shoulder skin
 The Morrowind pose cache turns the arm into Skyrim's rest pose but keeps
 Morrowind's joints and bone lengths: posed, the right shoulder sits 6.4 units
 off Skyrim's, the elbow 8.9, the wrist 5.4, and the upper arm is 18.1 long
-against Skyrim's 22.8. A robe sleeve (radius ~5.5) therefore hung beside the
+against Skyrim's 22.8. (That was the searched pose for the whole arm. The [wear pose](#morrowind-wear-pose)
+now puts the forearm and hand on Skyrim's joints, so only the upper arm is seated here and weight below the
+elbow counts as arm already in place.) A robe sleeve (radius ~5.5) therefore hung beside the
 Skyrim arm and swung about a joint 9 units away (mangled in game), and the
 wrap's correction crumpled it further (52% of `0commonurobeu02` sleeve edges
 off by >15% vs the T-pose source). Each vertex's upper-arm and forearm share
@@ -1240,6 +1534,57 @@ forearms and cuirass; a skirt groin and legs), so no skin fill is baked under
 the sleeves; the record's part list alone left Skyrim arm skin poking through.
 The weight copy in `arm_weights.py` now covers the upper arm too, so a
 sleeve spreads over Skyrim's upper-arm twist bones as vanilla robes do.
+
+## <a id="morrowind-wear-pose"></a>Morrowind wear pose: solved, not searched
+
+**Code:** `tools/generators/morrowind_wear_pose.py` (builds `wear_pose_morrowind[_female].json`),
+`asset_convert/character/morrowind_pose.py`, `skin_retarget.pose_vertices`.
+
+The animation search scores joint positions over the poses Morrowind animates. Its best frame left the
+right elbow 8.9 units off Skyrim's, the wrist 5.4 off and 27 degrees turned, the finger bases 3.0-6.2 off
+and 33-64 degrees turned, the knee 10.3 and the hip 7.2 off. The body fit then projected the hand onto the
+wrong sides of Skyrim's: gloves sank into the hand and cuffs stood beside the forearm.
+
+The wear pose keeps the searched clavicle and upper arm and solves the rest:
+
+- **Hand and fingers** by landmarks of the two bare hands. Morrowind's `Finger1` is the index finger and
+  `Finger2` carries middle, ring and little, so each bone is fitted (Kabsch) to the stretch of finger curve
+  its mesh covers, with a point toward the back of the hand at each sample to fix the roll. Residual
+  0.27-0.93 units.
+- **Forearm, thigh, calf, foot, trunk** put on Skyrim's joints and turned onto its directions. The forearm
+  takes half of the hand's roll, having no twist bone.
+- **Lengths** by `pose_wearable`: calf 37.4 against 28.0, thigh 32.5 against 35.6, trunk 37.9 against 44.2.
+
+**Short cuirasses.** Morrowind's cuirass hem (z 79.6-81.5) overlaps its greaves (top 86.5) by 5-7 units.
+Rigid greaves were moved onto Skyrim's pelvis, 7 units lower, while the skinned cuirass stayed at 78.8, so
+every cuirass and shirt showed the midriff. The trunk segment (pelvis to neck) carries both.
+
+The leg joints need the trunk: with the hips left in place the exact legs sheared skirts (edges stretched
+over 60%: 1.1% before, 6.2%), with the trunk moved too 0.5%.
+
+NPC clips still retarget by the searched pose (`SEARCHED_POSE_MORROWIND`), so animations do not change.
+
+**Not for Oblivion or FO3/FNV.** The same exact pose on their caches fitted no closer and distorted more
+(Oblivion gauntlets 3.3% -> 15.0% of edges over 25%, cuirasses 10.1% -> 11.8%; FNV outfits 22.4% ->
+25.8%): their searched poses are already within 0.3-3.8 units.
+
+**Reverted:** the exact upper arm. It left a square step at the shoulder of capes and robes, whose torso side
+is weighted wholly to `Spine2`; the eased seat ([below](#morrowind-arm-segments)) keeps it smooth.
+
+## <a id="fitted-rigid-parts"></a>Morrowind's rigid hand, forearm and leg parts take the body fit
+
+**Code:** `_FITTED_SLOTS` in `asset_convert/character/morrowind_armor.py`.
+
+Morrowind hangs bracers, greaves, pants, boots and shoes as rigid parts. Hung on the Skyrim bone they missed
+the flesh, which lies elsewhere around Skyrim's bones: bracers stood beside the forearm and greaves in front
+of the thigh. Those slots are now bound to their real bone at the rest pose, as the wrap field's reference
+body is, so they are posed, stretched and fitted like skin. Vertices under the Skyrim skin: bracers 19% -> 0,
+pants 13% -> 3%, greaves 12% -> 5%, boots 5% -> 1%. Upper-arm, shoulder, chest and head parts stay Prn
+pieces: fitted, shirt sleeves came apart above the elbow. A pauldron keeps its own fit.
+
+The engine culls a skinned shape by its bones' bounding spheres. A fitted one-bone part kept the sphere of
+its Morrowind placement, so the greaves' groin piece vanished whenever the camera came close (seen in game).
+`_rebind` refits the spheres of every Morrowind shape. Confirmed in game, close up and full figure.
 
 ## <a id="morrowind-pose-cache"></a>Morrowind rest skeleton and pose cache
 
@@ -2073,3 +2418,30 @@ instead, and the vertices shoot off as spikes.
 
 A PRN piece hangs off ONE bone: in Oblivion the whole piece is parented to it,
 and each shape's node transform positions it within that bone's frame.
+
+## <a id="worn-jewelry"></a>Worn jewelry: rings on the finger, amulets on the neck
+
+**Code:** `asset_convert/character/jewelry.py`, `asset_convert/character/wearable_plan.py`,
+`tes4_export/morrowind_armor.py`.
+
+**Slot.** Of vanilla's 105 dismembered amulet meshes in `armor/amuletsandrings`, 104 are partition 35, the slot
+their ARMA claims; only the leftover `amulet.nif` is 40. The converter had copied that one, so
+no converted amulet drew. All vanilla rings are 36.
+
+**Meshes several records wear.** The slots a mesh is partitioned for are those EVERY wearer claims, else the commonest
+claim (equally common ones OR-ed). They were once OR-ed: the Ring of Sunfire shares its mesh with a museum item (`SE38MuseumItem11`)
+that claims body, legs, hands and feet, so the ring was partitioned as hands and never drew on its own record.
+
+**Seating a ring.** Oblivion's bands are sized for Oblivion's finger and sank into Skyrim's: only the stone showed.
+`measure_band` finds the direction with the widest hole through the ring, the hole's center and radius, and the side
+its stone faces; `seat_matrix` lays that on the band of Skyrim's `goldring_1.nif` (stone as `goldringdiamond_1.nif`),
+in the finger bone's frame. Size goes by the band's OUTER radius: vanilla's is 1.26 around a hole of 0.81, which
+sits inside the finger (0.86-1.0 there on the weight-1 hands), so a thin band matched by its hole vanished under
+the skin. The hole is capped at 1.0.
+
+**Morrowind.** That game never shows a ring or amulet worn: its records name no body part, only a ground model. The
+exporter names a worn mesh per ground model (`rings`, `pendants` under each gender's worn folder) and the assembler
+copies the ground model there. A ring is then seated like any other. A ground amulet is a pendant with a stub of
+chain, so `hang_pendant` hangs it on the chain of Skyrim's `goldamulet` (its own gender, `_1` moved onto the weight-1 necklace), textured with the
+stub's own texture, and shrinks it by the common ring's ratio of hole to finger (1.56), ground jewelry being modeled
+larger than life, and to 7 units at most (Usheeja's tooth and the 6th House lanterns are 15-24 on the ground). Records that name body parts keep them.

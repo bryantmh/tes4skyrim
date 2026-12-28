@@ -1,0 +1,34 @@
+# Weapon condition and repair in a converted Fallout 3 (docs/commentary/tes_runtime_condition.md): the 10mm pistol
+# in Craterside Supply lies there at 20% (XHLP), and scrap metal mends it with a second one.
+# Run: python -m tools.live.test_instance questtest --cases <this file> --fast
+
+case worn_pistol
+run
+player.additem Ammo10mm 100
+coc MegatonCratersideSupply
+wait 200
+approach 00045074
+wait 60
+take 00045074
+wait 60
+equip Weap10mmPistol
+until 120 GetGlobalValue TES4WeaponCondition < 21
+expect GetGlobalValue TES4WeaponCondition > 18
+end
+
+# Scrap metal opens the window; the second pistol is the row chosen, and is used up.
+case spare_repairs
+run
+player.additem Weap10mmPistol 1
+player.additem SpareParts 1
+wait 60
+equip SpareParts
+wait 60
+shot window -- the ways to mend the worn pistol: the second pistol and the scrap metal
+pick "Spare"
+wait 30
+pick "OK"
+until 120 GetGlobalValue TES4WeaponCondition > 60
+expect player.getitemcount Weap10mmPistol == 1
+expect player.getitemcount SpareParts == 1
+end

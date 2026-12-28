@@ -2600,3 +2600,18 @@ High Noon and Midnight have no TES5 slot. Census of the 55 six-time records:
 
 They are a mild midday/midnight variant, not independent data; Day and Night
 already carry the look. This is the only information loss in the conversion.
+
+## <a id="templated-weathers"></a>Templated weathers
+
+**Code:** `tes5_import/record_types/weather_template.py`
+
+An export can build a WTHR or CLMT from a Skyrim.esm record (`Template=Skyrim:<hex>`): cloud layers,
+precipitation, sounds, statics and timing are the template's, the image spaces those of the weather `Grading`
+names, except by night, when `Grading.Night` names the image space itself. The two differ because the coastal `*CO` weathers' image spaces tint by 0.70 to 0.80 (SkyrimClear's by
+0.42 to 0.45 before night): FogCO's cyan (0.67,0.76,0.76) turned a sand palette olive.
+
+Judging clouds in game: `fw` from one weather to another can leave cloud layers out, on Skyrim's own weathers
+too (SkyrimClearCO to SkyrimCloudyCO shows none), however long the game then runs. `sw` shows them all. `Look.<time>.<part>=r,g,b` gives the sky,
+horizon, fog, sunlight and ambient colors, written as they are; clouds and the six ambient directions keep
+the template's variation and move to the authored hue (`Bounce` is the light from below). `Look.Haze` scales
+the fog distances. Used by Redguard, whose maps author one sky each.

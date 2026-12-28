@@ -18,11 +18,14 @@ from asset_convert.nif.magic_art import (PHASE_AREA, PHASE_CAST, PHASE_HIT,
                                          PHASE_PROJECTILE, PHASE_SUMMON,
                                          effect_phases, phase_mesh)
 from asset_convert.sources import source_files
+from ..base.constants import mgef_visuals_name
+from ..base.owned_records import WELL_KNOWN_PROPERTIES
 from ..base.text_reader import get_float, get_formid, get_str
 from ..base.writer import (pack_obnd, pack_record, pack_string_subrecord,
                            pack_subrecord)
 from .common import prefix_path
-from .sound import master_subrecord, master_sound_descriptor
+from .magic_art_morrowind import area_burst
+from .sound import begin_sound_links, master_subrecord, sound_descriptor
 
 #: ARTO DNAM art type: 0 Magic Casting, 1 Magic Hit Effect.
 ART_CASTING = 0
@@ -32,6 +35,13 @@ ART_HIT = 1
 BOLT_BASE_SPEED = 1000.0
 #: Oblivion.exe fMagicProjectileMaxDistance default.
 BOLT_RANGE = 10000.0
+#: A touch lands at once.
+TOUCH_SPEED = 10000.0
+#: HealFakeProjectile's model, an empty object.
+_UNSEEN_MODEL = 'Effects\\FXEmptyObject.nif'
+
+#: Offset of the Explosion in the MGEF DATA.
+_DATA_EXPLOSION = 76
 
 #: MGEF SNDD sound types (xEdit wbMagicEffectSounds): 3 Release, 5 On Hit.
 SOUND_RELEASE = 3
@@ -42,8 +52,6 @@ _state = {'writer': None, 'mesh_root': '', 'master_index': None}
 _phases: dict = {}
 #: {(record type, key): output FormID} of every companion already written.
 _companions: dict = {}
-#: Output FormIDs of the SOUN records that carry a sound file, and so an SNDR.
-_sounding: set = set()
 #: EditorIDs of the MGEFs this plugin's own export defines.
 _own_effects: set = set()
 
@@ -56,9 +64,7 @@ def begin(writer, mesh_root: str, soun_records, master_index=None,
     _state['master_index'] = master_index
     _phases.clear()
     _companions.clear()
-    _sounding.clear()
-    _sounding.update(get_formid(r, 'FormID') for r in soun_records
-                     if get_str(r, 'FNAM.Filename'))
+    begin_sound_links(writer, soun_records, master_index)
     _own_effects.clear()
     _own_effects.update(get_str(r, 'EditorID') for r in own_effects)
 
@@ -92,14 +98,8 @@ def _companion(sig: str, key, build) -> int:
 
 
 def _sndr(rec: dict, key: str) -> int:
-    """The SNDR of the SOUN a MGEF field names -- this plugin's or a master's -- 0 when it has none."""
-    soun = get_formid(rec, key)
-    writer = _state['writer']
-    if not soun or writer is None:
-        return 0
-    if soun in _sounding:
-        return writer.derive_formid('SNDR', soun)
-    return master_sound_descriptor(_state['master_index'], soun)
+    """The SNDR of the SOUN a MGEF field names, 0 when it has none."""
+    return sound_descriptor(get_formid(rec, key))
 
 
 def _edid(model: str, what: str) -> str:
@@ -134,6 +134,24 @@ def hit_art(rec: dict) -> int:
             or _art_object(model, PHASE_SUMMON, ART_HIT))
 
 
+def write_script_visuals(own_effects: list, codes) -> int:
+    """The Visual Effect a script plays for each effect of `codes`, bound as its script property; returns the count.
+
+    A master's is adopted by EditorID; an own effect with a model gets a new one.
+    See: docs/commentary/script_convert.md#magic-effect-visuals
+    """
+    index = _state['master_index']
+    names = {mgef_visuals_name(code) for code in codes}
+    bound = {name: fid for name in names if index and (fid := index.find_by_edid(b'RFCT', name))}
+    for rec in own_effects:
+        name = mgef_visuals_name(get_str(rec, 'EditorID'))
+        if _model(rec) and name not in bound:
+            subs = pack_string_subrecord('EDID', name) + pack_subrecord('DATA', struct.pack('<3I', hit_art(rec), 0, 0))
+            bound[name] = _companion('RFCT', name, lambda fid, subs=subs: pack_record('RFCT', fid, 0, subs))
+    WELL_KNOWN_PROPERTIES.update(bound)
+    return len(bound)
+
+
 def projectile(rec: dict) -> int:
     """PROJ flying the model's own Projectile phase; 0 when it has none.
 
@@ -149,39 +167,64 @@ def projectile(rec: dict) -> int:
 
     def build(fid):
         """The packed PROJ: EDID OBND MODL DATA NAM1 VNAM."""
-        data = bytearray(92)
-        struct.pack_into('<HHfffI', data, 0, 0, 1, 0.0, speed, BOLT_RANGE, light)
-        struct.pack_into('<I', data, 40, sound)
-        struct.pack_into('<ff', data, 48, 0.5, 1.5)
-        struct.pack_into('<f', data, 72, 10.0)
-        struct.pack_into('<f', data, 80, 0.25)
         subs = pack_string_subrecord('EDID', _edid(model, f'Projectile{fid & 0xFFFFFF:06X}'))
         subs += pack_obnd()
         subs += pack_string_subrecord('MODL', prefix_path(phase_mesh(model, PHASE_PROJECTILE)))
-        subs += pack_subrecord('DATA', bytes(data))
+        subs += pack_subrecord('DATA', _missile(speed, BOLT_RANGE, light, sound))
         subs += pack_string_subrecord('NAM1', '')
         subs += pack_subrecord('VNAM', struct.pack('<I', 1))
         return pack_record('PROJ', fid, 0, subs)
     return _companion('PROJ', (model.lower(), speed, light, sound), build)
 
 
+def _missile(speed: float, reach: float, light: int = 0, sound: int = 0) -> bytes:
+    """A 92-byte Missile PROJ DATA: fade 0.5, impact force 1.5, collision radius 10 and relaunch 0.25."""
+    data = bytearray(92)
+    struct.pack_into('<HHfffI', data, 0, 0, 1, 0.0, speed, reach, light)
+    struct.pack_into('<I', data, 40, sound)
+    struct.pack_into('<ff', data, 48, 0.5, 1.5)
+    struct.pack_into('<f', data, 72, 10.0)
+    struct.pack_into('<f', data, 80, 0.25)
+    return bytes(data)
+
+
+def touch_projectile(reach: float) -> int:
+    """PROJ of an actor's touch spell: vanilla HealFakeProjectile's unseen missile, flying ``reach`` units.
+
+    See: docs/commentary/tes5_import_magic.md#actor-touch-reach
+    """
+    def build(fid):
+        """The packed PROJ: EDID OBND MODL DATA NAM1 VNAM."""
+        subs = pack_string_subrecord('EDID', f'TES4TouchProjectile{reach:.0f}') + pack_obnd()
+        subs += pack_string_subrecord('MODL', _UNSEEN_MODEL)
+        subs += pack_subrecord('DATA', _missile(TOUCH_SPEED, reach))
+        subs += pack_string_subrecord('NAM1', '') + pack_subrecord('VNAM', struct.pack('<I', 1))
+        return pack_record('PROJ', fid, 0, subs)
+    return _companion('PROJ', ('touch', reach), build)
+
+
 def explosion(rec: dict) -> int:
-    """EXPL playing the model's AreaEffect phase; 0 when it has none.
+    """EXPL playing the model's AreaEffect phase or a Morrowind effect's burst; 0 when it has neither.
 
     Visual only, as Skyrim applies an area effect through the effect's own
     area: vanilla FireBallExp01's DATA with no force, since Oblivion spells
     push nothing.
+    See: docs/commentary/tes5_import_magic.md#area-bursts
     """
     model = _model(rec)
-    if PHASE_AREA not in phases_for(model):
-        return 0
+    if PHASE_AREA in phases_for(model):
+        mesh = prefix_path(phase_mesh(model, PHASE_AREA))
+    else:
+        model = mesh = area_burst(rec)
+    if not mesh:
+        return _master_explosion(rec)
     sound = _sndr(rec, 'DATA.AreaSound')
 
     def build(fid):
         """The packed EXPL: EDID OBND MODL DATA (52 bytes)."""
         subs = pack_string_subrecord('EDID', _edid(model, f'Explosion{fid & 0xFFFFFF:06X}'))
         subs += pack_obnd()
-        subs += pack_string_subrecord('MODL', prefix_path(phase_mesh(model, PHASE_AREA)))
+        subs += pack_string_subrecord('MODL', mesh)
         subs += pack_subrecord('DATA', struct.pack(
             '<6I5f2I', 0, sound, 0, 0, 0, 0, 0.0, 0.0, 320.0, 1024.0, 0.0,
             0x41, 1))
@@ -202,6 +245,16 @@ def _master_effect(rec: dict) -> int:
     if not index or not code or code in _own_effects:
         return 0
     return index.find_by_edid(b'MGEF', code)
+
+
+def _master_explosion(rec: dict) -> int:
+    """The EXPL a master's own aimed area copy of this effect bursts with, 0 for none: its meshes are the master's."""
+    if not _master_effect(rec):
+        return 0
+    index = _state['master_index']
+    copy = index.find_by_edid(b'MGEF', f'TES4{get_str(rec, "EditorID")}FFAimedArea')
+    data = master_subrecord(index, copy, b'MGEF', b'DATA') if copy else None
+    return struct.unpack_from('<I', data, _DATA_EXPLOSION)[0] if data else 0
 
 
 def master_signature(fid: int) -> str:

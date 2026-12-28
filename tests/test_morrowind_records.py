@@ -12,7 +12,7 @@ from asset_convert.sources import source_registry
 from core.plugin_masters import is_master_export
 from tes4_export import tes3_reader as reader
 from tes4_export.export_morrowind import (MorrowindContext, convert_plugin,
-                                          converted_master_dirs, load_context,
+                                          converted_master_dirs, load_context, morroblivion_allowed,
                                           run_export, write_export,
                                           write_header)
 from tes4_export.record_types.morrowind import (export_ARMO, export_DOOR,
@@ -834,10 +834,34 @@ def test_morroblivion_mode_refuses_vanilla_and_standalone_plugins(tmp_path):
     cases = (('Arktwend_English.esm', ()), ('Morrowind.esm', ()),
              ('Tribunal.esm', ['Morrowind.esm']))
     for name, masters in cases:
-        source = _tes3_records(tmp_path / name, [_rec('STAT', 'rock')],
+        source = _tes3_records(tmp_path / name, [_rec('STAT', 'rock'), _rec('LAND', '')],
                                masters=masters)
         assert run_export(name, source, str(export), config) is False, name
         assert not (export / name).exists(), name
+        assert not morroblivion_allowed(name, source), name
+
+
+def test_a_masterless_add_on_takes_the_converted_morrowind_masters(tmp_path):
+    """One placing things outdoors with no terrain stands on another file's; a game and its script base do not.
+
+    See: docs/commentary/tes4_export_morrowind.md#masterless-add-ons
+    """
+    export = tmp_path / 'export'
+    export.mkdir()
+    for name in ('Morrowind.esm', 'Bloodmoon.esm'):
+        _export(export, name, [_rec('STAT', 'rock')])
+    outdoors = _rec('CELL', '', _sub('DATA', struct.pack('<iii', 0, 0, 0)), _sub('FRMR', struct.pack('<I', 1)),
+                    _text('NAME', 'clump'), _sub('DATA', _placement(1.0, 2.0, 3.0)))
+    grass = _tes3_records(tmp_path / 'Grass.esp', [_rec('STAT', 'clump'), outdoors])
+    alone = {'Game.esm': [outdoors, _rec('LAND', '')], 'Base.esm': [_rec('STAT', 'rock')]}
+
+    found, missing = converted_master_dirs(str(export), 'Grass.esp', grass)
+    assert [name for name, _path in found] == ['Morrowind.esm', 'Bloodmoon.esm'] and not missing
+    assert morroblivion_allowed('Grass.esp', grass)
+    for name, records in alone.items():
+        source = _tes3_records(tmp_path / name, records)
+        assert converted_master_dirs(str(export), name, source) == ([], []), name
+        assert not morroblivion_allowed(name, source), name
 
 
 def test_actor_drops_the_reference_to_a_package_that_never_emitted():

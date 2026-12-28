@@ -275,19 +275,16 @@ def _fid24(rec: dict) -> int:
         return 0
 
 
-def _spell_id(rec: dict, i: int, fid: int) -> str:
-    """How the runtime grants a BSGN's `i`th spell: its TES3 id, else
-    `Owner.esm@FormID` read off the sign's own masters ('' when unknown)."""
-    tes3 = rec.get(f'SpellId[{i}]', '')
-    if tes3:
-        return tes3
+def _owned_id(rec: dict, fid: int) -> str:
+    """`Owner.esm@FormID` of a FormID in `rec`, read off the record's own masters; '' when unknown."""
     masters, slot = rec.get('_masters') or [], fid >> 24
     owner = masters[slot] if slot < len(masters) else rec.get('_plugin', '')
     return f'{owner}@{fid & 0xFFFFFF:08X}' if owner else ''
 
 
 def _sign_spells(rec: dict, spells: dict) -> tuple:
-    """(EditorIDs, display names, runtime ids) of a BSGN's spells that convert."""
+    """(EditorIDs, display names, runtime ids) of a BSGN's spells that convert. A runtime
+    id is the spell's TES3 id, else `Owner.esm@FormID`."""
     edids, names, ids = [], [], []
     for i in range(_int(rec, 'SpellCount', 99)):
         fid = rec.get(f'Spell[{i}]')
@@ -297,8 +294,14 @@ def _sign_spells(rec: dict, spells: dict) -> tuple:
         if spell:
             edids.append(spell.get('EditorID'))
             names.append(spell.get('FULL') or spell.get('EditorID'))
-            ids.append(_spell_id(rec, i, int(fid or '0', 16)))
+            ids.append(rec.get(f'SpellId[{i}]') or _owned_id(rec, int(fid or '0', 16)))
     return edids, names, ids
+
+
+def _written_lines(rec: dict) -> list:
+    """`[(kind, icon path, text)]`: the lines a built-in sign's record holds; [] for an exported one."""
+    keys = [f'Display[{i}]' for i in range(sum(key.startswith('Display[') for key in rec))]
+    return [tuple(rec[key].split('~', 2)) for key in keys]
 
 
 def _birthsign_plan(bsgn_records: list, spells: dict) -> dict:
@@ -312,7 +315,8 @@ def _birthsign_plan(bsgn_records: list, spells: dict) -> dict:
             edids, names, ids = _sign_spells(rec, spells)
             signs[full.lower()] = (edids, {
                 'name': full, 'desc': rec.get('DESC', ''), 'image': birthsign_key(rec.get('ICON')),
-                'spells': names, 'ids': ids})
+                'spells': names, 'ids': ids, 'written': _written_lines(rec),
+                'record': _owned_id(rec, int(rec.get('FormID') or '0', 16))})
             fids.append((full.lower(), _fid24(rec)))
     names = sorted(signs)
     index_of = {n: i for i, n in enumerate(names)}

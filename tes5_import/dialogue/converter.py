@@ -40,10 +40,9 @@ Architecture (the key change from the old universal-quest design):
 CTDA condition translation lives in dialog_conditions.py.
 """
 
-import re
 import struct
-from collections import defaultdict
 
+from ..actors.creature_idles import GESTURES
 from ..base.master_export import records_of
 from ..base.text_reader import (get_formid_index_offset, info_result_script,
                                 remap_formid)
@@ -67,8 +66,9 @@ from ..base.conditions import (FUNC_GET_GLOBAL_VALUE, FUNC_GET_NO_RUMORS, FUNC_I
                                order_condition_groups)
 from ..packages.conversations_falloutnv import while_scene_plays
 from .talking_as_falloutnv import talking_as
+from .template_voices import converted_voice
 from ..base.tes5_reader import subrecords
-from .unlocks import said_once_global
+from .unlocks import said_late_global, said_once_global
 
 _PLAYER_FORMID = 0x14
 _PLAYER_BASE_FID = 0x07     # NPC_ Player — see text_reader.PLAYER_BASE_FID
@@ -99,37 +99,13 @@ DIAL_TYPE_PERSUASION = 3
 DIAL_TYPE_DETECTION = 4
 DIAL_TYPE_SERVICE = 5
 DIAL_TYPE_MISC = 6
+#: FO3/FNV: only a radio station speaks it.
+DIAL_TYPE_RADIO = 7
 
 
 # ===========================================================================
 # QUST conversion
 # ===========================================================================
-
-
-
-
-
-
-
-
-
-
-
-
-
-""" TES4 CTDA function indices used when resolving quest-target stage gates. """
-_FUNC_GET_STAGE = 58
-_FUNC_GET_STAGE_DONE = 59
-
-# CTDA operator = the top 3 bits of the type byte.
-_CTDA_OPS = {
-    0x00: lambda a, b: a == b,
-    0x20: lambda a, b: a != b,
-    0x40: lambda a, b: a > b,
-    0x60: lambda a, b: a >= b,
-    0x80: lambda a, b: a < b,
-    0xA0: lambda a, b: a <= b,
-}
 
 
 
@@ -172,67 +148,6 @@ _VAR_STATE_FUNCS = frozenset({53, 79})
 # arbitrates dialogue on (and what pits a quest ALIAS PACKAGE against an actor's
 # standing schedule). DIAL PNAM must NOT be derived from it; see convert_DIAL.
 _QUEST_PRIORITY_OVERRIDE: dict = {}
-
-
-
-
-
-
-
-# Oblivion shipped TWO journal texts for a control-tutorial stage — a gamepad
-# variant and a keyboard/mouse variant — and the engine picked by platform at
-# runtime (the same `if isXbox == 0 ... else` split that guards the matching
-# MessageBox calls in MQ01Script).  Skyrim has no such selector: it renders
-# every QSDT/CNAM pair the record carries, so emitting both left the console
-# text showing on PC ("Use the left stick to move around", "press A to equip")
-# and, because the objective takes the FIRST non-empty text, made the gamepad
-# line the visible objective.  Keep the PC variant only.
-#
-# Only MQ01 (the tutorial) has these pairs — 7 stages — so the match is
-# deliberately narrow: a stage must have MULTIPLE texts and the pair must
-# split cleanly into one gamepad-only and one PC-only reading, otherwise all
-# texts are kept untouched.
-_GAMEPAD_TEXT_RE = re.compile(
-    r'left stick|right stick|d-pad|dpad|right trigger|left trigger'
-    r'|\bpress [ABXY]\b|\bbumper\b|holding [ABXY]\b|pull the (right|left)',
-    re.IGNORECASE)
-_PC_TEXT_RE = re.compile(
-    r'\bmouse\b|\bshift\b|\bspacebar\b|\bTAB\b|\bctrl\b|\bclick\b'
-    r'|number key|&sUActn', re.IGNORECASE)
-
-
-# Oblivion's journal text embeds control-name tokens (`&sUActnForward;`) that
-# its UI expanded to the player's live key binding.  Skyrim has no such
-# expansion and prints the token verbatim, so the tutorial read "To move
-# forward, &sUActnForward;".  Substitute Skyrim's DEFAULT PC bindings, phrased
-# to fit the surrounding sentence ("To move forward, press W").  Only MQ01
-# uses these — 9 occurrences.
-_CONTROL_TOKENS = {
-    'sUActnForward':   'press W',
-    'sUActnBack':      'press S',
-    'sUActnSldleft':   'press A',
-    'sUActnSldright':  'press D',
-    'sUActnRun':       'hold Shift',
-    'sUActnActivate':  'press E',
-    'sUActnMenumode':  'press Tab',
-    'sUActnRdyitem':   'press R',
-    'sUActnUse':       'click the left mouse button',
-    'sUActnBlock':     'click the right mouse button',
-    'sUActnCast':      'click the right mouse button',
-    'sUActnCrouch':    'press Ctrl',
-    'sUActnJump':      'press Space',
-}
-_CONTROL_TOKEN_RE = re.compile(r'&(\w+);')
-
-
-
-
-
-
-
-
-
-
 
 
 # ===========================================================================
@@ -279,6 +194,10 @@ _EDID_SUBTYPE = {
     'Assault':        (36, b'ASSA', 3),
     'Murder':         (37, b'MURD', 3),
     'Trespass':       (43, b'TRES', 3),
+    'Taunt':          (30, b'TAUT', 3),
+    'Death':          (27, b'DETH', 3),
+    'NormalToCombat': (53, b'NOTC', 5),
+    'CombatToNormal': (55, b'COTN', 5),
     'NoticeCorpse':   (70, b'NOTI', 7),
     'Corpse':         (70, b'NOTI', 7),
     'TimeToGo':       (71, b'TITG', 7),
@@ -342,6 +261,7 @@ _SKIP_EDIDS = frozenset({
 SERVICE_MENU_TOPICS = {
     0x0000010F: ('barter', 'What have you got for sale?'),
     0x00000113: ('training', 'I would like some training.'),
+    0x00000111: ('repair', 'I need something repaired.'),
 }
 
 #: Engine-fixed raw DIAL FormID of Rumors (INFOGENERAL), which Oblivion hides from an actor flagged No Rumors.
@@ -349,7 +269,7 @@ RUMORS_TOPIC = 0x000000D7
 
 
 def service_menu_entry(rec: dict) -> tuple:
-    """(kind, prompt) for the two Service topics that open a menu, else ('', '').
+    """(kind, prompt) for the Service topics that open a menu, else ('', '').
 
     See: docs/commentary/tes5_import_dialogue.md#service-topics-by-formid
     """
@@ -360,7 +280,7 @@ def service_menu_entry(rec: dict) -> tuple:
 
 
 def service_menu_kind(rec: dict) -> str:
-    """'barter' / 'training' for the two convertible Service topics, else ''."""
+    """'barter', 'training' or 'repair' for a convertible Service topic, else ''."""
     return service_menu_entry(rec)[0]
 
 
@@ -502,10 +422,8 @@ def convert_DIAL(rec: dict, *, info_count: int, dlbr_fid: int,
 # INFO conversion
 # ===========================================================================
 
-# ENAM flag bits that are bit-compatible between TES4 DATA.Flags and TES5 ENAM:
-#   0x01 Goodbye, 0x02 Random, 0x04 Say once, 0x10 Info Refusal, 0x20 Random end
-# (0x08 Run Immediately and 0x40 Run for Rumors have no faithful TES5 meaning.)
-_ENAM_COMPATIBLE_MASK = 0x37
+#: ENAM bits TES4 and TES5 share: Goodbye, Random, Say Once, Info Refusal, Random End.
+ENAM_COMPATIBLE_MASK = 0x37
 
 # "Hours until reset" for an ambient bark line, in the engine's stored form
 # trunc(days * 65535).  0.5 hours is vanilla Skyrim's dominant choice: 2809 of
@@ -595,6 +513,7 @@ def bind_script_properties(property_refs: dict, xref, well_known_props: dict = N
 SERVICE_MENU_SCRIPTS = {
     'barter': 'TES4_ShowBarterMenu',
     'training': 'TES4_ShowTrainingMenu',
+    'repair': 'TES4_ShowRepairMenu',
 }
 
 
@@ -604,9 +523,9 @@ def convert_INFO(rec: dict, *, injected_ctdas: bytes = b'',
                  service_menu: str = '', bark_dial_fids: set = None,
                  menu_topic_fids=(), script_vars: dict = None,
                  speaker: bytes = b'', follow_up: int = 0) -> bytes:
-    """INFO record: EDID [VMAD] ENAM CNAM [TCLT...] [TRDT NAM1 NAM2 NAM3]* CTDAs [RNAM] [ANAM ONAM].
+    """INFO record: EDID [VMAD] ENAM [PNAM] CNAM [TCLT...] [TRDT NAM1 NAM2 NAM3]* CTDAs [RNAM] [ANAM ONAM].
 
-    injected_ctdas: packed Skyrim-required gates. reveal_props
+    injected_ctdas: Skyrim-required gates. reveal_props
     ({global_name: GLOB formid}): AddTopic globals its End fragment sets.
     service_menu ('barter'/'training'): the menu its fragment opens.
     bark_dial_fids / menu_topic_fids (bark INFOs only): the TCLT filter's
@@ -624,10 +543,12 @@ def convert_INFO(rec: dict, *, injected_ctdas: bytes = b'',
     said_once = _said_once_gate(rec, reveal_props)
     tclt = pack_formid_subrecord('TCLT', follow_up) if follow_up else _info_tclt(rec, bark_dial_fids, menu_topic_fids)
     offers = tclt or get_int(rec, 'ChoiceCount') > 0 or get_formid(rec, 'TCLT.Choice')
-    subs += _info_enam(rec, bark_dial_fids if not offers else None, bool(said_once), bool(follow_up))
+    subs += _info_enam(rec, bark_dial_fids if not offers else None, _loses_say_once(rec, reveal_props), bool(follow_up))
+    if 'Skyrim.PrevInfo' in rec:
+        subs += pack_formid_subrecord('PNAM', get_formid(rec, 'Skyrim.PrevInfo'))
     subs += pack_subrecord('CNAM', struct.pack('<B', 0))
     subs += tclt
-    subs += _info_responses(rec)
+    subs += info_responses(rec)
     subs += _info_conditions(rec, injected_ctdas + said_once, script_vars)
     subs += _info_prompt(rec)
     subs += speaker
@@ -670,16 +591,20 @@ def _info_vmad(rec: dict, reveal_props, service_menu: str, xref,
     _reveals = {_fid24: list(reveal_props)} if reveal_props else {}
     _services = ({(get_str(rec, 'ParentDIAL') or ''): service_menu}
                  if service_menu else {})
+    from script_convert.pipeline import build_vmad_info_fragment
     if not (info_fid and info_needs_fragment(rec, _reveals, _services)):
         return b''
-    from script_convert.pipeline import build_vmad_info_fragment
     prop_vals = (_build_info_script_properties(result_script, xref,
                                                well_known_props)
                  if code_lines else {})
     if reveal_props:
         prop_vals.update(reveal_props)
-    return pack_subrecord('VMAD', build_vmad_info_fragment(
-        info_fid, property_values=prop_vals or None))
+    return pack_subrecord('VMAD', build_vmad_info_fragment(info_fid, property_values=prop_vals or None))
+
+
+def line_vmad(rec: dict, reveal_props, xref, well_known_props) -> bytes:
+    """The VMAD subrecord of a line outside any service menu, or b''; `_info_vmad` says what goes in."""
+    return _info_vmad(rec, reveal_props, '', xref, well_known_props)
 
 
 #: CTDA comparison operator `<` (high bits of the type byte).
@@ -704,10 +629,15 @@ def no_rumors_gate(dial_rec: dict) -> bytes:
     return pack_subrecord('CTDA', build_ctda(FUNC_GET_NO_RUMORS, comp_value=0.0))
 
 
+def _loses_say_once(rec: dict, reveal_props) -> bool:
+    """Whether only the end of its choice chain retires the line."""
+    return said_once_global(get_formid(rec, 'FormID') & 0xFFFFFF) in (reveal_props or {})
+
+
 def _said_once_gate(rec: dict, reveal_props) -> bytes:
-    """`GetGlobalValue(<said-once global>) < 2` for an answer-retired line, else b''."""
-    gfid = (reveal_props or {}).get(
-        said_once_global(get_formid(rec, 'FormID') & 0xFFFFFF))
+    """`GetGlobalValue(<said-once global>) < 2` for a line a global retires, else b''."""
+    fid24, props = get_formid(rec, 'FormID') & 0xFFFFFF, reveal_props or {}
+    gfid = props.get(said_once_global(fid24)) or props.get(said_late_global(fid24))
     if not gfid:
         return b''
     return pack_subrecord('CTDA', build_ctda(
@@ -733,7 +663,7 @@ def _info_enam(rec: dict, bark_dial_fids, said_once_gated: bool = False, continu
     reset = 0
     if bark_dial_fids is not None and not (tes4_flags & 0x04):
         reset = _BARK_RESET_TICKS
-    flags = tes4_flags & _ENAM_COMPATIBLE_MASK
+    flags = tes4_flags & ENAM_COMPATIBLE_MASK
     if said_once_gated:
         flags &= ~0x04
     flags |= _INVISIBLE_CONTINUE if continues else 0
@@ -756,9 +686,14 @@ def _info_tclt(rec: dict, bark_dial_fids, menu_topic_fids=()) -> bytes:
         if bark_dial_fids is not None and (cfid in bark_dial_fids
                                            or cfid in menu_topic_fids):
             return False
-        return cfid not in EMPTY_DIAL_FIDS and cfid not in UNEMITTED_DIAL_FIDS
+        return not unspoken_topic(cfid)
 
     return b''.join(pack_formid_subrecord('TCLT', cfid) for cfid in choice_fids(rec) if _keep_choice(cfid))
+
+
+def unspoken_topic(fid: int) -> bool:
+    """Whether a choice into topic `fid` would lead nowhere: no line, or never emitted."""
+    return fid in EMPTY_DIAL_FIDS or fid in UNEMITTED_DIAL_FIDS
 
 
 def choice_fids(rec: dict) -> list:
@@ -772,25 +707,29 @@ def choice_fids(rec: dict) -> list:
 def set_unemitted_topics(by_type: dict, master_index) -> int:
     """Refill UNEMITTED_DIAL_FIDS for a plugin with masters; the count.
 
-    Its own skipped topics, and choice targets a converted master owns but never emitted (no base to override).
+    Its own topics that are skipped or have no line, and choice targets a converted master owns but never emitted
+    (no base to override).
     See: docs/commentary/tes5_import_dialogue.md#info-tclt-choice-filter
     """
     UNEMITTED_DIAL_FIDS.clear()
     if master_index is not None:
-        UNEMITTED_DIAL_FIDS.update(get_formid(d, 'FormID') for d in by_type.get('DIAL', []) if should_skip_dial(d))
+        spoken = {get_formid(rec, 'ParentDIAL') for rec in by_type.get('INFO', [])}
+        UNEMITTED_DIAL_FIDS.update(
+            fid for d in by_type.get('DIAL', []) for fid in (get_formid(d, 'FormID'),)
+            if should_skip_dial(d) or (fid not in spoken and fid not in master_index and not service_menu_kind(d)))
         UNEMITTED_DIAL_FIDS.update(
             f for rec in by_type.get('INFO', []) for f in choice_fids(rec)
             if f and master_index.owns(f) and f not in master_index)
     return len(UNEMITTED_DIAL_FIDS)
 
 
-def _info_responses(rec: dict) -> bytes:
-    """TRDT [NAM1] NAM2 NAM3 per response, in source order.
+def info_responses(rec: dict) -> bytes:
+    """TRDT [NAM1] NAM2 NAM3 [SNAM] per response, in source order.
 
     TES4's 12-byte TRDT becomes TES5's 24-byte one: EmotionType(U32)
     EmotionVal(U32) Unused(4) RespNum(U8) Unused(3) Sound(FormID=0)
     Flags(U8=1 UseEmotionAnim) Unused(3). Text and emotion are preserved.
-    A `Response[i].Silent` line is one space, so Skyrim lists its topic.
+    A `Response[i].Silent` line is one space, so Skyrim lists its topic. `Response[i].Gesture` is the speaker's idle.
     See: docs/commentary/tes4_export_redguard.md#silent-responses
     """
     out = b''
@@ -808,6 +747,9 @@ def _info_responses(rec: dict) -> bytes:
             out += pack_string_subrecord('NAM1', text)
         out += pack_string_subrecord('NAM2', actor_notes or '')
         out += pack_string_subrecord('NAM3', '')
+        gesture = GESTURES.get(get_str(rec, f'Response[{i}].Gesture').lower())
+        if gesture:
+            out += pack_formid_subrecord('SNAM', gesture)
     return out
 
 
@@ -815,26 +757,33 @@ def _info_conditions(rec: dict, injected_ctdas: bytes,
                      script_vars) -> bytes:
     """The injected gates plus the translated TES4 CTDAs, cheapest OR group first.
 
+    See: docs/commentary/tes5_import_conditions.md#condition-order
+    """
+    pairs = line_condition_pairs(rec, script_vars, _packed_condition_pairs(injected_ctdas))
+    return b''.join(pack_subrecord('CTDA', ctda) + extra
+                    for ctda, extra in order_condition_groups(pairs))
+
+
+def line_condition_pairs(rec: dict, script_vars, injected=()) -> list:
+    """`injected` and the line's own translated conditions, as (CTDA, trailing subrecords).
+
     Each CTDA keeps its CIS2. A Say-driven topic retargets or drops its
     RunOn=Target tests per SAY_TOPIC_DISPOSITIONS; an engine-fired one drops
     only identity tests. A talked-through GetIsID also passes for its talking
     activator, and a scene's line while that scene plays.
 
-    See: docs/commentary/tes5_import_conditions.md#condition-order
     See: docs/commentary/tes5_import_dialogue.md#fallout-talking-activators
     """
     kind, say_ref = SAY_TOPIC_DISPOSITIONS.get(
         get_formid(rec, 'ParentDIAL') & 0xFFFFFF, ('', None))
-    pairs = _packed_condition_pairs(injected_ctdas)
+    pairs = list(injected)
     for ctda, cis2 in convert_ctda_list_with_strings(
             rec, script_vars, run_on_target_ref=say_ref,
             drop_run_on_target=kind == 'drop',
             drop_identity_target=kind == 'target'):
         pairs.append((ctda, pack_string_subrecord('CIS2', cis2) if cis2
                       else b''))
-    pairs = while_scene_plays(talking_as(pairs), get_formid(rec, 'FormID'))
-    return b''.join(pack_subrecord('CTDA', ctda) + extra
-                    for ctda, extra in order_condition_groups(pairs))
+    return while_scene_plays(talking_as(pairs), get_formid(rec, 'FormID'))
 
 
 def _packed_condition_pairs(packed: bytes) -> list:
@@ -965,32 +914,33 @@ def _index_race_voices(by_type: dict) -> tuple:
 
 
 def build_npc_to_vtyp_map(by_type: dict, num_new_masters: int,
-                          master_export: dict = None) -> dict:
-    """NPC/CREA FormID (remapped) -> VTYP FormID, from the VOICE the actor used.
-
-    FO3/FNV actors name their voice type outright (NPC_.VTCK); Oblivion resolves
-    it through the RACE record's VNAM per-gender override, not the literal race.
-    `master_export` adds the masters' actors, read FIRST so this plugin's own
-    records overwrite them, and each is keyed on its master_export KEY -- the id
-    in OUR index space, which is what every consumer looks up.
+                          master_export: dict = None, master_index=None) -> dict:
+    """NPC/CREA FormID (remapped) -> VTYP FormID, from the voice the actor used: FO3/FNV's VTCK, else Oblivion's race
+    VNAM per gender. `master_export` adds the masters' actors, read first, keyed on their id in our index space.
+    One standing on another actor (`Template`) has that actor's voice and is left out: its lines take no voice gate.
 
     See: docs/commentary/tes5_import_dialogue.md#voice-types-are-created-from-scratch
     See: docs/commentary/tes4_export_falloutnv.md#voice-files
+    See: docs/commentary/tes4_export_redguard.md#creatures
     """
     from ..base.equivalents import TES4_RACE_FID_TO_EDID, VOICE_TYPE_MAP
     from ..base.owned_records import FALLOUT_VTYP_BY_SOURCE
     race_voice, race_edids = _index_race_voices(by_type)
     npc_to_vtyp = {}
-    actor_sources = [records_of(master_export, 'NPC_', 'CREA'),
-                     ((r.get('FormID', '0'), r) for sig in ('NPC_', 'CREA')
-                      for r in by_type.get(sig, []))]
-    for fid_str, rec in (p for src in actor_sources for p in src):
+    actors = [(key, rec, True) for key, rec in records_of(master_export, 'NPC_', 'CREA')]
+    actors += [(rec.get('FormID', '0'), rec, False) for sig in ('NPC_', 'CREA') for rec in by_type.get(sig, [])]
+    for fid_str, rec, of_master in actors:
         try:
             remapped = remap_formid(int(fid_str, 16), num_new_masters,
                                     is_own_id=True)
         except (TypeError, ValueError):
             continue
-        vtyp = FALLOUT_VTYP_BY_SOURCE.get(get_formid(rec, 'VTCK.Voice'))
+        if rec.get('Template'):
+            continue
+        if of_master and rec.get('VTCK.Voice'):
+            vtyp = converted_voice(remapped, master_index)
+        else:
+            vtyp = FALLOUT_VTYP_BY_SOURCE.get(get_formid(rec, 'VTCK.Voice'))
         if not vtyp:
             gender = 'Female' if (get_int(rec, 'ACBS.Flags') & 1) else 'Male'
             race_fid = get_formid(rec, 'RNAM.Race') & 0x00FFFFFF
@@ -1026,57 +976,6 @@ def make_generic_quest(writer, edid: str, full: str,
     q += pack_subrecord('NEXT', b'')
     q += pack_uint32_subrecord('ANAM', 0)
     writer.add_record('QUST', pack_record('QUST', fid, 0, q))
-    return fid
-
-
-def make_player_script_quest(writer, master_index=None) -> int:
-    """Mint the start-game quest whose PlayerRef alias hosts player-base
-    scripts.
-
-    A TES4 script on the PLAYER base has no Skyrim equivalent host, so it
-    runs from a quest alias instead.
-
-    See: docs/commentary/tes5_import_dialogue.md#script-driven-type-1-topics
-    """
-    from script_convert.pipeline import build_vmad_quest_fragments
-    from ..base.object_scripts import get_player_alias_scripts
-
-    scripts = get_player_alias_scripts()
-    if not scripts:
-        return 0
-
-    edid = 'TES4PlayerScripts'
-    if master_index is not None:
-        existing = master_index.find_by_edid(b'QUST', edid)
-        if existing:
-            print(f"    reusing master's {edid} ({existing:08X})")
-            return existing
-
-    fid = writer.derive_formid('SYNTH_QUST', edid)
-    alias_id = 0
-    # Skyrim subrecord order is EDID VMAD FULL DNAM — unanimous across all 912
-    # vanilla QUSTs that carry a VMAD.
-    q = pack_string_subrecord('EDID', edid)
-    q += pack_subrecord('VMAD', build_vmad_quest_fragments(
-        edid, [], None, None,
-        alias_scripts=[(alias_id, scripts)], quest_fid=fid))
-    q += pack_string_subrecord('FULL', 'TES4 Player Scripts')
-    # Flags 0x0011 = StartGameEnabled + StartsEnabled; priority 0.
-    q += pack_subrecord('DNAM', struct.pack('<HBBII', 0x0011, 0, 0, 0, 0))
-    q += pack_subrecord('NEXT', b'')
-    q += pack_uint32_subrecord('ANAM', alias_id + 1)   # Next Alias ID
-    # The PlayerRef alias itself.  Same shape convert_QUST writes for forced-ref
-    # aliases; PlayerRef always fills, but Optional (0x0002) keeps a fill
-    # failure from taking the whole quest down with it.
-    q += pack_uint32_subrecord('ALST', alias_id)
-    q += pack_string_subrecord('ALID', 'Player')
-    q += pack_uint32_subrecord('FNAM', 0x00000292)
-    q += pack_formid_subrecord('ALFR', 0x00000014)
-    q += pack_formid_subrecord('VTCK', 0)
-    q += pack_subrecord('ALED', b'')
-    writer.add_record('QUST', pack_record('QUST', fid, 0, q))
-    names = ', '.join(s for s, _ in scripts)
-    print(f"    player-base scripts hosted on {edid} alias 'Player': {names}")
     return fid
 
 

@@ -35,6 +35,34 @@ Int Function Ask(GlobalVariable request, Int kind, GlobalVariable choice) Global
   Return picked - 1
 EndFunction
 
+; Asks for the shared class (kind 1) or birthsign (2) menu from a game without
+; one, and returns once the player has picked. The first wait ends when no menu
+; pauses the game, so it follows a race menu the script just opened. The runtime
+; leaves a character who has one from another game alone.
+; See: docs/plans/character_sheet.md#redesign
+Function AskOnce(GlobalVariable request, Int kind) Global
+  If !request
+    Return
+  EndIf
+  Utility.Wait(0.5)
+  While request.GetValue() != 0
+    Utility.WaitMenuMode(0.25)
+  EndWhile
+  Int asked = kind + 3
+  request.SetValue(asked)
+  Int waited = 0
+  While request.GetValue() == asked && waited < 10
+    Utility.WaitMenuMode(0.1)
+    waited += 1
+  EndWhile
+  If request.GetValue() == asked
+    request.SetValue(0)
+  EndIf
+  While request.GetValue() != 0
+    Utility.WaitMenuMode(0.25)
+  EndWhile
+EndFunction
+
 ; Asks for the attribute screen (kind 3), a FO3/FNV SPECIAL screen's stand-in,
 ; and returns at once: the runtime opens it at its next tick.
 ; See: docs/plans/character_sheet.md#special

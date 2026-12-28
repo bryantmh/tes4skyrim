@@ -403,7 +403,8 @@ private:
         const std::uint32_t tpl = TemplateTransition(array, machine);
         if (tpl == kNone) { why = "no transition to copy the layout from"; return false; }
         std::vector<std::uint8_t> bytes(pf_.Bytes(tpl), pf_.Bytes(tpl) + tc->size);
-        const std::uint32_t effect = pf_.Pointer(field(tpl, "transition"));
+        std::uint32_t effect = pf_.Pointer(field(tpl, "transition"));
+        if (op.has("effect") && !ResolveRef(op["effect"], effect)) { why = "no transition effect"; return false; }
         if (array == kNone) {
             array = pf_.NewObject(FindHkClass("hkbStateMachineTransitionInfoArray"));
             pf_.SetPointer(slot, array);

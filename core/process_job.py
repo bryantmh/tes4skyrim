@@ -58,6 +58,7 @@ import sys
 import threading
 import time
 
+from core.kill_job import create_kill_job, kernel32
 from core.subprocess_flags import POPEN_FLAGS
 
 __all__ = [
@@ -94,71 +95,6 @@ _JOB_HANDLE = None
 _JOB_NAME = ""
 
 
-def _kernel32():
-    """Return kernel32 with the argtypes/restypes this module relies on.
-
-    Handles are pointer-sized. Leaving them as the default ``c_int`` truncates
-    them on 64-bit Windows, which shows up as an assignment that *reports*
-    success against a garbage handle — the exact bug that made an early version
-    of this module appear to work while killing nothing.
-    """
-    import ctypes
-    import ctypes.wintypes as wintypes
-
-    k32 = ctypes.WinDLL("kernel32", use_last_error=True)
-    k32.CreateJobObjectW.restype = ctypes.c_void_p
-    k32.CreateJobObjectW.argtypes = [ctypes.c_void_p, ctypes.c_wchar_p]
-    k32.OpenJobObjectW.restype = ctypes.c_void_p
-    k32.OpenJobObjectW.argtypes = [wintypes.DWORD, wintypes.BOOL, ctypes.c_wchar_p]
-    k32.OpenProcess.restype = ctypes.c_void_p
-    k32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
-    k32.AssignProcessToJobObject.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
-    k32.SetInformationJobObject.argtypes = [
-        ctypes.c_void_p, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD]
-    k32.CloseHandle.argtypes = [ctypes.c_void_p]
-    return k32
-
-
-def _extended_limit_struct():
-    """JOBOBJECT_EXTENDED_LIMIT_INFORMATION (144 bytes on x64)."""
-    import ctypes
-    import ctypes.wintypes as wintypes
-
-    class IO_COUNTERS(ctypes.Structure):
-        _fields_ = [(n, ctypes.c_ulonglong) for n in (
-            "ReadOperationCount", "WriteOperationCount", "OtherOperationCount",
-            "ReadTransferCount", "WriteTransferCount", "OtherTransferCount")]
-
-    class BASIC_LIMIT(ctypes.Structure):
-        _fields_ = [
-            ("PerProcessUserTimeLimit", ctypes.c_longlong),
-            ("PerJobUserTimeLimit", ctypes.c_longlong),
-            ("LimitFlags", wintypes.DWORD),
-            ("MinimumWorkingSetSize", ctypes.c_size_t),
-            ("MaximumWorkingSetSize", ctypes.c_size_t),
-            ("ActiveProcessLimit", wintypes.DWORD),
-            ("Affinity", ctypes.POINTER(ctypes.c_ulong)),
-            ("PriorityClass", wintypes.DWORD),
-            ("SchedulingClass", wintypes.DWORD),
-        ]
-
-    class EXTENDED_LIMIT(ctypes.Structure):
-        _fields_ = [
-            ("BasicLimitInformation", BASIC_LIMIT),
-            ("IoInfo", IO_COUNTERS),
-            ("ProcessMemoryLimit", ctypes.c_size_t),
-            ("JobMemoryLimit", ctypes.c_size_t),
-            ("PeakProcessMemoryUsed", ctypes.c_size_t),
-            ("PeakJobMemoryUsed", ctypes.c_size_t),
-        ]
-
-    return EXTENDED_LIMIT
-
-
-# JOBOBJECT_EXTENDED_LIMIT_INFORMATION class for SetInformationJobObject.
-_JOB_OBJECT_EXTENDED_LIMIT_INFORMATION = 9
-_JOB_OBJECT_LIMIT_JOB_MEMORY = 0x00000200
-_JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE = 0x00002000
 # Rights a worker needs: set quota (assign) + terminate (be killed by the job).
 _PROCESS_SET_QUOTA = 0x0100
 _PROCESS_TERMINATE = 0x0001
@@ -219,26 +155,12 @@ def create_pool_job(memory_limit: int = None) -> bool:
         return _JOB_HANDLE is not None
 
     try:
-        import ctypes
-
-        k32 = _kernel32()
+        k32 = kernel32()
         # Name it so children spawned through a fresh interpreter can re-open it.
         name = "TESConversion_%d" % os.getpid()
-        handle = k32.CreateJobObjectW(None, name)
-        if not handle:
-            return False
-
         limit = job_memory_limit_bytes() if memory_limit is None else memory_limit
-        info = _extended_limit_struct()()
-        flags = _JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
-        if limit:
-            flags |= _JOB_OBJECT_LIMIT_JOB_MEMORY
-            info.JobMemoryLimit = limit
-        info.BasicLimitInformation.LimitFlags = flags
-        if not k32.SetInformationJobObject(
-                handle, _JOB_OBJECT_EXTENDED_LIMIT_INFORMATION,
-                ctypes.byref(info), ctypes.sizeof(info)):
-            k32.CloseHandle(handle)
+        handle = create_kill_job(name, limit)
+        if not handle:
             return False
 
         # GetCurrentProcess() returns a PSEUDO-handle (-1) which
@@ -280,7 +202,7 @@ def join_pool_job() -> bool:
         return False
 
     try:
-        k32 = _kernel32()
+        k32 = kernel32()
         handle = k32.OpenJobObjectW(_JOB_OBJECT_ALL_ACCESS, False, name)
         if not handle:
             return False

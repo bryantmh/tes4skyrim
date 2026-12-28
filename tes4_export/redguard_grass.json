@@ -1,0 +1,18 @@
+{
+  "grounds": [
+    {"name": "Jungle", "palettes": ["ISLAND", "SUNSET"], "tiles": [28, 29, 33],
+     "plants": {"bostonfern": 58, "basketgrass": 36, "elephantear": 20}},
+    {"name": "Meadow", "palettes": ["ISLAND", "SUNSET"], "tiles": [2, 34],
+     "plants": {"paspalum": 46, "basketgrass": 10, "swordfern": 22}},
+    {"name": "DryMeadow", "palettes": ["ISLAND", "SUNSET"], "tiles": [35, 36, 37, 38],
+     "plants": {"lovegrass": 30, "browntop": 24, "paspalum": 14}},
+    {"name": "Dirt", "palettes": ["ISLAND", "SUNSET"], "tiles": [3, 42],
+     "plants": {"desertspinifex": 16, "browntop": 8, "lovegrass": 8}},
+    {"name": "Beach", "palettes": ["ISLAND", "SUNSET", "NECRO"], "tiles": [1], "above_water": 48,
+     "plants": {"dropseed": 9, "beachspinifex": 12, "marram": 4}},
+    {"name": "Dune", "palettes": ["ISLAND", "SUNSET", "NECRO"], "tiles": [63], "above_water": 48,
+     "plants": {"beachspinifex": 24, "dropseed": 14, "marram": 12}},
+    {"name": "Necro", "palettes": ["NECRO"], "tiles": [2, 21], "above_water": 16,
+     "plants": {"ricegrass": 35, "bracken": 22, "beachspinifex": 10}}
+  ]
+}

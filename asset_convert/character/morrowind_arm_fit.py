@@ -1,11 +1,12 @@
 """
-Seat a Morrowind wearable's arm pieces on Skyrim's arm segments.
+Seat a Morrowind wearable's upper-arm pieces on Skyrim's upper arm.
 
-The pose cache turns Morrowind's arm into Skyrim's rest pose but keeps its
-joints and bone lengths, so a sleeve hangs beside the Skyrim arm. Each vertex's
-upper-arm and forearm share is carried from its posed bone onto the Skyrim
-segment instead: the joint moved onto Skyrim's, the bone turned onto Skyrim's
-direction, and the piece stretched along it to Skyrim's length.
+The wear pose leaves the upper arm on Morrowind's joint, so that a cape or
+collar beside it keeps its shape. Each vertex's upper-arm share is carried from
+its posed bone onto the Skyrim segment here: the joint moved onto Skyrim's, the
+bone turned onto Skyrim's direction, and the piece stretched along it to
+Skyrim's length, eased over the shoulder. The arm below already stands on
+Skyrim's joints and holds the sleeve's lower end.
 
 See: docs/commentary/asset_convert_armor.md#morrowind-arm-segments
 """
@@ -16,9 +17,11 @@ from scipy.spatial import cKDTree
 from asset_convert.character.skin_retarget import get_block_name, m44_to_np
 from asset_convert.character.skyrim_overrides import OBLIVION_TO_SKYRIM_BONE_MAP
 
-#: Morrowind arm bone -> the bone that ends its segment.
-ARM_SEGMENTS = {'Bip01 R UpperArm': 'Bip01 R Forearm', 'Bip01 R Forearm': 'Bip01 R Hand',
-                'Bip01 L UpperArm': 'Bip01 L Forearm', 'Bip01 L Forearm': 'Bip01 L Hand'}
+#: Morrowind upper arm -> the bone that ends its segment.
+ARM_SEGMENTS = {'Bip01 R UpperArm': 'Bip01 R Forearm', 'Bip01 L UpperArm': 'Bip01 L Forearm'}
+
+#: Name words of the bones below the elbow, which the wear pose already put in place.
+_SEATED_WORDS = ('forearm', 'hand', 'finger')
 
 #: Bind-space width (game units) of the band a seam's move is eased over.
 SEAM_SIGMA = 3.0
@@ -76,16 +79,29 @@ def _seat(bind: np.ndarray, seg) -> np.ndarray:
     return sk_pivot + stretch_along((posed - pivot) @ turn, axis, src_len, dst_len)
 
 
-def _arm_weights(block, maps: dict) -> dict:
-    """{arm bone: (vertex indices, weights)} for the shape's arm bones."""
+def _bone_weights(block, wanted) -> dict:
+    """{lower-case bone: (vertex indices, weights)} for the shape's bones whose name `wanted` accepts."""
     skin = block.skin_instance
     out = {}
     for i in range(min(skin.num_bones, skin.data.num_bones)):
         name = get_block_name(skin.bones[i]).lower() if skin.bones[i] is not None else ''
-        if name in maps:
+        if wanted(name):
             bd = skin.data.bone_list[i]
             out[name] = (np.array([vw.index for vw in bd.vertex_weights], dtype=np.int64),
                          np.array([vw.weight for vw in bd.vertex_weights]))
+    return out
+
+
+def _arm_weights(block, maps: dict) -> dict:
+    """{upper-arm bone: (vertex indices, weights)} for the shape."""
+    return _bone_weights(block, maps.__contains__)
+
+
+def _seated_share(block) -> np.ndarray:
+    """Per vertex, its summed weight on the bones below the elbow."""
+    out = np.zeros(block.data.num_vertices)
+    for idx, w in _bone_weights(block, lambda name: any(word in name for word in _SEATED_WORDS)).values():
+        np.add.at(out, idx, w)
     return out
 
 
@@ -104,10 +120,20 @@ def _world_vertices(block, skel_root) -> tuple:
     return np.array([[v.x, v.y, v.z] for v in block.data.vertices]) @ g[:3, :3] + g[3, :3], g
 
 
-def _shape_shift(block, bind: np.ndarray, maps: dict, posed: np.ndarray) -> tuple:
-    """(per-vertex move from its posed place onto its arm bones' Skyrim segments, arm share of its weight).
+def move_vertices(block, skel_root, move) -> None:
+    """Add the skeleton-space (n, 3) `move` to a shape's vertices; one that moves nothing is not rewritten."""
+    if not move.any():
+        return
+    points, g = _world_vertices(block, skel_root)
+    for v, row in zip(block.data.vertices, ((points + move - g[3, :3]) @ np.linalg.inv(g[:3, :3])).tolist()):
+        v.x, v.y, v.z = row
 
-    Also turns the shape's normals by its arm bones' turns, blended by weight.
+
+def _shape_shift(block, bind: np.ndarray, maps: dict, posed: np.ndarray) -> tuple:
+    """(per-vertex move from its posed place onto its upper arm's Skyrim segment, arm share of its weight).
+
+    Weight below the elbow counts as arm that is already in place, so a sleeve eases into it.
+    Also turns the shape's normals by its upper arms' turns, blended by weight.
     """
     data = block.data
     n = data.num_vertices
@@ -124,9 +150,9 @@ def _shape_shift(block, bind: np.ndarray, maps: dict, posed: np.ndarray) -> tupl
         normals /= np.maximum(np.linalg.norm(normals, axis=1, keepdims=True), 1e-9)
         for nrm, row in zip(data.normals, normals.tolist()):
             nrm.x, nrm.y, nrm.z = row
-    hit = share > 1e-6
-    move = np.where(hit[:, None], target / np.maximum(share, 1e-6)[:, None] - posed, 0.0)
-    return move, share / total
+    arm = share + _seated_share(block)
+    move = (target - share[:, None] * posed) / np.maximum(arm, 1e-6)[:, None]
+    return move, arm / total
 
 
 def _eased(points: np.ndarray, move: np.ndarray, share: np.ndarray) -> np.ndarray:
@@ -177,10 +203,6 @@ def seat_arms(skinned_geoms, skel_root, bind: dict, skeletons, deltas: dict) -> 
     eased = _eased(np.vstack([bind[id(b)] for b in shapes]), np.vstack([m for m, _s in shifts]),
                    np.concatenate([s for _m, s in shifts]))
     start = 0
-    for block, (p, g) in zip(shapes, placed):
-        move = eased[start:start + block.data.num_vertices]
+    for block in shapes:
+        move_vertices(block, skel_root, eased[start:start + block.data.num_vertices])
         start += block.data.num_vertices
-        if not move.any():
-            continue
-        for v, row in zip(block.data.vertices, ((p + move - g[3, :3]) @ np.linalg.inv(g[:3, :3])).tolist()):
-            v.x, v.y, v.z = row

@@ -1,5 +1,5 @@
-// The converted games' own skills that Skyrim lacks: Guns, Explosives and
-// Science from the Fallout games, Unarmored from the Morrowind-format games.
+// The converted games' own skills that Skyrim lacks: Guns, Energy Weapons, Explosives,
+// Science and Medicine from the Fallout games, Unarmored from the Morrowind-format games.
 // Each is on the character whenever a loaded plugin defines it, whatever game
 // the player is in. Each grows by use on Skyrim's curve, with the skill's nearest Skyrim
 // skill's use and improve values (Skyrim.esm AVSK), announces each point with
@@ -16,7 +16,7 @@
 
 namespace tesruntime::mw {
 
-enum class CustomSkill : int { Guns, Explosives, Science, Unarmored, Count };
+enum class CustomSkill : int { Guns, Explosives, Science, Unarmored, EnergyWeapons, Medicine, Count };
 constexpr int kCustomSkillCount = static_cast<int>(CustomSkill::Count);
 
 // Whether a loaded plugin defines `skill` (its stat faction, or a Morrowind
@@ -26,14 +26,11 @@ bool CustomSkillActive(CustomSkill skill);
 // Whether any loaded plugin defines a custom skill at all.
 bool AnyCustomSkillDefined();
 
-// The skill's lowercase sidecar name ("guns"), its display name and
-// description, its sheet group (0 combat, 1 magic, 2 stealth), and its TES3
-// skill index (-1 for none).
+// The skill's lowercase sidecar name ("guns"), its display name, and
+// its governing attribute's TES3 index (-1 for none).
 const char* CustomSkillKey(CustomSkill skill);
 std::string CustomSkillName(CustomSkill skill);
-std::string CustomSkillDescription(CustomSkill skill);
-int CustomSkillGroup(CustomSkill skill);
-int CustomSkillTes3(CustomSkill skill);
+int CustomSkillAttribute(CustomSkill skill);
 
 // The skill named `key` (lowercase), false for none.
 bool CustomSkillByKey(const std::string& key, CustomSkill* out);
@@ -41,11 +38,16 @@ bool CustomSkillByKey(const std::string& key, CustomSkill* out);
 // The player's level in `skill`; 15, Skyrim's starting skill, before the first.
 float CustomSkillLevel(CustomSkill skill);
 
-// Gives a character that never had `skill` its start, 15.
+// Gives a character that never had `skill` its start: 15, or the level of the skill that stood in
+// for it before it was one of its own (Guns for Energy Weapons, Restoration for Medicine).
 void StartCustomSkill(CustomSkill skill);
 
 // A write from outside use (a script, a book): no notice, no level progress.
 void SetCustomSkillLevel(CustomSkill skill, float level);
+
+// Starts the skill over at `level`, as Skyrim's legendary skills do, and how often it has been.
+void MakeCustomSkillLegendary(CustomSkill skill, float level);
+int CustomSkillLegendary(CustomSkill skill);
 
 // Use experience `points`, in the engine's units before the skill's use
 // multiplier. Each point the skill gains shows Skyrim's notice and adds to

@@ -15,9 +15,12 @@ import pytest
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, REPO)
 
+from asset_convert.havok.animation_data import setdata_block_lines
 from asset_convert.havok.behavior_clips import (SWIM_ATTACK_FIRST_ID,
+                                                attack_sets,
                                                 build_attack_events,
-                                                classify_clips, state_defs,
+                                                bite_travel, classify_clips, close_lunges,
+                                                state_defs,
                                                 swim_attacks)
 from asset_convert.havok.behavior_nodes import F_LOCAL, GraphBuilder
 from asset_convert.havok.behavior_vocabulary import (graph_events,
@@ -30,6 +33,8 @@ SWIM = ('swimforward', 'swimidle', 'swimbackward', 'swimturnleft',
 LAND_ATTACKS = ('handtohandattackleft', 'handtohandattackpower')
 SWIM_ATTACKS = ('swimhandtohandattackleft', 'swimhandtohandattackright',
                 'swimhandtohandattackpower')
+STANCED = ('handtohandequip', 'handtohandunequip', 'onehandequip',
+           'onehandunequip', 'onehandattackbackpower', 'onehandattackleft')
 AMPHIBIAN = LAND + SWIM + LAND_ATTACKS + SWIM_ATTACKS
 
 TO_ACTION, FROM_ACTION = 'BlendToAnimationDriven', 'BlendFromAnimationDriven'
@@ -465,17 +470,6 @@ class TestLeftAsItWas:
                 if row[0].startswith('Attack_')]
         assert ends == ['returnToDefault'] * 3
 
-    def test_a_creature_with_weapon_stances(self, tmp_path):
-        """Two stances: the rule stands back and the swim events still leave DefaultState."""
-        stanced = ('handtohandequip', 'handtohandunequip', 'onehandequip',
-                   'onehandunequip', 'onehandattackleft')
-        clips = _clips(tmp_path, AMPHIBIAN + stanced)
-        assert len(clips['equip']) == 2 and swim_attacks(clips) == []
-        graph = _graph(clips)
-        assert sorted(s['id'] for s in graph.machine('SwimBehavior').values()
-                      ) == [0, 1, 2, 3, 4]
-        assert {_event(s) for s in SWIM_ATTACKS} <= _leaving_default(graph)
-
     def test_a_creature_that_never_swims(self, tmp_path):
         """No swim clips at all: no swim attack, every attack ends on returnToDefault."""
         clips = _clips(tmp_path, LAND + LAND_ATTACKS)
@@ -483,6 +477,112 @@ class TestLeftAsItWas:
         ends = [row[4] for row in state_defs(clips)
                 if row[0].startswith('Attack_')]
         assert ends == ['returnToDefault'] * 2
+
+
+class TestWeaponStances:
+    def test_each_attack_event_leads_to_its_own_clip(self, tmp_path):
+        """Two stances: every land attack is a root state of its own, every swim attack a swim state."""
+        clips = _clips(tmp_path, AMPHIBIAN + STANCED)
+        graph = _graph(clips)
+        root = graph.machine('TBehaviorRoot')
+        leaving = {e: to for e, to, _fx in root['DefaultState']['transitions']}
+        land = LAND_ATTACKS + ('onehandattackbackpower', 'onehandattackleft')
+        assert {e: leaving[e] for e in leaving if 'attackStart' in e} == {
+            _event(s): root[f'Attack_{s}State']['id'] for s in land}
+        assert len(graph.machine('SwimBehavior')) == 5 + len(SWIM_ATTACKS)
+
+    def test_a_raised_guard_leads_into_every_land_attack(self, tmp_path):
+        """The guard state answers each attack event as the default state does, and still drops on blockStop."""
+        root = _graph(_clips(tmp_path, AMPHIBIAN + ('blockidle', 'blockhit'))).machine('TBehaviorRoot')
+        default, guard = ({e: to for e, to, _fx in root[s]['transitions']} for s in ('DefaultState', 'BlockState'))
+        attacks = {e: to for e, to in default.items() if 'attackStart' in e}
+        assert len(attacks) == len(LAND_ATTACKS)
+        assert guard == {**attacks, 'blockStop': 0, 'blockHitStart': root['BlockHitState']['id']}
+
+    @pytest.mark.parametrize('stem, machine, prefix, release', [
+        ('casttarget', 'Mag_FF_Behavior', 'Mag_FF_Loop', 'Spell_Release'),
+        ('onehandbowattack', 'Bow_Behavior', 'Bow_Drawn', 'attackRelease')])
+    def test_an_overlong_hold_goes_on_walking(self, tmp_path, stem, machine, prefix, release):
+        """Only the hold leads into the carry state, on the timeout, and the machine's release wildcard ends both."""
+        clips = _clips(tmp_path, LAND + (stem,))
+        if clips['attacks']:
+            clips['bow'] = clips['attacks'].pop()
+        graph = _graph(clips)
+        states = graph.machine(machine)
+        carry = next(s for n, s in states.items() if n.endswith('CarryState'))
+        assert [bool(s['modifier']) for s in states.values()] == [True, True, True, False]
+        assert [[(e, to) for e, to, _fx in s['transitions'] if e == 'holdTimeout'] for s in states.values()] == [
+            [('holdTimeout', carry['id'])] if n == f'{prefix}State' else [] for n in states]
+        assert release in graph.events
+
+    def test_a_set_offers_only_what_the_held_weapon_can_play(self, tmp_path):
+        """Fists and a spell hand get the bare attacks, blades the one-handed ones, anything else those too."""
+        clips = _clips(tmp_path, LAND + LAND_ATTACKS + STANCED)
+        bare = [_event(s) for s in LAND_ATTACKS]
+        armed = [_event('onehandattackbackpower'), _event('onehandattackleft')]
+        assert attack_sets(clips) == [
+            ('H2H0.txt', (0, 0), bare), ('OneH1.txt', (1, 8), armed),
+            ('H2H9.txt', (9, 9), bare), ('OneH10.txt', (10, 12), armed)]
+
+    def test_one_stance_keeps_the_unconditional_set(self, tmp_path):
+        """A creature with a single stance offers all its attacks whatever it holds."""
+        clips = _clips(tmp_path, LAND + LAND_ATTACKS)
+        assert attack_sets(clips) == [
+            ('FullCharacter.txt', None, [_event(s) for s in LAND_ATTACKS])]
+
+    def test_the_set_block_carries_its_condition(self):
+        """Each set is a V3 block: no swap event, its hand-type range, its attacks, the whole preload."""
+        lines = setdata_block_lines({
+            'anim_dir': 'a', 'clips': [{'stem': 'x'}], 'attacks': [['e1', 'c1'], ['e2', 'c2']],
+            'attack_sets': [['OneH1.txt', [1, 4], ['e1']], ['FullCharacter.txt', None, ['e2']]]})
+        preload = lines[-4:]
+        assert lines == ['2', 'OneH1.txt', 'FullCharacter.txt',
+                         'V3', '0', '1', 'iRightHandType', '1', '4', '1', 'e1', '0', '1', 'c1', *preload,
+                         'V3', '0', '0', '1', 'e2', '0', '1', 'c2', *preload]
+
+
+class TestEquipStates:
+    def test_the_weapon_moves_at_its_authored_key_and_on_exit(self, tmp_path):
+        """The stance and the draw go out at the Attach key; leaving the state early still sends both."""
+        clips = _clips(tmp_path, LAND + ('onehandequip', 'onehandunequip', 'onehandattackpower'))
+        states = _graph(clips, {'Equip_OneH': [0.4], 'Unequip_OneH': [0.7]}).machine('TBehaviorRoot')
+        for name, moment, replies in (('Equip_OneHState', 0.4, ['combatStanceStart', 'weaponDraw']),
+                                      ('Unequip_OneHState', 0.7, ['combatStanceStop', 'weaponSheathe'])):
+            timed = [row for row in states[name]['triggers'] if not row[2]]
+            assert timed == [(event, moment, False) for event in replies], name
+            assert states[name]['exit'] == replies, name
+
+
+class TestCloseLunges:
+    def _planted(self, tmp_path, travel):
+        """The attacks planted when each stem covers `travel` units by its hit."""
+        return close_lunges(_clips(tmp_path, LAND + tuple(travel)), travel)
+
+    def test_only_lunges_are_planted(self, tmp_path):
+        """No ordinary attack is short: all of them are planted, the forward one too."""
+        travel = {'handtohandattackpower': 332.0, 'handtohandattackforwardpower': 332.0}
+        assert sorted(self._planted(tmp_path, travel)) == sorted(travel)
+
+    def test_one_short_attack_keeps_the_lunges(self, tmp_path):
+        """The AI can start the short one up close, so nothing changes."""
+        assert not self._planted(tmp_path, {'handtohandattackpower': 25.0, 'handtohandattackleft': 60.0})
+
+    def test_a_lone_forward_attack_stays(self, tmp_path):
+        """The horse's kick is made from a run and stays as authored."""
+        assert not self._planted(tmp_path, {'handtohandattackforwardpower': 102.0})
+
+
+def test_bite_travel_reads_the_standing_land_attacks(tmp_path):
+    """A forward power attack, a swimming one and an armed one do not count."""
+    travel = {'handtohandattackpower': 7.3, 'handtohandattackforwardpower': 107.0,
+              'swimhandtohandattackpower': 60.0, 'onehandattackpower': 30.0}
+    assert bite_travel(_clips(tmp_path, LAND + tuple(travel)), travel) == 7.3
+
+
+def test_bite_travel_of_a_rig_with_only_a_running_kick(tmp_path):
+    """The donkey has no standing attack, so its kick counts."""
+    travel = {'handtohandattackforwardpower': 102.0}
+    assert bite_travel(_clips(tmp_path, LAND + tuple(travel)), travel) == 102.0
 
 
 class TestTransitionEffect:

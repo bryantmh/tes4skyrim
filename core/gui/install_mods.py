@@ -15,8 +15,11 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from asset_convert.lod.bake_record import BAKE_RECORD_NAME
+from asset_convert.remaster.install import MOD_NAMES as REMASTERED_ITEMS
 from asset_convert.sources.hybrid_assets import MOD_NAME as HYBRID_MOD
 from asset_convert.sources.stage_stamp import STAMP_NAME
+from tes4_export.morrowind_patch import PATCH_NAME as MORROBLIVION_PATCH
+from tes4_export.redguard_pack import MOD_NAME as REDGUARD_OVERHAUL
 
 from output_layout import FINISHED_DIR_NAME, SUMMARY_NAME, finished_dir, ledger_file, write_mod_zip
 
@@ -34,21 +37,28 @@ FIRST, LAST = ("TESRuntime",), ("AutoConvertLOD",)
 NOT_MODS = frozenset({FINISHED_DIR_NAME.lower(), "zzz merged sibling lod"})
 #: What each load-order mod is, shown beside its name; these folders are mods without a plugin at their root.
 ROLES = {"TESRuntime": "SKSE runtime", "CreatureRuntime": "Creature runtime", "HavokWorldSize": "Havok world size",
-         "TESGameSelect": "Start mod", "AutoConvertLOD": "Distant LOD", "Oblivion UI": "Oblivion UI",
+         "TESGameSelect": "Start mod", "EnderalGameSelect": "Enderal start mod",
+         "Nehrim Enderal Progression": "Nehrim in Enderal", "AutoConvertLOD": "Distant LOD", "Oblivion UI": "Oblivion UI",
          "Body Slots Patch": "Body patch", "Quest Journal Stage Text": "Journal patch",
-         "Quest Markers": "Quest markers",
-         HYBRID_MOD: "Morroblivion assets"}
+         HYBRID_MOD: "Morroblivion assets", REDGUARD_OVERHAUL: "Redguard models",
+         **dict.fromkeys(REMASTERED_ITEMS.values(), "Item models")}
+#: A mod made for one converted game -> that game's plugin.
+COMPANION_OF = {**{mod: plugin for plugin, mod in REMASTERED_ITEMS.items()}, "Nehrim Enderal Progression": "Nehrim.esm",
+                HYBRID_MOD: "Morrowind.esm", MORROBLIVION_PATCH: "Morrowind_ob.esm", REDGUARD_OVERHAUL: "Redguard.esm"}
+#: The fields of a `summarize` result, and the saved summary's key for those of a mod with parts left out.
+SUMMARY_FIELDS, SHARES = frozenset({"count", "size", "mtime", "digest"}), "shares"
 #: Seconds of slack when a zip's time is compared with its files' (the two clocks differ by under 2 s).
 SLACK = 2
 
 
 @dataclass(frozen=True)
 class Mod:
-    """One installable mod: its output folder and the zip a manual install makes of it."""
+    """One installable mod: its output folder, the zip a manual install makes of it, and the paths left out of it."""
 
     name: str
     folder: Path
     zip: Path
+    skip: frozenset = frozenset()
 
 
 def _has_plugin(folder) -> bool:
@@ -75,8 +85,15 @@ def is_ours(rel: str) -> bool:
     return name not in SIDECAR_NAMES and not name.endswith(SIDECAR_SUFFIXES)
 
 
-def _tree_files(root) -> list:
-    """[(relative path with /, path, size, mtime_ns)] for every shipped file under `root`.
+def games_in(mod: Mod) -> list:
+    """The plugins that tell which game a mod belongs to: the one it was made for, else those at its root."""
+    if mod.name in COMPANION_OF:
+        return [COMPANION_OF[mod.name]]
+    return [e.name for e in os.scandir(mod.folder) if e.is_file() and e.name.lower().endswith(PLUGIN_EXTS)]
+
+
+def _tree_files(root, skip=frozenset()) -> list:
+    """[(relative path with /, path, size, mtime_ns)] for every shipped file under `root` but those in `skip`.
 
     A folder or file that vanishes while it is read (a pack deleting loose copies) is skipped.
     """
@@ -85,7 +102,7 @@ def _tree_files(root) -> list:
         folder, prefix = stack.pop()
         try:
             with os.scandir(folder) as it:
-                entries = list(it)
+                entries = [e for e in it if f"{prefix}{e.name}".lower() not in skip]
         except FileNotFoundError:
             continue
         stack += [(e.path, f"{prefix}{e.name}/") for e in entries if e.is_dir(follow_symlinks=False)]
@@ -107,7 +124,7 @@ def _zip_names(path: Path) -> list:
 
 def files(mod: Mod) -> list:
     """The mod's files as (relative path, source path, size, mtime_ns), sorted by path."""
-    return sorted(_tree_files(mod.folder))
+    return sorted(_tree_files(mod.folder, mod.skip))
 
 
 def digest(names) -> str:
@@ -128,28 +145,41 @@ def _plugin_newer(folder: Path, saved: Path) -> bool:
                for e in os.scandir(folder))
 
 
+def _saved_summary(path: Path) -> dict:
+    """The summary file at `path`, or {} when it cannot be read."""
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+
+
 def summary(mod: Mod) -> dict:
     """The mod's `summarize` result: its saved one when the folder has it, else read from the files and saved.
 
     See: docs/commentary/core_gui.md#install-summaries
     """
-    saved = ledger_file(mod.folder, SUMMARY_NAME)
-    try:
-        found = json.loads(saved.read_text(encoding="utf-8"))
-        if set(found) == {"count", "size", "mtime", "digest"} and not _plugin_newer(mod.folder, saved):
-            return found
-    except (OSError, ValueError):
-        pass
+    path = ledger_file(mod.folder, SUMMARY_NAME)
+    saved = _saved_summary(path)
+    shares = saved.pop(SHARES, {})
+    found = shares.get(digest(mod.skip), {}) if mod.skip else saved
+    if set(found) == SUMMARY_FIELDS and not _plugin_newer(mod.folder, path):
+        return found
     return save_summary(mod, files(mod))
 
 
 def save_summary(mod: Mod, entries: list) -> dict:
-    """Summarize `entries` (the mod's files, freshly read) and save that as the mod's summary; returns it."""
+    """Summarize `entries` (the mod's files, freshly read) and save that as the mod's summary; returns it.
+
+    With parts left out, it is saved beside the whole mod's summary, by what is left out.
+    """
     found = summarize(entries)
     try:
         path = ledger_file(mod.folder, SUMMARY_NAME)
+        saved = _saved_summary(path)
+        shares = saved.pop(SHARES, {})
+        saved = {**saved, SHARES: {**shares, digest(mod.skip): found}} if mod.skip else {**found, SHARES: shares}
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(json.dumps(found), encoding="utf-8")
+        path.write_text(json.dumps(saved), encoding="utf-8")
     except OSError:
         pass
     return found

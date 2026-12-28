@@ -7,7 +7,7 @@ Pure TES4 data dump - no transformations.
 
 import struct
 
-from ..tes4_reader import Record, get_all_subrecords, get_formid_str, get_string, get_subrecord
+from ..tes4_reader import Record, entry_conditions, get_all_subrecords, get_formid_str, get_string, get_subrecord
 from ..text_encoding import decode
 from .common import (
     emit_conditions,
@@ -25,6 +25,7 @@ from .common import (
 def _emit_items(lines: list, rec: Record):
     """Emit CNTO item entries."""
     cntos = get_all_subrecords(rec, "CNTO")
+    conditions = entry_conditions(rec, "CNTO")
     lines.append(f"ItemCount={len(cntos)}")
     for i, cnto in enumerate(cntos):
         if len(cnto.data) >= 8:
@@ -32,6 +33,8 @@ def _emit_items(lines: list, rec: Record):
             count = struct.unpack_from("<i", cnto.data, 4)[0]
             lines.append(f"Item[{i}].FormID={get_formid_str(fid)}")
             lines.append(f"Item[{i}].Count={count}")
+            if conditions[i] is not None:
+                lines.append(f"Item[{i}].Condition={conditions[i]}")
 
 
 def _emit_factions(lines: list, rec: Record):
@@ -268,7 +271,8 @@ def _emit_relations(lines: list, rec: Record) -> None:
 
 
 def export_FACT(rec: Record) -> list:
-    """FACT as text: relations, DATA flags (TES4 one byte; FO3/FNV add Flags2), crime gold, ranks.
+    """FACT as text: relations, DATA flags (TES4 one byte; FO3/FNV add Flags2), crime gold,
+    reputation (FNV WMI1), ranks.
 
     See: docs/commentary/tes5_import_actors.md#evil-factions
     """
@@ -282,6 +286,7 @@ def export_FACT(rec: Record) -> list:
     if data and len(data.data) >= 2:
         lines.append(f"DATA.Flags2={data.data[1]}")
     emit_float(lines, "CNAM.CrimeGold", get_subrecord(rec, "CNAM"))
+    emit_formid(lines, "WMI1", get_subrecord(rec, "WMI1"))
     rnams = get_all_subrecords(rec, "RNAM")
     if rnams:
         lines.append(f"RankCount={len(rnams)}")
@@ -293,6 +298,7 @@ def export_FACT(rec: Record) -> list:
 
 
 def export_RACE(rec: Record) -> list:
+    """A RACE's KEY=VALUE lines."""
     lines = []
     emit_string(lines, "EditorID", get_subrecord(rec, "EDID"))
     emit_string(lines, "FULL", get_subrecord(rec, "FULL"))
@@ -369,17 +375,18 @@ def export_RACE(rec: Record) -> list:
 
     _emit_race_parts(lines, rec)
 
-    # FGGS/FGGA/FGTS - race-level FaceGen vectors.  A race either ships its
-    # own skin textures (FGTS all zero) or shares another race's textures and
-    # recolors them with a non-zero FGTS.  This is the authored source for
-    # the skin tone of every shared-texture race (High Elf gold, Redguard
-    # brown, Nord pale...), so it must survive export.
-    for sig in ("FGGS", "FGGA", "FGTS"):
-        sub = get_subrecord(rec, sig)
-        if sub and sub.data:
-            lines.append(f"{sig}={sub.data.hex()}")
-
+    _emit_race_facegen(lines, rec)
     return lines
+
+
+def _emit_race_facegen(lines: list, rec: Record) -> None:
+    """The race's mean face (raw hex): Oblivion has one, Fallout a male then a female one (`Female.FGGS`...).
+
+    See: docs/commentary/asset_convert_facegen.md#where-color-actually-lives
+    """
+    for sig in ("FGGS", "FGGA", "FGTS"):
+        faces = [sub.data.hex() for sub in get_all_subrecords(rec, sig) if sub.data]
+        lines.extend(f"{key}={face}" for key, face in zip((sig, f"Female.{sig}"), faces))
 
 
 def _emit_race_parts(lines: list, rec: Record):
@@ -388,10 +395,11 @@ def _emit_race_parts(lines: list, rec: Record):
     The layout is positional, not keyed: NAM0 opens the face-part block and
     NAM1 the body-part block, the latter split into MNAM (male) and FNAM
     (female) sections.  Within a block each part is INDX followed by its
-    MODL/ICON, so the subrecords must be walked in order.
+    MODL/ICON, so the subrecords must be walked in order.  Fallout splits
+    both blocks; its body parts are `MaleBody`/`FemaleBody`.
     """
     section = None   # 'face' | 'male' | 'female'
-    index = None
+    index, gendered_face, kind = None, False, 'Part'
     for sub in rec.subrecords:
         t = sub.type
         if t == "NAM0":
@@ -399,8 +407,10 @@ def _emit_race_parts(lines: list, rec: Record):
             continue
         if t == "NAM1":
             section, index = None, None
+            kind = 'Body' if gendered_face else 'Part'
             continue
         if t == "MNAM":
+            gendered_face = gendered_face or section == 'face'
             section, index = "male", None
             continue
         if t == "FNAM":
@@ -417,7 +427,7 @@ def _emit_race_parts(lines: list, rec: Record):
             val = get_string(sub)
             if val:
                 key = "Model" if t == "MODL" else "Texture"
-                lines.append(f"{section.capitalize()}Part[{index}].{key}"
+                lines.append(f"{section.capitalize()}{kind}[{index}].{key}"
                              f"={escape_value(val)}")
 
 
@@ -494,7 +504,7 @@ def export_SKIL(rec: Record) -> list:
 
 
 #: TES4 CSTD fields as (offset, struct format, key), per xEdit wbDefinitionsTES4.
-_CSTD_FIELDS = (
+CSTD_FIELDS = (
     (0, 'B', 'DodgeChance'), (1, 'B', 'LeftRightChance'),
     (4, 'f', 'DodgeLRTimerMin'), (8, 'f', 'DodgeLRTimerMax'),
     (12, 'f', 'DodgeForwardTimerMin'), (16, 'f', 'DodgeForwardTimerMax'),
@@ -516,7 +526,7 @@ _CSTD_FIELDS = (
 )
 
 #: TES4 CSAD (Advanced) fields, all floats, in record order.
-_CSAD_FIELDS = (
+_CSAD_NAMES = (
     'DodgeFatigueModMult', 'DodgeFatigueModBase', 'EncumberedSpeedModBase',
     'EncumberedSpeedModMult', 'DodgeWhileUnderAttackMult', 'DodgeNotUnderAttackMult',
     'DodgeBackWhileUnderAttackMult', 'DodgeBackNotUnderAttackMult',
@@ -526,9 +536,10 @@ _CSAD_FIELDS = (
     'AttackWhileUnderAttackMult', 'AttackNotUnderAttackMult', 'AttackDuringBlockMult',
     'PowerAttackFatigueModBase', 'PowerAttackFatigueModMult',
 )
+CSAD_FIELDS = tuple((4 * i, 'f', name) for i, name in enumerate(_CSAD_NAMES))
 
 
-def _emit_fields(lines: list, prefix: str, data: bytes, fields) -> None:
+def emit_fields(lines: list, prefix: str, data: bytes, fields) -> None:
     """Emit each (offset, format, key) field that fits inside `data`."""
     for off, fmt, key in fields:
         if off + struct.calcsize(fmt) <= len(data):
@@ -541,11 +552,10 @@ def export_CSTY(rec: Record) -> list:
     emit_string(lines, "EditorID", get_subrecord(rec, "EDID"))
     cstd = get_subrecord(rec, "CSTD")
     if cstd:
-        _emit_fields(lines, "CSTD", cstd.data, _CSTD_FIELDS)
+        emit_fields(lines, "CSTD", cstd.data, CSTD_FIELDS)
     csad = get_subrecord(rec, "CSAD")
     if csad:
-        _emit_fields(lines, "CSAD", csad.data,
-                     [(4 * i, 'f', key) for i, key in enumerate(_CSAD_FIELDS)])
+        emit_fields(lines, "CSAD", csad.data, CSAD_FIELDS)
     return lines
 
 

@@ -4,11 +4,16 @@ StopCombat queues here and returns at once, as TES4's do, so a script that
 starts a dozen fights keeps its own timing; OnUpdate carries the calls out in
 the order they were made, one at a time, so two fights never race for a pair.
 It remembers which attacker and target hold each pair, so a pair is found
-without asking the aliases.
-See docs/commentary/script_convert.md#startcombat-approaches-an-undetected-target}
+without asking the aliases. Each attacker fights through its own slot's
+enemy-faction pair, so it is hostile only to the targets it was given.
+See docs/commentary/script_convert.md#startcombat-approaches-an-undetected-target
+See docs/commentary/script_convert.md#a-forced-attacker-fights-only-its-own-targets}
 
 ; Attacker/target alias pairs the importer writes (combat_approach.PAIRS).
 Int Property Pairs = 32 AutoReadOnly
+
+; Each slot's enemy-faction pair in slot order (attackers 2n, victims 2n+1); None on an older import.
+FormList Property SlotFactions Auto
 
 ; Queued calls, a ring of 128 (Papyrus's array limit); a None target is a StopCombat.
 Actor[] Attackers
@@ -81,7 +86,18 @@ Event OnUpdate()
     Count -= 1
     If target
       Bool adds = AddsTarget(attacker, target)
+      Int slot = SlotOf(attacker)
+      If slot >= 0
+        LeaveShared(attacker, target, attackerFaction, victimFaction)
+        attackerFaction = SlotFactions.GetAt(2 * slot) as Faction
+        victimFaction = SlotFactions.GetAt(2 * slot + 1) as Faction
+      EndIf
+      Bool passive = attacker.GetActorValue("Aggression") < 1.0
       If TES4Polyfill.ForceCombatNow(attacker, target, attackerFaction, victimFaction, adds)
+        NoteVictim(slot, target)
+        If passive && slot >= 0
+          Raised[slot] = True
+        EndIf
         If adds
           Release(attacker)
           attacker.EvaluatePackage()
@@ -93,11 +109,15 @@ Event OnUpdate()
       Actor foe = attacker.GetCombatTarget()
       Release(attacker)
       TES4Polyfill.EndCombat(attacker, attackerFaction)
+      If SlotOwners
+        ClearSlot(SlotOwners.Find(attacker))
+      EndIf
       NoteStop(attacker, foe)
     EndIf
   EndWhile
   Draining = False
-  If RetryHeld()
+  Bool settling = SettleRaised()
+  If RetryHeld() || settling
     RegisterForSingleUpdate(3.0)
   EndIf
 EndEvent
@@ -247,4 +267,144 @@ Function LoadPairs()
   EndWhile
   HeldTargets = targets
   HeldAttackers = attackers
+EndFunction
+
+; Slot attacker, and each target a slot's attacker was given with the slot it joined.
+Actor[] SlotOwners
+Actor[] SlotTargets
+Int[] TargetSlots
+
+; Slots whose attacker ForceCombatNow raised from Aggression 0, which TES4 never does.
+Bool[] Raised
+
+; Give every raised attacker whose fight is over its Aggression 0 back, as an actor of TES4 Aggression 5
+; or less starts no fight itself; True while a loaded one still fights.
+; See docs/commentary/script_convert.md#a-forced-attacker-calms-down
+Bool Function SettleRaised()
+  Bool waiting = False
+  Int n = 0
+  While Raised && n < Pairs
+    If Raised[n]
+      Actor owner = SlotOwners[n]
+      If !owner || owner.IsDead()
+        Raised[n] = False
+      ElseIf owner.IsInCombat() || !FightOver(n)
+        waiting = waiting || owner.Is3DLoaded()
+      Else
+        If owner.GetActorValue("Aggression") == 1.0
+          owner.SetActorValue("Aggression", 0)
+        EndIf
+        Release(owner)
+        ClearSlot(n)
+      EndIf
+    EndIf
+    n += 1
+  EndWhile
+  Return waiting
+EndFunction
+
+; True when slot `aiSlot`'s attacker was given targets and all are dead; never for an enemy of the player.
+Bool Function FightOver(Int aiSlot)
+  If SlotOwners[aiSlot].IsInFaction(Game.GetFormFromFile(0x06E02D, "Skyrim.esm") as Faction)
+    Return False
+  EndIf
+  Bool given = False
+  Int i = 0
+  While i < 128
+    If SlotTargets[i] && TargetSlots[i] == aiSlot
+      If !SlotTargets[i].IsDead()
+        Return False
+      EndIf
+      given = True
+    EndIf
+    i += 1
+  EndWhile
+  Return given
+EndFunction
+
+; `akAttacker`'s slot: its own, else a free one, else one whose attacker is dead (emptied first);
+; -1 for the player, without SlotFactions, or with every slot held by a live attacker.
+Int Function SlotOf(Actor akAttacker)
+  If !SlotFactions || akAttacker == Game.GetPlayer()
+    Return -1
+  EndIf
+  If !SlotOwners
+    SlotOwners = new Actor[32]
+    SlotTargets = new Actor[128]
+    TargetSlots = new Int[128]
+  EndIf
+  If !Raised
+    Raised = new Bool[32]
+  EndIf
+  Int n = SlotOwners.Find(akAttacker)
+  If n >= 0
+    Return n
+  EndIf
+  n = SlotOwners.Find(None)
+  Int i = 0
+  While n < 0 && i < Pairs
+    If SlotOwners[i].IsDead()
+      n = i
+    EndIf
+    i += 1
+  EndWhile
+  If n >= 0
+    ClearSlot(n)
+    SlotOwners[n] = akAttacker
+  EndIf
+  Return n
+EndFunction
+
+; Record `akTarget` as a target of slot `aiSlot` (the player fights through WIPlayerEnemyFaction instead).
+Function NoteVictim(Int aiSlot, Actor akTarget)
+  If aiSlot < 0 || akTarget == Game.GetPlayer()
+    Return
+  EndIf
+  Int free = -1
+  Int i = 0
+  While i < 128
+    If SlotTargets[i] == akTarget && TargetSlots[i] == aiSlot
+      Return
+    ElseIf free < 0 && (!SlotTargets[i] || SlotTargets[i].IsDead())
+      free = i
+    EndIf
+    i += 1
+  EndWhile
+  If free >= 0
+    SlotTargets[free] = akTarget
+    TargetSlots[free] = aiSlot
+  EndIf
+EndFunction
+
+; Take slot `aiSlot`'s attacker and every target it was given out of the slot's pair and free it.
+Function ClearSlot(Int aiSlot)
+  If aiSlot < 0
+    Return
+  EndIf
+  Faction victims = SlotFactions.GetAt(2 * aiSlot + 1) as Faction
+  If SlotOwners[aiSlot]
+    SlotOwners[aiSlot].RemoveFromFaction(SlotFactions.GetAt(2 * aiSlot) as Faction)
+  EndIf
+  SlotOwners[aiSlot] = None
+  If Raised
+    Raised[aiSlot] = False
+  EndIf
+  Int i = 0
+  While i < 128
+    If SlotTargets[i] && TargetSlots[i] == aiSlot
+      SlotTargets[i].RemoveFromFaction(victims)
+      SlotTargets[i] = None
+    EndIf
+    i += 1
+  EndWhile
+EndFunction
+
+; A pair forced through a slot leaves the shared pair an older build may have put it in.
+Function LeaveShared(Actor akAttacker, Actor akTarget, Faction akAttackers, Faction akVictims)
+  If akAttackers
+    akAttacker.RemoveFromFaction(akAttackers)
+  EndIf
+  If akVictims && akTarget != Game.GetPlayer()
+    akTarget.RemoveFromFaction(akVictims)
+  EndIf
 EndFunction

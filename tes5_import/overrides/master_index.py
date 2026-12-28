@@ -14,12 +14,14 @@ authors never touched. Authorship now comes from diffing the two TES4 exports
 """
 
 import os
+import re
 import struct
-import zlib
+from bisect import bisect_left
 from output_layout import paths
 
 from ..base.tes5_reader import REC_HDR as _HEADER_SIZE
 from ..base.tes5_reader import first_sub, masters, walk
+from .formid_shift import shift_formid, shift_record
 
 
 def _plugin_name(path: str) -> str:
@@ -48,6 +50,8 @@ class MasterIndex:
         self._land_by_cell = {}  # cell formid -> LAND formid
         self._navm_by_cell = {}
         self._edid_tables = {}
+        #: {FormID: record} answered in place of the file's own; see script_rebind.
+        self.rebound = {}
         self.masters = []
         self.own_index = 0
         self._load()
@@ -138,10 +142,19 @@ class MasterIndex:
     def record(self, formid: int) -> bytes:
         """Full record bytes (header + body) for a FormID, or b'' if absent."""
         entry = self._offsets.get(formid)
-        if not entry:
-            return b''
+        if formid in self.rebound or not entry:
+            return self.rebound.get(formid, b'')
         _, off, size = entry
         return self._data[off:off + size]
+
+    def script_holders(self, names: set) -> list:
+        """FormIDs of the records that name one of the scripts `names` (lowercase) in a length-prefixed string."""
+        lead = os.path.commonprefix(sorted(names)).encode('latin-1')
+        hits = [m.start() for m in re.finditer(re.escape(lead) + rb'\w*', self._data, re.IGNORECASE)
+                if m[0].decode('latin-1').lower() in names
+                and self._data[m.start() - 2:m.start()] == struct.pack('<H', len(m[0]))] if lead else []
+        spans = ((fid, bisect_left(hits, off), off + size) for fid, (_sig, off, size) in self._offsets.items())
+        return [fid for fid, i, end in spans if i < len(hits) and hits[i] < end]
 
     def find_by_edid(self, signature: bytes, edid: str) -> int:
         """FormID of the master's record with this signature + EditorID (0 if none).
@@ -187,208 +200,6 @@ class MasterIndex:
 # 6=Cell Children, 7=Topic Children, 8/9/10=the cell's persistent/temporary/
 # visible-when-distant child groups (all labelled with the parent CELL).
 _FORMID_LABEL_GROUPS = frozenset({1, 6, 7, 8, 9, 10})
-
-# Subrecords in the cell tree whose payload is one or more FormIDs, with the
-# byte offsets that hold them. Verified against the xEdit TES5 definitions and
-# a census of the converted output; only these are rewritten, so a field like
-# LAND's VHGT/VNML (raw terrain bytes that can look like anything) is never
-# touched. `None` means "the whole payload is a run of u32 FormIDs".
-_FORMID_FIELDS = {
-    # Whole payload is one FormID (or a run of them).
-    b'NAME': None,    # base object / linked record
-    b'XLCN': None,    # persistent location
-    b'XOWN': None,    # owner (our writer emits a bare FormID)
-    b'XCLR': None,    # wbArrayS(XCLR, 'Regions', ...) — a RUN of FormIDs
-    b'LTMP': None,    # lighting template
-    b'XLTW': None,    # lit water
-    b'XEZN': None,    # encounter zone
-    b'XCWT': None,    # cell water
-    b'XCIM': None,    # image space
-    b'XCAS': None,    # acoustic space
-    b'XCMO': None,    # music type
-    b'XLIB': None,    # leveled item base
-    b'XATR': None,    # attach ref
-    b'XEMI': None,    # emittance
-    b'XMBR': None,    # multibound ref
-    b'XLRT': None,    # location ref type
-    b'XLRL': None,    # location reference
-    # Structs: only these byte offsets hold a FormID.
-    b'XESP': (0,),    # parent ref + 4 flag bytes
-    b'XNDP': (0,),    # navmesh ref + u16 index + pad
-    b'XTEL': (0,),    # door ref + 6 floats + flags
-    b'XLOC': (4,),    # u32 level, key FormID, flags
-    b'XPWR': (0,),    # wbStructSK(XPWR, [0], 'Water', ...)
-    b'XLKR': (0,),    # linked-ref keyword + ref
-    b'BTXT': (0,),    # LTEX + quadrant/layer
-    b'ATXT': (0,),    # LTEX + quadrant/layer
-    b'TNAM': None,    # LTEX -> TXST (wbDefinitionsTES5 wbRecord(LTEX))
-    b'GNAM': None,    # LTEX -> GRAS
-    # DELIBERATELY ABSENT — verified against wbDefinitionsTES5.pas, these are
-    # NOT FormIDs and rewriting them corrupts real data:
-    #   XLCM  wbInteger  (level modifier)
-    #   XPRD  wbFloat    (patrol idle time)
-    #   XPPA  wbEmpty    (patrol script marker)
-    #   XRGD / XRGB      (ragdoll/biped data blobs)
-}
-
-#: Per-signature FormID fields: WRLD CNAM is a CLMT, a CELL's is a colour; WRLD's all from wbDefinitionsTES5.
-_FORMID_FIELDS_BY_SIG = {
-    b'WRLD': {b'WNAM': None, b'CNAM': None, b'NAM2': None, b'NAM3': None, b'ZNAM': None},
-    b'MGEF': {b'SNDD': (4, 12, 20, 28, 36, 44), b'DATA': (8, 72, 92, 96)},
-}
-
-
-def _shift_formid(fid: int, index_map: dict) -> int:
-    """Restate a FormID's index byte via `index_map`, leaving 0 (null) alone.
-
-    An index the map does not mention is left ALONE. That is the common case
-    and the important one: a master and its child usually share their own low
-    masters (Skyrim.esm at 0, Oblivion.esm at 1), so a reference to one of
-    those is already correct and moving it would silently retarget it — a
-    blanket +1 turned every Oblivion.esm reference into a Tamriel.esp one.
-    """
-    if not fid:
-        return fid
-    mapped = index_map.get((fid >> 24) & 0xFF)
-    if mapped is None:
-        return fid
-    return (mapped << 24) | (fid & 0x00FFFFFF)
-
-
-def _shift_vmad(payload: bytes, index_map: dict) -> bytes:
-    """VMAD with every OBJECT-property FormID restated for the child.
-
-    VMAD cannot go in `_FORMID_FIELDS`: its FormIDs sit at positions that
-    depend on the preceding variable-length script and property NAMES, so no
-    fixed offset table can reach them. It has to be walked.
-
-    Skipping it shipped the master's own ids verbatim inside an override whose
-    header WAS restated. Measured 2026-08-12 on ElsweyrPelletine.esp: the
-    override of ElsweyrAnequina's QUST 02061ABC (ANQMerchantsGuild04) was
-    written at 03061ABC, correctly, while its VMAD still bound
-    `TES4Unlock_ANQMCG04Bookkeeper` to 020E0E24 — index 02 is Tamriel.esp in
-    the child, so the GLOB property resolved into the wrong FILE. 23 such
-    properties across 7 QF_ scripts.
-
-    Parsed defensively: a payload this does not fully understand is returned
-    UNCHANGED rather than half-rewritten, since a partial rewrite would corrupt
-    a script binding rather than merely mis-target one property.
-    """
-    if len(payload) < 7:
-        return payload
-    try:
-        ver, fmt, nscripts = struct.unpack_from('<hhH', payload, 0)
-        if ver != 5 or fmt != 2:
-            return payload
-        buf = bytearray(payload)
-        p = 6
-
-        def _props(pos, count):
-            for _ in range(count):
-                ln = struct.unpack_from('<H', buf, pos)[0]
-                pos += 2 + ln
-                ptype = buf[pos]
-                pos += 2                       # type + status
-                if ptype == 1:                 # object: u32 unused + FormID
-                    v = struct.unpack_from('<I', buf, pos + 4)[0]
-                    struct.pack_into('<I', buf, pos + 4,
-                                     _shift_formid(v, index_map))
-                    pos += 8
-                elif ptype in (2, 3, 4, 5):    # string/int/float/bool
-                    if ptype == 2:
-                        sl = struct.unpack_from('<H', buf, pos)[0]
-                        pos += 2 + sl
-                    else:
-                        pos += 4
-                elif ptype == 11:              # array of objects
-                    n = struct.unpack_from('<I', buf, pos)[0]
-                    pos += 4
-                    for _ in range(n):
-                        v = struct.unpack_from('<I', buf, pos + 4)[0]
-                        struct.pack_into('<I', buf, pos + 4,
-                                         _shift_formid(v, index_map))
-                        pos += 8
-                else:
-                    raise ValueError('unhandled VMAD property type %d' % ptype)
-            return pos
-
-        for _ in range(nscripts):
-            ln = struct.unpack_from('<H', buf, p)[0]
-            p += 2 + ln + 1                    # name + flags byte
-            n = struct.unpack_from('<H', buf, p)[0]
-            p += 2
-            p = _props(p, n)
-        return bytes(buf)
-    except (struct.error, ValueError, IndexError):
-        return payload
-
-
-
-
-def _shift_payload(payload: bytearray, spots, index_map: dict) -> None:
-    """Restate the FormIDs at `spots` in place; None means the whole run."""
-    offsets = (range(0, len(payload) - 3, 4) if spots is None else spots)
-    for off in offsets:
-        if off + 4 <= len(payload):
-            value = struct.unpack_from('<I', payload, off)[0]
-            struct.pack_into('<I', payload, off,
-                             _shift_formid(value, index_map))
-
-
-def _shift_body_formids(body: bytes, index_map: dict, sig: bytes) -> bytearray:
-    """One record's subrecords, every known FormID restated for the child.
-
-    `sig` selects the fields whose meaning depends on the owning record, so a
-    WRLD's CNAM shifts as a climate while a CELL's stays a colour.
-    """
-    fields = dict(_FORMID_FIELDS)
-    fields.update(_FORMID_FIELDS_BY_SIG.get(sig, {}))
-    out = bytearray()
-    j = 0
-    while j + 6 <= len(body):
-        ssig = body[j:j + 4]
-        ssize = struct.unpack_from('<H', body, j + 4)[0]
-        payload = bytearray(body[j + 6:j + 6 + ssize])
-        if ssig == b'VMAD':
-            payload = bytearray(_shift_vmad(bytes(payload), index_map))
-        elif ssig in fields:
-            _shift_payload(payload, fields[ssig], index_map)
-        out += ssig + struct.pack('<H', ssize) + bytes(payload)
-        j += 6 + ssize
-    out += body[j:]
-    return out
-
-
-def _shift_record_formids(rec: bytes, index_map: dict) -> bytes:
-    """A converted record restated in the child's load order.
-
-    `index_map` is {master's index byte -> child's index byte}, holding ONLY
-    the bytes that actually move. Rewrites the record's own FormID in the
-    header plus every reference in a known FormID-bearing subrecord.
-    Compressed bodies are decompressed, rewritten and left DECOMPRESSED with
-    the flag cleared — the engine accepts either form, and the override builder
-    needs to read the subrecords anyway.
-    """
-    if len(rec) < _HEADER_SIZE:
-        return rec
-    size = struct.unpack_from('<I', rec, 4)[0]
-    flags = struct.unpack_from('<I', rec, 8)[0]
-    fid = struct.unpack_from('<I', rec, 12)[0]
-    body = rec[_HEADER_SIZE:_HEADER_SIZE + size]
-    if flags & 0x00040000:
-        try:
-            body = zlib.decompress(body[4:])
-        except zlib.error:
-            return rec
-        flags &= ~0x00040000
-
-    out = _shift_body_formids(body, index_map, rec[:4])
-
-    head = bytearray(rec[:_HEADER_SIZE])
-    struct.pack_into('<I', head, 4, len(out))
-    struct.pack_into('<I', head, 8, flags)
-    struct.pack_into('<I', head, 12, _shift_formid(fid, index_map))
-    return bytes(head) + bytes(out)
 
 
 class ChainedMasterIndex:
@@ -443,6 +254,7 @@ class ChainedMasterIndex:
                 if target is not None and target != j:
                     m[j] = target
             self._index_maps[id(idx)] = m
+        self.rebound = {}
 
     def _route(self, formid: int):
         """(index, id in that master's own space) for a child-space FormID.
@@ -502,7 +314,7 @@ class ChainedMasterIndex:
 
     def _to_child(self, idx, formid: int) -> int:
         """An id in `idx`'s space, restated in the child's as its records are."""
-        return _shift_formid(formid, self._index_maps.get(id(idx), {}))
+        return shift_formid(formid, self._index_maps.get(id(idx), {}))
 
     def __contains__(self, formid: int) -> bool:
         idx, own = self._route(formid)
@@ -546,12 +358,14 @@ class ChainedMasterIndex:
         A master at the same slot it uses itself needs no rewrite, which is why
         this stayed invisible until a plugin declared a SECOND TES4 master.
         """
+        if formid in self.rebound:
+            return self.rebound[formid]
         idx, own = self._route(formid)
         if idx is None:
             return b''
         rec = idx.record(own)
         imap = self._index_maps.get(id(idx))
-        return _shift_record_formids(rec, imap) if (rec and imap) else rec
+        return shift_record(rec, imap) if (rec and imap) else rec
 
     def group_path(self, formid: int) -> tuple:
         """The master's nesting, with its GRUP labels restated for the child.
@@ -571,7 +385,7 @@ class ChainedMasterIndex:
         for gtype, label in path:
             if gtype in _FORMID_LABEL_GROUPS and len(label) == 4:
                 fid = struct.unpack('<I', label)[0]
-                shifted = _shift_formid(fid, imap)
+                shifted = shift_formid(fid, imap)
                 if shifted != fid:
                     label = struct.pack('<I', shifted)
             out.append((gtype, label))
@@ -593,6 +407,10 @@ class ChainedMasterIndex:
         if idx is None:
             return []
         return [self._to_child(idx, fid) for fid in idx.navms(own)]
+
+    def script_holders(self, names: set) -> list:
+        """FormIDs, in the child's space, of every master's records that name one of the scripts `names`."""
+        return sorted({self._to_child(idx, fid) for idx in self._indices for fid in idx.script_holders(names)})
 
     def find_all_by_edid(self, signature: bytes, edid: str) -> list:
         """Each master's own record with this signature + EditorID, in load order."""

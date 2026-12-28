@@ -4239,6 +4239,33 @@ class TestAnimObjectBehaviorGraph:
         assert [bytes(k.value) for k in tk.text_keys] == [
             b'start', b'SoundPlay.TES4_TRPTripwireSnap_SNDR']
 
+    def test_a_play_once_group_ends_in_its_held_pose(self):
+        """At `End`, Forward leaves for ForwardEndPose, whose sequence spans the clip's last frame.
+
+        See: docs/commentary/asset_convert_animation.md#held-end-poses
+        """
+        import re
+        from asset_convert.havok.hkx_animobject import behavior_xml
+        from asset_convert.nif import nif_passes
+
+        mgr, seq = NF.NiControllerManager(), NF.NiControllerSequence()
+        seq.name, seq.cycle_type, seq.stop_time, seq.manager = b'Forward', nif_passes.CYCLE_CLAMP, 2.0, mgr
+        seq.num_controlled_blocks = 1
+        seq.controlled_blocks.update_size()
+        mgr.num_controller_sequences = 1
+        mgr.controller_sequences.update_size()
+        mgr.controller_sequences[0] = seq
+        root, data = NF.NiNode(), NF.Data()
+        root.controller, data.roots = mgr, [root]
+        assert nif_passes.add_end_poses(data) == 1
+        names = nif_passes.collect_sequence_names(data)
+        assert names == ['Forward', 'ForwardEndPose']
+        pose = mgr.controller_sequences[1]
+        assert pose.stop_time == 2.0 and 1.9 < pose.start_time < 2.0
+        assert [bytes(k.value) for k in pose.text_keys.text_keys] == [b'start', b'end']
+        xml = behavior_xml('gate', names, nif_passes.clamped_sequence_names(data))
+        assert re.findall(r'"eventId">(\d+)<.*?"toStateId">(\d+)<', xml, re.S)[:2] == [('1', '1'), ('3', '1')]
+
     def test_skeleton_has_one_pose_per_bone(self):
         """1 bone + 0 reference poses = null deref when a sequence binds.
 
@@ -4991,15 +5018,15 @@ class TestDismemberGoreCaps:
 
     @staticmethod
     def _race_export(folder, fallout):
-        """An export folder with one playable race whose face and body parts share the part keys."""
+        """An export folder with one playable race: a face part and its body models."""
         folder.mkdir()
         (folder / 'RACE.txt').write_text(
             '---RECORD_BEGIN---\nFormID=00000019\nDATA.Flags=1\n'
             'MalePart[0].Model=Characters\\\\Head\\\\HeadHuman.NIF\n'
-            'MalePart[0].Model=characters\\\\_Male\\\\UpperBody.nif\n'
-            'FemalePart[0].Model=Characters\\\\_Male\\\\FemaleUpperBody.NIF\n---RECORD_END---\n', encoding='utf-8')
+            'MaleBody[0].Model=characters\\\\_Male\\\\UpperBody.nif\n'
+            'FemaleBody[0].Model=Characters\\\\_Male\\\\FemaleUpperBody.NIF\n---RECORD_END---\n', encoding='utf-8')
         if fallout:
-            (folder / 'TERM.txt').write_text('', encoding='utf-8')
+            (folder / '_HEADER.txt').write_text('HEDR.Version=1.340000033378601', encoding='utf-8')
         return folder
 
     def test_a_fallout_plan_converts_the_cap_bodies_as_worn(self, tmp_path):
@@ -5198,6 +5225,26 @@ class TestMorrowindParticlesRender:
         assert update.frequency == 1.0
         emitter = next(m for m in psys.modifiers if isinstance(m, NifFormat.NiPSysEmitter))
         assert emitter.initial_color.a == 1.0
+
+    def test_an_array_controller_emits_along_its_bones(self):
+        """NiBSPArrayController spreads its particles over the emitter's nodes, a plain controller at one point.
+
+        See: docs/commentary/asset_convert_nif.md#morrowind-array-emitter
+        """
+        from asset_convert.nif.particles_morrowind import emitter_from
+        frame, bone = NifFormat.NiNode(), NifFormat.NiNode()
+        bone.translation.x = 10.0
+        frame.add_child(bone)
+        array, plain = NifFormat.NiBSPArrayController(), NifFormat.NiParticleSystemController()
+        array.flags = 8
+        emitter = emitter_from(array, frame)
+        (mesh,) = emitter.emitter_meshes
+        assert mesh in list(frame.children) and mesh.flags & 1
+        assert {round(v.x) for v in mesh.data.vertices} == {0, 10}
+        assert list(emitter_from(array, frame).emitter_meshes) == [mesh]
+        for ctrl, node, room in ((plain, frame, 100), (array, bone, 100), (array, frame, 0)):
+            point = emitter_from(ctrl, node, room)
+            assert type(point) is NifFormat.NiPSysBoxEmitter and point.emitter_object is node
 
     def test_every_system_carries_a_color_modifier(self):
         mods = self._upgraded().modifiers

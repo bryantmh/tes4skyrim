@@ -1,0 +1,241 @@
+"""Baked faces: carrying a head's offsets over, the age axis, a race's kind, Fallout head parts.
+
+See: docs/commentary/asset_convert_facegen.md#baked-faces
+"""
+
+import struct
+from pathlib import PureWindowsPath
+from types import SimpleNamespace
+
+import numpy as np
+import pytest
+from PIL import Image
+
+from asset_convert.character import ear_cover, face_bake, face_skin, face_stage, facegen_shape, hair_layers, race_parts
+from asset_convert.character.facegen_ctl import read_age_axis
+from asset_convert.character.facegen_egt import own_texture_tint
+from asset_convert.character.race_skin_falloutnv import own_skin_folder
+from tes5_import.actors.npc_face_mapper import build_pnam_subs
+from tes5_import.base import vanilla_races
+from tes5_import.record_types import race_falloutnv as rf
+from tes5_import.record_types.face_falloutnv import convert_HDPT
+
+QUAD = np.array([[0, 0, 0], [1, 0, 0], [0, 1, 0], [1, 1, 0]], dtype=float), np.array([[0, 1, 2], [1, 3, 2]])
+
+
+def test_a_point_reads_the_nearest_spot_on_the_surface():
+    """A point above a quad lands on it, between the corners it stands over."""
+    verts, faces = QUAD
+    ids, weights = facegen_shape.nearest_on(np.array([[0.25, 0.25, 3.0]]), verts, faces)
+    assert np.einsum('vk,vkc->vc', weights, verts[ids])[0] == pytest.approx((0.25, 0.25, 0.0))
+
+
+def test_an_egm_mode_is_scaled_by_its_own_factor():
+    """Each mode's int16 offsets are multiplied by the float before them."""
+    head = b'FREGM002' + struct.pack('<4I', 1, 2, 0, 0) + bytes(40)
+    data = head + struct.pack('<f3h', 0.5, 2, 4, 6) + struct.pack('<f3h', 2.0, 1, 1, 1)
+    assert facegen_shape.read_egm(data).tolist() == [[[1, 2, 3]], [[2, 2, 2]]]
+
+
+def test_the_age_axis_follows_the_linear_controls():
+    """Age sits past every basis's named controls."""
+    sizes = (2, 1, 1, 1)
+    data = b'FRCTL001' + bytes(8) + struct.pack('<4I', *sizes)
+    for size in sizes:
+        data += struct.pack('<I', 1) + bytes(4 * size) + struct.pack('<I', 3) + b'abc'
+    weights, offset = read_age_axis(data + struct.pack('<3f', 1.5, -2.0, 30.0))
+    assert weights.tolist() == [1.5, -2.0] and offset == 30.0
+
+
+def _flat_layout(keep):
+    """A 2x2 head texture whose texels read a source texture of the same layout."""
+    cells = np.array([[0, 0], [1, 0], [0, 1], [1, 1]])
+    return face_skin.Layout(2, cells, (cells + 0.5) / 2, np.full((4, 1), keep), np.tile(np.eye(2), (4, 1, 1)),
+                            np.tile(np.eye(3)[:2], (4, 1, 1)))
+
+
+def test_the_bald_name_an_empty_hair_and_the_bake_draws_none():
+    """A FaceGen face without hair names Skyrim's model-less part, which keeps the race's default hair out of the head."""
+    rec = {'FormID': '00000001', 'RNAM.Race': '00000907', 'FGGS': '00'}
+    assert struct.pack('<4sHI', b'PNAM', 4, 0xEE85C) in build_pnam_subs(rec, 'NordRace')
+    assert struct.pack('<I', 0xEE85C) not in build_pnam_subs({**rec, 'FGGS': ''}, 'NordRace')
+    hair, empty = (b'PNAM', struct.pack('<I', face_bake.HAIR)), ('skyrim.esm', 0xEE85C)
+    default = ('skyrim.esm', 1)
+    world = SimpleNamespace(parts={empty: [hair], default: [hair, (b'MODL', b'hair.nif')]})
+    race = [(b'NAM0', b''), (b'MNAM', b''), (b'INDX', b''), (b'HEAD', default)]
+    assert face_stage.head_parts(world, [(b'PNAM', empty)], race, 0) == []
+
+
+def test_pores_carry_over_but_a_crease_does_not():
+    """Skyrim's fine relief is kept on plain skin and fades out at a sculpted feature."""
+    side = 1024
+    cells = np.stack(np.meshgrid(np.arange(side), np.arange(side)), axis=-1).reshape(-1, 2)
+    layout = face_skin.Layout(side, cells, cells / side, np.ones((len(cells), 1)), None, None)
+    tilt = np.random.default_rng(1).normal(0, 0.02, (len(cells), 2)).astype(np.float32)
+    crease = np.abs(cells[:, 0] - 512) < 2
+    tilt[crease] += 0.6
+    fine, plain = face_skin.pores(layout, tilt)
+    far = np.abs(cells[:, 0] - 512) > 60
+    assert plain[crease].max() < 0.1 and np.median(plain[far]) > 0.8
+    assert np.abs(fine[crease]).max() < 0.1 and fine[far].std() > 0.004
+
+
+def test_a_solved_tint_draws_the_sources_shades_around_the_bodys_tone():
+    """A texel twice as dark as the others is drawn twice as dark; the average is the body's; the neck is the body's tint."""
+    wanted, plain, skin = np.full((2, 2, 3), 0.5), np.full((2, 2, 3), 0.3), np.array([0.6, 0.6, 0.6])
+    wanted[0, 0] = 0.25
+    texels = plain.reshape(-1, 3)
+    drawn = face_skin.blended(plain, face_skin.solve_tint(_flat_layout(1.0), wanted, texels, texels, skin))
+    assert drawn[0, 0, 0] == pytest.approx(drawn[1, 1, 0] / 2)
+    assert drawn[..., 0].mean() == pytest.approx(face_skin.blended(0.3, 0.6))
+    assert face_skin.solve_tint(_flat_layout(0.0), wanted, texels, texels, skin) == pytest.approx(0.6)
+
+
+def test_a_shared_texture_is_what_mid_gray_leaves_alone():
+    """The shared color is drawn at the wearers' own brightness, so their usual tint is mid gray."""
+    face, own, skin = np.full((2, 2, 3), 0.5), np.full((2, 2, 3), 0.3), np.array([0.2, 0.2, 0.2])
+    shown = face_skin.shared_diffuse(_flat_layout(1.0), face, own, skin)
+    assert face_skin.solve_tint(_flat_layout(1.0), face, shown.reshape(-1, 3), own.reshape(-1, 3), skin) == pytest.approx(0.5)
+
+
+def test_the_rows_of_an_egt_are_read_from_the_chin_up():
+    """The file's first row is the image's last."""
+    data = b'FREGT003' + struct.pack('<3I', 2, 1, 1) + bytes(44) + struct.pack('<f', 255.0) + bytes([1, 2] * 3)
+    scale, plane = face_skin.color_planes(data)[0]
+    assert (scale * plane[:, 0, 0]).tolist() == pytest.approx([2, 1])
+
+
+def test_a_point_passes_over_a_nearer_surface_that_faces_away():
+    """A cheek reads the skin above it, not the mouth's lining just beneath."""
+    verts, faces = QUAD
+    both = np.vstack([verts + (0, 0, 1.0), verts])
+    ids, _weights = facegen_shape.nearest_on(np.array([[0.4, 0.4, 0.2]]), both, np.vstack([faces, faces[:, ::-1] + 4]),
+                                             told=(np.array([[0.0, 0.0, 1.0]]), np.repeat([[0, 0, 1.0], [0, 0, -1.0]], 4, axis=0)))
+    assert ids.max() < 4
+
+
+def test_an_eyeball_grows_and_moves_with_its_lids():
+    """Lids twice as far apart and one unit up take the ball along."""
+    lids = np.array([[-1.0, 0, 0], [1, 0, 0], [0, 0, 1], [0, 0, -1]])
+    eye = lids * 0.9
+    moved = face_bake._follow(face_bake.EYES, eye + (5, 0, 0), lids + (5, 0, 0), None, lids + (0, 0, 1.0))
+    assert moved == pytest.approx(eye + (0, 0, 1.0))
+
+
+def test_the_neck_thins_as_the_weight_falls():
+    """Weight 100 keeps the head's neck, weight 0 takes the whole thinning morph."""
+    thin = np.array([[0.0, -2.0, 0.0]])
+    transfer = SimpleNamespace(target=SimpleNamespace(moved={'skinnymorph': thin}), offsets=lambda face: np.zeros((1, 3)))
+    for weight, share in ((100.0, 0.0), (75.0, 0.25), (0.0, 1.0)):
+        moved = face_stage.head_offsets(transfer, {'face': None, 'weight': weight, 'whole': False})
+        assert np.allclose(moved, thin * share)
+
+
+def test_a_painted_skin_keeps_its_color_under_mid_gray():
+    """A race's own texture drawn as itself takes Skyrim's neutral tint."""
+    assert own_texture_tint((120, 80, 60), (120, 80, 60)) == pytest.approx((128, 128, 128), abs=1)
+
+
+def _race(head, texture, body, flags='0'):
+    """A Fallout RACE export record."""
+    return {'FormID': '00003B3E', 'DATA.Flags': flags, 'MalePart[0].Model': 'Characters/Head/' + head,
+            'MalePart[0].Texture': 'Characters/' + texture, 'MaleBody[0].Texture': 'Characters/' + body}
+
+
+def test_only_the_ghoul_has_a_skin_of_its_own():
+    """Raiders share the human head, elders the human body, and a child is never repainted."""
+    ghoul = _race('HeadGhoul.NIF', 'Ghoul/HeadHuman.dds', 'Ghoul/UpperBodyMale.dds')
+    assert own_skin_folder(ghoul, False) == str(PureWindowsPath('Characters/Ghoul'))
+    assert not own_skin_folder(_race('HeadHuman.NIF', 'Raider/HeadHuman.dds', 'Raider/UpperBodyMale.dds'), False)
+    assert not own_skin_folder(_race('HeadOld.NIF', 'Old/HeadHuman.dds', 'Male/UpperBodyMale.dds'), False)
+    assert not own_skin_folder(_race('HeadChild.NIF', 'Child/HeadHuman.dds', 'Child/UpperBodyMale.dds', '4'), False)
+
+
+def test_old_is_an_age_and_old_aged_is_the_elder(monkeypatch):
+    """The aged texture keeps the grown race; the sagging head mesh is Skyrim's elder."""
+    monkeypatch.setattr(rf, 'is_fallout_source', lambda: True)
+    rf.register_races({'RACE': [_race('HeadHuman.NIF', 'Male/HeadHumanOld.dds', 'Male/UpperBodyMale.dds'),
+                                dict(_race('HeadOld.NIF', 'Old/HeadHuman.dds', 'Male/UpperBodyMale.dds'), FormID='000987DF')]}, None)
+    dad, lyons = (race for _fid, race in sorted(rf.races().items()))
+    assert (dad.vanilla, dad.old) == (rf.NORD, True) and (lyons.vanilla, lyons.old) == (rf.ELDER, False)
+    rf.register_races({}, None)
+
+
+def test_a_beard_is_facial_hair_with_its_texture_swap():
+    """BeardThin converts to HDPT type 4 naming its mesh and the swapped texture set."""
+    data = convert_HDPT({'FormID': '0002F21F', 'EditorID': 'BeardThin', 'Model.MODL': 'Characters/Hair/BeardThin.NIF',
+                         'MODS[0].TextureSet': '0009F926'})
+    assert b'PNAM\x04\x00\x04\x00\x00\x00' in data and b'beardthin.nif\x00' in data and b'TNAM' in data
+
+
+def test_an_esp_measures_faces_against_its_masters_and_keeps_an_overrides_owner(tmp_path):
+    """One Nord in an ESP still differs from the average, and an override stays its master's NPC."""
+    def npc(fid, first):
+        """An NPC record whose first coefficient is `first`."""
+        face = struct.pack('<50f', first, *[0.0] * 49).hex()
+        return f"---RECORD_BEGIN---\nSignature=NPC_\nFormID={fid}\nRNAM.Race=00000007\nACBS.Flags=0\nFGGS={face}\nFGGA={'00' * 120}\n"
+    race = (f"---RECORD_BEGIN---\nSignature=RACE\nFormID=00000007\nFacePart[0].Model=head.nif\nFGGS={'00' * 200}\nFGGA={'00' * 120}\n")
+    (tmp_path / 'sources.json').write_text('{}', encoding='utf-8')
+    for name, header, people in (('Base.esm', '', npc('00000100', 1.0) + npc('00000101', 3.0)),
+                                 ('Add.esp', 'Master[0]=Base.esm\n', npc('01000200', 6.0) + npc('00000100', 2.0))):
+        folder = tmp_path / name
+        folder.mkdir()
+        (folder / '_HEADER.txt').write_text(f'---RECORD_BEGIN---\nSignature=TES4\n{header}', encoding='utf-8')
+        (folder / 'NPC_.txt').write_text(people, encoding='utf-8')
+    (tmp_path / 'Base.esm' / 'RACE.txt').write_text(race, encoding='utf-8')
+    faces = face_stage.source_faces(tmp_path / 'Add.esp')
+    assert {who: face[2][1][0] for who, face in faces.items()} == {('', 0x200): 3.0, ('base.esm', 0x100): -1.0}
+
+
+def test_a_strand_layer_covers_the_hair_by_its_alpha():
+    """Where the layer is opaque it shows, elsewhere the diffuse does; transparency stays the diffuse's."""
+    layer = Image.fromarray(np.array([[[200, 100, 50, 255], [200, 100, 50, 0]]], dtype=np.uint8), 'RGBA')
+    out = np.asarray(hair_layers.blended(Image.new('RGBA', (2, 1), (10, 20, 30, 77)), layer))
+    assert out.tolist() == [[[200, 100, 50, 77], [10, 20, 30, 77]]]
+
+
+def test_a_part_sunk_into_the_skin_is_raised_clear_of_it():
+    """Every corner of a flat part under a flat skin ends the asked distance above it."""
+    verts, faces = QUAD
+    part = verts * 0.5 + (0.25, 0.25, -0.2)
+    raised = facegen_shape.clear_of_skin(part, faces, verts, faces, 0.1)
+    assert raised[:, 2] == pytest.approx([0.1] * 4)
+
+
+def test_a_childs_tint_is_scaled_by_its_races_default_tone(monkeypatch):
+    """A child's brighter texture takes the darker tint its race defaults to; a grown one's stays."""
+    tones = {vanilla_races.NORD: (200, 100, 50), vanilla_races.NORD_CHILD: (100, 50, 25)}
+    monkeypatch.setattr(vanilla_races, '_vanilla_options', lambda race, female: SimpleNamespace(usual=tones[race]))
+    assert vanilla_races.child_tint((80, 60, 40), vanilla_races.NORD_CHILD, False) == (40, 30, 20)
+    assert vanilla_races.child_tint((80, 60, 40), vanilla_races.NORD, False) == (80, 60, 40)
+
+
+def test_a_skin_tint_keeps_to_the_tones_skyrim_offers():
+    """A near-black orange is lifted to a Redguard's darkest hue; a tone inside the range stays as it is."""
+    dark, inside = (vanilla_races.within_tones(rgb, rf.NORD, False) for rgb in ((28, 14, 0), (171, 137, 108)))
+    assert inside == (171, 137, 108)
+    assert sum(dark) / 3 >= 33 and dark[2] / dark[0] > 0.4
+
+
+def test_a_part_that_shows_with_the_mouth_shut_is_worn(tmp_path, monkeypatch):
+    """A race's beard in the tongue's slot becomes a part; its teeth behind the face do not."""
+    corner = lambda y: SimpleNamespace(data=SimpleNamespace(vertices=[SimpleNamespace(x=0.2, y=y, z=0.2)]))
+    wall = np.array([[-5, 0, -5], [5, 0, -5], [0, 0, 9]], dtype=float)
+    monkeypatch.setattr(race_parts.face_heads, 'drawn', lambda *_a: SimpleNamespace(verts=wall, faces=np.array([[0, 1, 2]])))
+    monkeypatch.setattr(race_parts.face_heads, 'textured', lambda _f, model: [corner(1.0 if 'beard' in model else -1.0)])
+    lines = ['---RECORD_BEGIN---', 'Signature=RACE', 'FormID=0005308E', 'FacePart[0].Model=a/Head.nif', 'FacePart[5].Model=a/Teeth.nif',
+             'FacePart[6].Model=a/Beard04.nif', 'FacePart[6].Texture=a/Beard03.dds', '---RECORD_END---', '']
+    (tmp_path / 'RACE.txt').write_text(chr(10).join(lines))
+    assert race_parts.worn_parts(tmp_path) == {
+        0x5308E: [race_parts.RacePart('TES4race_beard04_beard03', 'a/beard04.nif', 'a/beard03.dds', 'race_beard04_beard03')]}
+
+
+def test_gear_hides_the_ears_only_where_it_covers_them(monkeypatch):
+    """A wall beside the ears covers them, one above them does not, and a missing mesh is taken to."""
+    ears, side = np.array([[6.0, 0, 0], [-6.0, 0, 0]]), lambda x, z: [[x, -9, z], [x, 9, z], [x, 0, z + 9]]
+    meshes = {'hood': np.array(side(8.0, -2) + side(-8.0, -2)), 'cap': np.array(side(8.0, 5) + side(-8.0, 5))}
+    monkeypatch.setattr(ear_cover, '_ears', lambda _race: ears)
+    monkeypatch.setattr(ear_cover.source_files, 'exists', lambda path: path in meshes)
+    monkeypatch.setattr(ear_cover, 'head_space', lambda path: (meshes[path], np.arange(6).reshape(2, 3)))
+    monkeypatch.setattr(ear_cover.head_fit, 'field_deltas', lambda verts, *_a, **_k: np.zeros_like(verts))
+    assert [ear_cover._share(name, None, 'test') for name in ('hood', 'cap', 'gone')] == [1.0, 0.0, 1.0]

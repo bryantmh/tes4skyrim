@@ -43,11 +43,12 @@ def morroblivion_roots() -> list:
     return _MORROBLIVION_ROOTS
 
 
-def _same_file(a: Path, b) -> bool:
-    """Whether two files hold the same bytes."""
-    sig_a, sig_b = source_files.signature(a), source_files.signature(b)
-    return (sig_a is not None and sig_b is not None and sig_a[0] == sig_b[0]
-            and source_files.read_bytes(a) == source_files.read_bytes(b))
+def _is_own_file(a: Path, b) -> bool:
+    """Whether the plugin holding `a` owns that file itself, with the bytes of `b`."""
+    own = source_files.owned_source(a)
+    sig_b = source_files.signature(b) if own is not None else None
+    return (sig_b is not None and source_files.size(a) == sig_b[0]
+            and source_files.read_source(own) == source_files.read_bytes(b))
 
 
 def is_morroblivion_mesh() -> bool:
@@ -57,5 +58,5 @@ def is_morroblivion_mesh() -> bool:
     """
     rel, src = _CURRENT[0], _CURRENT[1]
     if _CURRENT[2] is None:
-        _CURRENT[2] = bool(rel) and any(_same_file(root / rel, src) for root in morroblivion_roots())
+        _CURRENT[2] = bool(rel) and any(_is_own_file(root / rel, src) for root in morroblivion_roots())
     return _CURRENT[2]

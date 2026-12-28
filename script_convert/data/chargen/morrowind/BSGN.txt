@@ -1,0 +1,229 @@
+---RECORD_BEGIN---
+Signature=BSGN
+FormID=008B8E06
+EditorID=Fay
+FULL=The Mage
+ICON=Birthsigns\\Tx_birth_mage.tga
+DESC=Constellation of The Mage with a Prime Aspect of Masser.
+SpellCount=1
+Spell[0]=00767F43
+SpellId[0]=fay ability
+Display[0]=h~~Abilities:
+Display[1]=s~~Fay
+Display[2]=e~icons\\s\\Tx_S_Ftfy_MgcMtplr.dds~Fortify Maximum Magicka 0.5x INT
+---RECORD_END---
+
+---RECORD_BEGIN---
+Signature=BSGN
+FormID=005B45F6
+EditorID=Elfborn
+FULL=The Apprentice
+ICON=Birthsigns\\Tx_birth_apprent.tga
+DESC=Constellation of The Apprentice with a Prime Aspect of Masser.
+SpellCount=1
+Spell[0]=0041EFC3
+SpellId[0]=elfborn ability
+Display[0]=h~~Abilities:
+Display[1]=s~~Elfborn
+Display[2]=e~icons\\s\\Tx_S_Ftfy_MgcMtplr.dds~Fortify Maximum Magicka 1.5x INT
+Display[3]=e~icons\\s\\Tx_S_WknsToMagic.dds~Weakness to Magicka 50%
+---RECORD_END---
+
+---RECORD_BEGIN---
+Signature=BSGN
+FormID=00278F38
+EditorID=Wombburned
+FULL=The Atronach
+ICON=Birthsigns\\Tx_birth_atron.tga
+DESC=Constellation of The Atronach with a Prime Aspect of Masser.
+SpellCount=1
+Spell[0]=0022BDF0
+SpellId[0]=wombburn
+Display[0]=h~~Abilities:
+Display[1]=s~~Wombburn
+Display[2]=e~icons\\s\\Tx_S_spll_absb.dds~Spell Absorption 50 pts
+Display[3]=e~icons\\s\\Tx_S_Ftfy_MgcMtplr.dds~Fortify Maximum Magicka 2.0x INT
+Display[4]=e~icons\\s\\Tx_S_Dmg_Magic.dds~Stunted Magicka
+---RECORD_END---
+
+---RECORD_BEGIN---
+Signature=BSGN
+FormID=00E2DA2A
+EditorID=Blessed Touch Sign
+FULL=The Ritual
+ICON=Birthsigns\\Tx_birth_ritual.tga
+DESC=Constellation of The Ritual with a Prime Aspect of Masser.
+SpellCount=3
+Spell[0]=006D46FD
+SpellId[0]=blessed word
+Spell[1]=0083876B
+SpellId[1]=blessed touch
+Spell[2]=00A658B5
+SpellId[2]=mara's gift
+Display[0]=h~~Powers
+Display[1]=s~~Mara's Gift
+Display[2]=e~icons\\s\\Tx_S_Rstor_Health.dds~Restore Health 100 pts for 1 sec on Self
+Display[3]=h~~Spells:
+Display[4]=s~~Blessed Word
+Display[5]=e~icons\\s\\Tx_S_turn_undead.dds~Turn Undead 100 pts for 30 secs on Target
+Display[6]=s~~Blessed Touch
+Display[7]=e~icons\\s\\Tx_S_turn_undead.dds~Turn Undead 100 pts for 30 secs on Touch
+---RECORD_END---
+
+---RECORD_BEGIN---
+Signature=BSGN
+FormID=002AABB3
+EditorID=Warwyrd
+FULL=The Warrior
+ICON=Birthsigns\\Tx_birth_warrior.tga
+DESC=Constellation of The Warrior with a Prime Aspect of Masser.
+SpellCount=1
+Spell[0]=004D3D5B
+SpellId[0]=warywrd ability
+Display[0]=h~~Abilities:
+Display[1]=s~~Warwyrd
+Display[2]=e~icons\\s\\Tx_S_Ftfy_Attack.dds~Fortify Attack 10 pts
+---RECORD_END---
+
+---RECORD_BEGIN---
+Signature=BSGN
+FormID=00C5DAF9
+EditorID=Charioteer
+FULL=The Steed
+ICON=Birthsigns\\Tx_birth_steed.tga
+DESC=Constellation of The Steed with a Prime Aspect of Masser.
+SpellCount=1
+Spell[0]=00698B77
+SpellId[0]=charioteer ability
+Display[0]=h~~Abilities:
+Display[1]=s~~Charioteer
+Display[2]=e~icons\\s\\Tx_S_Ftfy_Attrib.dds~Fortify Speed 25 pts
+---RECORD_END---
+
+---RECORD_BEGIN---
+Signature=BSGN
+FormID=005394AA
+EditorID=Lady's Favor
+FULL=The Lady
+ICON=Birthsigns\\Tx_birth_lady.tga
+DESC=Constellation of The Lady with a Prime Aspect of Masser.
+SpellCount=2
+Spell[0]=0073FD8F
+SpellId[0]=lady's favor
+Spell[1]=0046E946
+SpellId[1]=lady's grace
+Display[0]=h~~Abilities:
+Display[1]=s~~Lady's Favor
+Display[2]=e~icons\\s\\Tx_S_Ftfy_Attrib.dds~Fortify Personality 25 pts
+Display[3]=s~~Lady's Grace
+Display[4]=e~icons\\s\\Tx_S_Ftfy_Attrib.dds~Fortify Endurance 25 pts
+---RECORD_END---
+
+---RECORD_BEGIN---
+Signature=BSGN
+FormID=002F8FB5
+EditorID=Trollkin
+FULL=The Lord
+ICON=Birthsigns\\Tx_birth_lord.tga
+DESC=Constellation of The Lord with a Prime Aspect of Masser.
+SpellCount=2
+Spell[0]=00488DAE
+SpellId[0]=blood of the north
+Spell[1]=00688373
+SpellId[1]=trollkin ability
+Display[0]=h~~Abilities:
+Display[1]=s~~Trollkin
+Display[2]=e~icons\\s\\Tx_S_WknsToFire.dds~Weakness to Fire 100%
+Display[3]=h~~Spells:
+Display[4]=s~~Blood of the North
+Display[5]=e~icons\\s\\Tx_S_Rstor_Health.dds~Restore Health 2 pts for 30 secs on Self
+---RECORD_END---
+
+---RECORD_BEGIN---
+Signature=BSGN
+FormID=00720A05
+EditorID=Hara
+FULL=The Thief
+ICON=Birthsigns\\Tx_birth_thief.tga
+DESC=Constellation of The Thief with a Prime Aspect of Secunda.
+SpellCount=1
+Spell[0]=00C9DB71
+SpellId[0]=akaviri danger-sense
+Display[0]=h~~Abilities:
+Display[1]=s~~Akaviri Danger-sense
+Display[2]=e~icons\\s\\Tx_S_sanctuary.dds~Sanctuary 10 pts
+---RECORD_END---
+
+---RECORD_BEGIN---
+Signature=BSGN
+FormID=008CDDA0
+EditorID=Mooncalf
+FULL=The Lover
+ICON=Birthsigns\\Tx_birth_lover.tga
+DESC=Constellation of The Lover with a Prime Aspect of Secunda.
+SpellCount=2
+Spell[0]=0095F338
+SpellId[0]=mooncalf ability
+Spell[1]=00E1C0E6
+SpellId[1]=lover's kiss
+Display[0]=h~~Abilities:
+Display[1]=s~~Mooncalf
+Display[2]=e~icons\\s\\Tx_S_Ftfy_Attrib.dds~Fortify Agility 25 pts
+Display[3]=h~~Powers
+Display[4]=s~~Lover's Kiss
+Display[5]=e~icons\\s\\Tx_S_paralyse.dds~Paralyze for 60 secs on Target
+Display[6]=e~icons\\s\\Tx_S_Dmg_Fati.dds~Damage Fatigue 200 pts for 1 sec on Self
+---RECORD_END---
+
+---RECORD_BEGIN---
+Signature=BSGN
+FormID=0041824F
+EditorID=Beggar's Nose
+FULL=The Tower
+ICON=Birthsigns\\Tx_birth_tower.tga
+DESC=Constellation of The Tower with a Prime Aspect of Secunda.
+SpellCount=2
+Spell[0]=0074BC4C
+SpellId[0]=beggar's nose spell
+Spell[1]=00265D66
+SpellId[1]=tower key
+Display[0]=h~~Powers
+Display[1]=s~~Tower Key
+Display[2]=e~icons\\s\\Tx_S_open.dds~Open 50 pts on Touch
+Display[3]=h~~Spells:
+Display[4]=s~~Beggar's Nose
+Display[5]=e~icons\\s\\Tx_S_Detect_Animal.dds~Detect Animal 200 ft for 60 secs on Self
+Display[6]=e~icons\\s\\Tx_S_Detect_Enchtmt.dds~Detect Enchantment 200 ft for 60 secs on Self
+Display[7]=e~icons\\s\\Tx_S_Detect_Key.dds~Detect Key 200 ft for 60 secs on Self
+---RECORD_END---
+
+---RECORD_BEGIN---
+Signature=BSGN
+FormID=00902A26
+EditorID=Star-Cursed
+FULL=The Serpent
+ICON=Birthsigns\\Tx_birth_serpent.tga
+DESC=Constellation of The Serpent.
+SpellCount=1
+Spell[0]=00248200
+SpellId[0]=star-curse
+Display[0]=h~~Spells:
+Display[1]=s~~Star-Curse
+Display[2]=e~icons\\s\\Tx_S_poison.dds~Poison 3 pts for 30 secs on Touch
+Display[3]=e~icons\\s\\Tx_S_Dmg_Health.dds~Damage Health 1 pt for 30 secs on Self
+---RECORD_END---
+
+---RECORD_BEGIN---
+Signature=BSGN
+FormID=00BDA013
+EditorID=Moonshadow Sign
+FULL=The Shadow
+ICON=Birthsigns\\Tx_birth_shadow.tga
+DESC=Constellation of The Shadow with a Prime Aspect of Secunda.
+SpellCount=1
+Spell[0]=0081C9C8
+SpellId[0]=moonshadow
+Display[0]=h~~Powers
+Display[1]=s~~Moonshadow
+Display[2]=e~icons\\s\\Tx_S_invisible.dds~Invisibility for 60 secs on Self
+---RECORD_END---

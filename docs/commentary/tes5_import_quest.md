@@ -2063,6 +2063,21 @@ fewer duplicates, or the wider any-revealer gate, e.g. MQ13BattleReady, SE42,
 Dark19), FO3 103 of 419, Nehrim 4 of 103, FNV 70 of 1,095. Revealer gates with
 OR flags of their own keep the old rule.
 
+### <a id="a-greeting-that-moves-its-own-quest-on"></a>A greeting that moves its own quest on
+
+**Code:** `tes5_import/dialogue/own_stage.py` (`revealer_gates`)
+
+A greeting's result can set the very stage its own window ends at. Callisto's "Da seid Ihr ja endlich. Was habt Ihr
+gefunden?" (Nehrim INFO 001D8706, `MQ11 >= 40` and `< 50`) sets MQ11 50, and its choice "Dieses Schriftstück."
+inherited the window: whether it was offered hung on the menu listing its topics before the result script had run.
+In MQ11 it lost (2026-12-22): the menu held only "Persuasion" and two lines of a later quest. TES4 tests a choice by
+its own conditions alone, so such a greeting now reveals its choices in two windows, its own and the same with
+`GetStage == N` for the stage it sets; they join as two revealers do ([above](#conditions-a-choice-target-inherits)).
+
+Census (greetings with choices whose own `SetStage` closes their window): Nehrim 5 of 103 (MQ07 2, MQ11, MQ19, MQ21),
+Oblivion 14 of 930, Knights 0 of 47; Fallout exports do not use this gate. A window on a quest VARIABLE the result
+sets is not covered.
+
 ### <a id="stage-log-entry-conditions"></a>Stage log entry conditions
 
 An Oblivion stage log entry carries its own CTDAs, between QSDT and CNAM, that
@@ -2117,12 +2132,12 @@ deliberately narrow: a stage must have MULTIPLE texts and the pair must split
 cleanly into one gamepad-only and one PC-only reading, otherwise all texts are
 kept untouched.
 
-Oblivion's journal text also embeds control-name tokens (`&sUActnForward;`) that
-its UI expanded to the player's live key binding. Skyrim has no such expansion
-and prints the token verbatim, so the tutorial read "To move forward,
-&sUActnForward;". Skyrim's DEFAULT PC bindings are substituted, phrased to fit
-the surrounding sentence ("To move forward, press W"). Only MQ01 uses these --
-9 occurrences.
+<a id="control-codes"></a>**Control codes.** Oblivion's journal text (9, all MQ01) and Fallout's messages (29 records in New
+Vegas, 24 in Fallout 3) name controls by code: `&sUActnForward;` is an instruction and `&-sUActnForward;` the key alone,
+and the source UI fills in the player's binding. Skyrim prints them as written ("To aim, &sUActnBlock;."). Its own
+`[Jump]` names are no substitute: only the HUD help prompt (`ShowAsHelpMessage`) swaps them; in a message box and in the
+corner vanilla's `HelpMovementLongPC` prints its brackets (seen in game). `tes5_import/control_tokens.py` spells Skyrim's
+default keys ("press W", "W"), and the button names (`&sXBLStick;`) as words. VATS keeps Fallout's own default key, V.
 
 ### <a id="stage-fragments-and-property-refs"></a>Stage fragments and property refs
 
@@ -2253,3 +2268,15 @@ quests (the G.O.A.T. tally quest appeared after the exam) and wrote the note as
 a journal entry. For a Fallout source the text reads as empty everywhere: no
 `CNAM`, no derived objective, and journal type 8 comes only from authored
 `Objective[]` blocks. The stage's result script and conditions are untouched.
+
+## Constant globals
+<a id="constant-globals"></a>
+
+**Code:** `record_types/common.py` (`convert_GLOB`). 2026-12-28.
+
+A Fallout GLOB can carry the Constant flag (record flag 0x40). There it only keeps the global out of the save
+(`IsConstantGlobal` is asked in fnv_decomp's `bgssaveloadglobaldata.cpp` alone); a script writes it like any other. Skyrim's
+`GlobalVariable.SetValue` refuses: "Cannot set the value of a constant GlobalVariable". Tale of Two Wastelands writes eight of
+its own at every start (its script extender versions, `TTWRestart`), so its "xNVSE is missing" boxes came back for good, and
+Dead Money's `NVDLC01DeathTimer` never moved. The flag is dropped. Such a global now goes into the save, where Fallout starts it
+at the plugin's value again after each load.

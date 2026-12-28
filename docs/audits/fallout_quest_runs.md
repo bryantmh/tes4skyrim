@@ -13,7 +13,7 @@ fixed it; port the fix when it is a good decision, else write our own.
 
 ## Launch
 - New Vegas: `test_instance build --mod FalloutNV.esm --mod TESGameSelect`, then `questtest --cases
-  tes_runtime/tes/testdata/quests/falloutnv_main --new-game 5 --fast --checkpoints --stop-on-fail` (button = game id:
+  tes_runtime/tes/testdata/quests/falloutnv_main --new-game 5 --sweep --fast --checkpoints --stop-on-fail` (button = game id:
   5 Mojave). Button 1 ran Skyrim's Helgen opening.
 - Fallout 3: `convert.py -f Fallout3.esm --data-dir "<Steam>/Fallout 3 goty/Data"` (Fallout3.esm has no `homes`
   entry; the New Vegas folder holds TTW's copy). Instance: `--mod Fallout3.esm --mod TESGameSelect`, `--new-game 6`
@@ -170,6 +170,13 @@ one-off `shot` misses it; a 0.5 s capture loop during the run caught it). CASES:
 | fo3 auto4..6 (12-11 night) | from mq01_three_dog (behemoth stand-in checkpoint) | 32 + 21 + 3 | mq01_three_dog .. mq05_taft_start PASS. Stop mq05_garza: Garza (not essential in FO3 either) killed in PPurity02 by the MQ05 Enclave troops while the player was ahead with Li (2 of 2; `defend` reaches only fights near the player) -> CASE: in PPurity02 the player shoots LvlEnclaveGunCheckPoint 000AA1BC/BD/C0 (enable parent MQ05EnclaveTroopsMarker; the MQ11 troops beside them untouched): taft_start + garza 3/3. Then mq05_garza .. mq11_war_room PASS (mq09_holding_cell slow: Eden's intercom script does not bind, Open). mq11_prime: GAME EXITED mid-march, no crash log, no WER event; rerun from its checkpoint under cdb: mq11_prime, mq11_autumn, mq11_purifier PASS, no fault. **Every case of the folder passed this session** (mq01_behemoth only with its console stand-in) |
 | fo3 gl_1 (12-12) | cg04_amata .. cg04_vault_door on the three-valued GetLocked / GetMapMarkerVisible scripts (instance 1) | **4** | 🟢 no false lockout box over Amata's talk (the full2 bug stays fixed), terminals and vault door PASS (temp/getlocked_1212/after_vault_door.png). The 12-10 Bool fix had made every `== 2` test dead; now TES4Polyfill.GetLocked / GetMapMarkerVisible answer 0/1/2 (script_convert.md#a-bool-against-another-number). Scripts (all compile): FO3 17 changed, FNV 22, Oblivion 27 and Nehrim 6 (wording only, no terminals). Also: actor-only rows resolve ACTOR, so Nehrim MQ19DachScript's bare `EVP` on its ACTI is cast (3528 / 3528 compile again). Oblivion regression: oblivion_quest_runs.md |
 | fo3 fm_1..3, fc_1..3 (12-11) | floor-marker import (USER approved; esm_diff: +2 REFR, 2 PACK and 2 LCTN changed, 0 moved / removed; scenes planned 42 as before); mq11_autumn..mq11_purifier x3, cg02_intercom x3 (instance 3) | 2/3; 3/3 | mq11_purifier PASS twice (whole talk, code in, EndTimerInit 1, EndDeath 1); fm_3 never heard Sarah's intercom line (not traced; the stair-edge stall of fg_1 is the one failure left on this build). cg02_intercom 3/3. |
+| nv fnv3 (12-22) | NEW GAME, scripts and records of 12-22 (calls on a copy of the script's own reference; effect ends; package aliases) | 5 of 5 | The first start died on `tgm` during FNVIntro.bik (290 s): harness, `god_mode_on` now retries (headless_testing.md#a-movie-is-not-a-hang) |
+| nv fullA, fullB (12-28) | NEW GAME, all 14 cases (VCG01, VCG02, VCG03) | 14; 7 | fullA clean. fullB stopped at vcg02_first_well: "Goodbye is locked by a pending choice" -> HARNESS: a Goodbye line holds the exit until its talk closes by itself, so `bye` is now pressed again while refused, as a player does. |
+| nv fullA2 (12-28) | NEW GAME | 6 | Stop vcg02_meet_sunny: the saloon's back door "never loaded": Sunny was in the street. CONVERSION, not a flake: her greeting's trigger is a box in the saloon, radius 0, which counted as no trigger, so she went to look for the player ([a trigger box is the trigger](../commentary/tes5_import_package.md#a-trigger-box-is-the-trigger)). Proof temp/sunny_waits_inside/proof/compare_street.png. |
+| nv fullA3, fullB3 (12-28) | NEW GAME twice, trigger-box import | **14 of 14, twice** | ðŸŸ¢ PROVEN: Doc Mitchell, Back in the Saddle and By a Campfire's Light. New Vegas quest testing stops here (USER 12-27). |
+| nv fullA4, fullB4 (12-28) | NEW GAME twice, on the final build (quest gates, OR groups, directions, unlocks) | **14 of 14, twice** | clean, back to back |
+| fo3 open (12-28) | GOTY, NEW GAME, cg00_birth .. cg04_leave_vault | 18, then 4 | Stop cg04_terminal_locks: CONVERSION, no hacking words in any Fallout plugin ([Words](../commentary/tes_runtime_terminals.md)). Fixed; cg04_overseer_tunnel .. cg04_leave_vault PASS |
+| fo3 open2 (12-28) | GOTY re-imported, NEW GAME, then from cg02_targets | 10; 10 | Stop cg02_targets: CASE, the player cast beside a crate facing wherever Dad's walk left him; now placed midway and turned to the middle target, 3/3. Stop cg04_leave_vault (0/5): CASE, the `moveto` out of the atrium fight brought the guards along, and Amata watched them (type 24) instead of saying goodbye. Fallout 3 keeps them out: the entrance doors unlock at 145, after she has spoken. The player now fights the guards off first. Tried and reverted: observe combat off as she authors it (Open) |
 
 ## Conversion fixes (this worklog's)
 - **Gun graphs, classes without gaits** (fork `3f8d112ce`): FO3's third-person rifles have no walk clips; the
@@ -383,7 +390,34 @@ one-off `shot` misses it; a 0.5 s capture loop during the run caught it). CASES:
   temp/fo3_raider_bounty/proof/compare_readout.png (console readouts; no in-game bounty or raider-vs-Enemy fight
   was reproduced, before or after).
 
+- 12-26 (FNV and FO3, FIXED): the player's Agility was always 40 low. `PlayerConcussed`'s Perception penalty is gated on a crippled head, and limb conditions (actor values 25-31) were dropped. They now read Skyrim's own limb values, 100 ([conditions](../commentary/tes5_import_conditions.md#fallout-actor-values)). Agility 0 -> 40 in game (New Vegas), 40 (Fallout 3). FNV: 2 SPEL and 24 dialogue records changed, no case reached. FO3: 2 SPEL and 10 dialogue records, cg00_birth 1/1. Hits (443 health lost) leave every limb at 100.
+- 12-27 (every DLC, FIXED): a DLC gun that fires the base game's ammo never fired, in the player's hands or an NPC's, and
+  Old World Blues' cyberdogs and roboscorpions attacked without a shot. The guns sidecar credited New Vegas's rounds to the
+  DLC ([round-owner](../commentary/tes_runtime_guns.md#round-owner)).
+
 ## Open
+- 12-28 (FNV and TTW, not fixed): a choice that only a greeting offers is also listed as a topic of its own (379 FNV,
+  419 TTW Fallout 3).
+- 12-28 (not fixed): `PlayerInRegion` (612) conditions are dropped (102); Skyrim's `IsPlayerInRegion` (117) would fit.
+- 12-28 (FO3 and FNV, not fixed): `Actor::ShouldSkipFallOutBehavior` @fnv 0x008a78f0 reads the behavior flags only on a
+  package with selective behavior (PKDT flag 0x1000); without it (2,124 in FO3, 2,478 in FNV) every behavior is
+  allowed, but ours gets the speech bits its unused field holds. A selective package without observe combat (0x04; 928
+  and 1,180) never watches a fight; ours may. Dropping the bit there did not bring Amata back in cg04_leave_vault: she
+  already watched from her earlier package, which allows it, and `evp` did not end that.
+- 12-28 (TTW, not fixed): 62 lines that TaleOfTwoWastelands moves to another quest stay under the old quest.
+- 12-26 (FNV items, cause proven, not fixed): `IsHardcore` (586) has no Skyrim function, so a condition on it is dropped
+  and an effect meant for hardcore mode alone also runs. A Stimpak heals 30 at once and 5 a second for 6 s: 60 in all,
+  not 30. The 191 conditions are all on item (179) and spell (12) effects; hardcore mode is never on here, so an effect
+  that asks for `IsHardcore == 1` should not be written.
+- 12-28 (FNV, not fixed): an Ambush's own trigger location (`PLD2`, 22 packages: Black Mountain's road blocks, Hoover
+  Dam's snipers) is not read; only a Dialogue package's is. Black Mountain's one shout "I won't let you have my Raul!"
+  is not heard (`StartRadioConversation` naming a topic); the station still goes off the air as authored.
+- 12-23 (FNV, not investigated): `REPCONSuperMutantNightkin` 00096C9F, 00096CA0, 00096CA1 and 000CCFEE run package
+  000BAC8F's begin fragment several times a second from Doc's house, each time `Say(None)`: its `AvoidThreat` topic
+  property cannot be bound (4,368 Papyrus errors in one run).
+- 12-23 (FNV text, not investigated): a curly apostrophe shows as a box in message boxes, `&sUActnMenumode;` is not
+  replaced in the Pip-Boy tip, and `{actor notes}` in braces are spoken text. 86 NV INFOs that call ShowBarterMenu
+  are not converted.
 - 12-18 (raiders, not investigated): FFEU18 raiders (Aggression 1) read `GetFactionRelation` 1 (Enemy) toward the
   player and attack them, though Fallout3.esm's RaiderFaction has no relation to PlayerFaction.
 - 12-12 (dismemberment, not investigated): a corpse showed a long stretched brown strand from the head (likely
@@ -464,7 +498,8 @@ one-off `shot` misses it; a 0.5 s capture loop during the run caught it). CASES:
   Vargas aside by console: Prime marched at once. Not diagnosed: why Skyrim's giant does not path round or push the
   follower (a player can meet this).
 - 🛑 MQ11 Prime's march and bus stages: race tilt, template and continue-during-combat fixes built (m11_39).
-  Still open: FO3/FNV combat styles are not converted (every FO3 creature fights as csWolf), and FO3 CREA
+  FO3/FNV combat styles are
+  converted since 2026-12-23 ([styles](../commentary/tes5_import_actors.md#fallout-combat-styles)). Still open: FO3 CREA
   `DATA.Type` is not exported.
 - Player gun pitch (USER 12-06: can't aim up/down as in FO3): the player gun graph blends its aim clips on
   `AimPitchCurrent`, which nothing writes for the player (0_master binds it only for the dragon rider). Not yet

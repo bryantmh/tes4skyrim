@@ -37,6 +37,7 @@ import struct
 from pathlib import Path
 
 from asset_convert.lod.terrain_lod import shipped_lod_worldspaces
+from core.load_order import plugins_txt
 from core.plugin_masters import export_source
 from core.worldspace_names import converted_worldspace_edid
 from core.plugin_masters import masters_first
@@ -294,31 +295,8 @@ def converted_plugins(out_root: Path) -> list[str]:
 
 
 def plugins_txt_order() -> list[str]:
-    """Plugin names in the user's real Skyrim load order, or [] if unavailable.
-
-    `%LOCALAPPDATA%/Skyrim Special Edition/plugins.txt` is what the game itself
-    reads, so it is the only authoritative answer to "which of these two wins".
-    Names are returned verbatim and in file order; the leading `*` (active
-    flag) is stripped, and inactive entries are kept because they still record
-    a position the user chose.
-    """
-    plugins_txt = (Path(os.environ.get("LOCALAPPDATA", ""))
-                   / "Skyrim Special Edition" / "plugins.txt")
-    if not plugins_txt.exists():
-        return []
-    order: list[str] = []
-    try:
-        with open(plugins_txt, "r", encoding="utf-8-sig", errors="replace") as fh:
-            for raw in fh:
-                line = raw.strip()
-                if not line or line.startswith("#"):
-                    continue
-                name = line.lstrip("*").strip()
-                if name and name not in order:
-                    order.append(name)
-    except OSError:
-        return []
-    return order
+    """Plugin names in the user's real Skyrim load order, inactive ones included; [] if unavailable."""
+    return [name for name, _active in plugins_txt()]
 
 
 def _master_rank(names: list[str], export_root: Path) -> dict[str, int]:
@@ -430,7 +408,7 @@ def _add_always_lod(names, export_root: Path, out_root, out: dict, reasons: dict
         if export_source(str(record_dir(export_root, name))) not in ALWAYS_LOD_SOURCES:
             continue
         esm = _out_root(out_root, name, export_root) / name
-        defined = _defined_edids(esm) if esm.is_file() else ()
+        defined = defined_edids(esm) if esm.is_file() else ()
         added = [e for e in defined if e.lower() in ALWAYS_LOD and e not in out.get(name, ())]
         if added:
             out.setdefault(name, []).extend(added)
@@ -532,7 +510,7 @@ def _shipped_edids(export_dir: Path) -> frozenset:
         return frozenset()
 
 
-def _defined_edids(esm: Path) -> frozenset:
+def defined_edids(esm: Path) -> frozenset:
     """EDIDs of every ROOT worldspace defined in a converted ESM."""
     from asset_convert.lod.terrain_lod import detect_terrain_worldspaces
     try:
@@ -552,7 +530,7 @@ def defined_worldspaces_by_plugin(names: list[str], export_root: Path,
     out: dict[str, list[str]] = {}
     for name in names:
         esm = _out_root(out_root, name, export_root) / name
-        out[name] = (sorted(_defined_edids(esm), key=str.lower)
+        out[name] = (sorted(defined_edids(esm), key=str.lower)
                      if esm.is_file() else [])
     return out
 
@@ -577,7 +555,7 @@ def owner_map(edids, order: list[str], export_root: Path,
                 break
             esm = _out_root(out_root, name, export_root) / name
             if esm.is_file():
-                for e in _defined_edids(esm) & rest:
+                for e in defined_edids(esm) & rest:
                     out.setdefault(e, name)
     return out
 

@@ -28,7 +28,8 @@ end
 # 40-50: "Okay. No sense keeping you in bed anymore" (45), "Take it slow now" (55 frees movement). The player walks to the
 # vigor tester: its trigger (REFR 00104C16, VCG01VigorTesterTriggerSCRIPT, box 216 x 93 at 1888 1835 7460) sets 60, and
 # Doc's "Go ahead and give the vigor tester a try" shows objective 30. Using the tester (VCG01VigorTesterREF 00104C13)
-# sets 65 and opens the attribute screen (the case places the 10 points and moves 3 from Luck to Agility);
+# sets 65 and opens the attribute screen, on the race's own attributes (a Nord man's) with no points to place: the case moves 3
+# from Luck to Agility;
 # VCG01SCRIPT's timer picks Doc's reaction (70), whose end sets 75 -> 76 -> 79 ("Let's go into the next room").
 # The player is placed 250 short of the trigger (teleport, then walk only through the box) and walks on toward the
 # tester (00104C13 at 1883 1763).
@@ -44,16 +45,6 @@ until 1800 GetObjectiveDisplayed VCG01 30
 activate 00104C13
 until 600 GetStage VCG01 >= 65
 wait 120
-pick Strength
-pick Strength
-pick Strength
-pick Strength
-pick Strength
-pick Strength
-pick Endurance
-pick Endurance
-pick Endurance
-pick Endurance
 pick -Luck
 pick -Luck
 pick -Luck
@@ -63,11 +54,11 @@ pick Agility
 wait 60
 pick OK
 wait 120
-until 300 GetGlobalValue TES4PlayerStrength == 46
-expect GetGlobalValue TES4PlayerEndurance == 44
-expect GetGlobalValue TES4PlayerAgility == 43
+until 300 GetGlobalValue TES4PlayerAgility == 33
 expect GetGlobalValue TES4PlayerLuck == 37
-expect GetGlobalValue TES4PlayerPersonality == 40
+expect GetGlobalValue TES4PlayerStrength == 50
+expect GetGlobalValue TES4PlayerIntelligence == 30
+expect GetGlobalValue TES4PlayerEndurance == 50
 until 1800 GetStage VCG01 >= 79
 end
 
@@ -97,6 +88,20 @@ ask A broken chain.
 ask A ship at sea.
 ask A light in the darkness.
 until 1800 GetStage VCG01 >= 85
+# 90 asks for the class where the tag skills stood (+10 on a Warrior's Strength and Endurance), 102 for the birthsign
+# where the traits stood.
+until 600 GetStage VCG01 >= 90
+wait 90
+shot class_menu -- the class menu where New Vegas picks tag skills
+pick Warrior
+until 300 GetGlobalValue TES4PlayerStrength == 60
+expect GetGlobalValue TES4PlayerEndurance == 60
+until 3600 GetStage VCG01 >= 102
+wait 90
+shot birthsign_menu -- the birthsign menu where New Vegas picks traits
+pick The Lady
+# her 25 on a Nord Warrior's 60
+until 300 GetGlobalValue TES4PlayerEndurance == 85
 # 85 -> 90 -> 95 run on VCG01SCRIPT's timer and 95's SayTo (VCG01DocTraitIntro, whose end sets 98) follows at
 # once: a checkpoint save there cut the SayTo off (full run nv full 2; Doc then gave his farewell greeting at 95
 # and the quest stalled). The boundary is 110, where Doc waits for the player to follow him out.

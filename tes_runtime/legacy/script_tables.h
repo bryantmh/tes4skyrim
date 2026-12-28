@@ -11,6 +11,7 @@
 
 #include <cstdint>
 #include <functional>
+#include <map>
 #include <string>
 #include <unordered_map>
 #include <utility>
@@ -462,6 +463,28 @@ struct OwnerGateRow {
 };
 const std::vector<OwnerGateRow>& OwnerGateRows();
 
+// One trapped door or container (traps.txt): its trap's TES3 spell id and cost.
+// See: docs/commentary/morrowind_runtime.md#traps
+struct TrapRow {
+    FormRef ref;
+    std::string spell;
+    float cost = 0.0f;
+    // The sidecar whose view the spell is read through.
+    int layer = -1;
+};
+// Every plugin's rows for a plugin-local FormID, in load order, or null.
+const std::vector<TrapRow>* TrapRows(std::uint32_t localFormId);
+std::size_t TrapCount();
+
+// One TES3 probe (probes.txt).
+struct ProbeRow {
+    std::string id;
+    FormRef form;
+    float quality = 0.0f;
+    int uses = 0;
+};
+const std::vector<ProbeRow>& ProbeRows();
+
 // A GMST by name, or null when the chain staged none of that name.
 const GmstDef* FindGmst(const std::string& name);
 // A GMST's float or int as a float, or `fallback` when absent.
@@ -528,9 +551,99 @@ const std::vector<FormRef>& KarmaGlobals();
 const FormRef* KarmaForm(const std::string& key);
 std::string KarmaText(const std::string& key);
 
+// The `reputation.<key>` rows of attributes_formid.txt: New Vegas's factions,
+// then their thresholds, titles and descriptions (`threshold.0`, `title.5`).
+// See: docs/commentary/tes5_import_reputation_falloutnv.md
+struct Reputation {
+    std::string name;
+    FormRef fame;
+    FormRef infamy;
+    float max = 0.0f;
+};
+std::vector<Reputation> Reputations();
+std::string ReputationText(const std::string& key);
+
+// The `radio.<key>` rows of attributes_formid.txt: one loaded Fallout's stations.
+// See: docs/commentary/tes5_import_radio_falloutnv.md
+struct WorldRadio {
+    // A radio standing in the world, tuned to one station for good.
+    FormRef ref;
+    bool startsOn = false;
+};
+// A way into an interior: where it comes in, and how far that is from the station through the doors.
+struct RadioWay {
+    float at[3] = {};
+    float walked = 0.0f;
+};
+struct RadioStation {
+    std::string name;
+    FormRef ref;
+    // The global holding whether it broadcasts.
+    FormRef onAir;
+    // Heard everywhere, or in `world` (nearer than `radius` to `place`, when it has one) and in `cells`.
+    bool everywhere = false;
+    FormRef world;
+    float place[3] = {0.0f, 0.0f, 0.0f};
+    float radius = 0.0f;
+    std::vector<FormRef> cells;
+    // The ways into each of `cells`, by its index, and the outer share of `radius` where static covers it.
+    std::map<std::size_t, std::vector<RadioWay>> ways;
+    float staticShare = 0.1f;
+    // The topic it starts from, whether it starts over when its talk ends, and whether the player's radio leaves it out.
+    FormRef hello;
+    bool endless = false;
+    bool hidden = false;
+    // The world radios on it, how their sound fades (an output model), how far it carries and how loud it is.
+    std::vector<WorldRadio> radios;
+    FormRef speakerModel;
+    float speakerReach = 0.0f;
+    float speakerVolume = 1.0f;
+};
+// A station a plugin's scripts move: the global holding how it broadcasts now (below 0 as authored, 1 everywhere, 0 at
+// `station`'s place), and the one told whether it is the station listened to.
+struct MovedStation {
+    FormRef reach;
+    FormRef listened;
+    RadioStation station;
+};
+// A song has a second recording, louder and mono, for the radios standing in the world.
+struct RadioRecording {
+    int number = 0;
+    bool song = false;
+};
+// A station's line: its recordings' name, their numbers, and the topics (DIAL ids) that may follow.
+struct RadioLine {
+    std::string files;
+    std::vector<RadioRecording> responses;
+    std::vector<std::uint32_t> next;
+};
+struct Radio {
+    // The global naming the station tuned to: below 0 while it is out of reach.
+    FormRef tuned;
+    // The global naming the station tuned to last.
+    FormRef last;
+    // Heard as a station is found, as the one tuned to is lost, and as one is clicked; and the static over a weak
+    // signal, its file and loudness. A DLC names none: its master's are its own.
+    FormRef foundSound;
+    FormRef lostSound;
+    FormRef clickSound;
+    std::string staticFile;
+    float staticVolume = 1.0f;
+    std::map<int, RadioStation> stations;
+    std::map<int, MovedStation> moved;
+    // By INFO id, without its plugin's index.
+    std::map<std::uint32_t, RadioLine> lines;
+};
+// By sidecar.
+const std::map<int, Radio>& Radios();
+
 // The TES3 race a player wearing Skyrim race `skyrimRace` (runtime FormID)
 // starts from, or null.
 const RaceDef* FindRaceStart(std::uint32_t skyrimRace);
+
+// LegacyRuntime.esp's copy of a shared birthsign's spell, by the id its row names the spell with; null for any other.
+// See: docs/commentary/morrowind_runtime.md#sign-spell-copies
+const FormRef* SignSpellCopy(const std::string& spell);
 
 // Registers one faction's requirements directly, so the filter's rank rules
 // are testable without staging a sidecar.

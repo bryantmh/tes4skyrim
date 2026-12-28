@@ -238,16 +238,7 @@ def load_master_doors(export_dir: str, remap: dict = None) -> dict:
 @functools.lru_cache(maxsize=None)
 def _door_records(path: str, _size: int, _mtime_ns: int) -> tuple:
     """The teleporting REFRs of one dump as scanned fields, read once per run however often a master list is rebuilt."""
-    found, fields = [], {}
-    with open(path, encoding='utf-8', errors='replace') as fh:
-        for line in fh:
-            if line.startswith(_RECORD_BEGIN):
-                fields = {}
-            elif line.startswith(_RECORD_END):
-                found.append(fields)
-            else:
-                _keep_field(fields, line, _DOOR_KEYS)
-    return tuple(f for f in found if 'XTEL.Door' in f)
+    return tuple(f for f in scan_records(path, _DOOR_KEYS) if 'XTEL.Door' in f)
 
 
 def _add_door(fields: dict, doors: dict, remap) -> None:
@@ -282,18 +273,24 @@ def remap_form_id(form_id: str, remap: dict):
 def _index_file(path: str, index: IdIndex, signature: str, remap,
                 skip=()) -> None:
     """Register every record of one export file under its key."""
+    for fields in scan_records(path, _INDEXED_KEYS):
+        _add_record(fields, index, signature, remap, skip)
+
+
+def scan_records(path: str, keys):
+    """Each record of one export file, as a dict of its `keys` lines."""
     fields = {}
     with open(path, encoding='utf-8', errors='replace') as fh:
         for line in fh:
             if line.startswith(_RECORD_BEGIN):
                 fields = {}
             elif line.startswith(_RECORD_END):
-                _add_record(fields, index, signature, remap, skip)
+                yield fields
             else:
-                _keep_field(fields, line)
+                _keep_field(fields, line, keys)
 
 
-def _keep_field(fields: dict, line: str, keys=_INDEXED_KEYS) -> None:
+def _keep_field(fields: dict, line: str, keys) -> None:
     """Store `line`'s value when its key is one the scan keeps."""
     key, sep, value = line.partition('=')
     if sep and key in keys:

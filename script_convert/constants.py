@@ -181,6 +181,7 @@ PAPYRUS_BOOL_FUNCTIONS = {
     'isdisabled', 'isenabled', 'isdead', 'isincombat', 'issneaking',
     'isweaponout', 'isswimming', 'isghost', 'isininterior', 'isessential',
     'isguard', 'isactionref', 'ischildof', 'isindialoguewithplayer',
+    'ismodloaded', 'isplugininstalled',
     'isrunning', 'isinfaction', 'isarrested', 'isbleedingout',
     'isunconscious', 'iscommanded', 'isplayerteammate', 'ishostile',
     'issprinting', 'isonmount', 'isalerted', 'isequipped', 'ismounted',
@@ -199,7 +200,7 @@ PAPYRUS_BOOL_FUNCTIONS = {
     # depended on which list the code path happened to consult.
     'isdetectedby', 'haslos', 'cansee', 'isridingmount', 'isanimplaying',
     'getdetected', 'ishostiletoactor', 'isweapondrawn', 'ischild',
-    'isalarmed', 'iscompleted', 'isobjectivecompleted',
+    'isalarmed', 'iscompleted', 'isobjectivecompleted', 'getstagedone',
 }
 
 
@@ -226,6 +227,13 @@ EVENT_REF_PARAMS = frozenset({'akactionref', 'akactor', 'aktarget',
 #: `symbols.py` asks the narrower question "is this call form-typed at all".
 _FORM_RETURNING = {
     'getbaseobject': 'Form',
+    'getbaseform': 'Form',
+    'getequippedobject': 'Form',
+    'getwornform': 'Form',
+    'getparentworldspace': 'Form',
+    'getworldspace': 'Form',
+    'listgetnthform': 'Form',
+    'getat': 'Form',
     'getequippedweapon': 'Weapon',
     'getequippedshield': 'Armor',
     'getworncoveringitem': 'Armor',
@@ -240,7 +248,7 @@ RETURN_TYPES = dict(
 
     #: Float reads, under both authored and emitted elapsed-time spellings.
     + [(n, 'Float') for n in (
-        'getactorvalue', 'getbaseactorvalue', 'getsecondspassed',
+        'getactorvalue', 'getbaseactorvalue', 'getsecondspassed', 'tes4stepto',
         'getdistance', 'getheadingangle', 'getscale', 'getlevel',
         'getwalkspeed', 'getcurrenttime', 'randomfloat', 'getheight',
         'getwidth', 'getlength', 'getvalue', 'getvaluepercentage',
@@ -258,7 +266,8 @@ RETURN_TYPES = dict(
         'getvalueint', 'getcrimegold', 'getitemcount', 'getgoldamount',
         'getlocklevel', 'getdayofweek', 'getdayoftheweek', 'getrandompercent',
         'getrandpercent', 'getpcfame', 'getpcinfamy', 'getinfame',
-        'ceiling', 'floor')]
+        'ceiling', 'floor', 'logicaland', 'logicalor', 'logicalxor', 'logicalnot',
+        'listgetcount', 'listgetformindex', 'getsize', 'find')]
 
     #: Reference-valued names; the `ak*` event parameters need a downcast.
     + [(n, 'ObjectReference') for n in (
@@ -314,7 +323,7 @@ _RECORD_TYPE_PAPYRUS = {
     # needs base-aware comparison/assignment emission (GetBaseObject()).
     'QUST': 'Quest', 'NPC_': 'Actor', 'CREA': 'Actor',
     'FACT': 'Faction', 'GLOB': 'GlobalVariable',
-    'SPEL': 'Spell', 'ENCH': 'Enchantment', 'MGEF': 'MagicEffect',
+    'SPEL': 'Spell', 'PERK': 'Perk', 'ENCH': 'Enchantment', 'MGEF': 'MagicEffect',
     'CELL': 'Cell', 'WRLD': 'WorldSpace', 'PACK': 'Package',
     'SOUN': 'Sound', 'SNDR': 'Sound', 'DIAL': 'Topic', 'RACE': 'Race',
     'MESG': 'Message', 'MSTT': 'Static',
@@ -640,6 +649,9 @@ FORCE_FLEE_QUEST = 'TES4ForceFlees'
 #: The importer's UseWeapon alias quest, which UseWeapon's Quest property names.
 USE_WEAPON_QUEST = 'TES4UseWeapons'
 
+#: The importer's touch-cast alias quest, which an actor's scripted touch Cast's Quest property names.
+TOUCH_CAST_QUEST = 'TES4TouchCasts'
+
 #: The importer's combat-approach alias quest, which StartCombat and StopCombat's Quest property names.
 COMBAT_APPROACH_QUEST = 'TES4CombatApproaches'
 
@@ -654,20 +666,14 @@ FALL_DAMAGE_SPELL = 'TES4NoFallDamage'
 
 
 # ===========================================================================
-# Magic school and service-menu vocabulary
+# Service-menu vocabulary
 # ===========================================================================
-
-#: TES4 magic school index -> EFSH EditorID for the enchant glow.
-SCHOOL_ENCHANT_SHADER = {
-    0: 'effectenchantalteration', 1: 'effectenchantconjuration',
-    2: 'effectenchantdestruction', 3: 'effectenchantillusion',
-    4: 'effectenchantmysticism',  5: 'effectenchantrestoration',
-}
 
 #: Fragment line opening each Skyrim service menu, by TES4 service topic kind.
 SERVICE_MENU_CALL = {
     'barter': '  (akSpeakerRef as Actor).ShowBarterMenu()',
     'training': '  Game.ShowTrainingMenu(akSpeakerRef as Actor)',
+    'repair': '  akSpeakerRef.SendModEvent("LegacyRuntimeRepair", "", -1.0)',
 }
 
 

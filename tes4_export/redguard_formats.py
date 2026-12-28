@@ -71,8 +71,21 @@ class BankImage:
     average: int
 
 
+def _first_frame(d: bytes, table: int) -> tuple:
+    """(width, height, pixels) of an animation's first frame; its rows are (clear count, solid count, pixels) runs."""
+    at = table + struct.unpack_from('<I', d, table)[0]
+    width, height = struct.unpack_from('<HH', d, at)
+    pixels, at = bytearray(), at + 4
+    for row in range(height):
+        while len(pixels) < (row + 1) * width:
+            clear, solid = d[at], d[at + 1]
+            pixels += bytes(clear) + d[at + 2:at + 2 + solid]
+            at += 2 + solid
+    return width, height, bytes(pixels)
+
+
 def load_texture_bank(d: bytes) -> dict:
-    """{image index: BankImage} of a 3dart TEXTURE.### bank; {} when malformed."""
+    """{image index: BankImage} of a 3dart TEXTURE.### bank, an animation by its first frame; {} when malformed."""
     if len(d) < 0x1B:
         return {}
     images = {}
@@ -85,12 +98,16 @@ def load_texture_bank(d: bytes) -> dict:
             continue
         if record + 28 > len(d):
             return {}
+        data = record + struct.unpack_from('<I', d, record + 14)[0]
+        if struct.unpack_from('<H', d, record + 20)[0] > 1:
+            width, height, pixels = _first_frame(d, data)
+            images[e] = BankImage(e, width, height, pixels, d[o])
+            continue
         width, height = struct.unpack_from('<HH', d, record + 4)
-        first = record + struct.unpack_from('<I', d, record + 14)[0]
         stride = 256 if band_end else width
-        if not (0 < width <= 1024 and 0 < height <= 1024) or first + (height - 1) * stride + width > len(d):
+        if not (0 < width <= 1024 and 0 < height <= 1024) or data + (height - 1) * stride + width > len(d):
             return {}
-        pixels = b''.join(d[first + y * stride:first + y * stride + width] for y in range(height))
+        pixels = b''.join(d[data + y * stride:data + y * stride + width] for y in range(height))
         images[e] = BankImage(e, width, height, pixels, d[o])
     return images
 

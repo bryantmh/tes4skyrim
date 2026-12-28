@@ -14,6 +14,13 @@ from script_convert.tes4 import nodes as N
 #: The frame rate a per-frame TES4 step is taken to have run at.
 TES4_FRAME_RATE = 30.0
 
+#: `sc.glide_secs` in a poll (its measured gap) and in an OnLoad block (GlideAxis's shortest glide).
+POLL_GLIDE, LOAD_GLIDE = 'TES4_SecondsPassed', '0.05'
+
+#: The arrays GlideAxis keeps one pass's goals in.
+GLIDE_GOALS = ('  ObjectReference[] TES4_GlideRefs = new ObjectReference[8]',
+               '  Float[] TES4_GlideGoals = new Float[96]')
+
 _KINDS = {'getpos': 'pos', 'getangle': 'angle', 'setpos': 'pos', 'setangle': 'angle'}
 _READS = ('getpos', 'getangle')
 
@@ -26,7 +33,7 @@ def axis_key(kind_name: str, axis_node, receiver: str) -> tuple | None:
     return _KINDS[kind_name], axis, (receiver or '').lower()
 
 
-def _read_key(expr) -> tuple | None:
+def read_key(expr) -> tuple | None:
     """The axis a `GetPos`/`GetAngle` call reads, else None."""
     if not isinstance(expr, N.Call) or expr.called not in _READS or not expr.args:
         return None
@@ -35,7 +42,7 @@ def _read_key(expr) -> tuple | None:
 
 def _held_key(expr, reads: dict) -> tuple | None:
     """The axis `expr` reads directly, or through a variable holding a read."""
-    return _read_key(expr) or reads.get(getattr(expr, 'name', '').lower())
+    return read_key(expr) or reads.get(getattr(expr, 'name', '').lower())
 
 
 def step_of(expr, reads: dict) -> tuple | None:
@@ -57,6 +64,19 @@ def set_key(call) -> tuple | None:
     return (call.args[1].line, key) if key else None
 
 
+def load_glides(sc, block, extends: str) -> list:
+    """The goals' declarations, with `sc.glide_secs` armed, for an OnLoad block that turns or moves its own object.
+
+    Papyrus's SetAngle and SetPosition reload the object's 3D, which raises OnLoad again, without end.
+    See: docs/commentary/script_convert.md#onload-places-itself
+    """
+    own = extends == 'ObjectReference' and block.btype.lower() == 'onload' and any(
+        set_key(call) and set_key(call)[1][2] in ('', 'self') for call in N.walk_exprs_in(block.body)
+        if isinstance(call, N.Call))
+    sc.glide_secs = LOAD_GLIDE if own else ''
+    return list(GLIDE_GOALS) if own else []
+
+
 def relative_sets(blocks) -> dict:
     """`set_key` -> `step_of` result, for each SetPos/SetAngle stepping from an axis read of the SAME pass.
 
@@ -75,7 +95,7 @@ def _scan(body, reads: dict, steps: dict, found: dict) -> None:
     for st in body or ():
         if isinstance(st, N.Assign) and isinstance(st.target, N.Ident):
             name = st.target.name.lower()
-            read, step = _read_key(st.value), step_of(st.value, reads)
+            read, step = read_key(st.value), step_of(st.value, reads)
             reads.pop(name, None)
             steps.pop(name, None)
             if read:

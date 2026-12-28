@@ -37,6 +37,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 
 from core.subprocess_flags import POPEN_FLAGS, windows_cmd, to_wine_path
+from core.tool_paths import tool_temp
 from core.worker_budget import worker_count
 from output_layout import MUSIC_MANIFEST, asset_root as _asset_root, ledger_file, plugin_out_root
 
@@ -149,7 +150,7 @@ def convert_music_file(src_path, dst_path, ffmpeg: str,
     if not xwmaencode:
         return False
 
-    tmp_dir = Path(tempfile.mkdtemp(prefix='music_'))
+    tmp_dir = Path(tempfile.mkdtemp(prefix='music_', dir=tool_temp()))
     wav_path = tmp_dir / 'track.wav'
     xwm_path = tmp_dir / 'track.xwm'
     try:

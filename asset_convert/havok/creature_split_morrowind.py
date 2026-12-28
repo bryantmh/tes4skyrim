@@ -14,6 +14,7 @@ See: docs/commentary/tes4_export_morrowind.md#creatures
 import os
 import re
 import shutil
+from collections import Counter
 from concurrent.futures import ProcessPoolExecutor, as_completed
 from pathlib import Path
 
@@ -278,6 +279,39 @@ def _strip(data, keep_geometry: bool) -> None:
                 block.children[i] = child
 
 
+def _shown_during(node, ctrl, span: tuple) -> bool:
+    """Whether `node`'s NiVisController shows it at any moment of `span`; its authored hidden bit without a span."""
+    if span is None:
+        return not int(node.flags) & 1
+    keys = [(float(k.time), bool(k.value)) for k in ctrl.data.keys]
+    ends = [time for time, _ in keys[1:]] + [float('inf')]
+    return any(on and time < span[1] and end > span[0] for (time, on), end in zip(keys, ends))
+
+
+def _rest_emitters(data, idle: dict) -> int:
+    """Hide each particle system whose own or whose emitter's NiVisController is off through Idle; the count.
+
+    See: docs/commentary/tes4_export_morrowind.md#resting-emitters
+    """
+    start, stop = idle.get('start'), idle.get('stop')
+    span = None if start is None or stop is None else (start, max(stop, start + 1.0 / DEFAULT_FPS))
+    nodes = [n for n in data.roots[0].tree() if isinstance(n, NifFormat.NiAVObject)]
+    parents = {id(c): n for n in nodes for c in getattr(n, 'children', ()) if c is not None}
+    rested = 0
+    for block in (n for n in nodes if type(n).__name__ in LEGACY_EMITTERS):
+        gates = []
+        emitters = [getattr(c, 'emitter', None) for c in chain(block.controller, 'next_controller')]
+        for node in [block] + emitters:
+            while node is not None:
+                gates += [(node, c) for c in chain(node.controller, 'next_controller')
+                          if isinstance(c, NifFormat.NiVisController) and c.data is not None]
+                node = parents.get(id(node))
+        if not all(_shown_during(*gate, span) for gate in gates):
+            block.flags |= 1
+            rested += 1
+    return rested
+
+
 def _drop_child(parent, child) -> None:
     """Remove `child` from `parent`'s child array."""
     keep = [c for c in parent.children if c is not None and c is not child]
@@ -323,20 +357,21 @@ def _skin_rigid_parts(data) -> int:
 
     Morrowind draws a shape parented to a bone in that bone's frame; the
     creature pipeline knows only skinned and Prn-attached geometry, so the
-    chain from the nearest named ancestor is baked into the vertices and the
-    shape takes a one-bone identity skin on it, under the root.
-    See: docs/commentary/tes4_export_morrowind.md#creatures
+    chain from the nearest ancestor with a name of its own is baked into the
+    vertices and the shape takes a one-bone identity skin on it, under the root.
+    See: docs/commentary/tes4_export_morrowind.md#rigid-part-bone
     """
     root = data.roots[0]
     nodes = [n for n in root.tree() if isinstance(n, NifFormat.NiNode)]
     parents = {id(c): n for n in nodes for c in n.children if c is not None}
+    uses = Counter(get_block_name(n) for n in nodes)
     skinned = 0
     for shape in [b for b in root.tree() if isinstance(b, NifFormat.NiTriBasedGeom)]:
         bone = parents.get(id(shape))
         if shape.skin_instance is not None or shape.data is None \
                 or not shape.data.num_vertices or bone is None:
             continue
-        while bone is not root and not get_block_name(bone):
+        while bone is not root and (not get_block_name(bone) or uses[get_block_name(bone)] > 1):
             bone = parents[id(bone)]
         if bone is root:
             continue
@@ -378,9 +413,13 @@ def _read_source_nif(path):
     return read_nif(source_files.read_bytes(path))
 
 
-def write_skeleton(mesh_source, out_dir: str) -> tuple:
-    """Write a model's bones as `skeleton.nif` with a NonAccum root child; (path, root bone name)."""
+def write_skeleton(mesh_source, out_dir: str, idle: dict = None) -> tuple:
+    """Write a model's bones as `skeleton.nif` with a NonAccum root child; (path, root bone name).
+
+    `idle`: the Idle group's events; its particle systems then rest as Idle shows them.
+    """
     skeleton = _read_source_nif(mesh_source)
+    _rest_emitters(skeleton, idle or {})
     root_name = _insert_nonaccum(skeleton)
     _strip(skeleton, keep_geometry=False)
     path = os.path.join(out_dir, SKELETON_NIF)
@@ -446,7 +485,8 @@ def split_creature(model_path, out_dir: str, body_name: str, base_anim=None,
     See: docs/commentary/tes4_export_morrowind.md#bipedal-creatures
     """
     anim_path, mesh_source = _anim_sources(Path(model_path))
-    root_name = write_skeleton(mesh_source, out_dir)[1]
+    idle = groups(text_keys(_read_source_nif(anim_path)))[0].get('idle')
+    root_name = write_skeleton(mesh_source, out_dir, idle)[1]
     body = _read_source_nif(mesh_source)
     _insert_nonaccum(body)
     _strip(body, keep_geometry=True)
@@ -463,6 +503,8 @@ def split_creature(model_path, out_dir: str, body_name: str, base_anim=None,
             clips.update({stem: (span, events, tracks, cues) for stem, (span, events)
                           in _plan(found, known_only).items()})
     _supply_base_idle(clips, fps)
+    for old in Path(out_dir).glob('*.kf'):
+        old.unlink()
     for stem, (span, events, tracks, cues) in clips.items():
         clip = _clip(stem, span, tracks, events, cues, fps)
         write_skyrim_kf(clip, os.path.join(out_dir, stem + '.kf'))

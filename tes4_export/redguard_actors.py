@@ -11,16 +11,21 @@ See: docs/commentary/tes4_export_redguard.md#people
 
 import struct
 from dataclasses import dataclass
+from functools import partial
 from statistics import median
 
 from .record_types.common import escape_value
 from .record_types.morrowind_actors import RACE_FORMIDS
+from .redguard_creatures import own_lines, place_corpses, wear_lines
+from .redguard_crime import TOWN_GUARDS, guard_lines
 from .redguard_scene import to_skyrim_dir
-from .redguard_soup import ACTOR_PREFIX, ACTOR_SIZE
+from .redguard_soup import ACTOR_PREFIX, ACTOR_SIZE, tests_own
 from .redguard_items import export_items
 from .redguard_script import proper_nouns
+from .redguard_rig import RIGGED, rig_id, write_rig
 from .redguard_weapons import export_weapons, load_item_ini
 from .redguard_world import ref_lines
+from .redguard_wardrobe import export_wardrobe
 
 #: MPOB kind of an actor or scripted prop.
 ACTOR_KIND = 1
@@ -34,8 +39,12 @@ RAAN_OFFSET, NAME_AT = 41, 4
 RAAN_PATH = 5
 #: Bytes of attributes per actor in RAAT.
 ATTR_BYTES = 256
-#: TES4 ACBS flags: female, essential.
-FEMALE, ESSENTIAL = 0x1, 0x2
+#: Bytes per actor in RAEX, and where its first taunt is.
+EXTRA_BYTES, TAUNT_AT = 30, 16
+#: The voice folder of those who stand on another game's actor: the import files it by that actor's voice type.
+CREATURE_VOICE = ('creature', False)
+#: TES4 ACBS flags: female, essential, and never offering Oblivion's Rumors topic.
+FEMALE, ESSENTIAL, NO_RUMORS = 0x1, 0x2, 0x2000
 #: Share of the body's height, from the top, that is its head.
 HEAD_SHARE = 0.14
 #: Share of the head, from the top, read as hair.
@@ -44,14 +53,16 @@ HAIR_SHARE = 0.3
 BROW_TO_NOSE = 0.6
 #: Share of the head's depth, from the front (+Y: Redguard bodies face it), read as the face.
 FRONT_SHARE = 0.35
-#: A table entry's `skin` value for a head that hides its skin (veil, helmet): the race's color is used.
-RACE_SKIN = 'race'
 #: Skill range an attack or defense skill (Redguard 50..127) maps onto: Skyrim's 15..50.
 SKILL_LOW, SKILL_HIGH, RG_SKILL_LOW, RG_SKILL_HIGH = 15, 50, 50, 127
 #: Health per level of a fighter: Redguard's health over this is its Skyrim level.
 HEALTH_PER_LEVEL = 10
 #: Level of a person Redguard gives no health (never fights).
 CIVILIAN_LEVEL = 5
+#: The AI keys of everyone but a town guard.
+CIVIL_AI = ['AIDT.Aggression=0', 'AIDT.Confidence=50', 'AIDT.Responsibility=50']
+#: TES4 FACT DATA.Flags: hidden, evil (a crime against its members is none).
+HIDDEN, EVIL = 1, 2
 
 
 @dataclass
@@ -59,6 +70,8 @@ class Actor:
     """One actor of a scene: its body model and its attribute bytes."""
     body: str
     attrs: bytes
+    #: The first of its COMBAT.INI taunts (attr_num_taunts counts them).
+    first_taunt: int = 0
 
 
 def attribute_names(soup_def: str) -> list:
@@ -75,11 +88,11 @@ def attribute_names(soup_def: str) -> list:
 
 
 def scene_actors(rgm: bytes, sections: dict) -> dict:
-    """{script (upper): Actor} from a scene's RAHD, RAAN and RAAT."""
+    """{script (upper): Actor} from a scene's RAHD, RAAN, RAAT and RAEX."""
     if 'RAHD' not in sections or 'RAAN' not in sections:
         return {}
     rahd, (raan, raan_len) = sections['RAHD'][0], sections['RAAN']
-    raat, raat_len = sections.get('RAAT', (0, 0))
+    (raat, raat_len), (raex, raex_len) = sections.get('RAAT', (0, 0)), sections.get('RAEX', (0, 0))
     out = {}
     for i in range(struct.unpack_from('<i', rgm, rahd)[0]):
         r = rahd + ACTOR_PREFIX + i * ACTOR_SIZE
@@ -88,7 +101,8 @@ def scene_actors(rgm: bytes, sections: dict) -> dict:
         path = rgm[raan + at + RAAN_PATH:raan + min(at + 64, raan_len)].split(b'\0')[0].decode('latin1')
         body = path.replace('\\', '/').rsplit('/', 1)[-1].split('.')[0].upper() if 0 <= at < raan_len else ''
         attrs = rgm[raat + i * ATTR_BYTES:raat + (i + 1) * ATTR_BYTES] if (i + 1) * ATTR_BYTES <= raat_len else b''
-        out.setdefault(name, Actor(body, attrs))
+        extra = raex + i * EXTRA_BYTES + TAUNT_AT if (i + 1) * EXTRA_BYTES <= raex_len else None
+        out.setdefault(name, Actor(body, attrs, struct.unpack_from('<h', rgm, extra)[0] if extra else 0))
     return out
 
 
@@ -101,23 +115,30 @@ class People:
         self.table = run.table
         self.attr = {n: i for i, n in enumerate(attribute_names(
             run.library.files.read('soup386/soup386.def').decode('latin1')))}
-        self.made, self.placed, self.colors, self.voices = {}, set(), {}, {}
+        self.made, self.colors, self.voices = {}, {}, {}
         self.items, self.nouns = {}, set()
+        #: The people whose script, or a double's, tests its own death (Vandar's yields after it), in any scene.
+        self.mortal = set()
+        #: {scene: {script: Actor}}, and each script's Actor in the first scene that lists it.
+        self.scenes, self.own = {}, {}
 
     def value(self, actor: Actor, name: str) -> int:
         """An attribute's starting value (0 when the actor has none)."""
         index = self.attr[name]
         return actor.attrs[index] if index < len(actor.attrs) else 0
 
-    def entry_for(self, script: str, scene: str):
-        """(table entry, kind or None) for a script placed in `scene`, or None when it is not placed there."""
-        double = self.table['doubles'].get(script)
-        if double is not None:
-            return self.table['people'][double], None
-        person = self.table['people'].get(script)
+    def voice_of(self, script: str) -> tuple:
+        """(race, whether a woman's) of a script's recordings: a creature has no race of ours."""
+        return self.voices.get(script) or CREATURE_VOICE
+
+    def entry_for(self, script: str):
+        """(table entry, kind or None) for an actor's script, or None when the table does not place it.
+
+        See: docs/commentary/tes4_export_redguard.md#doubles
+        """
+        person = self.table['people'].get(self.table['doubles'].get(script, script))
         if person is not None:
-            home_ok = person.get('home', scene) == scene
-            return (person, None) if home_ok and script not in self.placed else None
+            return person, None
         kind = next((k for k in self.table['kinds'] + self.table['creatures'] if script.startswith(k['prefix'])), None)
         return (kind, kind) if kind else None
 
@@ -183,24 +204,30 @@ def npc_lines(people: People, script: str, scene: str, entry: tuple, actor: Acto
     """An NPC's keys: name, race, sex, stats from its attributes, weapon, outfit and face."""
     data, kind = entry
     female = is_female(people, data, actor)
-    flags = (FEMALE if female else 0) | (ESSENTIAL if kind is None and data.get('essential', True) else 0)
+    flags = (FEMALE if female else 0) | (ESSENTIAL if kind is None and data.get('essential', True) and script not in people.mortal else 0)
     health = people.value(actor, 'attr_health')
     lines = [f'EditorID=RG{script}', f'FULL={escape_value(data["name"])}',
-             f'RNAM.Race={RACE_FORMIDS[data["race"]]:08X}', f'ACBS.Flags={flags}',
+             f'RNAM.Race={RACE_FORMIDS[data["race"]]:08X}', f'ACBS.Flags={flags | NO_RUMORS}',
              f'ACBS.Level={max(1, health // HEALTH_PER_LEVEL) if health else CIVILIAN_LEVEL}',
              f'DATA.Blade={skill_rank(people.value(actor, "attr_attack_skill"))}',
              f'DATA.Block={skill_rank(people.value(actor, "attr_defense_skill"))}',
-             'AIDT.Aggression=0', 'AIDT.Confidence=50', 'AIDT.Responsibility=50',
-             f'SkyrimOutfit={data["outfit"]}', 'StandsStill=1'] + faction_lines(people.run)
+             'StandsStill=1']
+    outfit = data.get('outfit') or _pick(data.get('outfits', []), script)
+    lines += [f'SkyrimOutfit={outfit}'] if outfit else []
+    lines += wear_lines(data)
+    lines += [f'Rig={rig_id(people.run)}'] if script in RIGGED else []
+    lines += [f'Height={data["height"]}'] if 'height' in data else []
+    lines += guard_lines(people.run) if script in TOWN_GUARDS else CIVIL_AI
+    lines += faction_lines(people.run, kind is not None and script not in TOWN_GUARDS)
     if health:
         lines.append(f'DATA.Health={health}')
     weapon = people.weapons.get(people.value(actor, 'attr_weapon'))
-    lines += [f'ItemCount={1 if weapon else 0}'] + ([f'Item[0].FormID={weapon}', 'Item[0].Count=1'] if weapon else [])
+    lines += ['ItemCount=1', f'Item[0].FormID={weapon}', 'Item[0].Count=1'] if weapon else []
     return lines + face_lines(people, script, scene, data, actor)
 
 
 def face_lines(people: People, script: str, scene: str, data: dict, actor: Actor) -> list:
-    """The `Face*` keys: hair and beard picks, measured skin (unless the table says race) and hair color, sliders."""
+    """The `Face*` keys: hair and beard picks, skin and hair color (the table's, else measured off the head), sliders."""
     key = (scene, actor.body)
     if key not in people.colors:
         people.colors[key] = head_colors(people.run.library, scene, actor.body)
@@ -208,10 +235,9 @@ def face_lines(people: People, script: str, scene: str, data: dict, actor: Actor
     hair_pick = data['hair'] if 'hair' in data else _pick(data.get('hairs', []), script)
     beard = data.get('beard', _pick(data.get('beards', []), script))
     lines = [f'FaceHair={hair_pick}', f'FaceBeard={beard}']
-    if skin and data.get('skin') != RACE_SKIN:
-        lines.append(f'FaceSkin={",".join(map(str, skin))}')
-    if hair:
-        lines.append(f'FaceHairColor={",".join(map(str, hair))}')
+    for name, color in (('FaceSkin', data.get('skin', skin)), ('FaceHairColor', data.get('hair_color', hair))):
+        if color:
+            lines.append(f'{name}={",".join(map(str, color))}')
     return lines + [f'FaceMorph.{k}={v}' for k, v in data.get('morph', {}).items()]
 
 
@@ -240,49 +266,64 @@ def person_doubles(table: dict, actors: list) -> dict:
 def place_people(run, scene: str, site, people: People) -> None:
     """Every person and generic actor `scene` stands, as NPC_ records (made once) and ACHR references."""
     library = run.library
-    actors = scene_actors(library.files.read(f'maps/{scene}.RGM'), library.scene(scene).sections)
+    actors = people.scenes[scene]
     for index, item in enumerate(library.scene(scene).objects):
         script = item.script.upper()
-        entry = people.entry_for(script, scene) if item.kind == ACTOR_KIND and not item.model else None
+        entry = people.entry_for(script) if item.kind == ACTOR_KIND and not item.model else None
         if entry is None or script not in actors:
             continue
         key = people.table['doubles'].get(script, script)
         if key not in people.made and 'template' in entry[0]:
             people.made[key] = _creature(run, entry[0])
         elif key not in people.made:
+            own = people.own.get(key, actors[script])
             people.made[key] = run.form_id(f'npc_:{key}')
-            people.voices[key] = (entry[0]['race'], is_female(people, entry[0], actors[script]))
-            run.out['NPC_'].append((people.made[key], npc_lines(people, key, scene, entry, actors[script])))
+            people.voices[key] = (entry[0]['race'], is_female(people, entry[0], own))
+            run.out['NPC_'].append((people.made[key], npc_lines(people, key, scene, entry, own)))
+            _dress(run, people.made[key], key, entry[1])
         people.made[script], people.voices[script] = people.made[key], people.voices.get(key)
-        people.placed.add(script)
         _place_actor(run, site, (scene, index), people.made[script], item, actors[script])
 
 
+def _dress(run, fid: str, script: str, kind) -> None:
+    """Note what the overhaul's plugin puts on the actor `fid`: its script's garments, else its kind's."""
+    clothes = run.clothes.get(script) or run.clothes.get(kind['prefix'] if kind else '')
+    if clothes:
+        run.overhaul.outfits[fid] = clothes
+
+
 def _creature(run, kind: dict) -> str:
-    """A creature kind's NPC_ (made once): its name on the Skyrim.esm actor that stands in for it.
+    """A creature kind's NPC_ (made once), standing on Oblivion's creature or leveled list, else on a Skyrim.esm actor.
+
+    A stand-in takes the kind's name; Oblivion's variants keep their own unless the kind is `named`.
 
     See: docs/commentary/tes4_export_redguard.md#creatures
     """
     key = f'npc_:kind:{kind["prefix"]}'
     if key.lower() not in run.derived:
-        lines = [f'EditorID=RG{kind["prefix"].replace("_", "")}Kind', f'FULL={escape_value(kind["name"])}',
-                 f'Template=Skyrim:{kind["template"]}'] + ([] if kind['hostile'] else ['TemplatePeaceful=1'])
-        run.out['NPC_'].append((run.form_id(key), lines + faction_lines(run)))
+        borrowed = run.oblivion and 'oblivion' in kind
+        lines = [f'EditorID=RG{kind["prefix"].replace("_", "")}Kind',
+                 *([] if borrowed and not kind.get('named') else [f'FULL={escape_value(kind["name"])}']),
+                 f'Template={run.oblivion[kind["oblivion"]] if borrowed else "Skyrim:" + kind["template"]}'] + ([] if kind['hostile'] else ['TemplatePeaceful=1'])
+        run.out['NPC_'].append((run.form_id(key), lines + own_lines(kind) + faction_lines(run, kind['hostile'])))
+        _dress(run, run.form_id(key), kind['prefix'], None)
     return run.form_id(key)
 
 
-def faction_lines(run) -> list:
-    """The `Faction*` keys of the one faction every Redguard actor is in (made once), a friend to itself.
+def faction_lines(run, hostile: bool) -> list:
+    """The `Faction*` keys of a Redguard actor's one faction (both made once): the people's, or, for those who hunt
+    Cyrus, one no crime counts against. All are friends.
 
     See: docs/commentary/tes4_export_redguard.md#one-faction
     """
-    key = 'fact:actors'
-    if key not in run.derived:
-        fid = run.form_id(key)
-        run.out['FACT'].append((fid, ['EditorID=RGActors', 'RelationCount=1', f'Relation[0].Faction={fid}',
-                                      'Relation[0].Disposition=100', f'Relation[0].Reaction={FRIEND}',
-                                      'DATA.Flags=1']))
-    return ['FactionCount=1', f'Faction[0].FormID={run.form_id(key)}', 'Faction[0].Rank=0']
+    keys = ('fact:actors', 'fact:enemies')
+    if keys[0] not in run.derived:
+        fids = [run.form_id(key) for key in keys]
+        friends = [f'Relation[{i}].{k}' for i, fid in enumerate(fids)
+                   for k in (f'Faction={fid}', 'Disposition=100', f'Reaction={FRIEND}')]
+        for fid, edid, flags in zip(fids, ('RGActors', 'RGEnemies'), (HIDDEN, HIDDEN | EVIL)):
+            run.out['FACT'].append((fid, [f'EditorID={edid}', 'RelationCount=2', *friends, f'DATA.Flags={flags}']))
+    return ['FactionCount=1', f'Faction[0].FormID={run.form_id(keys[hostile])}', 'Faction[0].Rank=0']
 
 
 def _place_actor(run, site, where: tuple, base: str, item, actor: Actor) -> None:
@@ -297,10 +338,11 @@ def _place_actor(run, site, where: tuple, base: str, item, actor: Actor) -> None
 
 
 def export_people(run, sites: dict) -> People:
-    """Weapons, then every scene's people in WORLD.INI order (a person lives in the first scene listing them)."""
+    """Weapons, then every scene's people in WORLD.INI order (a person stands in every scene that lists them)."""
     items = load_item_ini(run.library.files.read('item.ini').decode('latin1'))
     weapons = export_weapons(run, items)
     people = People(run, weapons)
+    run.clothes = export_wardrobe(run.overhaul)
     people.nouns = proper_nouns((e.text for e in run.library.rtx_entries().values()),
                                 [p['name'] for p in people.table['people'].values()])
     people.items = export_items(run, items, weapons, people.nouns)
@@ -309,6 +351,15 @@ def export_people(run, sites: dict) -> People:
     run.out['NPC_'].append((people.made[CYRUS], [f'EditorID=RG{CYRUS}', 'FULL=Cyrus',
                                                  f'RNAM.Race={RACE_FORMIDS["redguard"]:08X}', 'ACBS.Flags=0']))
     order = sorted(sites, key=lambda s: min(m.map_id for m in run.library.world_ini.maps.values() if m.scene == s))
+    dead = run.library.function_id('isDead')
+    people.mortal = {people.table['doubles'].get(name, name) for scene in order for name, program in run.library.scripts(scene)[0].items()
+                     if tests_own(program.body, dead)}
+    people.scenes = {scene: scene_actors(run.library.files.read(f'maps/{scene}.RGM'), run.library.scene(scene).sections)
+                     for scene in order}
+    for actors in people.scenes.values():
+        people.own = actors | people.own
     for scene in order:
         place_people(run, scene, sites[scene], people)
+        place_corpses(run, scene, sites[scene], partial(_creature, run))
+    write_rig(run)
     return people

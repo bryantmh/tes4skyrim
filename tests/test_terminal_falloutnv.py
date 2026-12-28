@@ -3,6 +3,7 @@
 See: docs/commentary/script_convert.md#terminals
 See: docs/commentary/tes_runtime_terminals.md#sidecar
 """
+import os
 import struct
 
 from script_convert.terminal_plan import MAX_BUTTONS, menu_pages, page_edid, plan_items, reachable_menus, sub_menus
@@ -11,6 +12,7 @@ from tes4_export.tes4_reader import Record, Subrecord
 from tes5_import.base.text_reader import set_formid_index_offset
 from tes5_import.record_types.npc_markers_morrowind import linked_ref_subrecord
 from tes5_import.record_types import terminal_hacking_falloutnv
+from tes5_import.record_types.bodypart_falloutnv import form_row
 from tes5_import.record_types.terminal_falloutnv import terminal_entry
 from tes5_import.record_types.world_falloutnv import (activate_parent_subrecords, register_terminal_locks,
                                                       terminal_lock_level)
@@ -106,7 +108,7 @@ def test_the_screen_sidecar_names_each_items_page_button_sub_menu_note_and_scrip
     menus = reachable_menus(root, {'0000000A': root, '0000000B': sub})
     messages = {page_edid(m, p): 0x01800000 + n for n, m in enumerate(menus) for p in menu_pages(m)}
     notes = {'000C2F1B': {'DATA.Type': '1', 'TNAM': 'The Vault received contact.'}}
-    entry = terminal_entry(menus, messages, notes, 'Fallout3.esm')
+    entry = terminal_entry(menus, messages, notes, lambda fid: form_row(fid, 'Fallout3.esm', ['Skyrim.esm']))
     first = entry['menus'][0]
     assert first['text'] == 'Welcome, Overseer.' and first['server'] == 5
     report, dossiers, tunnel = first['items']
@@ -142,3 +144,13 @@ def test_terminal_sounds(monkeypatch):
     by_type = {'SOUN': [{'FormID': '00014F2E', 'EditorID': 'UIHackingFanHumLP'}]}
     assert terminal_hacking_falloutnv.terminal_sounds(by_type, _Masters()) == {'hum': 0x2F0585, 'bad': 0x572625}
     assert terminal_hacking_falloutnv.terminal_sounds(by_type, None) == {'hum': 0x2F0585}
+
+
+def test_the_hacking_words_come_from_the_games_archives(monkeypatch):
+    """The dictionary is no longer unpacked under the export; with no word every locked terminal opened unhacked."""
+    held = {}
+    monkeypatch.setattr(terminal_hacking_falloutnv.source_files, 'exists', lambda path: path in held)
+    monkeypatch.setattr(terminal_hacking_falloutnv.source_files, 'read_bytes', held.__getitem__)
+    assert terminal_hacking_falloutnv.dictionary_words('export/X.esm') == []
+    held[os.path.join('export/X.esm', terminal_hacking_falloutnv.DICTIONARY)] = b"vault ABOUT it's\r\nabout"
+    assert terminal_hacking_falloutnv.dictionary_words('export/X.esm') == ['ABOUT', 'VAULT']

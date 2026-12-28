@@ -1,0 +1,17 @@
+{
+  "plants": {
+    "bostonfern": {"scan": {"model": "fern_02", "parts": ["_a", "_b", "_c"], "count": 3, "tall": [0.85, 1.0], "seed": 1}, "color": [84, 120, 48], "scale": 1.0, "clumps": 5, "spread": 64, "lean": 34},
+    "swordfern": {"scan": {"model": "fern_02", "parts": ["_b", "_c", "_d"], "count": 3, "tall": [0.8, 1.0], "seed": 2}, "color": [64, 94, 40], "scale": 0.68, "clumps": 4, "spread": 58, "lean": 34},
+    "basketgrass": {"scan": {"model": "weed_plant_02", "parts": ["_a", "_b", "_c", "_d"], "count": 5, "tall": [0.45, 0.8], "seed": 3}, "color": [80, 128, 58], "scale": 2.7, "clumps": 6, "spread": 58, "lean": 34},
+    "paspalum": {"scan": {"model": "grass_medium_01", "parts": ["large_a", "large_b", "mid_a", "mid_b", "tall_b"], "count": 8, "tall": [0.6, 1.0], "seed": 4}, "color": [117, 130, 62], "scale": 2.6, "clumps": 6, "spread": 56, "lean": 34},
+    "elephantear": {"scan": {"model": "anthurium_botany_01", "parts": ["01_a", "01_b", "01_c"], "count": 3, "tall": [0.8, 1.0], "seed": 5}, "color": [56, 94, 46], "scale": 0.36, "clumps": 2, "spread": 34, "lean": 34},
+    "lovegrass": {"scan": {"model": "grass_medium_02", "parts": ["_c", "_d", "_e"], "count": 15, "tall": [0.7, 1.0], "dryness": 0.25, "seed": 6}, "color": [116, 126, 66], "scale": 0.68, "clumps": 5, "spread": 54, "lean": 34},
+    "browntop": {"scan": {"model": "grass_medium_01", "parts": ["tall_a", "tall_b", "tall_c", "mid_b"], "count": 26, "tall": [0.6, 1.0], "dryness": 1.0, "seed": 7}, "color": [190, 150, 68], "scale": 0.6, "clumps": 5, "spread": 54, "lean": 36},
+    "desertspinifex": {"scan": {"model": "grass_medium_02", "parts": ["_d", "_e"], "count": 16, "tall": [0.6, 0.95], "dryness": 0.6, "seed": 8}, "color": [146, 130, 52], "scale": 1.25, "clumps": 3, "spread": 36, "lean": 38},
+    "ricegrass": {"scan": {"model": "grass_medium_02", "parts": ["_b", "_c", "_e"], "count": 17, "tall": [0.65, 1.0], "dryness": 0.8, "seed": 9}, "color": [162, 146, 74], "scale": 1.05, "clumps": 5, "spread": 54, "lean": 36},
+    "bracken": {"scan": {"model": "fern_02", "parts": ["_a", "_b", "_c", "_d"], "count": 3, "tall": [0.8, 1.0], "seed": 10}, "color": [84, 102, 44], "scale": 0.68, "clumps": 4, "spread": 54, "lean": 36},
+    "marram": {"scan": {"model": "grass_medium_01", "parts": ["tall_a", "tall_b", "tall_c"], "count": 24, "tall": [0.65, 1.0], "dryness": 0.7, "seed": 11}, "color": [160, 146, 72], "scale": 0.85, "clumps": 4, "spread": 30, "lean": 34},
+    "beachspinifex": {"scan": {"model": "grass_medium_01", "parts": ["large_a", "large_b", "large_c"], "count": 11, "tall": [0.65, 0.95], "dryness": 0.8, "seed": 12}, "color": [170, 156, 94], "scale": 1.35, "clumps": 3, "spread": 36, "lean": 38},
+    "dropseed": {"scan": {"model": "grass_medium_01", "parts": ["tall_a", "tall_c", "mid_a", "mid_c"], "count": 16, "tall": [0.6, 1.0], "dryness": 0.5, "seed": 13}, "color": [138, 132, 70], "scale": 1.3, "clumps": 4, "spread": 32, "lean": 34}
+  }
+}

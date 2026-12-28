@@ -24,6 +24,8 @@ namespace tesruntime::ids {
 // runtime's table. GetPositionX/Y are shared: common/engine_ids.h.
 constexpr std::uint64_t kGetPlayer = 55469;
 constexpr std::uint64_t kRefGetParentCell = 56632;
+// Actor.GetRace (0x9f5340).
+constexpr std::uint64_t kActorGetRace = 54930;
 constexpr std::uint64_t kRefGetWorldSpace = 56636;
 constexpr std::uint64_t kRefIsDisabled = 56639;
 constexpr std::uint64_t kCellIsInterior = 56056;
@@ -180,6 +182,18 @@ constexpr std::size_t kAcceptSlot = 0x8;
 // hold the menu at +0x18; the menu holds its ItemList at +0x48.
 constexpr std::uint64_t kInventoryItemSelect = 51856;
 constexpr std::size_t kOffDelegateArgsHandler = 0x18;
+// Its values (+0x28) and their count (+0x30): ItemSelect's one is the hand, 0 the right (id 23608's slot, 13F42) and
+// 1 the left (23607's, 13F43); none is a plain activate. A GFxValue's type is masked 0x8f there, a number being 3.
+constexpr std::size_t kOffDelegateArgsValues = 0x28;
+constexpr std::size_t kOffDelegateArgsCount = 0x30;
+constexpr double kSelectLeftHand = 1.0;
+constexpr std::uint32_t kGfxTypeMask = 0x8f;
+constexpr std::uint32_t kGfxTypeNumber = 3;
+
+// void SendInventoryUpdate(TESObjectREFR* owner, TESBoundObject* item) (0x976a80): the message the engine posts to
+// the open item menu after an equip (called from the equip manager, 38929). An item updates that item's row; none
+// rebuilds the list (InventoryMenu::ProcessMessage 51848, message 8, 0x92cf79).
+constexpr std::uint64_t kInventoryUpdate = 52849;
 constexpr std::size_t kOffInventoryItemList = 0x48;
 // VR's InventoryMenu fields sit 0x28 higher: its ItemSelect (0x8bb9c0) tests +0xa8 where AE tests +0x80, and the
 // item handler it jumps to (0x8bd650) loads the ItemList from +0x70. SE 1.5.97 reads +0x48 as AE does.
@@ -237,6 +251,22 @@ constexpr std::uint64_t kAlchemyMenuVtable = 215210;
 constexpr std::uint64_t kAlchemyMenuUserEvent = 51377;
 constexpr std::size_t kUserEventSlot = 0x28;
 constexpr std::uint64_t kUserEventsSingleton = 402638;
+
+// EnchantConstructMenu's vtable (0x18f5650) and slot 5 (0x90d2d0), its user-event handler. The craft event asks
+// sEnchantItem when an item (+0x170), a soul gem (+0x178) and enchantments (array +0x180, count +0x190) are chosen
+// on a page other than 0, Disenchant (+0x20c). Yes runs 0x90a7e0: an item entry's kind (+0xc) is 1 for a weapon and
+// 4 for armor, the effects are the array of EffectItem at +0x1b8, and the last step is the player's AdvanceSkill.
+// The same offsets on 1.5.97 (0x86ee80), VR (0x89a410) and 1.7.104 (0x923350).
+constexpr std::uint64_t kEnchantMenuVtable = 215180;
+constexpr std::uint64_t kEnchantMenuUserEvent = 51379;
+constexpr std::size_t kOffEnchantItem = 0x170;
+constexpr std::size_t kOffEnchantSoul = 0x178;
+constexpr std::size_t kOffEnchantChosen = 0x190;
+constexpr std::size_t kOffEnchantEffects = 0x1b8;
+constexpr std::size_t kOffEnchantPage = 0x20c;
+constexpr std::size_t kOffEnchantItemKind = 0xc;
+constexpr std::uint32_t kEnchantItemArmor = 4;
+constexpr std::size_t kOffArrayCount = 0x10;
 
 // The test runner's `press` (harness only; AE ids, as tools/live/attack_button.py): the input event source
 // POINTER, whose sinks (PlayerControls, MenuControls, SKSE's) are a BSTArray at +0 (data) with its count at
@@ -325,7 +355,33 @@ constexpr int kActorValueAlchemy = 16;
 // callbacks registered beside their names (the Morrowind runtime's ids.h).
 constexpr std::uint64_t kRefActivate = 56139;
 constexpr std::uint64_t kRefAddItem = 56145;
+// The Inventory Menu's equip (1.6.1170): ActorEquipManager::EquipObject (38894, 0x6c9820; this = the singleton
+// 400636) takes (actor, item, ExtraDataList*, count, slot, queue, force, sounds, applyNow). The menu passes the
+// stack's ExtraDataList, whose unique ID routes the equip event to the item's own script; Papyrus Actor.EquipItem
+// passes none (r9 = 0 at 0x9e7f4e), so an inventory item's OnEquipped never runs from it. The player's stacks:
+// ExtraDataList::GetInventoryChanges (11717) on ref+0x70 (kOffRefExtraList), entries listed at +0, each {form +0, ExtraDataLists +8}.
+// See: docs/commentary/headless_testing.md#equip-is-the-inventory-menus
+constexpr std::uint64_t kEquipManagerSingleton = 400636;
+constexpr std::uint64_t kEquipObject = 38894;
+constexpr std::uint64_t kExtraListInventoryChanges = 11717;
+constexpr std::size_t kOffEntryObject = 0x0;
+constexpr std::size_t kOffEntryExtraLists = 0x8;
 constexpr std::uint64_t kRefIs3DLoaded = 56188;
+// What the console's SetPos calls (1.6.1170 0x349cc1): QueueTask(queue, opcode, ref, axis char, value) at 0x654bb0,
+// the queue being the pointer at 0x31993a0.
+// See: docs/commentary/headless_testing.md#a-follow-move-is-a-setpos-outdoors
+constexpr std::uint64_t kQueueTask = 36893;
+constexpr std::uint64_t kTaskQueueSingleton = 403759;
+constexpr std::uint32_t kTaskSetPos = 0x1007;
+
+// The process lists (1.6.1170 0x767ba0, 0x76e5c0, 0x69cac0) and their two locks: the pending list's at 0x319c2a8, the
+// arrays' at 0x319c2b0. Test runs only.
+// See: docs/commentary/headless_testing.md#process-list-deadlock
+constexpr std::uint64_t kListsAddActor = 41290;
+constexpr std::uint64_t kListsQueueActor = 41343;
+constexpr std::uint64_t kActorProcessSetUp = 37972;
+constexpr std::uint64_t kListsPendingLock = 404440;
+constexpr std::uint64_t kListsArrayLock = 404442;
 
 // MenuManager::IsMenuOpen(manager, BSFixedString*) (0xfa37b0).
 constexpr std::uint64_t kMenuManagerIsMenuOpen = 82074;
@@ -372,6 +428,9 @@ constexpr std::uint64_t kInfoChoices = 25659;
 // fAIInDialogueModewithPlayerTimer when a conversation starts (0x66085e) and on each new topic (0x67a307), and
 // the conversation ends when it runs out.
 constexpr std::size_t kOffActorProcess = 0xf8;
+// AIProcess::middleHigh, and the handle of the furniture the actor uses in it (0x7127c0; +0x208 on SE, VR, 1.7 too).
+constexpr std::size_t kOffProcessMiddleHigh = 0x8;
+constexpr std::size_t kOffOccupiedFurniture = 0x208;
 constexpr std::uint64_t kDialogueIdleLeft = 39301;
 constexpr std::uint64_t kDialogueIdleAdd = 39302;
 constexpr std::uint32_t kHandleIndexMask = 0xfffff;
@@ -401,6 +460,27 @@ constexpr std::size_t kOffBoxBody = 0x10;
 constexpr std::size_t kOffBoxButtonCount = 0x30;
 constexpr std::uint64_t kDialogueTopicClicked = 51509;
 constexpr std::uint64_t kDialogueCloseMenu = 51511;
+// The player's own voice (legacy/player_voice.cpp). TopicClicked calls SelectTopic, then 35283 (0x5e0f10) to start what
+// the node at +0x18 selected; 'SkipText' (0x914840) calls 35290 (0x5e1ba0), both under the lock at manager +0x40.
+// A sound file is played as 0x551ba0 does: its BSResource::ID made from the path (0xd0f4c0), a handle built from that
+// (0xcb0ff0) on the audio manager (0xcb0490), then Play (0xcaf450), Stop (0xcaf520) or a category (0xcaf610).
+constexpr std::uint64_t kDialogueSkipText = 51508;
+constexpr std::uint64_t kStartTopic = 35283;
+constexpr std::uint64_t kSkipResponse = 35290;
+constexpr std::uint64_t kResourceIdFromPath = 69971;
+constexpr std::uint64_t kAudioManager = 67652;
+constexpr std::uint64_t kBuildSoundFromFile = 67664;
+constexpr std::uint64_t kSoundHandlePlay = 67616;
+constexpr std::uint64_t kSoundHandleStop = 67619;
+constexpr std::uint64_t kSoundHandleCategory = 67623;
+// What a voice with a place in the world sets on its handle (0x67b52c): the output model (0xcaf660, a BGSSoundOutput at
+// +0x20) and the position (0xcaf840); its volume (0xcaf6d0); its length in ms, 0 until the file is open (0xcaf810); and
+// where in it to start, in ms (0xcafac0, message 0x2d, held back until the file is open).
+constexpr std::uint64_t kSoundHandleModel = 67624;
+constexpr std::uint64_t kSoundHandleVolume = 67626;
+constexpr std::uint64_t kSoundHandleDuration = 67630;
+constexpr std::uint64_t kSoundHandlePosition = 67631;
+constexpr std::uint64_t kSoundHandleSeek = 67638;
 constexpr std::uint64_t kMessageBoxButtonPress = 52279;
 constexpr std::size_t kOffFxHandler = 0x18;
 constexpr std::size_t kOffFxArgs = 0x28;
@@ -448,6 +528,8 @@ constexpr std::uint64_t kRefDelete = 56154;
 constexpr std::uint64_t kRefMoveTo = 56199;
 // Actor.StartSneaking(): `sneak`. It acts only for the player (the console's SetForceSneak flag sneaks an NPC,
 // never the player). Registration callback RVA 0x9eb800 on 1.6.1170 (papyrus_native_locate.py StartSneaking).
+constexpr std::uint64_t kActorCombatState = 54679;
+constexpr std::uint64_t kActorCurrentPackage = 54681;
 constexpr std::uint64_t kActorStartSneaking = 54778;
 constexpr std::uint32_t kXMarker = 0x3B;
 
@@ -488,5 +570,16 @@ constexpr std::uint64_t kUpdateNonHighActors = 41301;
 // 41297 to drain kMovementQueue on a worker thread once the "Update low list helper" jobs are done. Measured live: 41297
 // runs about 60 times a second, every frame, while 41301 is the path the table's jobs do not take.
 constexpr std::uint64_t kLowMessagesJob = 380536;
+
+// ---------------------------------------------------------------------------
+// Open and Lock spells (legacy/lock_spells.cpp)
+// ---------------------------------------------------------------------------
+
+// The table of one function per effect archetype that says whether an effect may land on a target (1.6.1170
+// 0x3169ad0, called by 0x5c30c0 with {MagicTarget*, ...}), and its Lock (0x5bb380) and Open (0x5caf40) rows. Both pass
+// the constants 0x1d and 0x1c to 0x2dd500, which tests for 0x3d..0x46, so both refuse every target.
+constexpr std::uint64_t kArchetypeChecks = 402940;
+constexpr std::uint64_t kLockCheck = 34396;
+constexpr std::uint64_t kOpenCheck = 34723;
 
 }  // namespace tesruntime::ids

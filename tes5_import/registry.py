@@ -19,7 +19,7 @@ SKIP_TYPES = set()
 
 #: Types converted outside IMPORT_DISPATCH, by their own phases.
 SPECIAL_TYPES = frozenset({'LTEX', 'SOUN', 'WTHR', 'CELL', 'WRLD', 'REFR',
-                           'ACHR', 'ACRE', 'LAND', 'DIAL', 'INFO', 'RCPE', 'RCCT'})
+                           'ACHR', 'ACRE', 'LAND', 'DIAL', 'INFO', 'RCPE', 'RCCT', 'XRAC', 'XSPL', 'XCST'})
 
 #: NOT records: runtime data keyed by TES3 string id, never read by the importer.
 RUNTIME_ONLY_TYPES = frozenset({'MWDI', 'MWIN', 'MWSS', 'MWQZ'})
@@ -56,6 +56,7 @@ def _init_dispatch() -> None:
         convert_WEAP,
     )
     from .record_types.magic import convert_MGEF
+    from .record_types.probe_morrowind import convert_misc_or_probe
     from .record_types.message_falloutnv import convert_MESG
     from .record_types.projectile_falloutnv import convert_PROJ
     from .record_types.impact_falloutnv import (convert_ADDN, convert_EXPL,
@@ -78,11 +79,11 @@ def _init_dispatch() -> None:
         convert_GRAS,
         convert_KEYM,
         convert_LIGH,
-        convert_MISC,
         convert_SLGM,
         convert_STAT,
         convert_TREE,
     )
+    from .record_types.recipe import convert_COBJ
     from .record_types.region import (
         convert_LSCR,
         convert_REGN,
@@ -100,6 +101,7 @@ def _init_dispatch() -> None:
     from .navmesh.from_pgrd import convert_PGRD
     from .record_types.talking_activator_falloutnv import convert_TACT
     from .record_types.note_falloutnv import convert_NOTE
+    from .record_types.face_falloutnv import convert_HDPT
 
     IMPORT_DISPATCH.update({sig: (convert_STAT if kind == 'STAT' else convert_ACTI)
                             for sig, kind in FALLOUT_BASE_TYPES.items()})
@@ -120,7 +122,7 @@ def _init_dispatch() -> None:
         'MUSC': convert_MUSC,
         'STAT': convert_STAT,
         'ACTI': convert_ACTI,
-        'MISC': convert_MISC,
+        'MISC': convert_misc_or_probe,
         'KEYM': convert_KEYM,
         'DOOR': convert_DOOR,
         'FLOR': convert_FLOR,
@@ -131,6 +133,7 @@ def _init_dispatch() -> None:
         'SLGM': convert_SLGM,
         'ANIO': convert_ANIO,
         'CONT': convert_CONT,
+        'COBJ': convert_COBJ,
         'SBSP': convert_STAT,
         'WEAP': convert_WEAP,
         'ARMO': convert_ARMO,
@@ -150,6 +153,7 @@ def _init_dispatch() -> None:
         'FACT': convert_FACT,
         'EYES': convert_EYES,
         'HAIR': convert_HAIR,
+        'HDPT': convert_HDPT,
         'CLAS': convert_CLAS,
         'GLOB': convert_GLOB,
         'GMST': convert_GMST,

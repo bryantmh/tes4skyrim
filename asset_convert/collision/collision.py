@@ -11,6 +11,7 @@ from asset_convert.nif.nifcore import NifFormat
 from asset_convert.collision.cms_builder import build_cms_collision
 from asset_convert.collision.collision_anim import clip_moves_node, mesh_has_sequence, moving_ancestor
 from asset_convert.collision.collision_falloutnv import fo3_layer, is_fallout_source
+from asset_convert.collision.collision_constraints import drop_liquid_action
 from asset_convert.collision.collision_hulls import decompose_clutter_hull, list_shape_over
 from asset_convert.collision.collision_material import (
     convert_materials,
@@ -24,6 +25,8 @@ from asset_convert.collision.collision_winding import authored_facing
 # Constants
 # ---------------------------------------------------------------------------
 
+#: The friction and restitution NetImmerse's Havok exporter writes when the author leaves them alone.
+_EXPORTER_SURFACE = 0.3
 _HAVOK_SCALE = 0.1
 # Oblivion->game unit scale, used to divide authored ragdoll MASS on creature
 # blend bodies.  Must stay equal to hkx_ragdoll._OB_MASS_DIV: skeleton.nif and
@@ -529,6 +532,7 @@ def _convert_rigid_body(rb):
       unknown_6_shorts[2:4] → bhkRBCInfo2010.UnknownInt1 (MUST be 0!)
       unknown_6_shorts[4:6] → bhkRBCInfo2010.CollisionResponse+ProcessContactDelay
     """
+    drop_liquid_action(rb)
     # Zero padding fields that carried Oblivion-specific data.
     # unknown_int_1 = WorldObjCInfo.Unused01 — padding, zero is safest
     rb.unknown_int_1 = 0
@@ -903,6 +907,14 @@ def _node_is_held_trap(node, actual_root, rb):
     return False
 
 
+def _is_scene_static(rb) -> bool:
+    """Whether the source engine never moves a body: motion fixed (7) or invalid (0), no constraint.
+
+    See: docs/commentary/asset_convert_collision.md#mosysfixed-statics-simulated-as-clutter
+    """
+    return rb.motion_system in (0, 7) and rb.num_constraints == 0
+
+
 def _body_is_held(node, actual_root, rb):
     """True for an ms=6 body with mass held keyframed until a script releases it."""
     return (rb.motion_system == 6 and rb.mass > 0
@@ -985,6 +997,14 @@ def _convert_blend_collision(node, coll_obj):
         rb.havok_col_filter_copy.flags_and_part_number = 0
     rb.shape = _convert_shape(rb.shape, node)
     convert_materials(rb.shape)
+
+
+def _authored_surface(value, standard):
+    """A friction or restitution the author set; the exporter's untouched 0.3 becomes Skyrim's clutter `standard`.
+
+    See: docs/commentary/asset_convert_collision.md#authored-damping
+    """
+    return standard if abs(value - _EXPORTER_SURFACE) < 1e-3 else value
 
 
 def _convert_collision(node, actual_root=None, keep_blend=False):
@@ -1089,23 +1109,7 @@ def _convert_collision(node, actual_root=None, keep_blend=False):
     if rb.motion_system == 6 and not keyframed_body:
         rb.mass = 0.0               # case 3: falls into the static branch
 
-    # Oblivion MO_SYS_FIXED (7) is the explicit "static element of the scene"
-    # motion type (nif.xml: landscape/architecture).  The static-vs-dynamic
-    # branch below dispatches on mass alone, which silently misreads any fixed
-    # body whose mass field is non-zero as clutter: Skyrim then simulates a
-    # 1000 kg mesh-collision prop, and it tips onto its side, sinks, or spins
-    # off through the air on cell load.
-    #
-    # Base Oblivion hid the bug — a 300-NIF census found 198 ms=7 bodies with
-    # mass EXACTLY 0 (0 non-zero), so mass alone happened to classify all of
-    # them right.  Third-party content does not follow that convention: the
-    # same census over Morroblivion found 186 ms=7 bodies of which 157 carry
-    # a junk mass (1000.0 is its idiom for "static"), i.e. the majority of its
-    # statics were being converted into dynamic clutter.
-    #
-    # A fixed body that owns a constraint is left alone: it is a real
-    # trap/chain part whose island the constraint branches handle.
-    if rb.motion_system == 7 and rb.num_constraints == 0:
+    if _is_scene_static(rb):
         rb.mass = 0.0               # falls into the static branch
     if keyframed_body:
         # Skyrim animated doors/activators: the collision body follows the
@@ -1232,10 +1236,8 @@ def _convert_collision(node, actual_root=None, keep_blend=False):
         rb.deactivator_type = 1
         rb.solver_deactivation = 2
         rb.rolling_friction_multiplier = 0
-        rb.linear_damping  = 0.0996
-        rb.angular_damping = 0.0498
-        rb.friction        = 0.50
-        rb.restitution     = 0.40
+        rb.friction        = _authored_surface(rb.friction, 0.50)
+        rb.restitution     = _authored_surface(rb.restitution, 0.40)
         rb.max_linear_velocity  = 104.4
         rb.max_angular_velocity = 31.57
 

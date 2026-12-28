@@ -1,0 +1,145 @@
+---RECORD_BEGIN---
+Signature=BSGN
+FormID=0001FD9D
+EditorID=BirthSignWarrior
+FULL=The Warrior
+ICON=Menus\\BirthSign\\Birthsign_The Warrior.dds
+DESC=The Warrior ability grants a bonus of 10 points to your Strength and Endurance attributes.
+SpellCount=1
+Spell[0]=00022A6E
+---RECORD_END---
+
+---RECORD_BEGIN---
+Signature=BSGN
+FormID=0001FD9C
+EditorID=BirthSignTower
+FULL=The Tower
+ICON=Menus\\BirthSign\\Birthsign_The Tower.dds
+DESC=With the Tower Key power, once a day open a door or container of Average lock level or less. The Tower Warden reflects five points of damage for 120 seconds once a day.
+SpellCount=2
+Spell[0]=00022A6C
+Spell[1]=000CB623
+---RECORD_END---
+
+---RECORD_BEGIN---
+Signature=BSGN
+FormID=0001FD9B
+EditorID=BirthSignSteed
+FULL=The Steed
+ICON=Menus\\BirthSign\\Birthsign_The Steed.dds
+DESC=The Steed ability grants a bonus of 20 to your Speed attribute.
+SpellCount=1
+Spell[0]=00022A6A
+---RECORD_END---
+
+---RECORD_BEGIN---
+Signature=BSGN
+FormID=0001FD9A
+EditorID=BirthSignShadow
+FULL=The Shadow
+ICON=Menus\\BirthSign\\Birthsign_The Shadow.dds
+DESC=Use the Moonshadow power once a day to become Invisible for 60 seconds.
+SpellCount=1
+Spell[0]=00022A66
+---RECORD_END---
+
+---RECORD_BEGIN---
+Signature=BSGN
+FormID=0001FD99
+EditorID=BirthSignSerpent
+FULL=The Serpent
+ICON=Menus\\BirthSign\\Birthsign_The Serpent.dds
+DESC=Gain the Serpent spell to cause a slow but potent poison on touch, while simultaneously curing yourself and dispelling magic on yourself. Casting this spell costs 100 points of Fatigue.
+SpellCount=1
+Spell[0]=00022A63
+---RECORD_END---
+
+---RECORD_BEGIN---
+Signature=BSGN
+FormID=0001FD98
+EditorID=BirthSignRitual
+FULL=The Ritual
+ICON=Menus\\BirthSign\\Birthsign_The Ritual.dds
+DESC=Those born under the Ritual use the Mara's Gift power once a day as a powerful Restore Health spell. The Blessed Word can turn the undead.
+SpellCount=2
+Spell[0]=00022A3A
+Spell[1]=00022A3C
+---RECORD_END---
+
+---RECORD_BEGIN---
+Signature=BSGN
+FormID=0001FD97
+EditorID=BirthSignLover
+FULL=The Lover
+ICON=Menus\\BirthSign\\Birthsign_The Lover.dds
+DESC=Use the Lover's Kiss power once a day to paralyze an opponent for 10 seconds at the cost of 120 points of Fatigue.
+SpellCount=1
+Spell[0]=00022A43
+---RECORD_END---
+
+---RECORD_BEGIN---
+Signature=BSGN
+FormID=0001FD96
+EditorID=BirthSignLord
+FULL=The Lord
+ICON=Menus\\BirthSign\\Birthsign_The Lord.dds
+DESC=Being born under the Lord gives you the Blood of the North lesser power to regenerate up to 90 points of Health. However, you also gain the Trollkin curse, a permanent 25% Weakness to Fire.\r\n
+SpellCount=2
+Spell[0]=00022A42
+Spell[1]=00022A41
+---RECORD_END---
+
+---RECORD_BEGIN---
+Signature=BSGN
+FormID=0001FD95
+EditorID=BirthSignAtronach
+FULL=The Atronach
+ICON=Menus\\BirthSign\\Birthsign_The Atronach.dds
+DESC=With the Atronach ability you don't regain Magicka over time. Instead you have a 50% Spell Absorption to recharge your Magicka. Your base Magicka is also increased by 150 points.\r\n
+SpellCount=1
+Spell[0]=00022A3D
+---RECORD_END---
+
+---RECORD_BEGIN---
+Signature=BSGN
+FormID=0001FD94
+EditorID=BirthSignThief
+FULL=The Thief
+ICON=Menus\\BirthSign\\Birthsign_The Thief.dds
+DESC=The Thief ability grants a 10-point bonus to your Agility, Speed, and Luck attributes.
+SpellCount=1
+Spell[0]=00022A6B
+---RECORD_END---
+
+---RECORD_BEGIN---
+Signature=BSGN
+FormID=0001FD93
+EditorID=BirthSignMage
+FULL=The Mage
+ICON=Menus\\BirthSign\\Birthsign_The Mage.dds
+DESC=The Mage ability confers a permanent bonus of 50 points to your Magicka.
+SpellCount=1
+Spell[0]=00022A31
+---RECORD_END---
+
+---RECORD_BEGIN---
+Signature=BSGN
+FormID=0001FD92
+EditorID=BirthSignLady
+FULL=The Lady
+ICON=Menus\\BirthSign\\Birthsign_The Lady.dds
+DESC=The Lady's Blessing confers bonuses of 10 points to your Willpower and Endurance attributes.
+SpellCount=1
+Spell[0]=00022A40
+---RECORD_END---
+
+---RECORD_BEGIN---
+Signature=BSGN
+FormID=0001FD91
+EditorID=BirthSignApprentice
+FULL=The Apprentice
+ICON=Menus\\BirthSign\\Birthsign_The Apprentice.dds
+DESC=The Apprentice ability confers a 100-point bonus to your Magicka attribute, but gives you a 100% Weakness to Magic.
+SpellCount=1
+Spell[0]=00022A3E
+---RECORD_END---

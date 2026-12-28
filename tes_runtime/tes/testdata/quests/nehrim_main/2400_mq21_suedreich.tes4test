@@ -1,0 +1,84 @@
+# MQ21 "Die Reise ins Südreich": Arantheal takes the prophecy and sends the player south with Callisto and Kim (10 to 30).
+case mq21_departure
+talk NarathzulAranthealGefRef
+bye if open
+until 300 GetStageDone MQ21 10
+talk CalistoRef
+ask Ja, gehen wir.
+until 300 GetStageDone MQ21 30
+until 900 player.GetInCell ErothinThronhalle == 0
+end
+
+# Callisto leads the player to the border, talks the guard round (40 to 60), and the rune stone opens the gate (70).
+case mq21_border
+follow CalistoRef
+until 9000 GetStageDone MQ21 40
+follow
+until 3000 GetStageDone MQ21 60
+console player.moveto 001E7035
+wait 10
+activate 001E7035
+until 600 GetStageDone MQ21 70
+talk CalistoRef
+bye if open
+until 300 GetStageDone MQ21 80
+end
+
+# He leads on through the south, waypoint by waypoint, to the preacher's crossing (83 to 86).
+# The spiders on the ledges above the road (z 1000) cannot come down and hold him in a fight; the player shoots them.
+case mq21_south
+follow CalistoRef
+until 9000 GetStageDone MQ21 83
+until 9000 GetStageDone MQ21 85
+until 9000 GetStageDone MQ21 86
+console 00211A70.kill
+console 00211A71.kill
+console 00211B36.kill
+console 00211BD3.kill
+console 00211BD6.kill
+follow
+end
+
+# Through Ostian to the hiding place (87 to 89).
+case mq21_hideout
+follow CalistoRef
+until 9000 GetStageDone MQ21 87
+until 9000 GetStageDone MQ21 88
+until 9000 GetStageDone MQ21 89
+# At the marker in Ostian his finished escort holds him while the player shares his map cell (Oblivion.exe 0x6495cb):
+# the player steps out of it, back the way they came, and returns.
+wait 100
+follow
+console player.moveto MQ22CalistoTravelVErsteck05Marker
+wait 20
+approach CalistoRef
+follow CalistoRef
+until 9000 CalistoRef.GetDistance MQ22VersteckMarker <= 60
+follow
+end
+
+# MQ22 "Das Versteck": Nicci comes out of the hiding place, an officer's patrol catches them (20 to 40), and after the fight
+# (50), with the player come over to him, Callisto loses his temper (60, 65). The player sends Kim after him into the house (90).
+case mq22_patrol
+approach CalistoRef
+until 900 GetStageDone MQ22 20
+# He walks on to Nicci, and the scene wants the player within 250 of him.
+follow CalistoRef
+until 1800 GetStageDone MQ22 25
+follow
+until 3000 GetStageDone MQ22 40
+until 1800 NicciRef.GetDead == 1
+wait 20
+console MQ22OffizierRef.kill
+console MQ22Soldat01Ref.kill
+console MQ22Soldat02Ref.kill
+console MQ22Soldat03Ref.kill
+console MQ22Soldat04Ref.kill
+until 900 GetStageDone MQ22 50
+wait 20
+approach CalistoRef
+until 3000 GetStageDone MQ22 65
+talk KimFermaleRef
+ask Geh zu Callisto ins Haus.
+until 300 GetStageDone MQ22 90
+end

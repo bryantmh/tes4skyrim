@@ -146,7 +146,7 @@ def main():
     args = _parse_args()
     female = (args.gender == 'female') if args.gender else \
         ('/f/' in args.src.replace('\\', '/').lower())
-    field = get_field(female, args.morrowind)
+    field = get_field(female, 'morrowind' if args.morrowind else 'oblivion')
     surfaces = None
     if field is None:
         print('NOTE: no wrap field — clearance metrics unavailable')

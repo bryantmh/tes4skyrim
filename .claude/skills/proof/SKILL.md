@@ -1,74 +1,63 @@
 ---
 name: proof
 description: >-
-  Required for every task that fixes a bug or changes behavior: reproduce the bug in game BEFORE
-  touching code, screenshot it as the "before", then after the fix screenshot the same spot as the
-  "after" and verify both with `tools/live/proof.py`. Load at the start of every such session.
+  Required for every task that fixes a bug or changes behavior: capture the bug in game BEFORE
+  touching code (a still, a clip, or a chart of game values), fix, capture the same moment after,
+  and verify both with `tools/live/proof.py`. Load at the start of every such session.
 ---
 
-# Proof: before and after, every time
+# Proof: see the bug, then see it gone
 
-No fix is reported without a checked before/after pair. The tool does the bookkeeping and refuses
-blank frames, missing pairs, identical images and an "after" taken on the same build as its "before".
+Proof is how YOU learn the bug and how the user knows a merge is safe. The before is where
+diagnosis starts: if you cannot capture the bug, you do not understand it yet, and no code may
+change (`.claude/hooks/proof_gate.py` refuses converter/runtime edits until the session's task has a
+before). Every in-game bug shows in a frame, a short clip, or a chart of values read from the game.
+Text drawn as an image is never proof.
 
-## 1. Before any code change: reproduce and shoot the bug
+## 1. Start the task (it prints prior work: read it before probing)
 
-1. Write down the bug and the **exact** steps that show it. Then start the proof
-   (`<task>` is a short slug such as `nehrim_door_crash`):
+- **A case failed in a run** (the usual way in autonomous work):
+  `python -m tools.live.proof start --task <task> --from-failure <case> --cases <folder> --instance N`
+  The bug is the failure, the repro is `--from <case> --to <case>`, and the harness's failure frame
+  is the before. If it says there is no frame, run step 2.
+- **Anything else:** `proof start --task <task> --bug "<what the player sees>" --repro "<exact steps>"`,
+  with `--case X --cases <folder>` when a case reaches the moment (extend the case that does; never
+  write a throwaway one). `--where gui|render` only when there is no game moment at all.
+- No behavior to show (a refactor, a speed-up): `proof exempt --task <task> --why "..."`, and quote the
+  printed `NO PROOF:` line in your reply.
 
-   ```bash
-   python -m tools.live.proof start --task <task> --bug "<what the player sees>" --repro "<exact steps>"
-   ```
+## 2. Capture the before
 
-2. Reproduce it on a headless instance (load the **test-instances** skill for the commands):
-   - `checkout` → `build --mod <output folder>` → reach the moment one of these ways:
-     - a quest case: `questtest`/`mwtest --cases <folder> --from X --to X --fast --keep`
-       (`--from X --to X` from the nearest checkpoint; never a throwaway case);
-     - no case: `launch`, then bridge console lines (`coc <cell>`, `player.placeatme <id>`, ...).
-   - Point the camera at the subject: third person or `tfc`; side and top views when it helps.
+- **From the case:** `proof run --task <task> --phase before --instance N --token T`. The case's
+  `shot <name> [-- <what it shows>]` and `clip <name> <seconds> [-- ...]` steps capture as they run, and
+  a failure captures its own moment. Add those steps to the case where the bug happens (a proven
+  questline accepts added `shot`/`clip`/check steps).
+- **On a kept game** (`--keep`), adjusted through the bridge, never by relaunching:
+  - `proof shot --task <task> --phase before --name <view> --instance N --token T --shows "<what in it is the bug>"`
+  - a moment that passes quickly: `proof shot ... --burst 8 --every 0.25`, read the frames, then
+    `proof pick ... --index <i>`;
+  - motion or timing: `proof clip ... --seconds 4 --shows "..."` (a low-res GIF);
+  - a value over time (a position, a timer): `proof sample ... --ref <FormID|player> --read "GetPos z" --seconds 10 --shows "..."`.
+- **Read every item.** It must show the bug itself. If not, the bug is not reproduced: fix the repro.
 
-3. Shoot it. Take one shot per view, each with its own `--name`:
+## 3. Fix, build, then capture the after
 
-   ```bash
-   python -m tools.live.proof shot --task <task> --phase before --name main --instance N --token T
-   ```
+Build every stage you touched (CLAUDE.md's table) and `test_instance build` again. Then the same
+capture as the before: `proof run --task <task> --phase after ...` (it captures when the case reaches
+the step the before failed at, so both halves show the same moment), or the same `shot`/`clip`/`sample`
+with the same `--name` at the same spot.
 
-4. **Read the image.** It must show the bug itself. If it doesn't, the bug isn't reproduced
-   yet: fix the reproduction and update `--repro` (`start --force`). No theory, no code before this.
+## 4. Check and show
 
-   Can't reproduce it? Stop and report what you tried; don't fix blind.
+`python -m tools.live.proof check --task <task>`. `PROOF INCOMPLETE` means you are not done. Read
+every `compare_*` (a `.gif` for clips): the after must show the bug gone, as the source game does.
+Paste the links `check` printed with the case's pass count ("3/3 from checkpoint"), send each
+compare with SendUserFile, and never delete the proof folder.
 
-Proof that isn't in game (a GUI window, a mesh render): make the image your own way and record it
-with `proof add --task <task> --phase before --name <view> --file <png>`.
+## Many bugs in one session
 
-## 2. Fix, then build
-
-Make the fix, run targeted tests, then build every stage you touched (CLAUDE.md's table). Then
-`test_instance build` again: the instance keeps the old files until you do.
-
-## 3. After: same steps, same spot
-
-1. Relaunch and follow the **same** `--repro` steps and camera as the before shot.
-2. Shoot each view under the name its before shot used:
-
-   ```bash
-   python -m tools.live.proof shot --task <task> --phase after --name main --instance N --token T
-   ```
-
-3. Check and get the report links:
-
-   ```bash
-   python -m tools.live.proof check --task <task>
-   ```
-
-   `PROOF INCOMPLETE` means you aren't done. Fix the listed problem and shoot again.
-
-4. **Read every `compare_<name>.png`.** The after must show the bug gone and match the source
-   game's behavior. If it still looks wrong, keep working; don't report it.
-5. Check the instance back in. Paste the links that `check` printed into your reply, along with the
-   pass count of any case ("3/3 from checkpoint"), and send each `compare_*.png` with SendUserFile.
-   Never delete the proof folder.
-
-`.claude/hooks/proof_gate.py` enforces this. A turn can't end while a `compare_*.png` link that
-`check` printed during the turn is missing from your reply, or while your reply links an image file
-that doesn't exist.
+One task per bug. Every edit is charged to the task a `proof` command last named, so switch tasks by
+running a proof command for the one you work on. A turn may end only when every task with changes
+under it is either checked (compare links in the reply), written `PROOF PENDING: <task> -- <next step>`,
+or exempt (`NO PROOF: ...` quoted). After a compaction the session summary lists every task and what
+it still needs.

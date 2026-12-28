@@ -7,7 +7,14 @@
 # within 480 of CGMarkerCEmperor or 900 of CGMarkerC2Renote. A moveto ahead left the group walking the prison stair
 # (prisonStairShort01, saw-tooth treads with 19-unit risers) with no player near: Baurus stuck at a riser there and
 # moved again only once the player came to him (run 60a: 26 -> 27 never; Renote on the same stair in 52a).
+# Renote crosses to the secret-wall switch (stage 18, set by INFO 0004D84C when the Renote/Emperor exchange ends);
+# she activates it (CGPrisonSecretWallSwitchSCRIPT sets secretDoor), and CharGenQuest sets 19 once the wall has opened.
+# One case with the walk through it: at 19 the party sets off, so the quest is not waiting for the player there
+# (obl chain8 12-19: Baurus was below the world, z -81,661, two seconds after a checkpoint at 19).
 case ambush_a_arrive
+until 3600 GetStage Charactergen >= 18
+until 3600 GetStage Charactergen >= 19
+expect Charactergen.secretDoor == 1
 follow BaurusRef
 until 3600 GetStage Charactergen >= 22
 follow
@@ -21,19 +28,17 @@ expect RenoteRef.GetDead
 end
 
 # The player finishes the assassins the Blades have not killed (kill stands in for the fight). The assassins' OnDeath
-# scripts count ambushCount; at four dead the quest sets 26.
-case ambush_a_kill_assassins
+# scripts count ambushCount; at four dead the quest sets 26. Baurus and the Emperor then talk (INFO 0005144A, stage 27),
+# then Glenroy/Baurus/Emperor (INFO 00015135, stage 28). The player stays in the room, within 800 of Baurus: he warns the
+# player not to follow and the quest sets 29. One case: stage 26 starts the NPC conversation on its own, so a checkpoint
+# there is not a moment the quest waits for the player (obl chain 12-19: 26 -> 27 never after the boundary save).
+case ambush_a_baurus_warns
 run
 CGAssassin01Ref.kill
 CGAssassin02Ref.kill
 CGAssassin03Ref.kill
 CGAssassin04Ref.kill
 until 900 GetStage Charactergen >= 26
-end
-
-# Baurus and the Emperor talk (INFO 0005144A, stage 27), then Glenroy/Baurus/Emperor (INFO 00015135, stage 28). The
-# player stays in the room, within 800 of Baurus: he warns the player not to follow and the quest sets 29.
-case ambush_a_baurus_warns
 until 3600 GetStage Charactergen >= 27
 until 3600 GetStage Charactergen >= 28
 until 3600 GetStage Charactergen >= 29

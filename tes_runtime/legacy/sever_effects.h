@@ -19,19 +19,24 @@ struct DebrisModel {
 // One of a part's two effect sets (explodable or severable), resolved.
 struct GoreEffects {
     void* explosion = nullptr;
-    void* impact = nullptr;
+    std::string spray;          // the impact's blood spray model, under meshes
+    void* splatter = nullptr;   // the impact set of its decal alone, for every surface
+    int decals = 0;             // how many of them the spray throws
     const std::vector<DebrisModel>* debris = nullptr;
     int debrisCount = 0;
     float debrisScale = 1.0f;
 };
 
-// Where and what: the dying actor, the cut's world position (the part's gore
-// bone), the body's center (the limb leaves away from it, and the impact set is
-// picked toward it), and the limb to drop.
+// Where and what: the dying actor, the cut's world position and the way the limb left it, the body's center
+// (thrown pieces leave away from it), the limb's bone, the limb dropped in place, and the limb replacement to throw.
 struct GoreSite {
     void* actor = nullptr;
     float pos[3] = {};
+    float out[3] = {};
     float body[3] = {};
+    void* node = nullptr;
+    std::string nodeName;
+    void* piece = nullptr;
     void* limbForm = nullptr;
     float limbScale = 1.0f;
 };
@@ -43,7 +48,7 @@ int RandomBelow(int n);
 // Resolves the Papyrus natives the effects call; false when PlaceAtMe or SetPosition is missing.
 bool ResolveGoreNatives();
 
-// Drops the limb, then the debris, the explosion and the impact set; a summary for the log.
+// Drops the limb, then the debris, the explosion and the blood; a summary for the log.
 std::string SpawnGore(const GoreSite& site, const GoreEffects& fx);
 
 }  // namespace tesruntime

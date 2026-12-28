@@ -109,7 +109,7 @@ def test_lod_is_timed_by_the_references_in_the_worldspaces_it_bakes(monkeypatch)
         seconds = eta.LOD_SECONDS + refs * eta.LOD_SECONDS_PER_REF
         assert eta.lod_plan(worlds, [plugin]) == [(eta.LOD_SUBSTEP, pytest.approx(seconds))]
     assert eta.lod_plan({"Wasteland"}, ["F.esm"])[0][1] == pytest.approx(315, rel=0.1)
-    assert eta.lod_plan({"Elsewhere"}, ["F.esm"]) == []
+    assert eta.lod_plan({"Elsewhere"}, ["F.esm"]) == [(eta.LOD_SUBSTEP, eta.LOD_SECONDS)]
 
 
 def test_assets_are_sorted_by_kind():
@@ -134,10 +134,13 @@ LOG_LINES = {
     ("creatures", "Converting creatures"): "  Converting 51 creatures (29 workers, namespace morrowind)...",
     ("creatures", "Gun animations"): "  Retargeting 497 _male gun clips for 157 guns (29 workers)...",
     ("import_", "Reading the export"): "Reading exports from: C:\\export\\Morrowind.esm",
+    ("import_", "Loading masters"): "  Navmesh cache: installed -- navmesh generation will be mostly skipped.",
     ("import_", "Converting records"): "Converting records...",
     ("import_", "Generating navmeshes"): "  Generating 1485 navmeshes (PGRD->NAVM, corridor generator) across 29 threads...",
     ("import_", "Writing the plugin"): "  Phase: navmesh generation (179.6s)",
     ("import_", "Morroblivion companion"): "[Morrowind - Morroblivion Hybrid.esp] Importing...",
+    ("import_", "Painting face skins"): "  Painting 93 face skins...",
+    ("import_", "Baking faces"): "  Baking 1726 faces...",
     ("sounds", "Sounds"): "  [Non-voice sounds]",
     ("sounds", "Music"): "[Morrowind.esm] Converting music to xWMA...",
     ("scripts", "Compiling"): "[Morrowind.esm] Compiling 647 Papyrus scripts...",
@@ -189,15 +192,84 @@ def test_more_cores_shorten_only_the_multi_core_sub_steps():
     assert eta.step_seconds("meshes", found, False, eta.REF_WORKERS, ref) == pytest.approx(sum(full.values()))
 
 
-def test_a_sub_step_learns_this_computers_speed_halfway(tmp_path, monkeypatch):
-    """Each finished sub-step moves its own correction halfway (in log terms) toward actual/predicted; a few
-    seconds teach nothing."""
+@pytest.fixture
+def learned(tmp_path, monkeypatch):
+    """The learned file, empty, in a folder of its own; what it holds."""
     saved = tmp_path / "step_speed.json"
     monkeypatch.setattr(eta, "CORRECTIONS_FILE", saved)
     monkeypatch.setattr(eta, "corrections", lambda: json.loads(saved.read_text()) if saved.is_file() else {})
+    return eta.corrections
+
+
+def test_a_sub_step_learns_this_computers_speed_halfway(learned):
+    """A finished sub-step moves the correction halfway toward actual/predicted; a few seconds teach nothing."""
     eta.learn("meshes", "Converting NIFs", 100.0, 400.0)
     eta.learn("meshes", "Planning", 1.0, 2.0)
-    assert eta.corrections() == {"meshes/Converting NIFs": 2.0}
+    assert learned() == {"meshes/Converting NIFs": 2.0}
+
+
+def test_a_plugin_the_model_misjudges_teaches_itself_and_hardly_the_others(learned):
+    """Its own correction is exact after one run; every other plugin's stays within GLOBAL_LIMIT."""
+    predicted = 10.0
+    for _run in range(4):
+        eta.learn("meshes", "Planning", predicted, 90.0, "Big.esm")
+        predicted = 10.0 * eta.factor("meshes/Planning", "Big.esm", learned())
+        assert predicted == pytest.approx(90.0)
+    assert eta.factor("meshes/Planning", "Other.esm", learned()) == eta.GLOBAL_LIMIT
+
+
+def test_a_cached_run_teaches_the_cold_one_nothing(learned):
+    """A warm Voices run's correction has its own key."""
+    eta.learn("sounds", "Voices", 5.0, 20.0, "A.esm", True)
+    assert eta.factor("sounds/Voices", "A.esm", learned()) == 1.0
+    assert eta.factor("sounds/Voices (cached)", "A.esm", learned()) == 4.0
+
+
+def test_sounds_are_cached_only_while_their_voice_lines_are_kept(monkeypatch):
+    """Lines of an older voice version are all made again, so the step is timed as a first run."""
+    monkeypatch.setattr(eta.version_info, "steps_run_at", lambda _plugin: {"sounds": "0.1", "meshes": "0.1"})
+    monkeypatch.setattr(eta, "voices_current", lambda *_a: False)
+    assert eta.warm_steps("A.esm") == {"meshes"} and not eta.is_cached("A.esm", "sounds", "Voices")
+    monkeypatch.setattr(eta, "voices_current", lambda *_a: True)
+    assert eta.is_cached("A.esm", "sounds", "Voices")
+
+
+def test_a_load_order_action_is_timed_by_its_last_run_and_never_guessed(learned, monkeypatch):
+    """Its profiled seconds on this computer until it has run here once, then what it took."""
+    monkeypatch.setattr(eta, "this_machine", lambda: (2.0, 16, 32))
+    assert eta.action_seconds("package_start_mod") == 2 * eta.ACTION_SECONDS["package_start_mod"]
+    eta.learn_action("package_start_mod", 77.0)
+    assert eta.action_seconds("package_start_mod") == 77.0
+
+
+def test_a_download_takes_this_connections_speed(learned):
+    """The assumed speed until one has run here, then its own: 100 MB in 50 s is 2 MB a second."""
+    assert eta.download_seconds(100_000_000) == 100 / eta.DOWNLOAD_MB_A_SECOND
+    eta.learn(eta.DOWNLOAD_STEP, eta.DOWNLOAD_SUBSTEP, eta.download_seconds(100_000_000), 50.0, eta.INTERNET)
+    assert eta.download_seconds(20_000_000) == pytest.approx(10.0)
+
+
+def test_a_first_import_downloads_its_navmeshes_instead_of_building_them(learned, monkeypatch):
+    """The download is a sub-step, and with a cache of this code's navmesh generation is timed as cached."""
+    records = {"CELL": 9_000_000, eta.PATHGRIDS: 5000}
+    monkeypatch.setattr(eta, "content", lambda _p: {"format": "tes4", "records": records})
+    monkeypatch.setattr(eta.version_info, "steps_run_at", lambda _p: {})
+    plans = {}
+    for offer in (None, (600_000_000, True), (600_000_000, False)):
+        monkeypatch.setattr(eta, "navmesh_offer", lambda _p, offer=offer: offer)
+        plans[offer] = dict(eta.plugin_plan("Oblivion.esm", ["import_"], 8)["import_"])
+    built, matching, older = plans.values()
+    assert eta.NAVMESH_DOWNLOAD not in built and matching[eta.NAVMESH_DOWNLOAD] == older[eta.NAVMESH_DOWNLOAD] == 60.0
+    assert matching["Generating navmeshes"] < built["Generating navmeshes"] == older["Generating navmeshes"]
+
+
+@pytest.mark.parametrize("plugin, idle", [("Redguard.esm", {"creatures", "speedtrees", "remaster"}),
+                                          (eta.PATCH_NAME, {"speedtrees", "remaster"})])
+def test_what_has_no_plugin_file_still_has_times(plugin, idle):
+    """Their steps are timed from logged runs; only a step they have no work in takes nothing."""
+    ref = (1.0, eta.REF_PHYSICAL, eta.REF_LOGICAL)
+    took = {step: eta.step_seconds(step, eta.content(plugin), False, eta.REF_WORKERS, ref) for step in eta.SUBSTEPS}
+    assert {step for step, seconds in took.items() if not seconds} == idle and took["export"] > 40 and took["import_"] > 100
 
 
 def test_a_plugins_estimate_includes_the_pack_only_when_a_step_brings_it(monkeypatch):
@@ -220,6 +292,8 @@ IMPORT_RUN = (
     "  Generating 25 navmeshes (PGRD->NAVM, corridor generator) across 29 threads...",
     "  Phase: navmesh generation (68.6s)",
     "[Grass_Aes_TRv25_05_mowed - Morroblivion Hybrid.esp] Importing...",
+    "  Painting 3 face skins...",
+    "  Baking 75 faces...",
 )
 
 
@@ -228,7 +302,7 @@ def test_an_import_run_moves_through_every_sub_step_in_order():
     from core.gui.run_view import Lane
     plugin = "Grass_Aes_TRv25_05_mowed.esp"
     lane = Lane("Import", "", 0, "import_", [plugin])
-    lane.plan([(plugin, name, 1.0, marker) for name, marker in eta.SUBSTEPS["import_"]], 0.0)
+    lane.plan([(plugin, name, 1.0, marker) for name, marker in eta.SUBSTEPS["import_"] if name != eta.NAVMESH_DOWNLOAD], 0.0)
     lane.begin(0.0)
     seen = []
     for line in IMPORT_RUN:
@@ -236,4 +310,4 @@ def test_an_import_run_moves_through_every_sub_step_in_order():
         seen.append(lane.current().name)
     assert seen == ["Loading masters", "Loading masters", "Reading the export", "Reading the export",
                     "Reading the export", "Converting records", "Generating navmeshes", "Writing the plugin",
-                    "Morroblivion companion"]
+                    "Morroblivion companion", "Painting face skins", "Baking faces"]

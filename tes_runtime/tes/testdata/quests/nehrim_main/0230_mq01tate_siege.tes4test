@@ -9,71 +9,72 @@ case siege_merre_sends_player
 talk MerreRef
 hear 300 MerreRef Morten
 bye
-expect GetStageDone MQ01Tate 10
+until 600 GetStageDone MQ01Tate 10
 end
 
 # Tate's "Aufgaben" (INFO 0000C934) sets MQ01Tate 15 and gives the key for the upper mine (MQ01TateKey01).
 case siege_tate_task
-walk 0000E5CF
+console player.moveto 0000E5CF
 activate 0000E5CF
 until 600 player.GetInCell SchattenrufMinePart07 == 0
-walk WachsoldatTateRef
 talk WachsoldatTateRef
 ask "Aufgaben"
 hear 300 WachsoldatTate Verst
 bye
-expect GetStageDone MQ01Tate 15
-expect player.GetItemCount MQ01TateKey01 >= 1
+until 300 GetStageDone MQ01Tate 15
+until 60 player.GetItemCount MQ01TateKey01 >= 1
 end
 
 # The shovels lie in SchattenrufMinePart06 (door 00001BCB in the world). MQ01TateScript sets stage 20 once the player
 # carries two (the shovel refs have no EditorID: 001A24C9, 001A24CA).
 case siege_shovels
-walk 00001BCB
+console player.moveto 00001BCB
 activate 00001BCB
 until 600 player.GetInCell SchattenrufMinePart06
-walk 001A24C9
 take 001A24C9
-walk 001A24CA
 take 001A24CA
 until 300 GetStageDone MQ01Tate 20
 end
 
 # Back on the road, within 900 of Tate, a bolt kills Branick (MQ01TateScript, needs NQ00Karick 25 from karick_provoke_mage);
 # 0.7 s later the mages attack the gate (stage 30) and Tate shouts "Sie kommen durch!".
+# The player walks up from the mine door as in play: put beside Tate at once, the outside was still loading and the shout
+# was lost (chain full18).
 case siege_mages_attack
-walk 0000F003
+console player.moveto 0000F003
 activate 0000F003
 until 600 player.GetInCell SchattenrufMinePart06 == 0
 walk WachsoldatTateRef
 until 1800 GetStageDone MQ01Tate 30
 hear 300 WachsoldatTate Sie kommen durch
-end
-
 # Bartulus's soldiers (Malte, Kelrim, Laurus) follow him to MQ01TateStage30BartulusMarkerRef; within 2500 of it the
-# script sets stage 35, sounds the horn and unlocks the mine wall gate.
-case siege_gate_opens
+# script sets stage 35, sounds the horn and unlocks the mine wall gate; TateScript then has Tate `Say Greeting`
+# (INFO 001A2509, "Die Verstaerkung ist da!", GetStage MQ01Tate == 35). The soldiers and Tate fight the mages;
+# Kampfmagier05 goes for the player, so the player kills him. When all five are dead the script sets stage 40 (and
+# MQ01 1, MQ02 1, MQ01Porim 10); TateScript moves Porim to PorimAufZurAbteiMarkerRef (11) and his FindPlayer package
+# force-greets (INFO 0000877A "Na, was hab ich gesagt? ...", MQ01Porim 10 or 11). The soldiers can win within seconds of
+# the gate opening, so the greeting and its topics share this case: a checkpoint save between them closed the
+# conversation (run n41). The horn follows the shout within a second, so a save between those two lost "Die Verst..".
+# "Gehen wir." (MQ01PorimTopic03) sets MQ01Porim 14 and Porim heads for the boat.
 until 3600 GetStageDone MQ01Tate 35
 hear 600 WachsoldatTate Die Verst
-expect MQ01TateMinenWallTorRef.GetLockLevel == 0
-end
-
-# The soldiers and Tate fight the mages; Kampfmagier05 goes for the player, so the player kills him. When all five are
-# dead the script sets stage 40 (and MQ01 1, MQ02 1, MQ01Porim 10).
-case siege_mages_dead
+until 300 MQ01TateMinenWallTorRef.GetLocked == 0
 console MQ01Kampfmagier05Ref.kill
 until 5400 GetStageDone MQ01Tate 40
-expect GetStageDone MQ01 1
-expect GetStageDone MQ02 1
-expect GetStageDone MQ01Porim 10
+until 60 GetStageDone MQ01 1
+until 60 GetStageDone MQ02 1
+until 60 GetStageDone MQ01Porim 10
+hear 3600 MQ01PorimRef Na, was hab ich gesagt
+ask "Gehen wir."
+hear 300 MQ01PorimRef ein Boot
+until 600 GetStageDone MQ01Porim 14
 end
 
 # Tate's thanks: "Aufgaben" (INFO 001A4C4D) sets stage 45; MQ01TateScript then takes the two shovels.
 case siege_reward
-walk WachsoldatTateRef
 talk WachsoldatTateRef
 ask "Aufgaben"
 bye
-expect GetStageDone MQ01Tate 45
+until 600 GetStageDone MQ01Tate 45
 until 300 player.GetItemCount MQ00StabileSchaufel01 == 0
 end

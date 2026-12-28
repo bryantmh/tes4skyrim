@@ -267,7 +267,7 @@ class TestModAddedWorldspacesAreOffered:
             (tmp_path / 'out' / name).mkdir(parents=True)
             (tmp_path / 'out' / name / name).write_bytes(b'')
         monkeypatch.setattr(sibling_lod, '_out_root', lambda out, n, e=None: Path(out) / n)
-        monkeypatch.setattr(sibling_lod, '_defined_edids', lambda esm: frozenset({'WrldMorrowind'}))
+        monkeypatch.setattr(sibling_lod, 'defined_edids', lambda esm: frozenset({'WrldMorrowind'}))
         order = ['Tamriel_Data.esm', 'Morrowind.esm']
         assert sibling_lod.owner_map(['WrldMorrowind'], order, tmp_path / 'export',
                                      tmp_path / 'out') == {'WrldMorrowind': 'Morrowind.esm'}
@@ -384,7 +384,7 @@ class TestModAddedWorldspacesAreOffered:
         from asset_convert.lod import terrain_lod
         monkeypatch.setattr(terrain_lod, 'lod_capable_worldspaces',
                             lambda d, o=None, plugin=None: ([], f'{plugin}: none.'))
-        monkeypatch.setattr(sibling_lod, '_defined_edids',
+        monkeypatch.setattr(sibling_lod, 'defined_edids',
                             lambda esm: frozenset({'WrldArktwend', 'TestWorld'}))
         for name, source in (('Ark.esm', 'TES3'), ('Obl.esm', '')):
             (tmp_path / 'export' / name).mkdir(parents=True)
@@ -405,7 +405,7 @@ class TestModAddedWorldspacesAreOffered:
         from asset_convert.lod import terrain_lod
         monkeypatch.setattr(terrain_lod, 'lod_capable_worldspaces',
                             lambda d, o=None, plugin=None: ([], f'{plugin}: none.'))
-        monkeypatch.setattr(sibling_lod, '_defined_edids', lambda esm: frozenset({'RGISLAND', 'RGSTART'}))
+        monkeypatch.setattr(sibling_lod, 'defined_edids', lambda esm: frozenset({'RGISLAND', 'RGSTART'}))
         (tmp_path / 'export' / 'Redguard.esm').mkdir(parents=True)
         (tmp_path / 'export' / 'Redguard.esm' / '_HEADER.txt').write_text('Source=Redguard\n', encoding='utf-8')
         (tmp_path / 'out' / 'Redguard.esm').mkdir(parents=True)

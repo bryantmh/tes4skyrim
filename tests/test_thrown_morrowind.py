@@ -38,6 +38,7 @@ class Writer:
 
     def __init__(self):
         self.added = []
+        self.masters = ['Skyrim.esm']
 
     def derive_formid(self, site, _key):
         """0x01ABC000 for the hidden round, 0x01ABC001 for its projectile, 0x01ABC002 otherwise."""

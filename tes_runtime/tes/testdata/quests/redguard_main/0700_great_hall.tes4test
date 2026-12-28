@@ -10,28 +10,24 @@
 case great_hall_plates
 defend
 expect GetGlobalValue RGFlagCatacombsFoundStuff == 1
-console player.setpos x -2800
-console player.setpos y 1800
-console player.setpos z 410
+place -2800 1800 410
 wait 30
 expect player.GetPos z > 380
 # Pad 04 clears the others when its sinking task ends, seconds after it is stepped on: a walk crossing it cleared pad
-# 01 after it was set (rg-86). The walk ends east of the plates, off pad 04 (-6922, -924).
-walk -6500 -1300 -492
+# 01 after it was set (rg-86). He is placed east of the plates, off pad 04 (-6922, -924).
+place -6500 -1300 -480
+wait 2
 until 300 GetGlobalValue RGFlagctpad04 == 0
-console player.setpos y -1160
-console player.setpos x -6914
-console player.setpos y -1160
+place -6914 -1160 -480
 until 300 GetGlobalValue RGFlagctpad01 == 1
-console player.setpos x -6694
-console player.setpos y -908
+place -6694 -908 -480
 until 300 GetGlobalValue RGFlagctpad03 == 1
 expect GetGlobalValue RGFlagctpad01 == 1
 # Pads 01+03 swing doors AR (RotZ 119 -> 29) and AL (299 -> 389: GetAngle does not wrap) a quarter turn (rg-85,
 # rg-87); B and C stay shut.
-until 600 05DBDAC7.GetAngle z < 40
-until 600 0572B793.GetAngle z > 350
-expect 05267927.GetAngle z > 150
+until 600 00DBDAC7.GetAngle z < 40
+until 600 0072B793.GetAngle z > 350
+expect 00267927.GetAngle z > 150
 end
 
 # Through door A as a player walks (Forward): its swung leaves must let him pass. Doors AL (-7340, -2096) and AR
@@ -39,11 +35,9 @@ end
 # (Open, rg-85: the far side is another NAVM), so the player's own movement carries him through.
 case great_hall_door_a
 defend
-# The hall's side of the doorway is on the hall's mesh; setpos one axis at a time from pad 03 threw Cyrus 2500 east
-# (rg-88).
-walk -7372 -1963 -496
-console player.setpos x -7372
-console player.setpos y -1963
+# `place`, never setpos one axis at a time: that threw Cyrus 2500 east (rg-88) and across the map (r313).
+place -7372 -1963 -484
+wait 2
 run
 player.setangle z 209
 wait 30

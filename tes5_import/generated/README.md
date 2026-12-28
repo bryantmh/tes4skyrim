@@ -32,10 +32,11 @@ one, keyed on `(EditorID, stage_index)`.
 reports which slots the table must still cover, and writes `temp/slots.json`.
 Running it can never regenerate the content, only tell you what is missing.
 
-**`objective_short_text_tes3.json` — 384 short lines for Morrowind, Tribunal and
-Bloodmoon journal pages** that have no exact key in the table above. Built once:
-184 are near matches to Morroblivion's reworded copy of the page and 200 were
-written by hand. Edit it in place; nothing regenerates it.
+**`objective_short_text_tes3.json` — 9,159 short lines for TES3 journal pages**
+that have no exact key in the table above. 384 are for Morrowind, Tribunal and
+Bloodmoon (184 near matches to Morroblivion's reworded copy of the page, 200
+written by hand); 8,775 were written for Tamriel Rebuilt, Arktwend and Myar
+Aranath. Edit it in place; nothing regenerates it.
 See [morrowind_runtime.md](../../docs/commentary/morrowind_runtime.md#objective-lines).
 
 **`morrowind_quest_names_authored.json` — hand-written TES3 quest names.** It

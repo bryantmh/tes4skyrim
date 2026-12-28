@@ -1,0 +1,45 @@
+# MQ32: Arkt tells what is left to do (10, 15); with the soul blade Arantheal dropped the player goes with him to the king's airship.
+case mq32_arkt
+until 300 GetStageDone MQ32 10
+talk ArktRef
+ask Was muss ich dafür tun?
+until 300 GetStageDone MQ32 15
+bye if open
+console player.moveto NarathzulAranthealGefRef
+wait 10
+take 00003993
+until 300 player.GetItemCount SeelenbewahrerKlinge == 1
+until 1800 GetStageDone MQ32 17
+end
+
+# The king agrees (19, 20); on the way to the ship four giants attack (25) and die (26, 27).
+case mq32_giants
+talk MQ32KoenigRef
+ask Könnt Ihr uns nach Inodan mitnehmen?
+until 300 GetStageDone MQ32 19
+bye if open
+until 900 GetStageDone MQ32 20
+walk MQ32RieseMarker
+until 600 GetStageDone MQ32 25
+console MQ32RieseRef01.kill
+console MQ32RieseRef02.kill
+console MQ32RieseRef03.kill
+console MQ32RieseRef04.kill
+until 1800 GetStageDone MQ32 27
+end
+
+# Inodan (35 to 40): Tyr waits in his hall, talks (50) and falls to the player who steps right up to him (55); MQ33 begins (10).
+case mq32_tyr
+until 1800 GetStageDone MQ32 40
+console player.moveto MQ32TyrRef
+hear 600 MQ32TyrRef Irlanda
+wait 30
+talk MQ32TyrRef
+ask Es wird eine gerechte Demokratie geben.
+until 300 GetStageDone MQ32 50
+bye if open
+steer -5629 7621 30720
+until 60 GetStageDone MQ32 55
+console MQ32TyrRef.kill
+until 1800 GetStageDone MQ33 10
+end

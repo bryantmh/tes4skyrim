@@ -82,7 +82,7 @@ component Timeline {
                                     font-weight: 600;
                                     color: lane.state == "skip" ? Theme.muted : Theme.fg;
                                 }
-                                if lane.state != "skip": Text { text: lane.sub; font-size: 11.5px; color: lane.state == "run" ? Theme.accent : Theme.muted; overflow: elide; }
+                                if lane.state != "skip": Text { text: lane.sub; font-size: 11.5px; color: lane.state == "run" ? Theme.accent : lane.state == "stopped" ? Theme.bad : Theme.muted; overflow: elide; }
                             }
                             TouchArea { mouse-cursor: pointer; clicked => { Ui.select-lane(i); } }
                         }
@@ -106,7 +106,7 @@ component Timeline {
                             y: 9px;
                             height: 28px;
                             border-radius: 5px;
-                            background: lane.state == "done" ? Theme.lane-done : lane.state == "run" ? Theme.accent : transparent;
+                            background: lane.state == "done" ? Theme.lane-done : lane.state == "run" ? Theme.accent : lane.state == "stopped" ? Theme.bad-soft : transparent;
                             clip: true;
                             if lane.state == "run": Stripes {
                                 width: parent.width;

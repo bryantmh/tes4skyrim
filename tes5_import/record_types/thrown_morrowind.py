@@ -14,7 +14,7 @@ from asset_convert.havok.gun_vocabulary_falloutnv import (ATTACK_ACTIONS, GUN_CL
                                                           MORROWIND_THROWN_TYPE)
 
 from ..base.equivalents import WEAPON_ANIM_CROSSBOW
-from .bodypart_falloutnv import source_file
+from .bodypart_falloutnv import form_row, source_file
 from .common import (get_float, get_formid, get_int, get_str, pack_obnd, pack_record, pack_string_subrecord,
                      pack_subrecord, prefix_path)
 from .equipment_falloutnv import DEFAULT_SIGHT_FOV, add_hidden_round, thrown_ammo_id, write_runtime_sidecar
@@ -27,12 +27,15 @@ THROWN_FLAGS = 0x0080
 _PROJ_SITE = 'THROWN_PROJ'
 
 
-def arrow_projectile(edid: str, model_path: str, speed: float, proj_fid: int, flags: int = ARROW_FLAGS) -> bytes:
+def arrow_projectile(edid: str, model_path: str, speed: float, proj_fid: int, flags: int = ARROW_FLAGS,
+                     name: str = '') -> bytes:
     """A PROJ of type Arrow for a converted arrow or thrown weapon.
 
-    Order EDID OBND MODL DATA NAM1 VNAM; DATA is 92 bytes whose offsets,
-    Arrow's type 0x40 and the speed scaling are all in the offset map.
+    Order EDID OBND FULL MODL DATA NAM1 VNAM. Only a named arrow can be taken
+    where it lands. DATA is 92 bytes whose offsets, Arrow's type 0x40 and the
+    speed scaling are all in the offset map.
     See: docs/reference/record_mapping.md#proj-data-layout
+    See: docs/commentary/asset_convert_arrows.md#pickup-name
     """
     data = bytearray(92)
     struct.pack_into('<HHfff', data, 0, flags, 0x40, 0.35, max(500.0, speed * 3600.0), 60000.0)
@@ -41,6 +44,8 @@ def arrow_projectile(edid: str, model_path: str, speed: float, proj_fid: int, fl
     struct.pack_into('<f', data, 72, 0.5)
     struct.pack_into('<f', data, 80, 0.25)
     subs = pack_string_subrecord('EDID', edid + 'Projectile') + pack_obnd()
+    if name:
+        subs += pack_string_subrecord('FULL', name)
     subs += pack_string_subrecord('MODL', model_path)
     subs += pack_subrecord('DATA', bytes(data))
     subs += pack_string_subrecord('NAM1', '')
@@ -74,8 +79,8 @@ def thrown_profile(rec: dict, plugin: str, writer) -> dict:
     return {'class': GUN_CLASSES.index('1gt'), 'reload': 0, 'attack': ATTACK_ACTIONS.index('attackthrow'),
             'clip_size': 0, 'auto': 0, 'thrown': 1, 'flight': 0, 'fuse': 0.0,
             'hand_type': MORROWIND_THROWN_HAND_TYPE, 'dry_sound': '', 'sight_fov': DEFAULT_SIGHT_FOV,
-            'ammo': [{'id': f'{ammo & 0xFFFFFF:06X}', 'file': source_file(ammo, plugin)}],
-            'file': source_file(get_formid(rec, 'FormID'), plugin)}
+            'ammo': [form_row(ammo, plugin, writer.masters)],
+            'file': source_file(get_formid(rec, 'FormID'), plugin, writer.masters)}
 
 
 def write_thrown_sidecar(records: list, plugin_out_dir: str, plugin_name: str, writer) -> str:

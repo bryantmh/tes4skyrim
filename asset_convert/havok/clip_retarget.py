@@ -442,7 +442,7 @@ def _arm_fix(rig: dict, src_world, dst_world, referenced: bool = False) -> dict:
     return fix
 
 
-def _one_hemisphere(q) -> np.ndarray:
+def one_hemisphere(q) -> np.ndarray:
     """`q` (frames x wxyz) with each quaternion flipped to its predecessor's hemisphere."""
     for k in range(1, len(q)):
         if np.dot(q[k], q[k - 1]) < 0:
@@ -460,7 +460,7 @@ def hold_track(clip: DecodedClip, bone: str, hold, rest_translation) -> None:
         rots = [quat_wxyz_to_mat(q) for q in tr.rotations]
         trans = tr.translations if tr.translations is not None else np.tile(rest_translation, (len(rots), 1))
         tr.translations = np.array([hold[3, :3] @ r + t for r, t in zip(rots, trans)])
-        tr.rotations = _one_hemisphere(np.array([mat_to_quat_wxyz(hold[:3, :3] @ r) for r in rots]))
+        tr.rotations = one_hemisphere(np.array([mat_to_quat_wxyz(hold[:3, :3] @ r) for r in rots]))
 
 
 def retarget_clip(clip: DecodedClip, src: Skeleton, dst: Skeleton,
@@ -513,7 +513,7 @@ def retarget_clip(clip: DecodedClip, src: Skeleton, dst: Skeleton,
 
     tracks = []
     for di in sorted(mapped):
-        tracks.append(BoneTrack(bone=dst.names[di], rotations=_one_hemisphere(rots[di]),
+        tracks.append(BoneTrack(bone=dst.names[di], rotations=one_hemisphere(rots[di]),
                                 translations=trans.get(di)))
     return DecodedClip(name=name or clip.name, duration=clip.duration,
                        cycle_type=clip.cycle_type, frequency=clip.frequency,

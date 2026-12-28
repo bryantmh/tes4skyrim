@@ -12,16 +12,19 @@ import gc
 import queue
 import threading
 import time
+import traceback
 from pathlib import Path
 
 import slint
 from PIL import Image
 
 import version as version_info
+from core import gauntlet_option, json_files
 from core.gui import exe_update, native, navmesh_editor
 from core.gui.config import (NAVMESH_PINS_CONFIG_KEY, REPO_ROOT, STEPS, navmesh_pins_dir, save_setting,
                              write_default_config)
 from core.gui.session import PARALLAX_CONFIG_KEY, THEME_CONFIG_KEY, Session
+from output_layout import DATA_ROOT
 
 #: The interface definition.
 UI_FILE = Path(__file__).with_name("ui") / "app.slint"
@@ -31,6 +34,9 @@ BANNER = REPO_ROOT / "docs" / "assets" / "banner.png"
 ICON = REPO_ROOT / "docs" / "assets" / "favicon.ico"
 #: How often posted work and the run are checked, in milliseconds.
 TICK_MS = 50
+#: Shown at the start when Windows refuses files in TESRACT's own folder.
+NOT_WRITABLE = ("Windows doesn't let TESRACT write to its own folder:\n{}\n\nClose TESRACT, move the whole TESRACT folder "
+                "somewhere of your own, such as C:\\TESRACT, and start it from there. Program Files doesn't work.")
 #: Longest the window stays hidden while its first data loads, in seconds.
 STARTUP_WAIT = 20
 #: Ticks between full garbage collections (the others collect only new objects).
@@ -41,7 +47,7 @@ TOAST_SECONDS = 2.6
 LINKS = {"github": version_info.REPO_URL, "youtube": "https://www.youtube.com/@bryanthinton",
          "discord": "https://discord.gg/NTkCDfYUru"}
 #: The steps of the rail: (key, title).
-RAIL = (("setup", "Setup"), ("choose", "Choose"), ("convert", "Convert"), ("loadorder", "Shared mods"),
+RAIL = (("menus", "Settings"), ("choose", "Choose"), ("convert", "Convert"), ("loadorder", "Shared mods"),
         ("install", "Install & play"))
 #: Skyrim builds and what each supports, as the versions dialog shows them.
 VERSIONS = (("1.6 and 1.7", "Full support · Steam, GOG, Epic"),
@@ -87,6 +93,8 @@ class Ctx:
         self.screens = {}
         self.ticks = 0
         self.busy = 0
+        #: Uncounted jobs waiting for the first counted ones to end; None once those have.
+        self.held = []
         self.pending_update = None
 
     def post(self, fn) -> None:
@@ -96,8 +104,12 @@ class Ctx:
     def work(self, fn, done=None, failed=None, counted: bool = True) -> None:
         """Run `fn()` on a worker thread, then `done(result)` (or `failed(error)`) on the UI thread.
 
-        `counted` jobs hold the window back at startup; a network check passes False.
+        `counted` jobs hold the window back at startup; one the window can open without passes
+        False, and starts once the startup's counted jobs are done.
         """
+        if not counted and self.busy and self.held is not None:
+            self.held.append(lambda: self.work(fn, done, failed, counted=False))
+            return
         step = int(counted)
 
         def _run():
@@ -117,6 +129,18 @@ class Ctx:
         self.busy -= step
         if then is not None:
             then(value)
+        if not self.busy and self.held is not None:
+            held, self.held = self.held, None
+            for start in held:
+                start()
+
+    def run_posted(self, fn) -> None:
+        """Run one posted `fn`; a failure is printed whole and shown, and never stops the window."""
+        try:
+            fn()
+        except Exception as exc:
+            traceback.print_exc()
+            self.fail(exc)
 
     def fail(self, exc) -> None:
         """Show an unexpected error."""
@@ -145,6 +169,7 @@ class Ctx:
         self.ui.pick_title, self.ui.pick_blurb = pick.title, pick.blurb
         self.ui.pick_ok, self.ui.pick_extra = pick.ok, pick.extra
         self.ui.pick_bulk = pick.bulk
+        self.ui.pick_option, self.ui.pick_option_detail = pick.option, pick.option_detail
         self.refresh_pick()
         self.ui.dialog = "pick"
 
@@ -152,6 +177,7 @@ class Ctx:
         """Repaint the picker's rows and warning."""
         self.ui.pick_rows = model(self.pick.rows())
         self.ui.pick_warn = self.pick.warning()
+        self.ui.pick_option_on = self.pick.option_on()
 
     def go(self, view: str) -> None:
         """Show one step."""
@@ -173,6 +199,8 @@ class Pick:
     """A list-picker dialog's content; subclasses override what they need."""
 
     title, blurb, ok, extra, bulk = "", "", "Done", "", True
+    #: The label and the detail of a choice under the list, or "".
+    option, option_detail = "", ""
 
     def rows(self) -> list:
         """The rows as PickRow dicts."""
@@ -187,6 +215,13 @@ class Pick:
 
     def set_all(self, on: bool) -> None:
         """All or None was pressed."""
+
+    def option_on(self) -> bool:
+        """Whether the choice under the list is ticked."""
+        return False
+
+    def set_option(self, on: bool) -> None:
+        """The choice under the list was ticked or unticked."""
 
     def accept(self, ctx) -> None:
         """The main button was pressed; close the dialog when done."""
@@ -205,6 +240,33 @@ def pick_row(name: str, checked: bool, detail: str = "", tag: str = "", enabled:
     return {"name": name, "detail": detail, "tag": tag, "checked": checked, "enabled": enabled}
 
 
+def _bind_pick(ctx) -> None:
+    """The picker dialog's callbacks, forwarded to the open `Pick`."""
+    ui = ctx.ui
+
+    def _pick_toggle(i, on):
+        """Forward a tick and repaint."""
+        ctx.pick.toggle(i, on)
+        ctx.refresh_pick()
+
+    def _pick_all(on):
+        """Forward All/None and repaint."""
+        ctx.pick.set_all(on)
+        ctx.refresh_pick()
+
+    def _pick_option(on):
+        """Forward the choice under the list and repaint."""
+        ctx.pick.set_option(on)
+        ctx.refresh_pick()
+
+    ui.pick_toggle = _pick_toggle
+    ui.pick_all = _pick_all
+    ui.pick_option_toggled = _pick_option
+    ui.pick_accept = lambda: ctx.pick.accept(ctx)
+    ui.pick_cancel = lambda: ctx.pick.cancel(ctx)
+    ui.pick_extra_clicked = lambda: ctx.pick.extra_clicked(ctx)
+
+
 def _bind_common(ctx) -> None:
     """Callbacks every dialog shares: closing, confirm answers, the picker."""
     ui = ctx.ui
@@ -221,24 +283,10 @@ def _bind_common(ctx) -> None:
         if ctx.on_alt is not None:
             ctx.on_alt()
 
-    def _pick_toggle(i, on):
-        """Forward a tick and repaint."""
-        ctx.pick.toggle(i, on)
-        ctx.refresh_pick()
-
-    def _pick_all(on):
-        """Forward All/None and repaint."""
-        ctx.pick.set_all(on)
-        ctx.refresh_pick()
-
     ui.close_dialog = lambda: setattr(ui, "dialog", "")
     ui.confirm_answer = _confirm
     ui.confirm_alt_clicked = _confirm_alt
-    ui.pick_toggle = _pick_toggle
-    ui.pick_all = _pick_all
-    ui.pick_accept = lambda: ctx.pick.accept(ctx)
-    ui.pick_cancel = lambda: ctx.pick.cancel(ctx)
-    ui.pick_extra_clicked = lambda: ctx.pick.extra_clicked(ctx)
+    _bind_pick(ctx)
     ui.go = ctx.go
     ui.open_link = lambda key: native.open_url(LINKS[key])
     ui.theme_changed = lambda mode: ctx.session.save(THEME_CONFIG_KEY, mode)
@@ -262,6 +310,7 @@ class Advanced:
         ui.adv_auto = self._auto
         ui.adv_mesh_folders = lambda: self.owner.open_mesh_folders()
         ui.set_parallax = self._parallax
+        ui.set_split_gauntlets = self._split_gauntlets
         ui.set_tex_only = lambda on: self._show_and_set("tex_only", on)
         ui.set_two_sided = lambda i: self._pick("two_sided", i, ("auto", "on", "off")[i], "twoSidedCollision")
         ui.set_navgen = lambda i: self._pick("navgen", i, ("corridor", "lattice")[i], "navmeshGenerator")
@@ -275,6 +324,7 @@ class Advanced:
         self.paint_steps()
         ui.parallax = int(s.parallax)
         ui.parallax_note = "Only with Community Shaders or an ENB; without one, surfaces swim as you move"
+        ui.split_gauntlets = int(s.cfg.get(gauntlet_option.CONFIG_KEY) is True)
         ui.tex_only = s.tex_only
         ui.two_sided = ("auto", "on", "off").index(s.two_sided)
         ui.navgen = ("corridor", "lattice").index(s.navgen) if s.navgen in ("corridor", "lattice") else 0
@@ -322,6 +372,12 @@ class Advanced:
         if not i:
             self.ctx.session.tex_only = False
             self.ctx.ui.tex_only = False
+
+    def _split_gauntlets(self, i: int) -> None:
+        """Gauntlets as pairs or as a left and a right item; the plugin lists then show what must run again."""
+        self.ctx.session.save(gauntlet_option.CONFIG_KEY, bool(i))
+        self.ctx.ui.split_gauntlets = i
+        self.owner.reload()
 
     def _logs_kept(self, text: str) -> None:
         """Save how many run logs to keep."""
@@ -458,16 +514,27 @@ def _collect_garbage(ctx) -> None:
     gc.collect(0 if ctx.ticks % FULL_GC_TICKS else 2)
 
 
+#: Asked when the window is closed during a run.
+CLOSE_WHILE_RUNNING = ("Closing TESRACT stops the run. Finished steps are kept; the step running now starts over "
+                       "next time.")
+
+
 def _tick(ctx, drops) -> None:
-    """Run posted work, expire the notice, take dropped files, advance the run."""
+    """Run posted work, expire the notice, take dropped files, ask about closing, advance the run."""
     _collect_garbage(ctx)
     while not ctx.posted.empty():
-        ctx.posted.get_nowait()()
+        ctx.run_posted(ctx.posted.get_nowait())
     if ctx.ui.toast and time.monotonic() > ctx.toast_until:
         ctx.ui.toast = ""
     paths = drops.take()
     if paths:
         ctx.screens["choose"].add_mod(paths[0])
+        if len(paths) > 1:
+            ctx.toast(f"Adding {Path(paths[0]).name}. Drop the other {len(paths) - 1} one at a time.")
+    drops.hold_open = ctx.screens["convert"].busy()
+    if drops.close_asked:
+        drops.close_asked = False
+        ctx.confirm("Stop the conversion?", CLOSE_WHILE_RUNNING, "Stop and close", "Keep running", slint.quit_event_loop)
     ctx.screens["convert"].tick()
     if ctx.ui.dialog == "navmesh":
         ctx.screens["navmesh"].paint()
@@ -476,11 +543,11 @@ def _tick(ctx, drops) -> None:
 def build():
     """Create the window and every screen; returns (app, ctx, timer, drops)."""
     from core.gui.choose_view import ChooseView
+    from core.gui.dependencies_view import DependenciesView
     from core.gui.install_view import InstallView
     from core.gui.loadorder_view import LoadOrderView
-    from core.gui.menu_preview_view import MenuPreview
+    from core.gui.menus_view import MenusView
     from core.gui.run_view import RunView
-    from core.gui.setup_view import SetupView
 
     app = slint.load_file(UI_FILE).App()
     write_default_config()
@@ -497,11 +564,10 @@ def build():
     _bind_common(ctx)
     run = RunView(ctx)
     choose = ChooseView(ctx, run)
-    ctx.screens.update(setup=SetupView(ctx), choose=choose, convert=run, loadorder=LoadOrderView(ctx, run),
-                       install=InstallView(ctx))
+    ctx.screens.update(menus=MenusView(ctx), choose=choose, convert=run, loadorder=LoadOrderView(ctx, run),
+                       install=InstallView(ctx), dependencies=DependenciesView(ctx))
     ctx.screens["advanced"] = Advanced(ctx, choose)
     ctx.screens["navmesh"] = Navmesh(ctx, choose.run_import_for)
-    ctx.screens["menu_preview"] = MenuPreview(ctx, ctx.screens["setup"])
     ui.open_dialog = lambda name: _open_dialog(ctx, name)
     ui.reload = lambda: _reload(ctx)
     _bind_about(ctx)
@@ -512,15 +578,17 @@ def build():
 
 
 def _start_checks(ctx) -> None:
-    """The first reads, side by side: Setup (then Choose, Install), Shared mods, the clean-up."""
-    ctx.screens["setup"].refresh(first=True)
+    """The first reads, side by side: Dependencies (then Choose, Install), Menus, Shared mods, the clean-up."""
+    ctx.screens["dependencies"].refresh(first=True)
+    ctx.screens["menus"].refresh()
     ctx.screens["loadorder"].refresh()
     ctx.work(exe_update.clean_after_update)
 
 
 def _reload(ctx) -> None:
     """Ctrl+R: reread every screen from the disk, for changes made outside the GUI."""
-    ctx.screens["setup"].refresh()
+    ctx.screens["dependencies"].refresh()
+    ctx.screens["menus"].refresh()
     ctx.screens["choose"].run_finished()
     ctx.screens["loadorder"].refresh()
     ctx.screens["install"].run_finished()
@@ -563,7 +631,7 @@ def _load_before_showing(ctx) -> None:
             fn = ctx.posted.get(timeout=TICK_MS / 1000)
         except queue.Empty:
             continue
-        fn()
+        ctx.run_posted(fn)
         _collect_garbage(ctx)
 
 
@@ -576,6 +644,8 @@ def run_window(splash) -> int:
     app, ctx, timer, drops = build()
     gc.freeze()
     _load_before_showing(ctx)
+    if not json_files.writable(DATA_ROOT):
+        ctx.info("TESRACT can't save files here", NOT_WRITABLE.format(DATA_ROOT))
     app.show()
     hooked = slint.Timer()
     hooked.start(slint.TimerMode.Repeated, datetime.timedelta(milliseconds=TICK_MS),

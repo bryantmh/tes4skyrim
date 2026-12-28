@@ -15,13 +15,14 @@ disabled while it is rebuilt.
 See: docs/commentary/tes_runtime_journal.md#journal-stage-text
 """
 
-import glob
 import os
 import struct
 
-from asset_convert.sources.bsa_extract import read_bsa_files
+from asset_convert.sources.load_order_files import loaded_sources
+from asset_convert.sources.source_view import read_source
 from asset_convert.ui.journal_patch import is_patched, patch_movie
 from core.gui.config import scan_skyrim_load_order
+from core.load_order import data_folders
 from output_layout import write_mod_folder
 
 #: The journal movies: vanilla's and SkyUI's, and Quest Journal Overhaul's.
@@ -37,48 +38,14 @@ TIP = ("Make quest objectives clickable in Skyrim's journal: clicking one shows 
 PATCHED, SKIPPED, FAILED = 'patched', 'skipped', 'failed'
 
 
-def _plugin_ranks(data_dir: str) -> dict:
-    """{active plugin stem: load position}, lowercased."""
-    ordered, active = scan_skyrim_load_order(data_dir)
-    return {os.path.splitext(name)[0].lower(): i
-            for i, name in enumerate(ordered) if name in active}
-
-
-def _archive_rank(bsa_name: str, ranks: dict) -> int:
-    """The load position of the plugin that loads `bsa_name`, or -1.
-
-    `X.bsa` and `X - Anything.bsa` both belong to plugin `X`.
-    """
-    stem = os.path.splitext(bsa_name)[0].lower()
-    for key in (stem, stem.split(' - ', 1)[0]):
-        if key in ranks:
-            return ranks[key]
-    return -1
-
-
-def _archived_movie(data_dir: str, name: str) -> tuple:
-    """(bytes, archive name) from the winning archive holding the movie."""
-    ranks = _plugin_ranks(data_dir)
-    best, best_name, best_rank = None, None, -2
-    for bsa in sorted(glob.glob(os.path.join(data_dir, '*.bsa'))):
-        try:
-            found = read_bsa_files(bsa, ['interface\\' + name])
-        except (OSError, ValueError, struct.error):
-            continue
-        rank = _archive_rank(os.path.basename(bsa), ranks)
-        if found and rank > best_rank:
-            best = next(iter(found.values()))
-            best_name, best_rank = os.path.basename(bsa), rank
-    return best, best_name
-
-
 def _loaded_movie(data_dir: str, name: str) -> tuple:
     """(bytes, where it came from) for the copy the game loads, or (None, None)."""
-    loose = os.path.join(data_dir, 'Interface', name)
-    if os.path.isfile(loose):
-        with open(loose, 'rb') as fh:
-            return fh.read(), 'loose file'
-    return _archived_movie(data_dir, name)
+    ordered, active = scan_skyrim_load_order(data_dir)
+    rel = 'Interface/' + name
+    source = loaded_sources(data_folders(data_dir), [plugin for plugin in ordered if plugin in active], [rel]).get(rel)
+    if source is None:
+        return None, None
+    return read_source(source), 'loose file' if isinstance(source, str) else os.path.basename(source.bsa)
 
 
 def patch_one(data_dir: str, name: str) -> tuple:
