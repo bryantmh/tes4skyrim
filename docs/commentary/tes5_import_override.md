@@ -632,7 +632,17 @@ NPCs.
   list of all three plugins that depend on it. An ESM-flagged `.esp` is legal and
   loads as a master.
 
-  Applied with `python tools/esm/make_master.py <chain, lowest first>`, which sets
+  <a id="automatic-flag"></a>**Import sets the flag itself** (`make_master.flag_imported`, 2026-12-28). A plugin
+  holding more than `MASTER_REFS` references (a twentieth of the cap, 52,428, overrides included, since an unflagged
+  plugin's override is persistent too) is flagged with every converted master it rests on; a plugin that a flagged one
+  rests on is flagged again when it is imported alone. A plugin whose source is an ESM already is one. Counted over every
+  built plugin that day, the unflagged sources over the limit were `TWMP_Valenwood_Elsweyr` (818,305),
+  `Unique Landscapes` (252,142), `ElsweyrAnequina` (162,921) and `Better Cities Full` (82,097). The next ones were
+  `ElsweyrPelletine` (44,902), `TR_Mainland - Morroblivion Hybrid` (10,829) and `Knights` (6,987), so nothing sits near the limit. The flag also moves
+  a plugin ahead of every ESP in the load order, which is why small ones stay as their authors made them. Advanced >
+  Masters shows and overrides it: `masterPlugins` and `neverMasterPlugins` in the config hold the user's answers.
+
+  Applied by hand with `python tools/esm/make_master.py <chain, lowest first>`, which sets
   bit `0x00000001` at byte 8 of the TES4 header **in place** — 4 bytes rewritten,
   no record reserialized, so file size is unchanged and **no FormID drift**. It
   reads each `MAST` list and refuses with exit 2, naming the missing files and

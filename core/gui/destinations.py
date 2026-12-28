@@ -42,7 +42,7 @@ ENDERAL = Destination("enderal", "Enderal", "enderalspecialedition", ("enderal s
 #: Every destination, in the order the switch shows them.
 DESTINATIONS = (SKYRIM, ENDERAL)
 #: Mods made for one game only; every other installs into both.
-ONLY_IN = {"TESGameSelect": SKYRIM.key, SKYRIM.body_patch: SKYRIM.key, "Quest Journal Stage Text": SKYRIM.key,
+ONLY_IN = {"TESGameSelect": SKYRIM.key, SKYRIM.body_patch: SKYRIM.key,
            "EnderalGameSelect": ENDERAL.key, ENDERAL.body_patch: ENDERAL.key}
 
 

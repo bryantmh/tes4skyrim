@@ -130,12 +130,6 @@ GLOBAL_ACTIONS = [
      "Zip the generated AutoConvertLOD folder into output/Finished Mods, "
      "ready to install like any converted plugin",
      "Pack LOD", 0),
-    ("make_master", "Convert to Master",
-     "Flag converted plugins as masters (ESM). A plugin that is NOT a master "
-     "has every reference it contains treated as always-active, and the engine "
-     "caps those at 1,048,576 — past that the game hangs on the main menu with "
-     "no crash and no log. Applies to a whole master chain at once",
-     "To Master", 1),
     ("package_start_mod", "Package Start Mod",
      "Build the TESGameSelect starter mod (the new-game world selector) into "
      "output/TESGameSelect, ready to install like any "

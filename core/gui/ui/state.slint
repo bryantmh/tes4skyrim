@@ -290,6 +290,9 @@ export global Ui {
     callback adv-step(int, bool);
     callback adv-steps-all(bool);
     callback adv-auto();
+    in-out property <[PickRow]> adv-masters;
+    callback adv-master(int, bool);
+    callback adv-masters-auto();
     callback adv-mesh-folders();
     callback set-parallax(int);
     callback set-tex-only(bool);

@@ -16,7 +16,7 @@ TYPES = {
                      "redguardSource", "remasterPath", "theme", "modManager", "lastGame", "morrowindSource",
                      "redguardModels", "itemModels", "menuStyle", "menuIcons", "chargenSource", "chargenMenus",
                      "morrowindThrowAnims", "sourceEncoding", "twoSidedCollision"), str),
-    **dict.fromkeys(("files", "masterPlugins", "remasterGroups"), list),
+    **dict.fromkeys(("files", "masterPlugins", "neverMasterPlugins", "remasterGroups"), list),
     **dict.fromkeys(("modGames", "lodChoice", "playIn"), dict),
 }
 

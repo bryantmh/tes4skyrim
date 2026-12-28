@@ -1,14 +1,15 @@
 # TESRuntime: journal stage text
 
-**Code:** `tes_runtime/tes/journal_objectives.cpp`, `tes_runtime/tes/journal_log.cpp`,
-`asset_convert/ui/journal_patch.py`, `asset_convert/ui/avm1.py`,
-`core/gui/journal.py` (Build > Quest Journal Stage Text).
+**Code:** `tes_runtime/legacy/journal_objectives.cpp`, `tes_runtime/tes/journal_log.cpp`,
+`asset_convert/ui/journal_script.py`, `asset_convert/ui/avm1.py`. The setting: `[Journal]` `StageText`, on by default
+([settings](tes_runtime_settings.md)).
 
 ## <a id="journal-stage-text"></a>Journal stage text: a clicked objective shows its stage's text
 
-**Confirmed in game with Quest Journal Overhaul** while it lived in
-MorrowindRuntime; the vanilla and SkyUI `QuestsPage` patch is not yet played,
-and the move into TESRuntime is not yet played either.
+**Confirmed in game** with SkyUI's journal (2026-12-28, headless AE 1.6.1170, Bleak Falls Barrow: a click, a second
+click, and the MCM switch off and on). Confirmed the same day with Quest Journal Overhaul 1.3 and its own DLL (`QuestMenu`),
+with clean movies the runtime loads the script into, and with movies the old mod had patched. Vortex can hold a patched
+copy inside QJO's own Widescreen Patch folder, so removing the old mod does not always bring back a clean movie.
 
 Skyrim's journal shows ONE description per quest. Clicking one of a quest's
 objectives now swaps it for the text the quest had when that objective first
@@ -94,11 +95,22 @@ to the later stage's text. Saves made while this lived in MorrowindRuntime kept
 their records under its co-save (`MWJL`); TESRuntime does not read those, so
 those objectives also fall back to the current description.
 
-### The movies
+### <a id="script-movie"></a>The script movie
+
+Until 2026-12-28 the converter patched the player's own journal movie into a separate mod, which had to be rebuilt and
+load after every UI mod update. Now the DLL loads `Interface/TESRuntime/journal.swf` into any open movie that defines
+`_global.QuestsPage` or `_global.QuestJournal`, as it does for SkyUI's item icons (`LoadScriptClip`, `movie.cpp`), and
+that script does what the patch did. It arrives up to 33 ms after the journal opens, so Quest Journal Overhaul's page,
+which draws its first quest as it opens, has `SetObjectives` called on it once more.
+
+With `StageText` off the script is not loaded, and one already loaded gets "" for every row, which runs the journal's
+own handler. A movie the old mod patched still works: it gets the functions, never a second script, and the log says
+`DEPRECATED`. Packaging the runtime deletes the old mod's folder (`remove_retired_mods`).
+
+### The wraps
 
 The journal lists dispatch clicks by NAME -- `addEventListener("itemPress",
-this, "onObjectiveListSelect")` -- so the patch rewrites no existing bytecode.
-It appends one DoAction to frame 1, after every class's DoInitAction, that
+this, "onObjectiveListSelect")` -- so replacing the method on the prototype is enough. The script
 replaces class methods on the prototype:
 
 | Movie | Class | Replaced |
@@ -119,12 +131,9 @@ silent no-op and nothing changed on screen.
 
 So the runtime equips movies itself. Each poll it walks MenuManager's open
 menus (`+0x110`, count `+0x120`, 8-byte `IMenu*`; view at `IMenu+0x10`) and
-gives any movie whose root carries `TESRT_Patched` an object at
+gives any journal movie an object at
 `_root.TESRT_Runtime` holding `GetObjectiveLog` and `JournalTrace`, whoever
-loaded it. A movie patched while this lived in MorrowindRuntime carries the old
-`MWRT_` names and is never equipped; rebuilding the Quest Journal Stage Text
-mod replaces it (the patch's own marker string is unchanged, so the rebuild
-replaces the old patch rather than stacking a second one).
+loaded it.
 
 Also measured: `LoadMovie` calls `CreateInstance` with `initFirstFrame = 1`
 (`0xfb02c8`) BEFORE that hook, so a movie's frame-1 actions run before any
@@ -133,12 +142,5 @@ methods, but must not call the runtime.
 
 QJO also ships a rebuilt SkyUI `quest_journal.swf` whose Quests tab closes the
 journal and opens QJO's own menu, so its `QuestsPage` is never seen; patching
-it too is harmless. The patcher recognises each class by its constant-pool
-strings, finds the copy the game loads (loose file, else the archive whose
-plugin loads last), and zips the result into `Finished Mods` as a mod that
-must load after the UI mod it patches. The game folder is never written, so
-uninstalling the mod is the undo. Patching replaces an earlier copy of the
-patch, so reading the mod's own deployed output still works, but it keeps the
-journal it was first built from: a QJO or SkyUI update needs the mod disabled
-while it is rebuilt. QJO's rows are mouse-only; its movie gives them no
+it too is harmless. QJO's rows are mouse-only; its movie gives them no
 gamepad focus.

@@ -1,7 +1,7 @@
 # asset_convert/ui/item_icons.py - SkyUI icons and type names for converted items
 
 **Code:** `asset_convert/ui/item_icons.py`, `asset_convert/ui/item_glyphs.py`,
-`tes5_import/record_types/item_ui_keywords.py`, `tes_runtime/tes/item_icons.cpp`,
+`tes5_import/record_types/item_ui_keywords.py`, `tes_runtime/legacy/item_icons.cpp`,
 `tools/release/package_runtime_dll.py`. Tests: `tests/test_item_icons.py`.
 
 ## Contents

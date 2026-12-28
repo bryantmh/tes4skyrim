@@ -33,10 +33,10 @@ With TESRuntime, clicking an objective in the journal shows the journal text
 the quest had **when that objective appeared**. Click it again to go back to
 the current text. It works on every quest, including Skyrim's own.
 
-This needs the small journal patch the converter builds
-(**Build > Quest Journal Stage Text**), which works with the vanilla journal,
-SkyUI and Quest Journal Overhaul. Objectives you already had before installing
-simply show the current text.
+It works with the vanilla journal, SkyUI and Quest Journal Overhaul, and can be
+switched off in game (**Mod Configuration > Legacy Runtime > Journal Stage
+Text**). Objectives you already had before installing simply show the current
+text.
 
 ### Your mortar and pestle is a portable alchemy lab again
 
@@ -83,10 +83,11 @@ save; you just lose these behaviors.
   jail nearest the player, from the `<plugin>.crime.json` sidecars the importer
   writes; hooks ServeTime so the stolen goods are kept when a sentence is served.
   [tes_runtime_crime.md](../../docs/commentary/tes_runtime_crime.md#nearest-jail)
-- **Journal stage text** (`journal_objectives.cpp`, `journal_log.cpp`): polls
+- **Journal stage text** (`../legacy/journal_objectives.cpp`, `journal_log.cpp`): polls
   the player's objective array every 33 ms and records each new objective
-  against its quest's current (stage, log entry) pair; patched journal movies
-  call `_root.TESRT_Runtime.GetObjectiveLog`.
+  against its quest's current (stage, log entry) pair; loads
+  `Interface/TESRuntime/journal.swf` into an open journal, which calls
+  `_root.TESRT_Runtime.GetObjectiveLog`.
   [tes_runtime_journal.md](../../docs/commentary/tes_runtime_journal.md#journal-stage-text)
 - **Alchemy apparatus** (`alchemy.cpp`, `../legacy/alchemy_hooks.cpp`): selecting a
   staged apparatus in the inventory opens the alchemy bench; the brew is
@@ -98,7 +99,7 @@ save; you just lose these behaviors.
   CraftingMenu swap and opens a bench for every part, the Morrowind part's
   enchanting service included.
   [tes_runtime_alchemy.md](../../docs/commentary/tes_runtime_alchemy.md#crafting-bench)
-- **SkyUI item icons** (`item_icons.cpp`): while an item menu is open, loads
+- **SkyUI item icons** (`../legacy/item_icons.cpp`): while an item menu is open, loads
   `Interface/TESRuntime/item_icons.swf` into any movie defining SkyUI's
   `InventoryIconSetter` and `InventoryListEntry`; the script reads the
   `TESRT_Type_*` / `TESRT_Icon_*` keywords the importer adds.

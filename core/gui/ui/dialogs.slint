@@ -329,7 +329,7 @@ component AdvancedDialog inherits Sheet {
     title: "Advanced";
     blurb: "Automatic unless changed here.";
     sheet-width: 720px;
-    Seg { options: ["Steps", "Meshes", "Navmesh", "Performance"]; current: Ui.adv-tab; selected(i) => { Ui.adv-tab = i; } }
+    Seg { options: ["Steps", "Meshes", "Navmesh", "Masters", "Performance"]; current: Ui.adv-tab; selected(i) => { Ui.adv-tab = i; } }
     // One height for every tab (the Steps tab's: its header row and list), so switching tabs never resizes the sheet.
     VerticalLayout {
         alignment: start;
@@ -369,6 +369,13 @@ component AdvancedDialog inherits Sheet {
             Option { title: "Shared cache"; detail: "Download navmeshes others already built"; Tick { checked: Ui.nav-cache; label: "Shared cache"; toggled(on) => { Ui.set-nav-cache(on); } } }
         }
         if Ui.adv-tab == 3: VerticalLayout {
+            spacing: 8px;
+            Text { text: "Mark as master"; font-weight: 600; color: Theme.fg; font-size: 13.5px; }
+            Muted { text: "Use if a large mod causes a hang at the main menu. Import already marks the largest ones."; }
+            if Ui.adv-masters.length > 0: PickList { rows: Ui.adv-masters; list-height: 350px; toggled(i, on) => { Ui.adv-master(i, on); } }
+            if Ui.adv-masters.length == 0: Muted { text: "No converted plugin needs a choice."; }
+        }
+        if Ui.adv-tab == 4: VerticalLayout {
             Option { title: "Workers"; detail: "Processes at once. More is faster and uses more memory."; ComboBox { model: Ui.worker-options; current-index: Ui.workers; selected => { Ui.set-workers(self.current-index); } } }
             Divider { }
             Option {
@@ -387,7 +394,7 @@ component AdvancedDialog inherits Sheet {
         }
     }
     Footer {
-        Btn { text: "Back to automatic"; clicked => { Ui.adv-auto(); } }
+        if Ui.adv-tab == 0 || Ui.adv-tab == 3: Btn { text: "Back to automatic"; clicked => { if (Ui.adv-tab == 3) { Ui.adv-masters-auto(); } else { Ui.adv-auto(); } } }
         Btn { text: "Done"; kind: "primary"; clicked => { Ui.close-dialog(); } }
     }
 }

@@ -1,5 +1,6 @@
 #include "journal_objectives.h"
 
+#include <atomic>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
@@ -14,6 +15,7 @@
 #include "journal_log.h"
 #include "log.h"
 #include "movie.h"
+#include "settings.h"
 
 namespace tesruntime {
 
@@ -21,6 +23,13 @@ namespace {
 
 constexpr const char* kFunctionName = "GetObjectiveLog";
 constexpr const char* kTraceName = "JournalTrace";
+
+// The journals' page classes: vanilla's and SkyUI's, then Quest Journal Overhaul's.
+constexpr const char* kPageClasses[] = {"_global.QuestsPage", "_global.QuestJournal"};
+
+// The clip the script loads into, and the script, relative to Interface/ (journal_script.py SCRIPT_MOVIE).
+constexpr const char* kClipName = "TESRT_Journal";
+constexpr const char* kScriptMovie = "TESRuntime/journal.swf";
 
 //: Milliseconds between polls: 30 a second, the rate it had on the Morrowind object tick.
 constexpr int kTickMs = 33;
@@ -51,6 +60,9 @@ ParentCellFn g_parentCell = nullptr;
 InstanceTextFn g_instanceText = nullptr;
 
 JournalLog g_journal;
+
+// [Journal] StageText. Off, no row has a text, so a click does what the journal's own does.
+std::atomic<bool> g_enabled{true};
 
 // Which (objective, instance) pairs the player's array held at the last poll,
 // and whether that set describes this session yet.
@@ -115,7 +127,7 @@ void RecordShown(void* objective, std::uint32_t instance) {
 
 void InstallIntoOpenMenus();
 
-// Every tick, on the game thread, paused or not: equip any open patched
+// Every tick, on the game thread, paused or not: equip any open
 // journal movie (at UI time, the only time a movie may be touched), then record
 // objectives -- nothing to do there unless the array grew or its newest entry
 // changed.
@@ -188,6 +200,10 @@ std::vector<ShownObjective> ShownObjectives() {
 // with `why` naming the step that found nothing.
 std::string ObjectiveLog(std::uint32_t formId, std::uint32_t instance,
                          std::size_t row, const char** why) {
+    if (!g_enabled) {
+        *why = "switched off";
+        return {};
+    }
     void* quest = g_lookupForm ? g_lookupForm(formId) : nullptr;
     if (!quest || At<std::uint8_t>(quest, ids::kOffFormType) !=
                       ids::kFormTypeQuest) {
@@ -292,9 +308,9 @@ public:
 ObjectiveLogFunction g_function;
 JournalTraceFunction g_trace;
 
-// Gives a movie carrying `marker` the runtime's functions at `path`, once.
-void InstallInto(void* view, const char* marker, const char* path) {
-    if (!MovieDefined(view, marker) || MovieDefined(view, path)) return;
+// Gives a movie the runtime's functions at `path`, once.
+void AddFunctions(void* view, const char* path) {
+    if (MovieDefined(view, path)) return;
     GFxValue object;
     VCall<CreateObjectFn>(view, ids::kMovieViewCreateObjectSlot)(
         view, &object, nullptr, nullptr, 0);
@@ -302,23 +318,38 @@ void InstallInto(void* view, const char* marker, const char* path) {
                     AddMovieFunction(view, &object, kTraceName, &g_trace);
     SetMovieVariable(view, path, &object);
     ReleaseValue(&object);
-    Log("journal: %s added to a patched journal movie -- %s", path,
+    Log("journal: %s added to a journal movie -- %s", path,
         ok ? "ok" : "SetMember FAILED");
 }
 
-// The current patch's names, then (DEPRECATED, to be removed) the names a
-// movie patched before the runtime split calls: the same two functions under
-// MorrowindRuntime's old prefix.
+// DEPRECATED, to be removed: a movie the retired Quest Journal Stage Text mod
+// patched carries the script already, under one of two names; it gets the
+// functions only. True when `view` is one.
 // See: docs/reference/tes_runtime_fragments.md#legacy-sidecar-paths
-void InstallInto(void* view) {
-    InstallInto(view, ids::kJournalPatchMarker, ids::kJournalFunctionsPath);
-    if (MovieDefined(view, ids::kLegacyJournalPatchMarker) &&
-        !MovieDefined(view, ids::kLegacyJournalFunctionsPath)) {
-        Log("journal: DEPRECATED -- a journal movie patched before the runtime "
-            "split; rebuild it with Build > Quest Journal Stage Text");
+bool ServeOldPatch(void* view) {
+    constexpr const char* kPatches[][2] = {
+        {ids::kJournalPatchMarker, ids::kJournalFunctionsPath},
+        {ids::kLegacyJournalPatchMarker, ids::kLegacyJournalFunctionsPath}};
+    for (const auto& [marker, functions] : kPatches) {
+        if (!MovieDefined(view, marker)) continue;
+        if (!MovieDefined(view, functions)) {
+            Log("journal: DEPRECATED -- this journal movie is from the Quest Journal Stage Text mod, which the "
+                "runtime replaces; remove that mod");
+            AddFunctions(view, functions);
+        }
+        return true;
     }
-    InstallInto(view, ids::kLegacyJournalPatchMarker,
-                ids::kLegacyJournalFunctionsPath);
+    return false;
+}
+
+// A journal movie gets the functions, then the script that calls them.
+void InstallInto(void* view) {
+    if (!g_enabled) return;
+    bool journal = false;
+    for (const char* page : kPageClasses) journal = journal || MovieDefined(view, page);
+    if (!journal || ServeOldPatch(view)) return;
+    AddFunctions(view, ids::kJournalFunctionsPath);
+    LoadScriptClip(view, kClipName, kScriptMovie);
 }
 
 // Every open menu's movie. The journal's movie is not always loaded by the
@@ -343,11 +374,9 @@ bool InstallJournal() {
             "objectives keep showing only the current journal text");
         return false;
     }
-    Log("journal: installed; patched journal movies get %s %s",
-        ids::kJournalFunctionsPath,
-        movies ? "when they open"
-                                         : "NEVER -- the menu stack or "
-                                           "SetMember did not resolve");
+    WatchSetting(kJournalStageText, [](int on) { g_enabled = on != 0; });
+    Log("journal: installed (%s); journal movies get %s", g_enabled ? "on" : "off",
+        movies ? "the script when they open" : "NOTHING -- the menu stack or SetMember did not resolve");
     return true;
 }
 

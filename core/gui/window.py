@@ -9,6 +9,7 @@ See: docs/commentary/core_gui.md#threads
 
 import datetime
 import gc
+import os
 import queue
 import threading
 import time
@@ -23,6 +24,7 @@ from core import json_files
 from core.gui import exe_update, native, navmesh_editor
 from core.gui.config import (NAVMESH_PINS_CONFIG_KEY, REPO_ROOT, STEPS, navmesh_pins_dir, save_setting,
                              write_default_config)
+from core.gui.loadorder import MasterPick
 from core.gui.session import PARALLAX_CONFIG_KEY, THEME_CONFIG_KEY, Session
 from output_layout import DATA_ROOT
 
@@ -280,17 +282,20 @@ def _bind_common(ctx) -> None:
 # ---------------------------------------------------------------------------
 
 class Advanced:
-    """The Advanced dialog: steps, mesh options, navmesh options, performance."""
+    """The Advanced dialog: steps, mesh options, navmesh options, masters, performance."""
 
     def __init__(self, ctx, steps_owner):
         """Wire the dialog; `steps_owner` (the Choose screen) supplies the automatic steps."""
         self.ctx = ctx
         self.owner = steps_owner
         self.listed = []
+        self.masters = None
         ui = ctx.ui
         ui.adv_step = self._step
         ui.adv_steps_all = lambda on: self._set_steps(self.owner.listed_steps() if on else [])
         ui.adv_auto = self._auto
+        ui.adv_master = self._master
+        ui.adv_masters_auto = self._masters_auto
         ui.adv_mesh_folders = lambda: self.owner.open_mesh_folders()
         ui.set_parallax = self._parallax
         ui.set_tex_only = lambda on: self._show_and_set("tex_only", on)
@@ -313,7 +318,31 @@ class Advanced:
         ui.workers = s.workers
         ui.logs_kept = str(s.cfg.get("logRunsKept", 20))
         ui.mesh_folders = self.owner.mesh_folder_label()
+        ui.adv_masters = model([])
+        self.ctx.work(lambda: MasterPick(s), self._paint_masters)
         ui.dialog = "advanced"
+
+    def _paint_masters(self, pick) -> None:
+        """The Masters tab: every converted plugin that is no master in its own game, ticked when flagged."""
+        self.masters = pick
+        self.ctx.ui.adv_masters = model(pick_row(name, on, detail) for name, detail, on in pick.rows())
+
+    def _change_masters(self, change) -> None:
+        """Run `change` on the flags and repaint; a plugin open in the game or an editor keeps its flag, and says so."""
+        try:
+            change()
+        except PermissionError as e:
+            self.ctx.toast(f"{os.path.basename(e.filename or 'A plugin')} is open in another program. Close it and try again.")
+        self.ctx.work(lambda: MasterPick(self.ctx.session), self._paint_masters)
+
+    def _master(self, index: int, on: bool) -> None:
+        """Flag a plugin and its masters, or clear it and everything resting on it."""
+        self._change_masters(lambda: self.masters.toggle(self.masters.names[index], on))
+
+    def _masters_auto(self) -> None:
+        """Back to flagging what needs it."""
+        if self.masters is not None:
+            self._change_masters(self.masters.automatic)
 
     def paint_steps(self) -> None:
         """The Steps tab: the next run's steps, ticked."""

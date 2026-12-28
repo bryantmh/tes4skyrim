@@ -1,21 +1,22 @@
 """The choices behind the load-order mods, with no toolkit: masters, distant LOD, the body patch.
 
-Masters: ticking a plugin ticks the masters it depends on, because the tool refuses a batch that
-would leave an ESM mastering a plain ESP. LOD: plugin ORDER is conflict resolution (the last
+Masters: Import flags what needs it; a tick in Advanced overrides that, and brings the masters the
+plugin rests on, because an ESM may not master a plain ESP. LOD: plugin ORDER is conflict resolution (the last
 plugin applied wins every tile two change), and a worldspace is offered only while a ticked
 plugin ships LOD for it. Each picker scans its inputs once, so every toggle is a dict lookup.
 See: docs/commentary/core_gui.md#load-order
 """
 
 from asset_convert.lod.bake_record import bake_of, is_stale, read_bakes
-from asset_convert.lod.sibling_lod import (LOD_DIR_NAME, converted_plugins, create_lod_order,
+from asset_convert.lod.sibling_lod import (LOD_DIR_NAME, converted_plugin_files, converted_plugins, create_lod_order,
                                            defined_worldspaces_by_plugin, dependents_of, merge_worldspaces,
                                            worldspaces_by_plugin_diagnosed)
 from core.gui.config import EXPORT_DIR, scan_skyrim_load_order
 from core.gui.destinations import SKYRIM, enderal_data
-from core.plugin_masters import masters_first, masters_from_export_header
+from core.plugin_masters import is_master_export, masters_first, masters_from_export_header
 from output_layout import plugin_esm, record_dir
-from tools.esm.make_master import FLAG_ESM, read_header, resolve
+from tools.esm.make_master import (CONFIG_KEY, FLAG_ESM, NEVER_KEY, flag_with_masters, needs_flag, read_header,
+                                   resolve, set_flag)
 from core.gui.morrowind import mode_decides, mode_loads, saved_mode
 
 # ---------------------------------------------------------------------------
@@ -106,51 +107,51 @@ def refresh_patch_plugins(session, game) -> list:
 # ---------------------------------------------------------------------------
 
 class MasterPick:
-    """The masters dialog's state: which converted plugins to flag ESM."""
+    """Which converted plugins are flagged ESM, those whose source is a master left out: they always are."""
 
     def __init__(self, session):
         """Read every converted plugin's masters and current flag once."""
-        self.names = default_master_plugins(session)
+        self.session = session
+        self.names = [n for n in default_master_plugins(session) if not is_master_export(record_dir(EXPORT_DIR, n))]
         known = set(self.names)
         self.deps = {n: [m for m in plugin_masters(session, n) if m in known] for n in self.names}
-        self.is_esm = esm_flags(session, self.names)
-        chosen = session.selection.master_plugins
-        self.ticked = set(chosen) & known if chosen else set(self.names)
+        self.ticked = {n for n, on in esm_flags(session, self.names).items() if on}
+
+    def _closure(self, name: str, on: bool) -> set:
+        """`name` with the masters it rests on when flagging, or everything resting on it when clearing."""
+        out, queue = set(), [name]
+        while queue:
+            cur = queue.pop()
+            out.add(cur)
+            near = self.deps[cur] if on else [n for n in self.names if cur in self.deps[n]]
+            queue += [n for n in near if n not in out]
+        return out
 
     def toggle(self, name: str, on: bool) -> None:
-        """Tick a plugin and its masters, or untick it and everything resting on it."""
-        if on:
-            stack = [name]
-            while stack:
-                cur = stack.pop()
-                self.ticked.add(cur)
-                stack += [m for m in self.deps.get(cur, ()) if m not in self.ticked]
-            return
-        self.ticked.discard(name)
-        changed = True
-        while changed:
-            gone = {n for n in self.ticked if any(m not in self.ticked for m in self.deps.get(n, ()))}
-            self.ticked -= gone
-            changed = bool(gone)
+        """Flag or clear a plugin, with what must follow, on disk and in the saved answers."""
+        changed = self._closure(name, on)
+        for n in changed:
+            set_flag(resolve(n, str(self.session.out_root())), on)
+        self.ticked = self.ticked | changed if on else self.ticked - changed
+        for key, holds in ((CONFIG_KEY, on), (NEVER_KEY, not on)):
+            kept = [n for n in self.session.cfg.get(key) or [] if n not in changed]
+            self.session.save(key, kept + sorted(changed) if holds else kept)
 
-    def set_all(self, on: bool) -> None:
-        """Tick or clear every plugin."""
-        self.ticked = set(self.names) if on else set()
-
-    def problems(self) -> str:
-        """Why the ticked set is invalid, or "" when it is valid."""
-        bad = [f"{n} needs {m}" for n in self.names if n in self.ticked
-               for m in self.deps.get(n, ()) if m not in self.ticked and not self.is_esm.get(m)]
-        return "; ".join(bad[:3]) + (f" (+{len(bad) - 3} more)" if len(bad) > 3 else "")
+    def automatic(self) -> None:
+        """Forget the saved answers and flag exactly the plugins that need it."""
+        for key in (CONFIG_KEY, NEVER_KEY):
+            self.session.save(key, [])
+        built = {n.lower(): str(p) for n, p in converted_plugin_files(self.session.out_root()).items()}
+        wanted = [n for n in self.names if needs_flag(built[n.lower()], {})]
+        for n in self.names:
+            set_flag(built[n.lower()], False)
+        for n in wanted:
+            flag_with_masters(built[n.lower()], built)
+        self.ticked = {n for n, on in esm_flags(self.session, self.names).items() if on}
 
     def rows(self) -> list:
-        """(name, detail, tag, ticked) per plugin, in dependency order."""
-        return [(n, "needs " + ", ".join(self.deps[n]) if self.deps.get(n) else "",
-                 "already ESM" if self.is_esm.get(n) else "", n in self.ticked) for n in self.names]
-
-    def chosen(self) -> list:
-        """The ticked plugins, in dependency order."""
-        return [n for n in self.names if n in self.ticked]
+        """(name, detail, ticked) per plugin, in dependency order."""
+        return [(n, "needs " + ", ".join(self.deps[n]) if self.deps[n] else "", n in self.ticked) for n in self.names]
 
 
 # ---------------------------------------------------------------------------

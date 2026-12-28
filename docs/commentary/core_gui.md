@@ -188,7 +188,7 @@ stats, sparse and spatial, 1.2 s of a 1.8 s window build (2026-12-26). The names
 key by key through `Session.save`) and the choices that last until the window closes (`Selection`: the
 LOD worldspaces, the masters to flag, the body-patch plugins, the Oblivion UI menus, the mesh
 folders, and the steps when the user overrides the automatic plan). A load-order mod is included when
-its `include.<key>` setting says so; body patch, start mod and journal are included unless turned off.
+its `include.<key>` setting says so; body patch and start mod are included unless turned off.
 
 ## <a id="a-mod-folder-held-open"></a>A mod folder held open
 
@@ -617,8 +617,7 @@ what the page can run:
   lane instead of counting as its work: 72 logged runs had waited, and each taught its step that wait as its speed.
 
 <a id="ended-lanes"></a>**How a lane ends.** `Lane.halt`: after a failure or Cancel the running step reads "Stopped" with
-its time and the later ones "Not started"; all of them used to go back to "Queued". Masters flags the saved choice's
-plugins that are still converted (`runner._master_plugins`): one deleted plugin used to stop the flagging of all others.
+its time and the later ones "Not started"; all of them used to go back to "Queued".
 
 <a id="learned-times"></a>**What a PC learns** (`logs/step_speed.json`). Each finished sub-step of 3 s or more moves the
 shared correction `step/sub-step` halfway to what it took, and sets the plugin's own, `plugin|step/sub-step`: the first
@@ -801,23 +800,24 @@ empty.
 
 ## <a id="load-order"></a>Step 4, Shared mods
 
-The mods built once for every converted game: SKSE runtime, body slot patch, start mod, quest journal
-stage text, masters, distant LOD, and the optional Oblivion UI. Each is up to date while its stamp
+The mods built once for every converted game: SKSE runtime, body slot patch, start mod,
+distant LOD, and the optional Oblivion UI. Each is up to date while its stamp
 (`runner.global_is_current`) matches what it was built from. "Build ready" builds every included mod
-that is out of date, one after another, the journal patch last (in-process, `journal.build_journal_mod`).
+that is out of date, one after another.
 
 Stamps live only in memory, and a mod whose folder exists adopts the stamp it finds on launch. So a mod
 whose inputs can change between launches has to be read back off disk instead (`runner._READ_BACK`).
-Masters reads each plugin's ESM flag. The SKSE runtime compares every built DLL and ini in
+The SKSE runtime compares every built DLL and ini in
 `tes_runtime/dist` against its packaged copy by size and mtime (packaging uses `copy2`;
 `runtime_files.packaged_state`). It also checks that the Morrowind menus are present when a Morrowind
 install is registered. The runtime used to stamp only `TESRuntime.dll`, and its folder adopted that stamp,
 so a rebuilt `MorrowindRuntime.dll` read as up to date and left no way to repackage it.
 
-The plugins chosen in Masters are saved (`masterPlugins` in the config, `make_master.CONFIG_KEY`). Every
-import that writes one of them flags it ESM again (`make_master.reflag_if_chosen`, called from
-`convert.phase_import`, and for its hybrid companion too), so a reconverted plugin stays a master without a
-Masters rebuild.
+<a id="masters"></a>**Masters** are not a shared mod: Import flags the plugins that need it
+([rule](tes5_import_override.md#automatic-flag)). Advanced > Masters lists the converted plugins that are no master in
+their own game (`loadorder.MasterPick`). A tick writes the flag at once, with the masters the plugin rests on; an untick
+clears it, with everything resting on it; both are kept in `masterPlugins` and `neverMasterPlugins`, which every later
+import follows. "Back to automatic" on that tab forgets both and flags what needs it.
 
 #### <a id="distant-lod-worldspaces"></a>Distant LOD: which worldspaces build
 
@@ -874,7 +874,7 @@ The page lists every converted mod, each with a tick box (`install_mods.list_mod
 that holds a plugin at its root (a game, an added mod, a mod group such as Tamriel Rebuilt, the start mod),
 plus the folders the Load order actions write, which have no plugin at their root and are known by name
 (`install_mods.ROLES`: `TESRuntime`, `CreatureRuntime`, `HavokWorldSize`, `AutoConvertLOD`, `Oblivion UI`,
-`Body Slots Patch`, `Quest Journal Stage Text`). The folders `Finished Mods` and the merged-sibling-LOD
+`Body Slots Patch`). The folders `Finished Mods` and the merged-sibling-LOD
 folder are not mods. Order: the runtime first, the rest by name, LOD last. Rows that need work (new,
 changed, no zip, old zip) start ticked.
 
@@ -962,7 +962,7 @@ and reads that back: 0.08 s for 29 mods. Whatever changes a folder drops its sum
 (so a list read mid-run is not kept), and the shared Morroblivion Hybrid Assets folder too when a hybrid
 plugin is in the run (a hybrid plugin converts what it borrows into that folder; without this, converting
 Arktwend left the shared mod's summary a day old and it read "Update" against a newer install);
-`create_lod.py` for the LOD folder; Masters (`make_master.set_flag`)
+`create_lod.py` for the LOD folder; Masters (`make_master.set_flag`, Import and Advanced)
 for the folder of each plugin whose ESM flag it changes. That last one was missing: Masters writes the flag
 into the plugin in place, so its mod kept its old summary and read "Installed" after the flag changed. As a
 backstop for any tool that edits a plugin in place (and for summaries already stale on users' machines), a

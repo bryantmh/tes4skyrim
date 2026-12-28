@@ -341,5 +341,4 @@ def hook_program() -> list:
 
 def script_movie() -> bytes:
     """The hook script movie TESRuntime.dll loads into SkyUI's item menus."""
-    tags = [swf.do_action(assemble(hook_program())), swf.Tag(swf.TAG_SHOW_FRAME, b'')]
-    return _movie(tags, 1)
+    return swf.script_movie(assemble(hook_program()))

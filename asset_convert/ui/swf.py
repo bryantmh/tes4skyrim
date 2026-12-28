@@ -765,3 +765,9 @@ def define_font2(character_id: int, name: str, glyphs: list,
     body += bytes(count)
     body += struct.pack('<H', 0)
     return Tag(TAG_DEFINE_FONT_3, bytes(body))
+
+
+def script_movie(block: bytes) -> bytes:
+    """A compressed one-frame AS2 movie that draws nothing and runs `block`, for loading into an open menu."""
+    return Swf(8, pack_rect(0, TWIPS, 0, TWIPS), 30 << 8, 1,
+               [do_action(block), Tag(TAG_SHOW_FRAME, b''), Tag(TAG_END, b'')]).serialize()

@@ -171,11 +171,6 @@ TESRACT walks through five steps, down its left side. **Dependencies**, below th
    - **Body patch**: splits Skyrim's body into torso, legs and each hand, so converted armor pieces like
      greaves or a single gauntlet hide only the part they cover. Keep it last in your load order.
    - **Start mod**: the new-game menu where you pick which world to start in.
-   - **Quest journal stage text**: click a quest objective in Skyrim's journal to read the journal text it
-     had when it appeared, again to go back to the current text. Works with the vanilla journal, SkyUI and
-     Quest Journal Overhaul; install it after your UI mod.
-   - **Masters**: flags big converted plugins as masters. A plugin that is not a master has every reference
-     always loaded, and past about a million of them the game hangs on the main menu.
    - **Distant LOD**: the distant view of the converted worlds, one mod for every worldspace.
    - Optional: **Oblivion UI** (message boxes and cursor in Oblivion's art, read from your Oblivion install).
 5. **Install & play** installs every mod into Mod Organizer 2 or Vortex (hardlinked, so it costs no disk
@@ -184,7 +179,7 @@ TESRACT walks through five steps, down its left side. **Dependencies**, below th
    new-game menu.
 
 Each converted game or mod is a folder in `output/`; the shared mods are `TESRuntime`, `Body Slots Patch`,
-`TESGameSelect`, `Quest Journal Stage Text`, `AutoConvertLOD` (install it after the mods it covers)
+`TESGameSelect`, `AutoConvertLOD` (install it after the mods it covers)
 and `Oblivion UI`. The rest of `output/` is working space.
 
 If you'd like to use modded source-game models or textures, copy your modded files (`meshes/`, `textures/`)

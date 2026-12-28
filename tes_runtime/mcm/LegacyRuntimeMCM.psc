@@ -22,6 +22,7 @@ GlobalVariable Property MenuStyle Auto
 GlobalVariable Property MenuIcons Auto
 GlobalVariable Property BattleMusicByLand Auto
 GlobalVariable Property ClassAndBirthsign Auto
+GlobalVariable Property JournalStageText Auto
 
 int[] optionIds
 
@@ -30,7 +31,7 @@ Event OnConfigInit()
 EndEvent
 
 Event OnPageReset(string a_page)
-	optionIds = new int[19]
+	optionIds = new int[20]
 	SetCursorFillMode(TOP_TO_BOTTOM)
 	AddHeaderOption("Gameplay")
 	AddSetting(0)
@@ -43,6 +44,7 @@ Event OnPageReset(string a_page)
 	AddHeaderOption("Interface")
 	AddSetting(15)
 	AddSetting(16)
+	AddSetting(19)
 	AddSetting(2)
 	AddSetting(9)
 	SetCursorPosition(1)
@@ -245,6 +247,8 @@ GlobalVariable Function SettingGlobal(int i)
 		return BattleMusicByLand
 	elseif i == 18
 		return ClassAndBirthsign
+	elseif i == 19
+		return JournalStageText
 	endif
 	return DeferredMovement
 EndFunction
@@ -286,6 +290,8 @@ string Function SettingName(int i)
 		return "Music.BattleByLand"
 	elseif i == 18
 		return "Menus.ClassAndBirthsign"
+	elseif i == 19
+		return "Journal.StageText"
 	endif
 	return "Stability.DeferredMovement"
 EndFunction
@@ -327,6 +333,8 @@ string Function SettingLabel(int i)
 		return "Battle Music by Land"
 	elseif i == 18
 		return "Class and Birthsign"
+	elseif i == 19
+		return "Journal Stage Text"
 	endif
 	return "Deferred Far-Away Movement"
 EndFunction
@@ -368,6 +376,8 @@ string Function SettingInfo(int i)
 		return "Off: every game's battle music takes turns in every fight, Skyrim's own included. On: a fight plays only the battle music of the game whose land you are in. The next fight has it."
 	elseif i == 18
 		return "A new character picks a class and a birthsign, in every game. Off: no game asks for either. Turned on, a character without them picks both when you leave this menu. Only with the character sheet on."
+	elseif i == 19
+		return "Click a quest objective in the journal to read the text the quest had when that objective appeared. Click it again for the current text."
 	endif
 	return "Prevents a freeze: when more far-away NPCs move at once than Skyrim's 1024 slots hold, the extra ones move a moment later instead of inside an engine lock that one walking near the player can hang on. Off: the engine's own behavior."
 EndFunction

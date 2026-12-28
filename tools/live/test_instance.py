@@ -55,9 +55,7 @@ from tools.live.result_lines import ResultReader
 from PIL import Image
 from tools.navmesh import navmesh_rescue
 from asset_convert.ui.menu_art import ICON_SETS, STYLES
-from tools.release.package_runtime_dll import (EXPORT_ROOT, chargen_files, configured_choice,
-                                               fallout_menus, more_perks_files,
-                                               redguard_menus, shared_menus)
+from tools.release.package_runtime_dll import EXPORT_ROOT, composed_files, configured_choice
 from tools.release.runtime_files import MOD_NAME, MODS
 
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -375,9 +373,7 @@ def link_runtime(data: str, plugins: list, choice: tuple = (None, None)) -> list
     loaded = {name.lower() for name in plugins}
     chosen = next((name for name, plugin in SETS.items() if plugin.lower() in loaded), None)
     choice = tuple(mine or configured for mine, configured in zip(choice, configured_choice()))
-    composed = (shared_menus(EXPORT_ROOT, choice, chosen)
-                + chargen_files(EXPORT_ROOT, chosen) + fallout_menus(EXPORT_ROOT) + redguard_menus()
-                + more_perks_files(EXPORT_ROOT))
+    composed = composed_files(EXPORT_ROOT, choice, chosen)
     written = []
     for target, payload in composed:
         path = os.path.join(data, str(target))

@@ -263,7 +263,7 @@ supported release writes the old layout.
 | LegacyRuntime | `LegacyRuntime\<plugin>\` (Morrowind dialogue, scripts, tables) and the root files `chargen.txt`, `skyrim_skills.txt`, `<plugin>.anims.txt` | `MorrowindRuntime\<plugin>\` and the same root files, for a plugin the current folder lacks | `morrowind/plugin/store.cpp` `SidecarPlugins`, `PluginDir`; `common/paths.cpp` `FindSidecar` |
 | LegacyRuntime | `LegacyRuntime\LegacyRuntime.ini`, key by key | `MorrowindRuntime\MorrowindRuntime.ini`, `FalloutRuntime\FalloutRuntime.ini`, `TESRuntime\TESRuntime.ini` (keys a player already set), for a key the current file does not set | `common/paths.cpp` `IniInt` |
 | LegacyRuntime | `LegacyRuntime\<plugin>.apparatus.json` | `MorrowindRuntime\<plugin>\APPA.txt`, with that folder's `GMST.txt` and `NPC_.txt` for the settings and the player's Intelligence and Luck, when the plugin has no `apparatus.json` | `legacy/alchemy_hooks.cpp` `LoadLegacySidecars` |
-| TESRuntime | a patched journal movie's `_root.TESRT_Patched` / `_root.TESRT_Runtime` | `_root.MWRT_Patched` / `_root.MWRT_Runtime`, a movie patched before the split | `tes/journal_objectives.cpp` `InstallInto` |
+| LegacyRuntime | its own script in the journal, `Interface/TESRuntime/journal.swf` | a journal movie the retired Quest Journal Stage Text mod patched, marked `_root.TESRT_Patched` or `_root.MWRT_Patched`: it gets the functions, no second script | `legacy/journal_objectives.cpp` `ServeOldPatch` |
 
 Body parts (`bodyparts.json`) moved too, but limb severing is dormant, so no
 fallback is read. The old journal co-save record (`MWJL` under `'MWRT'`) is not

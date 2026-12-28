@@ -67,9 +67,9 @@ for %%D in (morrowind tes fallout common legacy) do del /q obj\%%D\*.obj 2>nul
 echo [build] compiling the shared part...
 pushd "%RT%\tes"
 cl %FLAGS% /I"%RT%\tes" /I"%RT%\legacy" ^
-   tes_part.cpp crime.cpp journal_objectives.cpp journal_log.cpp ^
-   "%RT%\legacy\crafting.cpp" alchemy.cpp "%RT%\legacy\alchemy_hooks.cpp" "%RT%\legacy\inventory_use.cpp" "%RT%\legacy\condition_ui.cpp" "%RT%\legacy\spin.cpp" "%RT%\legacy\test_camera.cpp" "%RT%\legacy\test_game.cpp" "%RT%\legacy\player_voice.cpp" "%RT%\legacy\player_sound.cpp" "%RT%\legacy\player_remarks.cpp" "%RT%\legacy\test_list_locks.cpp" "%RT%\legacy\test_menu_clock.cpp" "%RT%\legacy\test_path_queue.cpp" "%RT%\legacy\test_voices.cpp" "%RT%\legacy\anim_playing.cpp" exit_hold.cpp movie.cpp ^
-   no_rumors.cpp item_icons.cpp "%RT%\legacy\movement_queue.cpp" "%RT%\legacy\lock_spells.cpp" /Fo:"%~dp0obj\tes\\"
+   tes_part.cpp crime.cpp "%RT%\legacy\journal_objectives.cpp" journal_log.cpp ^
+   "%RT%\legacy\crafting.cpp" alchemy.cpp "%RT%\legacy\alchemy_hooks.cpp" "%RT%\legacy\inventory_use.cpp" "%RT%\legacy\condition_ui.cpp" "%RT%\legacy\spin.cpp" "%RT%\legacy\test_camera.cpp" "%RT%\legacy\test_game.cpp" "%RT%\legacy\player_voice.cpp" "%RT%\legacy\player_sound.cpp" "%RT%\legacy\player_remarks.cpp" "%RT%\legacy\test_list_locks.cpp" "%RT%\legacy\test_menu_clock.cpp" "%RT%\legacy\test_path_queue.cpp" "%RT%\legacy\test_voices.cpp" "%RT%\legacy\anim_playing.cpp" exit_hold.cpp "%RT%\legacy\movie.cpp" ^
+   no_rumors.cpp "%RT%\legacy\item_icons.cpp" "%RT%\legacy\movement_queue.cpp" "%RT%\legacy\lock_spells.cpp" /Fo:"%~dp0obj\tes\\"
 set ERR=%errorlevel%
 popd
 if not "%ERR%"=="0" (

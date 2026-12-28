@@ -67,10 +67,11 @@ from core.step_child import CHILD_STEPS, child_step, run_in_child
 from core.heavy_lock import SUPERVISED_ENV_VAR, hold_heavy_lock
 from core.collision_options import TWO_SIDED_ENV_VAR, default_for_plugin
 from core.navmesh_options import set_navmesh_pins_dir
-from tools.esm.make_master import reflag_if_chosen
+from tools.esm.make_master import flag_imported
 
 from source_paths import (get_paths, is_asset_only,
                           load_config, resolve_plugin_path)
+from asset_convert.lod.sibling_lod import converted_plugin_files
 from asset_convert.sources import hybrid_assets, output_files, source_registry, source_view
 from asset_convert.sources.mod_pack import pack_companions, pack_remaster
 from asset_convert.sources.source_registry import companion_name
@@ -727,9 +728,10 @@ def phase_import(file_name: str, tes4_data: str, tes5_data: str,
     ok = errors == 0 and _import_companion(file_name, export_dir, out_root)
     ok = ok and (file_name != REDGUARD_NAME or _import_overhaul(export_dir, out_root))
     ok = ok and build_new_twins(file_name, export_dir, out_root)
+    built = {name.lower(): str(path) for name, path in converted_plugin_files(Path(out_root)).items()}
     for plugin in (output_path, str(paths(companion_name(file_name), export_dir, out_root).esm)):
-        if reflag_if_chosen(plugin, config):
-            print(f"  {os.path.basename(plugin)} flagged ESM again (chosen in Masters)")
+        for name in flag_imported(plugin, config, built):
+            print(f"  {name} flagged as a master (ESM)")
     return ok
 
 

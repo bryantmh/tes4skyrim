@@ -19,13 +19,9 @@ constexpr const char* kSkyUiRowClass = "_global.InventoryListEntry";
 
 // The clip the script loads into; also marks a movie already equipped.
 constexpr const char* kClipName = "TESRT_ItemIcons";
-constexpr const char* kClipPath = "_root.TESRT_ItemIcons";
 
 // The script movie, relative to Interface/ (asset_convert/ui/item_icons.py SCRIPT_MOVIE).
 constexpr const char* kScriptMovie = "TESRuntime/item_icons.swf";
-
-// Above anything SkyUI places on its root.
-constexpr double kClipDepth = 1048000;
 
 const char* const kItemMenus[] = {ids::kInventoryMenuName, ids::kContainerMenuName, ids::kBarterMenuName,
                                   ids::kGiftMenuName};
@@ -33,20 +29,8 @@ const char* const kItemMenus[] = {ids::kInventoryMenuName, ids::kContainerMenuNa
 bool g_resolved = false;
 
 void Equip(void* view) {
-    if (!MovieDefined(view, kSkyUiClass) || !MovieDefined(view, kSkyUiRowClass) || MovieDefined(view, kClipPath)) {
-        return;
-    }
-    GFxValue root;
-    GFxValue clip;
-    GFxValue create[] = {MovieString(kClipName), MovieNumber(kClipDepth)};
-    GFxValue load[] = {MovieString(kScriptMovie)};
-    const bool made = GetMovieVariable(view, "_root", &root) &&
-                      InvokeMember(&root, "createEmptyMovieClip", create, 2, &clip);
-    const bool loaded = made && InvokeMember(&clip, "loadMovie", load, 1);
-    Log("item icons: SkyUI item menu %p: clip %s, loadMovie(%s) %s", view, MovieDefined(view, kClipPath) ? "made" : "MISSING",
-        kScriptMovie, loaded ? "ok" : "FAILED");
-    ReleaseValue(&clip);
-    ReleaseValue(&root);
+    if (!MovieDefined(view, kSkyUiClass) || !MovieDefined(view, kSkyUiRowClass)) return;
+    LoadScriptClip(view, kClipName, kScriptMovie);
 }
 
 void EquipOpenMenus() { ForEachOpenMovie(Equip); }

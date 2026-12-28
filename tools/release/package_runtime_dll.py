@@ -47,6 +47,7 @@ from asset_convert.ui.morrowind_menu_art import MissingArtError
 from asset_convert.ui.item_glyphs import glyphs
 from asset_convert.ui.item_icons import (GLYPH_MOVIE, SCRIPT_MOVIE, icon_movie,
                                          icon_movie_path, script_movie)
+from asset_convert.ui import journal_script
 from asset_convert.ui.scope_falloutnv import HOST_MOVIE as SCOPE_HOST_MOVIE, host_movie as scope_host_movie
 from asset_convert.ui.skyrim_skills import SKILL_TABLE, skill_table_text
 from output_layout import DATA_ROOT, FINISHED_DIR_NAME, write_mod_folder
@@ -212,16 +213,41 @@ def item_icon_movies() -> list:
             (Path(icon_movie_path(GLYPH_MOVIE)), icon_movie(glyphs()))]
 
 
-def remove_quest_markers_mod(out_root: Path) -> None:
-    """Delete the Quest Markers mod an older build made: its copies of the quests hide the built-in markers.
+def journal_movie() -> list:
+    """The script that makes the journal's objectives clickable, as `[(archive path, bytes)]`.
+
+    See: docs/commentary/tes_runtime_journal.md#journal-stage-text
+    """
+    return [(Path("Interface") / journal_script.SCRIPT_MOVIE, journal_script.script_movie())]
+
+
+#: Mods older builds made that the runtime replaced, and the files each held.
+RETIRED_MODS = {
+    "Quest Markers": ("Quest Markers.esp",),
+    "Quest Journal Stage Text": ("Interface/quest_journal.swf", "Interface/questjournal.swf"),
+}
+
+
+def remove_retired_mods(out_root: Path) -> None:
+    """Delete the mods the runtime replaced, zips included; a folder the user put something in keeps it.
 
     See: docs/commentary/tes_runtime_quest_markers.md#old-mod
     """
-    folder = Path(out_root) / "Quest Markers"
-    (folder / "Quest Markers.esp").unlink(missing_ok=True)
-    (Path(out_root) / FINISHED_DIR_NAME / "Quest Markers.zip").unlink(missing_ok=True)
-    if folder.is_dir() and not any(folder.iterdir()):
-        folder.rmdir()
+    for name, files in RETIRED_MODS.items():
+        folder = Path(out_root) / name
+        for file in files:
+            (folder / file).unlink(missing_ok=True)
+        (Path(out_root) / FINISHED_DIR_NAME / f"{name}.zip").unlink(missing_ok=True)
+        for left in (folder / "Interface", folder):
+            if left.is_dir() and not any(left.iterdir()):
+                left.rmdir()
+
+
+def composed_files(export_root, choice: tuple = (None, None), chargen=None) -> list:
+    """The files the runtime mod composes, as `[(archive path, data)]`."""
+    return (shared_menus(export_root, choice, chargen) + chargen_files(export_root, chargen)
+            + fallout_menus(export_root) + item_icon_movies() + journal_movie() + redguard_menus()
+            + more_perks_files(export_root))
 
 
 def package(out_root: Path, mod_name: str = MOD_NAME,
@@ -256,11 +282,8 @@ def package(out_root: Path, mod_name: str = MOD_NAME,
         else:
             print(f"  - {arc} (not built, skipped)")
     if mod_name == MOD_NAME:
-        members += [(str(arc), data) for arc, data in shared_menus(export_root, choice, chargen)
-                    + chargen_files(export_root, chargen)
-                    + fallout_menus(export_root) + item_icon_movies() + redguard_menus()
-                    + more_perks_files(export_root)]
-        remove_quest_markers_mod(out_root)
+        members += [(str(arc), data) for arc, data in composed_files(export_root, choice, chargen)]
+        remove_retired_mods(out_root)
     folder = write_mod_folder(out_root, mod_name, members, lambda _i, arc: print(f"  + {arc}"))
 
     print()

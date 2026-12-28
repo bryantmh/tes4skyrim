@@ -41,6 +41,10 @@ GFxValue MovieNumber(double number);
 // Whether the menu registered as `name` is open; callable off the UI thread.
 bool MenuIsOpen(const char* name);
 
+// Loads the script movie `file` (relative to Interface/) into a new clip `name` on the movie's root, once: true
+// when this call made it. `name` then exists in the movie, which marks it equipped.
+bool LoadScriptClip(void* view, const char* name, const char* file);
+
 // Every open menu's movie view.
 void ForEachOpenMovie(void (*visit)(void* view));
 

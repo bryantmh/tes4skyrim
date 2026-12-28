@@ -1,25 +1,22 @@
-"""Patch a quest journal movie so a clicked objective shows its stage's text.
+"""The journal's script movie: a clicked objective shows the text its stage had.
 
-Recognises two journal UIs by CONTENT, never by filename:
+LegacyRuntime.dll loads it into any open journal (`SCRIPT_MOVIE`), so no UI mod's
+file is touched. It wraps the page class the journal defines, whichever it is:
 
-- the `QuestsPage` class of vanilla's and SkyUI's `quest_journal.swf`, whose
-  `onObjectiveListSelect` does nothing outside the Miscellaneous view;
-- the `QuestJournal` class of Quest Journal Overhaul's `questjournal.swf`,
-  whose objective rows take no clicks at all.
+- `QuestsPage`, vanilla's and SkyUI's, whose objective list already reports clicks
+  (`onObjectiveListSelect`);
+- `QuestJournal`, Quest Journal Overhaul's, whose objective rows take no clicks
+  until this gives them an `onPress`.
 
-Nothing already in the movie is rewritten. One DoAction is appended to frame
-1, after every class definition, and it replaces the class methods by name --
-the lists dispatch clicks to `scope[callbackName]`, so a replaced method is
-what they call. The text comes from
-`_root.TESRT_Runtime.GetObjectiveLog(formID, instance, row)`, an object
-TESRuntime gives every open movie carrying `_root.TESRT_Patched` -- NOT
-SKSE's `skse.plugins`, which only movies the engine's own LoadMovie loaded
-get, and Quest Journal Overhaul loads its own. "" (or no runtime at all)
-leaves the journal behaving exactly as it did.
+Either way a click asks the runtime for `GetObjectiveLog(formID, instance, row)`
+and shows what it returns; a second click puts the current text back. The runtime
+puts its functions at `_root.TESRT_Runtime`; "" (the setting is off, or no text is
+known) leaves the journal behaving as its own.
 
 See: docs/commentary/tes_runtime_journal.md#journal-stage-text
 """
 
+from asset_convert.ui import swf
 from asset_convert.ui.avm1 import UNDEFINED, Register, assemble
 from asset_convert.ui.avm1 import assign as _assign
 from asset_convert.ui.avm1 import call as _call
@@ -28,27 +25,12 @@ from asset_convert.ui.avm1 import local as _local
 from asset_convert.ui.avm1 import ret as _return
 from asset_convert.ui.avm1 import set_member as _set
 from asset_convert.ui.avm1 import text as _text
-from asset_convert.ui.swf import (TAG_DO_ACTION, TAG_DO_INIT_ACTION,
-                                  TAG_SHOW_FRAME, Swf, Tag)
 
-#: Pushed and popped first thing, so a re-patch can find and replace our tag.
-MARKER = 'MorrowindRuntimeJournalPatch'
+#: The script, relative to Interface/; LegacyRuntime.dll loads it by this path (journal_objectives.cpp kScriptMovie).
+SCRIPT_MOVIE = 'TESRuntime/journal.swf'
 
-#: Root flag asking the runtime for its functions (ids.h kJournalPatchMarker).
-PATCHED_FLAG = 'TESRT_Patched'
-
-#: Where the runtime puts them (ids.h kJournalFunctionsPath).
+#: Where the runtime puts its functions (ids.h kJournalFunctionsPath).
 RUNTIME = ('_root', 'TESRT_Runtime')
-
-#: Journal UI kinds, each keyed by the class-pool strings that identify it.
-KIND_QUESTS_PAGE = 'QuestsPage'
-KIND_QJO = 'QuestJournal'
-_SIGNATURES = (
-    (KIND_QUESTS_PAGE, (b'QuestsPage\0', b'onObjectiveListSelect\0',
-                        b'SetDescriptionText\0', b'ObjectiveList\0')),
-    (KIND_QJO, (b'QuestJournal\0', b'SetObjectives\0',
-                b'ObjectivesList_mc\0', b'QuestDescription\0')),
-)
 
 
 # ---------------------------------------------------------------------------
@@ -202,42 +184,27 @@ def qjo_program() -> list:
 #  The movie
 # ---------------------------------------------------------------------------
 
-_PROGRAMS = ((KIND_QUESTS_PAGE, quests_page_program),
-             (KIND_QJO, qjo_program))
+def _redraw_shown_quest() -> list:
+    """SetObjectives again on Quest Journal Overhaul's page: it drew its first quest before this script loaded."""
+    return (_get('_root') + ['Enumerate2', ('label', 'page'), ('store', 0), ('push', None),
+                             'Equals2', ('if', 'redrawn')]
+            + _assign('p', _get('_root') + [('push', Register(0)), 'GetMember'])
+            + _get('p', 'TESRT_ShowRow') + ['Not', ('if', 'page')]
+            + _get('p', 'currentQuest') + ['Not', ('if', 'page')]
+            + _call(('p',), 'SetObjectives', [_get('p', 'currentQuest')]) + ['Pop']
+            + [('jump', 'page'), ('label', 'redrawn')])
 
 
-def journal_kinds(swf: Swf) -> list:
-    """The journal UIs this movie's class definitions contain."""
-    classes = b''.join(t.data for t in swf.tags if t.code == TAG_DO_INIT_ACTION)
-    return [kind for kind, needles in _SIGNATURES
-            if all(n in classes for n in needles)]
+def script_program() -> list:
+    """Frame 1 of the script movie: wrap the page class this journal has, then stop."""
+    return (_get('_global', 'QuestsPage') + ['Not', ('if', 'no_quests_page')]
+            + quests_page_program()
+            + [('label', 'no_quests_page')]
+            + _get('_global', 'QuestJournal') + ['Not', ('if', 'no_quest_journal')]
+            + qjo_program() + _redraw_shown_quest()
+            + [('label', 'no_quest_journal'), 'Stop'])
 
 
-def _is_ours(tag: Tag) -> bool:
-    """Whether a tag is a DoAction this module added."""
-    return tag.code == TAG_DO_ACTION and MARKER.encode() + b'\0' in tag.data
-
-
-def is_patched(raw: bytes) -> bool:
-    """Whether a movie already carries this patch."""
-    return any(_is_ours(t) for t in Swf.parse(raw).tags)
-
-
-def patch_movie(raw: bytes) -> tuple:
-    """(patched bytes, kinds) for a journal movie, or (None, []) for any other.
-
-    Idempotent: a previous patch is removed before the current one is added.
-    """
-    swf = Swf.parse(raw)
-    kinds = journal_kinds(swf)
-    if not kinds:
-        return None, []
-    swf.tags = [t for t in swf.tags if not _is_ours(t)]
-    program = [('push', MARKER), 'Pop'] + _assign(PATCHED_FLAG, [('push', True)])
-    for kind, build in _PROGRAMS:
-        if kind in kinds:
-            program += build()
-    first_frame_end = next(i for i, t in enumerate(swf.tags)
-                           if t.code == TAG_SHOW_FRAME)
-    swf.tags.insert(first_frame_end, Tag(TAG_DO_ACTION, assemble(program)))
-    return swf.serialize(compress=raw[:3] != b'FWS'), kinds
+def script_movie() -> bytes:
+    """The script movie LegacyRuntime.dll loads into an open journal."""
+    return swf.script_movie(assemble(script_program()))

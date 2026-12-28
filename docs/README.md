@@ -148,7 +148,7 @@ Why the SHIPPED code is the way it is. Named after the code it explains; opens w
 | [tes_runtime_settings.md](commentary/tes_runtime_settings.md) | tes_runtime/legacy/settings.cpp, tes_runtime/mcm/, tools/release/make_runtime_mcm.py - LegacyRuntime.ini's settings, applied live, and their SkyUI MCM page talking to the DLL by mod events |
 | [tes_runtime_quest_markers.md](commentary/tes_runtime_quest_markers.md) | Quest markers for Redguard and Morrowind-format games: the gate, the MCM switch, how targets are authored |
 | [tes_runtime_terminals.md](commentary/tes_runtime_terminals.md) | tes_runtime/legacy/terminal.cpp, tes_runtime/common/custom_menu.cpp - FO3/FNV terminals on Fallout's terminal screen, per the decompiled ComputersMenu |
-| [tes_runtime_journal.md](commentary/tes_runtime_journal.md) | tes_runtime/tes/journal_objectives.cpp, asset_convert/ui/journal_patch.py - a clicked quest objective shows its stage's text |
+| [tes_runtime_journal.md](commentary/tes_runtime_journal.md) | tes_runtime/legacy/journal_objectives.cpp, asset_convert/ui/journal_script.py - a clicked quest objective shows its stage's text |
 | [version_upgrade_planning.md](commentary/version_upgrade_planning.md) | version.py - which steps a new release owes |
 
 ## `plans/`

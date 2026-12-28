@@ -8,10 +8,10 @@ See: docs/commentary/core_gui.md#distant-lod-worldspaces
 """
 
 from asset_convert.lod.mesh_decimate import LOD_DETAIL_DEFAULT
-from core.gui import journal, loadorder, runner
+from core.gui import loadorder, runner
 from core.gui.config import LOD_DETAIL_CONFIG_KEY, lod_detail_labels
 from core.gui.destinations import DESTINATIONS, ENDERAL, SKYRIM, enderal_data
-from core.gui.session import INCLUDE_PREFIX, MASTERS_CONFIG_KEY
+from core.gui.session import INCLUDE_PREFIX
 from core.gui.window import Pick, model, paint_rail, pick_row
 
 #: The load-order mods: (key, actions run in order, title, detail, recommended tag, action button).
@@ -21,11 +21,6 @@ ITEMS = (
     ("body", tuple(runner.BODY_PATCHES), "Body patch", "Creates a patch for the NPC model and all your plugins to enable seamless pants, pauldrons, and split gauntlets. Must be last in your load order", "",
      "Plugins"),
     ("start", ("package_start_mod", "package_enderal_start"), "Start mod", "A plugin that allows choosing which converted game to start, and gives your player an Elder Scroll to allow switching between games in one save", "", ""),
-    ("journal", (), "Quest journal stage text", "Click a quest objective to read the text its stage had",
-     "Recommended for Morrowind", ""),
-    ("masters", ("make_master",), "Masters",
-     "Flag big plugins ESM so their references load per cell; past 1,048,576 always-loaded references the game "
-     "hangs on the main menu", "Recommended", "Choose"),
     ("lod", ("create_lod",), "Distant LOD", "One mod for every worldspace; builds the ticked ones", "",
      "Order & detail"),
 )
@@ -58,7 +53,6 @@ class LoadOrderView:
         self.status = {}
         self.plugin_status = {}
         self.reading = False
-        self.queue = []
         self.lod = None
         self.edit = None
         self.world_rows = []
@@ -107,9 +101,8 @@ class LoadOrderView:
             """Which actions are current, the LOD choice, and each worldspace's plugins and staleness."""
             current = {a: runner.global_is_current(session, a, stamps)
                        for key, actions, *_r in ITEMS + EXTRAS if key != "lod" for a in actions}
-            built = (session.out_root() / journal.MOD_NAME).is_dir()
             pick = loadorder.LodPick(session)
-            return current, built, pick, loadorder.world_rows(session, pick)
+            return current, pick, loadorder.world_rows(session, pick)
 
         self.reading = True
         self.ctx.work(_read, self._read_done)
@@ -117,11 +110,10 @@ class LoadOrderView:
     def _read_done(self, got) -> None:
         """Paint what `refresh` read; LOD reads the saved plugin choice, and is up to date when no worldspace is stale."""
         self.reading = False
-        current, journal_built, self.lod, self.world_rows = got
+        current, self.lod, self.world_rows = got
         if self.ctx.session.selection.lod_order:
             self.ctx.session.selection.lod_plugins[:] = self.lod.checked()
-        self.status = {**current, "journal": journal_built,
-                       "create_lod": not any(stale for *_r, stale in self.world_rows)}
+        self.status = {**current, "create_lod": not any(stale for *_r, stale in self.world_rows)}
         self.paint()
 
     def _choose_worlds(self) -> tuple:
@@ -214,9 +206,6 @@ class LoadOrderView:
         if key == "lod" and on and self.ticked_worlds():
             count = len(self.ticked_worlds())
             status, tone = f"{count} to build", "warn"
-        if key == "masters":
-            chosen = self.ctx.session.selection.master_plugins
-            detail = ("Flag: " + ", ".join(chosen[:4]) + (" …" if len(chosen) > 4 else "")) if chosen else detail
         return {"key": key, "title": title, "detail": detail, "status": status, "tone": tone, "include": on,
                 "tag": tag, "action": action}
 
@@ -242,26 +231,20 @@ class LoadOrderView:
         if key == "ui":
             self.ctx.open_pick(OblivionUi(session, self))
             return
-        scanned = {"masters": (loadorder.MasterPick, lambda pick: self.ctx.open_pick(Masters(pick, self))),
-                   "lod": (loadorder.LodPick, self._open_lod)}
-        if key in scanned:
-            read, show = scanned[key]
-            self.ctx.work(lambda: read(session), show)
+        if key == "lod":
+            self.ctx.work(lambda: loadorder.LodPick(session), self._open_lod)
 
     def build(self, keys: list, games=None) -> None:
         """Build what is out of date of `keys` for `games` (None: those played in) one after another (LOD: the ticked
-        worldspaces), then the journal patch, in-process."""
+        worldspaces)."""
         if self.run.busy() or not keys:
             return
         self._choose_worlds()
         actions = [a for row in ITEMS + EXTRAS if row[0] in keys for a in row_actions(row, games or self.games)
                    if a in row[1] and (a == "create_lod" or not self.status.get(a, False))]
         items = [(a, runner.global_cmd(self.ctx.session, a)) for a in actions]
-        self.queue = ["journal"] if "journal" in keys else []
         if items:
             self._run(items)
-        elif self.queue:
-            self._next()
 
     def _run(self, items: list) -> None:
         """Run load-order actions as one run, recording each that succeeds."""
@@ -269,30 +252,8 @@ class LoadOrderView:
         self.run.start_commands([(runner.global_label(a), cmd, a) for a, cmd in items], "Building the shared mods",
                                 record)
 
-    def _next(self) -> None:
-        """Start what is queued after the commands (the journal patch)."""
-        if not self.queue:
-            return
-        self.queue.pop(0)
-        session = self.ctx.session
-        self.run.start_shown_task("Quest journal stage text", lambda log: self._journal(session, log), key="journal")
-
-    @staticmethod
-    def _journal(session, log) -> None:
-        """Patch the journal movies the game loads into a mod folder."""
-        results, folder = journal.build_journal_mod(session.tes5, session.out_root())
-        for line in journal.report_body(results, folder).splitlines():
-            log(line)
-        headline, _tone = journal.report_status([outcome for outcome, _ in results])
-        if folder is None:
-            raise RuntimeError(headline)
-
     def run_finished(self) -> None:
-        """A run ended: continue the queue, else drop the user's worldspace ticks and reread the statuses."""
-        if self.queue and self.run.code == 0:
-            self._next()
-            return
-        self.queue = []
+        """A run ended: drop the user's worldspace ticks and reread the statuses."""
         self.world_ticks = {}
         self.refresh()
 
@@ -378,44 +339,6 @@ class BodyPatch(Pick):
         """A game with no plugin ticked has nothing to patch."""
         empty = [game.label for game, pairs in self.lists if not any(on for _n, on in pairs)]
         return f"Tick at least one plugin of {' and '.join(empty)}." if empty else ""
-
-
-class Masters(Pick):
-    """Which converted plugins to flag ESM."""
-
-    title = "Masters"
-    blurb = "Ticking a plugin ticks the masters it depends on: a master loads first, so an ESM can't master a plain ESP."
-    ok = "Apply"
-
-    def __init__(self, pick, view):
-        """Show what `loadorder.MasterPick` read."""
-        self.pick, self.view = pick, view
-
-    def rows(self) -> list:
-        """One row per converted plugin, in dependency order."""
-        return [pick_row(n, on, detail, tag) for n, detail, tag, on in self.pick.rows()]
-
-    def toggle(self, index, on) -> None:
-        """Tick a plugin and its masters, or untick it and its dependents."""
-        self.pick.toggle(self.pick.names[index], on)
-
-    def set_all(self, on) -> None:
-        """All or none."""
-        self.pick.set_all(on)
-
-    def warning(self) -> str:
-        """A master left behind."""
-        return self.pick.problems()
-
-    def accept(self, ctx) -> None:
-        """Keep the choice and include masters in the next build."""
-        if self.pick.problems():
-            return
-        ctx.session.selection.master_plugins[:] = self.pick.chosen()
-        ctx.session.save(MASTERS_CONFIG_KEY, self.pick.chosen())
-        ctx.session.save(INCLUDE_PREFIX + "masters", bool(self.pick.chosen()))
-        ctx.ui.dialog = ""
-        self.view.refresh()
 
 
 class OblivionUi(Pick):

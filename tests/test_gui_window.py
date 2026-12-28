@@ -266,18 +266,6 @@ def test_a_failed_run_names_the_step_that_stopped_and_those_never_started():
     assert [bar_text(lane, (0, 65))[0] for lane in lanes] == ["1:05", ""]
 
 
-def test_masters_flags_only_chosen_plugins_that_are_still_converted(monkeypatch):
-    """A deleted plugin is skipped; with none of the choice left there is nothing to flag, and that is up to date."""
-    from core.gui import loadorder, runner
-
-    monkeypatch.setattr(loadorder, "default_master_plugins", lambda _session: ["A.esm", "B.esp"])
-    monkeypatch.setattr(loadorder, "esm_flags", lambda _session, names: dict.fromkeys(names, False))
-    session = SimpleNamespace(selection=SimpleNamespace(master_plugins=["b.esp", "Gone.esp"]), output="")
-    assert "B.esp" in runner.global_cmd(session, "make_master") and "Gone.esp" not in runner.global_cmd(session, "make_master")
-    session.selection.master_plugins = ["Gone.esp"]
-    assert runner.global_stamp(session, "make_master") == ""
-
-
 def test_a_step_banner_moves_to_its_lane_and_never_closes_the_one_it_started():
     """Creatures then Sounds in one command, then Meshes in the next: each lane runs and ends in turn."""
     from core.gui.run_view import Lane
@@ -415,7 +403,7 @@ def _painted(monkeypatch, lanes, now: float):
 
 
 def test_everything_the_convert_page_can_run_has_a_time(monkeypatch):
-    """Each shared mod, the journal, a download, Morroblivion's patch and any plugin's every step: never a default."""
+    """Each shared mod, a download, Morroblivion's patch and any plugin's every step: never a default."""
     from core.gui import eta, morrowind
     from core.gui.config import STEPS
     from core.gui.loadorder_view import EXTRAS, ITEMS
@@ -425,7 +413,7 @@ def test_everything_the_convert_page_can_run_has_a_time(monkeypatch):
     monkeypatch.setattr(eta, "content", lambda plugin: {} if plugin == "Gone.esm" else {"format": "tes4"})
     session = SimpleNamespace(selection=SimpleNamespace(lod_worldspaces=["W"], lod_from=["F.esm"]), out_root=lambda: "out")
     lanes = [Lane(a, "", 0, a, []) for _key, actions, *_r in ITEMS + EXTRAS for a in actions]
-    lanes += [Lane("Journal", "", 0, "journal", []), Lane("Update", "", 0, None, [], lambda: 50_000_000)]
+    lanes += [Lane("Update", "", 0, None, [], lambda: 50_000_000)]
     lanes += [Lane(label, "", 0, key, plugins) for label, _cmd, key, plugins in morrowind.patch_items(session, "Data Files")]
     lanes += [Lane(key, "", 0, key, [plugin]) for key, *_r in STEPS for plugin in ("A.esm", "Gone.esm", "Redguard.esm")]
     for lane, plan in zip(lanes, estimates(lanes, 4, session)):
@@ -571,14 +559,12 @@ def test_plugins_owing_the_same_steps_share_one_process():
 # ---------------------------------------------------------------------------
 
 def test_load_order_mods_default_on_or_off():
-    """SKSE runtime, body patch, start mod and journal build unless turned off; the rest wait to be turned on."""
+    """SKSE runtime, body patch and start mod build unless turned off; the rest wait to be turned on."""
     session = Session(cfg={})
-    assert [k for k in ("runtime", "body", "start", "journal", "masters", "lod", "ui") if session.included(k)] == [
-        "runtime", "body", "start", "journal"]
+    assert [k for k in ("runtime", "body", "start", "lod", "ui") if session.included(k)] == ["runtime", "body", "start"]
     session.cfg["include.lod"] = True
-    session.cfg["include.journal"] = False
     session.cfg["include.runtime"] = False
-    assert session.included("lod") and not session.included("journal") and not session.included("runtime")
+    assert session.included("lod") and not session.included("runtime")
 
 
 def test_the_runtime_reads_out_of_date_when_any_built_dll_is_newer_than_its_packaged_copy(tmp_path, monkeypatch):

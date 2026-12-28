@@ -42,7 +42,7 @@ NOT_MODS = frozenset({FINISHED_DIR_NAME.lower(), "zzz merged sibling lod", NEHRI
 ROLES = {"TESRuntime": "SKSE runtime", "CreatureRuntime": "Creature runtime", "HavokWorldSize": "Havok world size",
          "TESGameSelect": "Start mod", "EnderalGameSelect": "Enderal start mod",
          "AutoConvertLOD": "Distant LOD", "Oblivion UI": "Oblivion UI",
-         SKYRIM.body_patch: "Body patch", ENDERAL.body_patch: "Enderal body patch", "Quest Journal Stage Text": "Journal patch",
+         SKYRIM.body_patch: "Body patch", ENDERAL.body_patch: "Enderal body patch",
          HYBRID_MOD: "Morroblivion assets", REDGUARD_OVERHAUL: "Redguard models",
          **dict.fromkeys(REMASTERED_ITEMS.values(), "Item models")}
 #: A mod made for one converted game -> that game's plugin.

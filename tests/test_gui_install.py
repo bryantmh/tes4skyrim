@@ -9,10 +9,14 @@ import os
 import struct
 import sys
 import time
+import zipfile
+
+import pytest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
 import output_layout
+from asset_convert.sources.load_order_files import archive_rank
 from core.gui import install, vortex_state
 from core.gui import install_mods as mods
 from core.mo2 import find_mo2
@@ -743,3 +747,27 @@ def test_vortex_new_mod_refused_while_open_and_registered_when_closed(tmp_path, 
     assert install.vortex_install("V.exe", str(tmp_path / "stage"), wanted, ["B.esm"], tmp_path / "out",
                                   lambda _line: None) == ["B.esm"]
     assert registered == ["B.esm"] and (tmp_path / "stage" / "B.esm" / "B.esm").is_file()
+
+
+def test_mod_zip_swaps_in_whole(tmp_path):
+    """A failed write leaves the previous zip and no temporary file."""
+    zip_path = tmp_path / 'Mod.zip'
+    assert mods.write_mod_zip(zip_path, [('a.txt', b'old')]) == 1
+
+    def _boom(_count, _name):
+        """Fail after the first member, as an interrupted run would."""
+        raise KeyboardInterrupt
+
+    with pytest.raises(KeyboardInterrupt):
+        mods.write_mod_zip(zip_path, [('a.txt', b'new'), ('b.txt', b'x')], _boom)
+    assert [p.name for p in tmp_path.iterdir()] == ['Mod.zip']
+    with zipfile.ZipFile(zip_path) as zf:
+        assert zf.read('a.txt') == b'old'
+
+
+def test_archive_belongs_to_its_plugin():
+    """`X.bsa` and `X - Part.bsa` both load with plugin X."""
+    ranks = {'skyui_se': 40, 'skyrim': 0}
+    assert archive_rank('SkyUI_SE.bsa', ranks) == 40
+    assert archive_rank('Skyrim - Interface.bsa', ranks) == 0
+    assert archive_rank('Loose Textures.bsa', ranks) == -1

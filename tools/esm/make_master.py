@@ -30,6 +30,10 @@ must be flagged. This tool reads each plugin's MAST list and refuses (exit 2)
 if flagging the requested set would leave an ESM mastering an unflagged ESP,
 naming the file that is missing.
 
+Import applies the flag itself (`flag_imported`): to a plugin with more than
+MASTER_REFS references and the masters it rests on, unless the user said
+otherwise in Advanced > Masters. This command is for setting it by hand.
+
 Usage:
   python tools/esm/make_master.py Tamriel.esp ElsweyrAnequina.esp
   python tools/esm/make_master.py --all-dependents Tamriel.esp
@@ -38,11 +42,14 @@ Usage:
   python tools/esm/make_master.py --output-dir output Tamriel.esp
 """
 import argparse
+import itertools
+import mmap
 import os
 import struct
 import sys
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 from output_layout import forget_summary, paths
+from tes5_import.base.tes5_reader import records
 
 FLAG_ESM = 0x00000001
 FLAG_ESL = 0x00000200
@@ -54,20 +61,61 @@ FLAGS_OFFSET = 8          # byte offset of the flags dword in the TES4 header
 HANDLE_CAP = 1 << 20
 
 
-#: The config key holding the plugins the user chose to flag ESM; a rebuilt plugin on it is flagged again.
+#: The most references an unflagged plugin may hold. See: docs/commentary/tes5_import_override.md#automatic-flag
+MASTER_REFS = HANDLE_CAP // 20
+
+#: The config keys holding the user's own answers, which win: plugins always flagged, and plugins never flagged.
 CONFIG_KEY = "masterPlugins"
+NEVER_KEY = "neverMasterPlugins"
+
+#: The records that take a reference handle.
+_REFERENCES = (b'REFR', b'ACHR', b'PGRE', b'PMIS', b'PHZD', b'PARW', b'PBAR', b'PBEA', b'PCON', b'PFLA')
 
 
-def reflag_if_chosen(path, config: dict) -> bool:
-    """Flag the plugin at `path` ESM when its name is on the config's chosen list; True when it was.
-
-    See: docs/commentary/core_gui.md#load-order
-    """
-    chosen = {name.lower() for name in config.get(CONFIG_KEY, ())}
-    if os.path.basename(path).lower() not in chosen or not os.path.isfile(path):
+def holds_many_references(path) -> bool:
+    """Whether the plugin at `path` places more than MASTER_REFS references, its overrides included."""
+    if os.path.getsize(path) < MASTER_REFS * REC_HDR:
         return False
-    set_flag(path, True)
-    return True
+    with open(path, 'rb') as fh, mmap.mmap(fh.fileno(), 0, access=mmap.ACCESS_READ) as raw:
+        found = records(raw, *_REFERENCES, bodies=())
+        return next(itertools.islice(found, MASTER_REFS, None), None) is not None
+
+
+def needs_flag(path, config: dict) -> bool:
+    """Whether the plugin at `path` is flagged ESM: the user's answer, else by its references."""
+    name = os.path.basename(path).lower()
+    answers = {key: {n.lower() for n in config.get(key) or ()} for key in (CONFIG_KEY, NEVER_KEY)}
+    return name in answers[CONFIG_KEY] or (name not in answers[NEVER_KEY] and holds_many_references(path))
+
+
+def flag_with_masters(path, built: dict) -> list:
+    """Flag `path` ESM and every plugin of `built` ({lowercase name: path}) it rests on; the names changed."""
+    changed, queue, seen = [], [path], set()
+    while queue:
+        plugin = queue.pop()
+        if plugin in seen:
+            continue
+        seen.add(plugin)
+        flags, masters = read_header(plugin)
+        queue += [built[m.lower()] for m in masters if m.lower() in built]
+        if not flags & FLAG_ESM:
+            set_flag(plugin, True)
+            changed.append(os.path.basename(plugin))
+    return changed
+
+
+def flag_imported(path, config: dict, built: dict) -> list:
+    """Flag the plugin an import just wrote, when it needs it or a flagged plugin of `built` masters it; the
+    names changed.
+
+    See: docs/commentary/tes5_import_override.md#automatic-flag
+    """
+    if not os.path.isfile(path):
+        return []
+    name = os.path.basename(path).lower()
+    rests = any(flags & FLAG_ESM and name in {m.lower() for m in masters}
+                for flags, masters in map(read_header, built.values()))
+    return flag_with_masters(path, built) if rests or needs_flag(path, config) else []
 
 
 def read_header(path):

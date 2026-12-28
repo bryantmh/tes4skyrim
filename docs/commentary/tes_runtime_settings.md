@@ -6,7 +6,7 @@
 `LegacyRuntime.ini` (`SKSE\Plugins\LegacyRuntime\`) holds the settings: `[Menus]` `Style` and `Icons`, `[CharacterSheet]`
 `Enabled`, `SkillCap` and `Hotkey`, `[Guns]` `ReloadKey`, `ZoomKey` and `BashKey`, `[Dismemberment]`
 `Enabled`, `[Condition]` `Enabled`, `SkyrimWeapons` and `RepairKey`, `[Stability]`
-`DeferredMovement`, `[QuestMarkers]` `Enabled`, `[PlayerVoice]` `Enabled`, and `[Redguard]` `RopeHints`. `settings.h` names each once, with the value it has when unset, and every reader goes
+`DeferredMovement`, `[Journal]` `StageText`, `[QuestMarkers]` `Enabled`, `[PlayerVoice]` `Enabled`, and `[Redguard]` `RopeHints`. `settings.h` names each once, with the value it has when unset, and every reader goes
 through it.
 
 ## <a id="mcm-page"></a>The MCM page
@@ -83,6 +83,7 @@ load and again whenever the MCM writes one, on the Papyrus thread:
 | `PlayerVoice.Enabled` | read at every pick and remark, and each second for the scripts' `RGCyrusSilent`; with no value in the ini, on for a male character and off for a female one, asked anew each time ([the player's voice](tes_runtime_player_voice.md#setting)) |
 | `Limbs.Enabled` | read at every hit, fall and tick; switched off (in play, or in the ini before a save is loaded beside a converted Fallout game), the player's limbs are healed and every slowed actor walks freely again; with no value in the ini, on when a converted Fallout game is installed ([crippled limbs](tes_runtime_limbs.md)) |
 | `Redguard.RopeHints` | read each time the hints are drawn ([key hints](tes4_export_redguard.md#rope-prompt)) |
+| `Journal.StageText` | read at every click; the script is loaded into the next journal opened with it on ([script movie](tes_runtime_journal.md#script-movie)) |
 | `Music.BattleByLand` | read twice a second; the lists change before the next fight, never under a playing one ([battle music](tes_runtime_battle_music.md#setting)) |
 | `Stability.DeferredMovement` | the hooks install either way; off, a far-away actor the full movement pool turns away runs inline as the engine does ([movement queue](tes_runtime_movement_queue.md#the-fix)) |
 

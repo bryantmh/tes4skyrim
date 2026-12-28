@@ -219,21 +219,15 @@ def output_deleted(box):
 
 
 def masters_plugin_deleted(box):
-    """Masters flags two plugins, and one's converted output was deleted since."""
+    """The saved answers name two plugins, and one's converted output was deleted since."""
     box.convert("Small Mod.esp", current_version())
-    box.save(masterPlugins=["Gone.esp", "Small Mod.esp"],
-             **{f"include.{key}": key == "masters" for key in ("runtime", "body", "start", "journal", "masters", "lod", "ui")})
+    box.save(masterPlugins=["Gone.esp", "Small Mod.esp"])
 
 
 def records_left_behind(box):
     """The converted folders were copied from an older install without its records of what ran."""
     box.convert("Oblivion.esm")
     (box.data / ".conversion_state.json").unlink()
-
-
-def masters_nothing_converted(box):
-    """Masters is on before anything was converted."""
-    box.save(**{"include.masters": True})
 
 
 def nothing_to_convert_left(box):
@@ -460,10 +454,8 @@ SETUPS = {f.__name__: (f, *rest) for f, *rest in (
     (records_wrong_shape, (*RAIL, "Oblivion.esm")),
     (folder_not_writable, (*RAIL, "TESRACT can't save files here")),
     (output_deleted, (*RAIL, "Oblivion.esm", "Not converted", "!1 out of date")),
-    (masters_plugin_deleted, (*RAIL, "Small Mod.esp"), ("Shared mods", ("Masters", "Build 1 ready")),
-     ("Build 1 ready", ("Finished", "!Finished with errors"))),
+    (masters_plugin_deleted, (*RAIL, "Small Mod.esp"), ("Advanced", ("Masters",)), ("Masters", ("Back to automatic",))),
     (records_left_behind, (*RAIL, "Oblivion.esm", "!Up to date")),
-    (masters_nothing_converted, RAIL, ("Shared mods", ("Masters", "!Build 5 ready"))),
     (nothing_to_convert_left, (*RAIL, "Small Mod.esp", "Up to date", "!1 out of date")),
     (output_drive_gone, (*RAIL, "Small Mod.esp"), ("Convert 1", ("Finished with errors",))),
     (output_is_file, (*RAIL, "Small Mod.esp"), ("Convert 1", ("Finished with errors",))),

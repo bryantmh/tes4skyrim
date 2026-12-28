@@ -96,7 +96,6 @@ RULES: list[tuple[str, list[str]]] = [
     (r"^asset_convert/(?:\w+/)*skyrim_assets\.py",
                                                ["2. Meshes", "4. Creatures",
                                                 *BODY_PATCH_STEPS]),
-    (r"^asset_convert/ui/journal_patch\.py$", []),
     (r"^asset_convert/ui/(?:item_icons|scope_falloutnv|avm1)\.py$", ["5. Import", "Package SKSE Mod"]),
     (r"^asset_convert/ui/(?:ui_menus|ui_cursor|swf)\.py$", ["Convert Oblivion UI"]),
     (r"^asset_convert/ui/(?!book_inam|__init__)", ["Package SKSE Mod"]),
@@ -117,6 +116,7 @@ RULES: list[tuple[str, list[str]]] = [
 
     (r"^docs/",                   []),
     (r"^tests/",                  []),
+    (r"^tools/esm/make_master\.py$",         ["5. Import"]),
     (r"^tools/release/create_lod\.py$",       ["Create LOD"]),
     (r"^tools/release/pack_lod\.py$",         ["Pack LOD"]),
     (r"^tools/release/package_start_mod\.py$", ["Package Start Mod"]),

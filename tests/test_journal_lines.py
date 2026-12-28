@@ -1,6 +1,6 @@
-"""What a TES3 line does to its journals, and the retired Quest Markers mod's cleanup."""
+"""What a TES3 line does to its journals, and the retired mods' cleanup."""
 from tools.dialog.journal_lines import holds, journal_gates, journal_writes
-from tools.release.package_runtime_dll import remove_quest_markers_mod
+from tools.release.package_runtime_dll import remove_retired_mods
 
 
 def test_journal_writes_skip_comments_and_read_quoted_ids():
@@ -23,16 +23,26 @@ def test_journal_gates_open_a_line_only_at_the_pages_they_allow():
 def test_the_old_quest_markers_mod_is_removed_with_nothing_else(tmp_path):
     """Its plugin, zip and emptied folder go; a folder the user put something in stays with it."""
     folder, zips = tmp_path / 'Quest Markers', tmp_path / 'Finished Mods'
-    remove_quest_markers_mod(tmp_path)
+    remove_retired_mods(tmp_path)
     folder.mkdir()
     zips.mkdir()
     (folder / 'Quest Markers.esp').write_bytes(b'x')
     (zips / 'Quest Markers.zip').write_bytes(b'x')
     (zips / 'Nehrim.esm.zip').write_bytes(b'x')
-    remove_quest_markers_mod(tmp_path)
+    remove_retired_mods(tmp_path)
     assert not folder.exists() and [p.name for p in zips.iterdir()] == ['Nehrim.esm.zip']
     folder.mkdir()
     (folder / 'Quest Markers.esp').write_bytes(b'x')
     (folder / 'notes.txt').write_bytes(b'x')
-    remove_quest_markers_mod(tmp_path)
+    remove_retired_mods(tmp_path)
     assert [p.name for p in folder.iterdir()] == ['notes.txt']
+
+
+def test_the_old_journal_mod_is_removed(tmp_path):
+    """The two patched movies, their emptied folders and the zip go: the runtime carries the script now."""
+    movies = tmp_path / 'Quest Journal Stage Text' / 'Interface'
+    movies.mkdir(parents=True)
+    for name in ('quest_journal.swf', 'questjournal.swf'):
+        (movies / name).write_bytes(b'x')
+    remove_retired_mods(tmp_path)
+    assert not movies.parent.exists()

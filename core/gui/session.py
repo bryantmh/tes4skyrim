@@ -22,7 +22,6 @@ from core.gui.config import (
 from core.worker_budget import cpu_total, worker_count
 from output_layout import configured_output, output_setting
 from source_paths import data_folder, find_game_path
-from tools.esm.make_master import CONFIG_KEY as MASTERS_CONFIG_KEY
 
 #: conversion_config.json key: the navmesh cache download switch (navmesh_cache.DOWNLOAD_CONFIG_KEY).
 CACHE_CONFIG_KEY = "navmeshCacheDownload"
@@ -37,13 +36,13 @@ PARALLAX_CONFIG_KEY = "parallax"
 #: conversion_config.json key prefix: whether a load-order mod is built and installed.
 INCLUDE_PREFIX = "include."
 #: Load-order mods built unless the user turns them off; the rest are off until turned on.
-INCLUDED_BY_DEFAULT = frozenset({"runtime", "body", "start", "journal"})
+INCLUDED_BY_DEFAULT = frozenset({"runtime", "body", "start"})
 
 
 class Selection:
     """What the dialogs confirmed for this session; empty means "use the computed default"."""
 
-    __slots__ = ("lod_plugins", "lod_order", "lod_off", "lod_worldspaces", "lod_from", "lod_force", "master_plugins",
+    __slots__ = ("lod_plugins", "lod_order", "lod_off", "lod_worldspaces", "lod_from", "lod_force",
                  "convert_ui", "patch_plugins", "mesh_subdirs",
                  "steps")
 
@@ -55,7 +54,6 @@ class Selection:
         self.lod_worldspaces = []
         self.lod_from = []
         self.lod_force = False
-        self.master_plugins = []
         self.convert_ui = {"messagebox": True, "cursor": False}
         self.patch_plugins = {}
         self.mesh_subdirs = []
@@ -94,7 +92,6 @@ class Session:
         self.theme = cfg.get(THEME_CONFIG_KEY) or "system"
         self.manager = cfg.get(MANAGER_CONFIG_KEY) or "mo2"
         self.selection = Selection()
-        self.selection.master_plugins = list(cfg.get(MASTERS_CONFIG_KEY) or [])
         self.load_lod_choice()
 
     def load_lod_choice(self) -> None:

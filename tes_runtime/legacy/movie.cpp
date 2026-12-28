@@ -1,6 +1,7 @@
 #include "movie.h"
 
 #include <cstdint>
+#include <string>
 
 #include "addresses.h"
 #include "engine.h"
@@ -27,6 +28,9 @@ ObjectInvokeFn g_objectInvoke = nullptr;
 ReleaseManagedFn g_releaseManaged = nullptr;
 std::uintptr_t g_menuManagerSlot = 0;
 IsMenuOpenFn g_isMenuOpen = nullptr;
+
+// Above anything a menu places on its root.
+constexpr double kScriptClipDepth = 1048000;
 
 }  // namespace
 
@@ -114,6 +118,23 @@ bool MenuIsOpen(const char* name) {
     if (!manager || !g_isMenuOpen) return false;
     FixedString fixed(name);
     return fixed.ptr && g_isMenuOpen(manager, &fixed.ptr);
+}
+
+bool LoadScriptClip(void* view, const char* name, const char* file) {
+    const std::string path = std::string("_root.") + name;
+    if (MovieDefined(view, path.c_str())) return false;
+    GFxValue root;
+    GFxValue clip;
+    GFxValue create[] = {MovieString(name), MovieNumber(kScriptClipDepth)};
+    GFxValue load[] = {MovieString(file)};
+    const bool made = GetMovieVariable(view, "_root", &root) &&
+                      InvokeMember(&root, "createEmptyMovieClip", create, 2, &clip);
+    const bool loaded = made && InvokeMember(&clip, "loadMovie", load, 1);
+    Log("movie %p: clip %s %s, loadMovie(%s) %s", view, name, MovieDefined(view, path.c_str()) ? "made" : "MISSING",
+        file, loaded ? "ok" : "FAILED");
+    ReleaseValue(&clip);
+    ReleaseValue(&root);
+    return loaded;
 }
 
 void ForEachOpenMovie(void (*visit)(void* view)) {

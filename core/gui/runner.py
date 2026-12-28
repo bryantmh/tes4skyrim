@@ -403,21 +403,6 @@ def _cmd_convert_ui(session) -> list:
     return cmd + ([] if chosen["cursor"] else ["--no-cursor"])
 
 
-def _master_plugins(session) -> list:
-    """The plugins to flag ESM, in dependency order: the chosen ones still converted; every converted one without a choice."""
-    from core.gui.loadorder import default_master_plugins
-
-    names = default_master_plugins(session)
-    chosen = {n.lower() for n in session.selection.master_plugins}
-    return [n for n in names if n.lower() in chosen or not chosen]
-
-
-def _cmd_make_master(session) -> list:
-    """Flag the chosen plugins ESM."""
-    cmd = _tool("tools", "esm", "make_master.py") + _master_plugins(session)
-    return _with_out(cmd, session.output)
-
-
 def _cmd_create_lod(session) -> list:
     """Bake LOD for the confirmed plugins, else every one the Morrowind mode loads; the worldspace filter once
     confirmed."""
@@ -456,7 +441,6 @@ _CMD_FNS = {
     "package_runtime_dll": _cmd_runtime_dll,
     "pack_lod": _cmd_pack_lod,
     "convert_ui": _cmd_convert_ui,
-    "make_master": _cmd_make_master,
     "create_lod": _cmd_create_lod,
     **{action: partial(_cmd_body_patch, game=game) for action, game in BODY_PATCHES.items()},
 }
@@ -520,7 +504,7 @@ def _all_flags_done(stamp: str) -> bool:
 
 
 #: Actions whose result is read back off disk each time: their stamp's parts are `name:flag`.
-_READ_BACK = ("make_master", "package_runtime_dll")
+_READ_BACK = ("package_runtime_dll",)
 
 
 def global_is_current(session, key: str, last_stamp: dict) -> bool:
@@ -533,7 +517,7 @@ def global_is_current(session, key: str, last_stamp: dict) -> bool:
     except Exception:
         return False
     if key in _READ_BACK:
-        done = _all_flags_done(stamp) or (key == "make_master" and not stamp)
+        done = _all_flags_done(stamp)
         if done:
             last_stamp[key] = stamp
         return done
@@ -625,15 +609,6 @@ def _stamp_pack_lod(session) -> str:
     return _tree_stamp(Path(session.out_root()) / LOD_DIR_NAME)
 
 
-def _stamp_make_master(session) -> str:
-    """Each selected plugin's ESM flag, read back off disk."""
-    from core.gui.loadorder import esm_flags
-
-    names = _master_plugins(session)
-    flags = esm_flags(session, names)
-    return SEP.join(f"{n}:{'?' if flags[n] is None else int(flags[n])}" for n in names)
-
-
 def converted_names(out_dir) -> list:
     """Every converted plugin in `out_dir`, sorted; [] if unreadable."""
     try:
@@ -683,7 +658,6 @@ _STAMP_FNS = {
     "package_runtime_dll": _stamp_runtime_dll,
     "convert_ui": _stamp_convert_ui,
     "pack_lod": _stamp_pack_lod,
-    "make_master": _stamp_make_master,
 }
 
 
