@@ -748,6 +748,10 @@ walk's "Use Vanilla" answer made a Redguard build delete the visual overhaul. Th
 `conversion_config.walk_saved.json`; a guard process of its own puts it back when the walk ends in any way, and every
 walk starts by doing the same.
 
+The guard starts with `CREATE_NO_WINDOW`, never `DETACHED_PROCESS`: the venv's `python.exe` is a stub that starts the
+real one, and from a parent with no console Windows gives that child a visible terminal. Every walk opened one until
+2026-12-28.
+
 ### <a id="close-while-running"></a>Closing the window during a run
 
 The close button, Alt+F4 and the taskbar all send `WM_CLOSE`. While a run is going, `native.DropTarget` (which

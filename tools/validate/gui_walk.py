@@ -986,7 +986,7 @@ def _self(option: str) -> list:
 def start_guard(pid: int) -> int:
     """Start the `guard` of walk `pid` and end, so that no process tree holds it and killing the walk's spares it."""
     subprocess.Popen([*_self("--guard")[:-1], str(pid)], cwd=REPO, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                     stderr=subprocess.DEVNULL, creationflags=subprocess.DETACHED_PROCESS | subprocess.CREATE_BREAKAWAY_FROM_JOB)
+                     stderr=subprocess.DEVNULL, creationflags=subprocess.CREATE_NO_WINDOW | subprocess.CREATE_BREAKAWAY_FROM_JOB)
     return 0
 
 
