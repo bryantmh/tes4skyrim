@@ -98,6 +98,10 @@ points (Yngol's helmet, skinned elsewhere, aside) and the 10 open hats that cove
 hats of New Vegas free the ears, 5 of 20 of Fallout 3, 5 of 107 of Nehrim and none of Oblivion's 46. Morrowind gear, whose part list
 names what it covers, is not measured.
 
+A record that names its own slots (`Skyrim.BipedSlots`, the garments of Redguard's overhaul) is not measured either: it hides the
+ears when it names 43. Until 2026-12-27 its mesh was looked for in the export, where the overhaul's is not, so it counted as covering
+them, and the sky showed through Avik's head under his turban (slots 31, 41 and 42) and through three people's under the headscarf.
+
 ## <a id="arma-race-lists"></a>Armature race lists: every race AND its vampire race
 
 **Code:** `tes5_import/base/equivalents.py` (`ARMA_ADDITIONAL_RACES`,

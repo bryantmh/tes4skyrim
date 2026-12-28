@@ -204,8 +204,12 @@ def load_ear_cover(cover) -> None:
 def _hides_ears(rec: dict, beast_race) -> bool:
     """Whether the wearable's mesh covers the ears; so taken without a run's test or a mesh.
 
+    One that names its own slots names the Ears among them when it hides them.
     See: docs/commentary/asset_convert_armor.md#ears-slot
     """
+    named = get_str(rec, 'Skyrim.BipedSlots')
+    if named:
+        return str(_EARS + _FIRST_SLOT) in named.split(',')
     model = get_str(rec, 'Male.BipedModel.MODL') or get_str(rec, 'Female.BipedModel.MODL')
     return not _EAR_COVER or not model or _EAR_COVER[0].hides(model, beast_race)
 

@@ -8,12 +8,11 @@ import numpy as np
 SOURCE = Path(__file__).resolve().parent
 sys.path[:0] = [str(SOURCE.parents[3]), str(SOURCE.parent), str(SOURCE), str(SOURCE.parent / "creatures")]
 
-from asset_convert.nif.rigged import Rig, chain_turns
-from forms import ramp
+from asset_convert.nif.rigged import Rig
 from imperial_banners import pages
 from joinery import Joiner, material, turned_over
 from parts import lathe, sheet, sweep
-from played import frames
+from played import as_quaternions, frames
 from remodel import Family, Look, run
 from scans import Stuff
 from tes4_export.redguard_groups import FRAME_RATE
@@ -23,8 +22,8 @@ FORK, POINTS = 167 / 224, 220 / 224
 #: The ensign's points across it at each step from pole to fly, and the frames its script goes round while it flies.
 COLUMNS = ((23, 24, 25), (20, 21, 22), (17, 18, 19), (14, 15, 16), (11, 12, 13), (8, 9, 10), (5, 6, 7), (2, 3, 4), (0, 1))
 FLYING = range(19, 31)
-#: Half the reach over which two links share the cloth round a joint.
-BLEND = 11.0
+#: Where the ensign's edge is held, inside the shaft: its eight poles stand 1 to 7 units behind its first column of points.
+HELD = (-2.6, -5.0)
 
 
 def cloth(model, skin, spots, uv, thick):
@@ -70,8 +69,8 @@ def ensign(shell):
     model = Joiner(seed=6, vary=.02)
     u, v = np.meshgrid(np.linspace(0, 1, 37), np.linspace(0, 1, 17))
     along = u * (145.6 + 22.4 * np.abs(2 * v - 1)) / 168
-    x = 6.4 * np.sin(6.6 * along + 1.1 * v - .3) * along ** .7 + 1.5 * np.sin(15 * along - 3 * v) * along - 1.5
-    y = 194 * along - .6
+    x = 6.4 * np.sin(6.6 * along + 1.1 * v - .3) * along ** .7 + 1.5 * np.sin(15 * along - 3 * v) * along + HELD[0] * (1 - along) - 1.5 * along
+    y = 193.4 * along + HELD[1] * (1 - along)
     z = 58 - 116 * v - 5 * along ** 2 * (1 - v) + 2.2 * np.sin(7 * along) * along
     cloth(model, "ensign", np.dstack([x, y, z]), np.dstack([along * 168 / 172, v]), .7)
     return model
@@ -86,19 +85,30 @@ def pole(shell):
     return model
 
 
-def ensign_rig():
-    """A chain of links out from the pole, turned as the source's frames of the flying ensign turn its cloth."""
-    every = frames("ISLAND", "FLAGA01")[[0, *FLYING, FLYING[0]]]
+def column_axes(every):
+    """((frames, columns, 3) middles, (frames, columns, 3, 3) axes) of the ensign's columns of points: along the cloth, up and out of it."""
     centers = np.stack([every[:, list(column)].mean(1) for column in COLUMNS], 1)
-    joints, names = centers[0, :-1], [f"Fly{k}" for k in range(len(COLUMNS) - 1)]
+    up = np.stack([every[:, column[-1]] - every[:, column[0]] for column in COLUMNS], 1)
+    up /= np.linalg.norm(up, axis=2, keepdims=True)
+    along = np.gradient(centers, axis=1)
+    along -= (along * up).sum(2, keepdims=True) * up
+    along /= np.linalg.norm(along, axis=2, keepdims=True)
+    return centers, np.stack([along, up, np.cross(along, up)], 3)
+
+
+def ensign_rig():
+    """A bone for each column of the source's points, moved as its frames of the flying ensign move it; the pole's stays still."""
+    every = frames("ISLAND", "FLAGA01")[[0, *FLYING, FLYING[0]]]
+    centers, axes = column_axes(every)
+    names = ["Pole", *(f"Fly{k}" for k in range(1, len(COLUMNS)))]
 
     def share(points):
-        """Shares by distance out from the pole."""
-        past = [np.ones(len(points)), *(ramp(at - BLEND, at + BLEND, points[:, 1]) for at in joints[1:, 1]), np.zeros(len(points))]
-        return np.column_stack([near - far for near, far in zip(past, past[1:])])
+        """Shares of the two columns a point lies between."""
+        return np.column_stack([np.interp(points[:, 1], centers[0, :, 1], one) for one in np.eye(len(COLUMNS))])
 
-    turns = {name: turn[1:] for name, turn in zip(names, chain_turns(centers))}
-    return Rig(dict(zip(names, joints)), dict(zip(names, ["", *names])), share, turns, np.arange(len(every) - 1) / FRAME_RATE)
+    turns = {name: as_quaternions(axes[1:, k] @ axes[0, k].T) for k, name in enumerate(names) if k}
+    moves = {name: centers[1:, k] - centers[0, k] for k, name in enumerate(names) if k}
+    return Rig(dict(zip(names, centers[0])), dict.fromkeys(names, ""), share, turns, np.arange(len(every) - 1) / FRAME_RATE, moves=moves)
 
 
 SKINS = {"banner": pages.banner, "ensign": pages.ensign, "strap": pages.strap, "iron": partial(material, Stuff("Metal023", .5, relief=.8, contrast=1.0, gloss=.4, hue=.3), (62, 60, 58), 3, 512)}

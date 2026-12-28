@@ -408,8 +408,13 @@ around the island (new placements, not new models of placed things) are left for
 
 Redguard's `flaga01` has 41 frames: the flag at rest, drooping, then flying, whose loop is frames 19 to 30. The converted model
 keeps only the first. The seal is Skyrim's, traced from its Imperial ship sail (`pages.traced`), and whole: Redguard's page cuts
-it off at the lower edge. The remodel hangs on a chain of eight bones from the pole to the fly end, turned by those twelve
-frames at Redguard's rate, and plays them by itself.
+it off at the lower edge. The remodel has a bone for each of the source's nine columns of points, moved and turned as those twelve
+frames move the column at Redguard's rate, and plays them by itself.
+
+**The edge at the pole never moves**, as in the source, whose first column stays within 0.1 units over the loop. Until 2026-12-27
+the bones were a chain that turned from the first link on, so that link tilted the whole edge about its middle and the cloth slid up
+and down its pole. The eight poles stand 1 to 7 units behind the source's first column and are about 3 thick there, which left a gap:
+the cloth now begins inside the shaft (`HELD`).
 
 ### <a id="performers"></a>The boatman and the sea serpents
 

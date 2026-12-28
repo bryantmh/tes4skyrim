@@ -128,6 +128,13 @@ def test_a_glove_hides_the_forearms_of_its_own_hands():
         assert tuple(bool(claimed & arm) for arm in forearms) == hidden
 
 
+def test_headgear_that_names_its_slots_hides_the_ears_only_when_it_names_them():
+    """Slot 43 is guessed only for a hat whose record does not say what it hides."""
+    for named, hidden in (('31,41,42', False), ('31,41,42,43', True), ('', True)):
+        hat = {'Signature': 'CLOT', 'Skyrim.BipedSlots': named, 'BMDT.BipedFlags': 2, **MODELS}
+        assert bool(equipment._arma_bod2(hat, equipment._own_slots(hat), 2) >> 13 & 1) == hidden
+
+
 def test_morroblivion_follows_the_split_but_keeps_its_own_gloves(export):
     """Its own gloves are its patch's to split; what it holds of Oblivion's still needs both hands."""
     root, folder = export

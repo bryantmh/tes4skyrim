@@ -40,9 +40,9 @@ class Rig:
     """Bones with their `pivots` in the model's space and `parents` ('' for the model), and one motion, or `clips`.
 
     `weigh(points)` gives (points, bones) shares; `turns` holds each moving bone's (frames, 4) w, x, y, z quaternions,
-    relative to its parent, at `times` in seconds. `clips` holds the {name: Motion} a script plays instead. `rests` holds
-    the {bone: its axes as rows} of bones that do not rest square, for a skin worn on someone else's skeleton; `sizes` the
-    {bone: scale} of those that are not at size 1.
+    relative to its parent, at `times` in seconds, and `moves` its shifts as a Motion's. `clips` holds the {name: Motion} a
+    script plays instead. `rests` holds the {bone: its axes as rows} of bones that do not rest square, for a skin worn on
+    someone else's skeleton; `sizes` the {bone: scale} of those that are not at size 1.
     """
 
     pivots: dict
@@ -53,6 +53,7 @@ class Rig:
     clips: dict = field(default_factory=dict)
     rests: dict = field(default_factory=dict)
     sizes: dict = field(default_factory=dict)
+    moves: dict = field(default_factory=dict)
 
 
 def quaternion(axis, degrees):
@@ -180,7 +181,7 @@ def enclose(part, points):
 
 def animate(root, bones, rig):
     """Give `root` its clips, or the one motion as the AutoPlay and AutoLoop sequences of Skyrim's self-playing graph."""
-    clips = rig.clips or {name: Motion(rig.turns, rig.times, name == AUTOLOOP_SEQUENCE)
+    clips = rig.clips or {name: Motion(rig.turns, rig.times, name == AUTOLOOP_SEQUENCE, rig.moves)
                           for name in (AUTOPLAY_SEQUENCE, AUTOLOOP_SEQUENCE)}
     moving = [bones[name] for name in next(iter(clips.values())).turns]
     manager, controller = transform_manager(root, object_palette([root, *bones.values()]), moving)
