@@ -80,6 +80,7 @@ from .actors.water_source_falloutnv import attach_water_sources
 from .actors.stat_factions import create_stat_factions
 from .actors.special_falloutnv import index_constant_globals
 from .record_types.race_copied import build_copied_races
+from .record_types.race_presets import build_race_presets
 from .record_types.race_falloutnv import build_races
 from .record_types.race_parts import write_race_parts
 from .record_types.recipe_falloutnv import create_recipe_benches, create_recipes
@@ -1173,6 +1174,7 @@ def _prescan_outfits_hair_skin(by_type: dict, ctx, export_dir: str, writer):
     if n_races:
         print(f"  Fallout races: {n_races} written as races of their own")
     build_copied_races(by_type, writer)
+    build_race_presets(by_type, writer)
     write_scripted_casts(by_type, writer)
     _measure_morrowind_heads(by_type, ctx, export_dir)
 

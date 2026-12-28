@@ -8,7 +8,9 @@ from collections import namedtuple
 from functools import lru_cache
 from pathlib import Path, PureWindowsPath
 
-from asset_convert.sources.skyrim_assets import find_skyrim_data
+from asset_convert.sources.skyrim_assets import find_skyrim_data, get_asset_bytes
+from asset_convert.ui.skyrim_skills import parse_strings
+from core.skyrim_language import language, text_codec
 from .tes5_reader import records, zstr
 
 #: One gender's options: {detail map stem: TXST}, default TXST, skin tone TINI, dirt layers, skin tones, default tone.
@@ -50,6 +52,22 @@ def vanilla_subs(sig: bytes, fid: int) -> list:
     """[(tag, data)] of one Skyrim.esm record; [] when absent."""
     rec = _tables()[sig].get(fid)
     return list(rec.subs()) if rec else []
+
+
+def updated_race(fid: int) -> list:
+    """[(tag, data)] of a Skyrim race as Update.esm leaves it, its name and description as text; [] without Skyrim."""
+    data = find_skyrim_data()
+    update = Path(data) / 'Update.esm' if data else None
+    rows = records(update.read_bytes(), b'RACE') if update and update.is_file() else ()
+    subs = next((list(rec.subs()) for rec in rows if rec.form_id == fid), None) or vanilla_subs(b'RACE', fid)
+    texts = {b'FULL': '.strings', b'DESC': '.dlstrings'}
+    return [(tag, _text(sub, texts[tag]) if tag in texts else sub) for tag, sub in subs]
+
+
+def _text(string_id: bytes, table: str) -> bytes:
+    """A localized subrecord's text in the player's language, as a plugin of our own holds it."""
+    raw = get_asset_bytes('strings' + chr(92) + 'skyrim_' + language() + table)
+    return parse_strings(raw, table != '.strings')[_u32(string_id)].encode(text_codec(), 'replace') + b'\0'
 
 
 def register_copy(race: int, vanilla: int) -> None:
@@ -113,6 +131,15 @@ def _vanilla_options(race: int, female: bool) -> FaceOptions:
     textures = {_detail(_u32(d)): _u32(d) for t, d in subs if t == sets}
     return FaceOptions(textures, next((_u32(d) for t, d in subs if t == default), 0), skin, [d for d in dirt if d],
                        tones, usual)
+
+
+def skin_preset(race: int, color: int) -> tuple:
+    """(TINI, preset index, RGB) of one of a vanilla race's male skin tones, by its CLFM."""
+    subs = vanilla_subs(b'RACE', race)
+    head = next(i for i, (tag, _data) in enumerate(subs) if tag == b'NAM0')
+    blocks = (_layers(subs, i) for i in range(head, len(subs)) if subs[i][0] == b'TINI')
+    tone = next(block for block in blocks if block['type'] == _SKIN_TONE)
+    return tone['index'], next(preset for clfm, _strength, preset in tone['presets'] if clfm == color), _tone(color)
 
 
 def face_options(race: int, female: bool) -> FaceOptions:

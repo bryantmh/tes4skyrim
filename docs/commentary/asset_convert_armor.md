@@ -1197,6 +1197,15 @@ The waist is cut along the border between Oblivion's `upperbody` and
 `lowerbody` fitted onto the Skyrim body; the hands split by the side of the
 bones each triangle is weighted to.
 
+### <a id="added-presets"></a>Race menu presets a converted plugin adds
+
+**Code:** `patch_body_slots.py` (`_added_presets`, `list_presets`)
+
+Converted plugins are left out of the patch, yet the patch overwrites every playable race. A plugin that adds a
+preset to a race (Redguard's Cyrus) lost it that way. Its own `RPRM` entries now go after those of the race's
+load-order winner, and the plugin becomes a master of the patch. A test instance without that plugin gets a patch
+built over Skyrim.esm alone (`body_patch_for`), since the game loads no plugin whose master is missing.
+
 ### <a id="forearm-slots"></a>Each arm has its own forearm slot
 
 **Code:** `body_slots.split_arms` and `split_sleeves`, `tools/creature/patch_sleeves.py`, `ARMA_BODY_COVERAGE_EXTRA`,

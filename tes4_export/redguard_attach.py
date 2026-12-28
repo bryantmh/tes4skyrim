@@ -46,6 +46,8 @@ SCRIPTS_QUEST, STATE_SCRIPT = 'RGScripts', 'TMRgState'
 START_QUEST, START_MARKER = 'RGStart', 'RGStartMarker'
 #: The list of what Cyrus starts in, and what of Skyrim's that is without the visual overhaul.
 START_CLOTHES, CYRUS_WEARS = 'RGStartClothes', ('ClothesBarKeeper', 'ClothesBarKeeperShoes')
+#: The global TESGameSelect sets for a new character, and the flag the docks' BOATSTAR sets as it lets Cyrus go.
+NEW_CHARACTER, LANDED = 'RGNewCharacter', 338
 #: ITEM.INI indexes the player can't drop or sell: Orc's Blood, plain and mixed, which has no second source.
 KEPT_ITEMS = (19, 20)
 #: TES4 QUST DATA.Flags: start game enabled.
@@ -827,7 +829,7 @@ def write_state(att: Attach) -> None:
 
 def write_start(att: Attach) -> None:
     """RGStart (TMRgStart: ITEM.INI's start_item_list, player_total of each and at least one, the default weapon
-    equipped) and the marker WORLD.INI starts Cyrus at, which TESGameSelect looks up by FormID.
+    equipped; the race menu at the docks) and the marker WORLD.INI starts Cyrus at, which TESGameSelect looks up by FormID.
 
     See: docs/commentary/tes4_export_redguard.md#new-game
     """
@@ -838,6 +840,8 @@ def write_start(att: Attach) -> None:
     props = [('RG', 'object', att.quest), ('StartItems', 'ints', ','.join(str(i) for i, _ in start)),
              ('StartCounts', 'ints', ','.join(str(n) for _, n in start)), ('DefaultWeapon', 'int', str(att.s.default_weapon)),
              ('Clothes', 'object', att.form_list(START_CLOTHES, [skyrim(name) for name in CYRUS_WEARS]))]
+    props += [('NewCharacter', 'object', att.glob(NEW_CHARACTER)),
+              ('Landed', 'object', att.run.form_id(f'glob:{att.s.dialogue.global_for(f"F{LANDED}", [])}'))]
     att.run.overhaul.lists[att.run.form_id(f'flst:{START_CLOTHES}')] = att.run.clothes[CYRUS]
     att.run.out['QUST'].append((att.run.form_id(f'qust:{START_QUEST}'), [f'EditorID={START_QUEST}', 'FULL=Redguard Start',
                                                                         'DATA.Flags=0', 'DATA.Priority=10']

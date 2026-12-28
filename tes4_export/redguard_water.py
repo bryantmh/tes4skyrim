@@ -19,7 +19,7 @@ from .redguard_foam import Rock, stream_foam
 from .redguard_formats import WLD_CELL
 from .redguard_ground import WATER_KEY
 from .redguard_scene import HALF, to_skyrim_dir, to_skyrim_point, transform
-from .redguard_springs import spring
+from .redguard_springs import ROCK_SCENE, spring
 from .redguard_streams import ACROSS, ALONG, BED, DEEP, LIFT, falling_uvs, finer_land
 
 #: Model pictures (bank, image) of falling water, and of standing water.
@@ -216,7 +216,7 @@ class WaterExport:
         z, x = reach.spring
         palette = self.run.library.scene_palette(self.scene)
         for i, rock in enumerate(rocks):
-            self._place(f'spring:{x}:{z}:rock:{i}', self.run.static_for(self.scene, palette, rock.model), rock.point,
+            self._place(f'spring:{x}:{z}:rock:{i}', self.run.static_for(ROCK_SCENE, palette, rock.model), rock.point,
                         rock.angles, rock.scale)
         self._fall(f'spring:{x}:{z}', fall, falling_rows(fall, self.ground))
 

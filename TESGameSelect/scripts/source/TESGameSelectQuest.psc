@@ -97,6 +97,8 @@ Int Property Fallout3SunBlindID    = 0x000ACD96 Auto
 ; See: docs/commentary/tesgameselect.md#redguard
 Int Property RedguardStartID       = 0x009AEC6B Auto
 Int Property RedguardStartMarkerID = 0x00436EFC Auto
+; GLOB RGNewCharacter: RGStart shows the race menu at the docks when it is 1.
+Int Property RedguardNewCharacterID = 0x00B49FA3 Auto
 
 ; Vanilla Morrowind has NO chargen quest and NO start marker to move to: the
 ; opening is object scripts, set running by the TES3 global CharGenState. The
@@ -223,6 +225,15 @@ Int Property GAME_FALLOUTNV    = 5 AutoReadOnly
 Int Property GAME_FALLOUT3     = 6 AutoReadOnly
 Int Property GAME_REDGUARD     = 7 AutoReadOnly
 Int Property GAME_MYARARANATH  = 8 AutoReadOnly
+
+Int Property DARK_ELF_RACE = 0x00013742 AutoReadOnly
+Int Property IMPERIAL_RACE = 0x00013744 AutoReadOnly
+Int Property REDGUARD_RACE = 0x00013748 AutoReadOnly
+
+String Property RACE_MENU = "RaceSex Menu" AutoReadOnly
+String Property RACE_LIST = "_root.RaceSexMenuBaseInstance.RaceSexPanelsInstance._SubList1" AutoReadOnly
+String Property SLIDER_LIST = "_root.RaceSexMenuBaseInstance.RaceSexPanelsInstance._SubList2" AutoReadOnly
+Int Property SKYRIM_PRESETS = 10 AutoReadOnly
 Int Property GAME_COUNT        = 9 AutoReadOnly
 
 ; The GAME_* numbering this save was written with. Older saves are renumbered
@@ -372,6 +383,17 @@ EndFunction
 ; skips the race menu because the character already exists.
 ; ---------------------------------------------------------------------------
 Function BeginChosenGame()
+  If ChosenGame == GAME_REDGUARD
+    GlobalVariable newCharacter = \
+        Game.GetFormFromFile(RedguardNewCharacterID, RedguardPlugin) as GlobalVariable
+    If newCharacter != None
+      newCharacter.SetValue(1.0)
+    EndIf
+  EndIf
+
+  If DefaultRaceID(ChosenGame) != 0
+    RegisterForMenu(RACE_MENU)
+  EndIf
   If !BeginGame(ChosenGame)
     Debug.Trace("[TESGameSelect] game " + ChosenGame + " could not start; resuming Skyrim")
     ChosenGame = GAME_SKYRIM
@@ -381,7 +403,8 @@ Function BeginChosenGame()
   ; The TES4 engine popped the race menu (with the name prompt) on every new
   ; game; Skyrim's only shows it when a script asks. The Fallouts and the TES3
   ; games show their own from inside their openings (Doc Mitchell's
-  ; reflectron, Doctor Li's gene projection, the census office), so asking
+  ; reflectron, Doctor Li's gene projection, the census office), and Redguard's
+  ; RGStart its own once Cyrus has landed, so asking
   ; here too would put one up before any of them had spoken.
   If ChosenGame == GAME_OBLIVION || ChosenGame == GAME_NEHRIM \
      || (ChosenGame == GAME_VVARDENFELL && HasMorrowind.GetValue() != 1.0)
@@ -389,6 +412,110 @@ Function BeginChosenGame()
     Game.ShowRaceMenu()
   EndIf
   AskMissingMenus(ChosenGame)
+EndFunction
+
+; The Skyrim race each game's own player record converts to; 0 for a Nord,
+; the race the menu opens on by itself.
+; See: docs/commentary/tesgameselect.md#default-race
+Int Function DefaultRaceID(Int game)
+  If game == GAME_OBLIVION || game == GAME_MYARARANATH
+    Return IMPERIAL_RACE
+  ElseIf game == GAME_VVARDENFELL
+    Return DARK_ELF_RACE
+  ElseIf game == GAME_REDGUARD
+    Return REDGUARD_RACE
+  EndIf
+  Return 0
+EndFunction
+
+; The new character's race menu has opened: the player's own pick of a race is
+; made for them. SetRace would not do: the menu takes it for a passing change
+; and loads none of the race's presets.
+Event OnMenuOpen(String menuName)
+  Int raceID = DefaultRaceID(ChosenGame)
+  If raceID != 0
+    PickRace(Game.GetForm(raceID).GetName())
+  EndIf
+  If ChosenGame == GAME_REDGUARD
+    PickAddedPreset(Game.GetForm(raceID) as Race)
+  EndIf
+EndEvent
+
+; Move the menu's preset slider to its last entry once it shows this race: the
+; preset the game's plugin added after Skyrim's own. Nothing where there is none.
+; The menu fills in the race's sliders some time after the race itself changes.
+; Invoke is queued, so each call is waited for by what it writes: the redraw copies
+; the row's position to its slider, and the slider's callback copies it back. The
+; list drops a row its tab does not show, so its filter is the row's own meanwhile.
+Function PickAddedPreset(Race shown)
+  String row = ""
+  Int i = 0
+  Int last = 0
+  While last < SKYRIM_PRESETS && UI.IsMenuOpen(RACE_MENU)
+    Utility.WaitMenuMode(0.1)
+    If Game.GetPlayer().GetRace() == shown
+      i = PresetRow()
+      row = SLIDER_LIST + ".EntriesA." + i
+      last = UI.GetInt(RACE_MENU, row + ".sliderMax")
+    EndIf
+  EndWhile
+  If last < SKYRIM_PRESETS
+    Return
+  EndIf
+
+  Int selected = UI.GetInt(RACE_MENU, SLIDER_LIST + ".iSelectedIndex")
+  Int shownRows = UI.GetInt(RACE_MENU, SLIDER_LIST + ".itemFilter")
+  UI.SetInt(RACE_MENU, row + ".position", last)
+  UI.SetInt(RACE_MENU, SLIDER_LIST + ".iSelectedIndex", i)
+  UI.SetInt(RACE_MENU, SLIDER_LIST + ".itemFilter", UI.GetInt(RACE_MENU, row + ".filterFlag"))
+  UI.Invoke(RACE_MENU, SLIDER_LIST + ".UpdateList")
+  WaitForPosition(SLIDER_LIST + ".SelectedEntry.SliderInstance", last)
+  UI.SetInt(RACE_MENU, row + ".position", 0)
+  UI.Invoke(RACE_MENU, SLIDER_LIST + ".SelectedEntry.SliderInstance.changedCallback")
+  WaitForPosition(row, last)
+  UI.SetInt(RACE_MENU, SLIDER_LIST + ".itemFilter", shownRows)
+  UI.SetInt(RACE_MENU, SLIDER_LIST + ".iSelectedIndex", selected)
+  UI.Invoke(RACE_MENU, SLIDER_LIST + ".UpdateList")
+EndFunction
+
+; Wait until this part of the race menu holds the position, or the menu closes.
+Function WaitForPosition(String part, Int position)
+  While UI.GetInt(RACE_MENU, part + ".position") != position && UI.IsMenuOpen(RACE_MENU)
+    Utility.WaitMenuMode(0.05)
+  EndWhile
+EndFunction
+
+; Where the whole-face preset is in the menu's slider list (0 before it is filled).
+; Each preset is one step of that slider, from 0.
+Int Function PresetRow()
+  Int i = 0
+  String callback = UI.GetString(RACE_MENU, SLIDER_LIST + ".EntriesA.0.callbackName")
+  While callback != "" && callback != "ChangeHeadPreset"
+    i += 1
+    callback = UI.GetString(RACE_MENU, SLIDER_LIST + ".EntriesA." + i + ".callbackName")
+  EndWhile
+  Return i
+EndFunction
+
+; Move the menu's list onto the race of this name from the one above it, as the
+; down key does. Nothing in another mod's race menu that has no such list.
+Function PickRace(String raceName)
+  Int i = 0
+  Int tries = 0
+  String entry = UI.GetString(RACE_MENU, RACE_LIST + ".EntriesA.0.text")
+  While entry == "" && tries < 30
+    Utility.WaitMenuMode(0.1)
+    entry = UI.GetString(RACE_MENU, RACE_LIST + ".EntriesA.0.text")
+    tries += 1
+  EndWhile
+  While entry != "" && entry != raceName
+    i += 1
+    entry = UI.GetString(RACE_MENU, RACE_LIST + ".EntriesA." + i + ".text")
+  EndWhile
+  If entry == raceName && i > 0
+    UI.SetInt(RACE_MENU, RACE_LIST + ".iSelectedIndex", i - 1)
+    UI.Invoke(RACE_MENU, RACE_LIST + ".moveListUp")
+  EndIf
 EndFunction
 
 ; Nehrim asks for a birthsign and never for a class. The wait ends once no menu
@@ -405,11 +532,14 @@ EndFunction
 ; The runtime leaves a character who has one from another game alone.
 ; See: docs/plans/character_sheet.md#redesign
 Function AskAfterRaceMenu()
-  RegisterForMenu("RaceSex Menu")
+  RegisterForMenu(RACE_MENU)
 EndFunction
 
 Event OnMenuClose(String menuName)
-  UnregisterForMenu("RaceSex Menu")
+  UnregisterForMenu(RACE_MENU)
+  If ChosenGame != GAME_SKYRIM
+    Return
+  EndIf
   Utility.Wait(0.5)
   SendModEvent("LegacyRuntimeAskChargen", "Skyrim.esm", 1.0)
   SendModEvent("LegacyRuntimeAskChargen", "Skyrim.esm", 2.0)

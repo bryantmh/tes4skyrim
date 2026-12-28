@@ -52,7 +52,7 @@ EVENT_HANDLERS = {'Right Attack/Block': ('AttackBlockHandler', 1, 0), 'Left Atta
                   'Back': ('MovementHandler', 0, 0x1F), 'Strafe Left': ('MovementHandler', 0, 0x1E),
                   'Strafe Right': ('MovementHandler', 0, 0x20), 'Toggle Always Run': ('ToggleRunHandler', 0, 0x3A),
                   'Jump': ('JumpHandler', 0, 0x39), 'Ready Weapon': ('ReadyWeaponHandler', 0, 0x13), 'Sneak': ('SneakHandler', 0, 0x1D),
-                  'Activate': ('ActivateHandler', 0, 0x12),
+                  'Activate': ('ActivateHandler', 0, 0x12), 'Toggle POV': ('TogglePOVHandler', 0, 0x21),
                   'Right': ('', 0, 0xCD), 'Left': ('', 0, 0xCB), 'Up': ('', 0, 0xC8), 'Down': ('', 0, 0xD0),
                   'Accept': ('', 0, 0x1C), 'Journal': ('', 0, 0x24), 'Item Zoom': (None, 0, 0x2e),
                   'Cancel': ('', 0, 0x01), 'Quick Stats': ('', 0, 0x23),

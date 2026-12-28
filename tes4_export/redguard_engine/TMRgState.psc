@@ -82,6 +82,8 @@ Int[] potions
 Int Property SelectedItem = 1 Auto Hidden
 ObjectReference Property Shooter Auto Hidden
 {Who last sent a projectile's program at the player (OpenShell).}
+Bool Property FirstPersonOnly = False Auto Hidden
+{Whether a new character has yet to be made (TMRgStart): giving the controls back leaves the camera in first person.}
 Bool Property Caught = False Auto Hidden
 {Whether the Flask of Lillandril holds a shot it caught.}
 Int lockouts = 0
@@ -413,6 +415,9 @@ Function LetGo()
     Return
   EndIf
   Game.EnablePlayerControls()
+  If FirstPersonOnly
+    Game.DisablePlayerControls(False, False, True, False, False, False, False, False)
+  EndIf
   If pushedRace
     Game.DisablePlayerControls(False, True, False, False, False, False, False)
   EndIf

@@ -31,10 +31,11 @@ import shutil
 import struct
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 
-from asset_convert.lod.esm_scan import plugin_masters
+from asset_convert.lod.esm_scan import masters, plugin_masters
 from asset_convert.sources import output_files
 from asset_convert.sources.hybrid_assets import MOD_NAME as HYBRID_MOD, is_hybrid
 from output_layout import BODY_SLOTS_PATCH, ledger_file, record_dir
@@ -43,6 +44,7 @@ from core.runtime_paths import OLD_RUNTIMES, RUNTIME_NAME
 from core.subprocess_flags import POPEN_FLAGS
 from core.worker_budget import free_commit_mb, wait_for_commit
 from source_paths import find_game_path
+from tools.creature.patch_body_slots import patch_plugins
 from tools.disasm import address_lib
 from tools.live import (case_ledger, crash_capture, prior_work, proof_capture, proof_cases, enderal_loose, engine_fixes, exe_builds, fail_snapshot, hidden_launch, instance_lock, movie_skip, obs_record, runtime_input, startup_race,
                         runtime_settings, silences, tes4_cases)
@@ -521,6 +523,20 @@ def body_patch_mods(mods) -> list:
     return [BODY_SLOTS_PATCH]
 
 
+def body_patch_for(data: str) -> str:
+    """`data`, its body-slot patch rebuilt over Skyrim.esm alone (its models stay linked) if it lacks a master.
+
+    See: docs/commentary/asset_convert_armor.md#added-presets
+    """
+    patch = os.path.join(data, BODY_SLOTS_PATCH + '.esp')
+    named = masters(Path(patch).read_bytes()) if os.path.exists(patch) else []
+    if not all(os.path.exists(os.path.join(data, name)) for name in named):
+        os.remove(patch)
+        with tempfile.TemporaryDirectory() as meshes:
+            patch_plugins([os.path.join(data, 'Skyrim.esm')], patch, meshes_root=meshes)
+    return data
+
+
 def skse_dll(root: str, archive: str) -> str:
     """The build's SKSE DLL: AE's beside the Steam exe, a pre-AE build's from its release, extracted once."""
     if BUILD.skse_dll == exe_builds.BUILDS['ae'].skse_dll:
@@ -571,7 +587,7 @@ def build(steam_exe: bool, plugins, mods=(), skse_plugins=(), choice: tuple = (N
         link_skse_scripts(data, esl_scripts)
     if os.path.exists(os.path.join(INSTANCE, 'steam_appid.txt')):
         os.remove(os.path.join(INSTANCE, 'steam_appid.txt'))
-    enabled = loadable(data, enabled)
+    enabled = loadable(body_patch_for(data), enabled)
     write_profile(root, enabled)
     share_saves()
     print('built %s (%s exe, %d archives, plugins: %s)' % (

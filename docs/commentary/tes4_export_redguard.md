@@ -1648,6 +1648,29 @@ boat, his talk, Vandar's boat, `LoadWorld(1, 1, 256)` to the docks).
 TamrielMerge's scripted opening (`TMRgOpening`) rests on its own ship model in
 place of Redguard's boats and is not ported.
 
+### <a id="new-character"></a>The new character
+
+**Code:** `redguard_actors.py` (`write_preset`, table `preset` in
+`redguard_actors.json`), `tes5_import/record_types/race_presets.py`, `TMRgStart`
+
+A new game begun from TESGameSelect (GLOB `RGNewCharacter` = 1) shows the race
+menu once the docks' BOATSTAR has let Cyrus go (flag 338, `boatarrived`). Until
+then the player cannot leave first person, as in Skyrim's own opening.
+TESGameSelect puts the menu on Redguard ([default race](tesgameselect.md#default-race)),
+then on its last preset: Cyrus. Any race, sex or face may be
+chosen, and the character wears Cyrus's clothes.
+
+Cyrus is plain plugin data, an eleventh preset beside Skyrim's ten, none of
+which changes. The export's `XPRE` becomes an NPC_ of Redguard.esm's own (a copy
+of `RedguardMalePreset01` with his parts, sliders, hair color and skin tone) and
+an override of `RedguardRace` with him last in `RPRM`. The override copies
+Update.esm's race, whose mounted attacks Skyrim.esm's lacks. The body-slot patch
+overwrites the race later in the load order, so it carries
+[added presets](asset_convert_armor.md#added-presets) over; another mod that
+edits Redguards and loads after both hides him, and the menu stays on Skyrim's
+first preset. His hair color must be one of the race's
+own (`AHCM`): the menu shows any other as the first of the list, platinum.
+
 ### <a id="law"></a>Law
 
 **Code:** `tes4_export/redguard_crime.py`, then the shared `tes5_import/record_types/crime.py`

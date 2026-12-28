@@ -23,4 +23,25 @@ until 1800 004CAA78.GetDead == 1
 until 1800 00D6166E.GetDead == 1
 hear 1800 00A1257E Let us move on, before more show up.
 until 3600 player.GetInWorldspace RGISLAND == 1
+# still nobody: he is made at the docks, and the opening is seen in first person
+expect player.GetIsRace RedguardRace == 0
+end
+
+# The docks: BOATSTAR's arrival gives the controls back and sets flag 338 (boatarrived), and the race menu opens there, on Cyrus
+# (a new character's only: RGStart). Redguard had no such menu; the class and birthsign menus follow it.
+case opening_character
+until 3600 GetGlobalValue RGFlagboatarrived == 1
+until 600 player.GetIsRace RedguardRace == 1
+wait 180
+shot redguard_race_menu -- the race menu at the docks, on Cyrus
+close RaceSex Menu
+wait 90
+shot redguard_class_menu -- the class menu after the race menu
+pick Warrior
+wait 90
+shot redguard_birthsign_menu -- the birthsign menu after it
+pick The Lady
+wait 60
+expect player.GetIsRace RedguardRace == 1
+expect player.GetEquipped RGWeapon01Sabre == 1
 end

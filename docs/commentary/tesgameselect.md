@@ -183,15 +183,16 @@ Redguard has no chargen quest. Its export writes `RGStart` (`QUST 009AEC6B`,
 also the probe) and `RGStartMarker` (`REFR 00436EFC`, WORLD.INI's start: the
 START map's marker 0, on Brennan's boat). `BeginRedguard` moves the player to
 the marker and starts `RGStart`, which gives the starting inventory; START's
-own translated scripts then play the opening when its cell loads. No race menu:
-the player is Cyrus. Both FormIDs are hashes of fixed export keys
+own translated scripts then play the opening when its cell loads. The race menu
+follows at the docks, for a new character only
+([the new character](tes4_export_redguard.md#new-character)). Both FormIDs are hashes of fixed export keys
 (`qust:RGStart`, `place:0:0`), so they stay put across builds
 ([tes4_export_redguard.md](tes4_export_redguard.md#new-game)).
 
 ## <a id="default-race"></a>Default race
 
 A new game's race menu opens on the race of that game's own player record
-(NPC_ `Player`), not on Skyrim's Nord. As the menu opens, `PickRace` moves its
+(NPC_ `player`), not on Skyrim's Nord. As the menu opens, `PickRace` moves its
 list onto that race through the menu's own movie (`moveListUp` from the entry
 before it), exactly what the player's pick does. `Actor.SetRace` before the menu
 shows the right name but counts as a passing change: the menu then keeps the
@@ -199,15 +200,30 @@ race's stock head and never loads its first preset.
 
 | Game | Authored race | Skyrim race |
 |---|---|---|
-| Oblivion, Morroblivion | Imperial | ImperialRace |
-| Morrowind, Myar Aranath (English) | Dark Elf | DarkElfRace |
-| Myar Aranath (German) | Imperial | ImperialRace |
+| Oblivion | Imperial | ImperialRace |
+| Morrowind, Morroblivion | Dark Elf | DarkElfRace |
+| Myar Aranath | Imperial, named Halbelf (half-elf) | ImperialRace |
 | Redguard | (Cyrus) | RedguardRace |
 | Nehrim | Alemanne | NordRace |
 | Arktwend | Nord | NordRace |
 | New Vegas, Fallout 3 | Caucasian | NordRace |
 
-Morroblivion does not override the player record, so it inherits Oblivion's.
+Morroblivion's player is in `Morrowind-Morroblivion-Compatibility.esp` (`player`, race `000191C1`, Dark Elf);
+`Morrowind_ob.esm` holds none. Myar Aranath's is `MA_RoK_1.00.ESM`'s: Darwin, race `Imperial`, which it renames
+Halbelf. Its playable races are Dunkelelf, Halbelf and Mensch (`Nord`). The English `MA_RoK_Eng v0001.esm` still
+holds Morrowind's own `player` (a Dark Elf Acrobat) and race names, so its record is not that game's choice.
+
+`PickAddedPreset` then moves the preset slider to its last entry for Redguard, whose plugin adds Cyrus after
+Skyrim's ten ([the new character](tes4_export_redguard.md#new-character)). Four things it depends on:
+
+- The menu fills in the new race's sliders after `GetRace` already answers it: `sliderMax` stays 9 for a poll or
+  more, then turns 10. The script waits for the added entry as long as the menu is open. A limit of 50 tries ran
+  out at the test game's 20x, since the menu's own 600 ms delay before `ChangeRace` is real time.
+- The slider list drops a selected row its tab does not show (`EntryMatchesFunc`), so `itemFilter` is the preset
+  row's own `filterFlag` (4) while its callback runs.
+- SKSE queues `UI.Invoke` but not `UI.Set*`. Each call is waited for by what it writes: `UpdateList` copies the
+  row's `position` to `SelectedEntry.SliderInstance`, and `changedCallback` copies it back.
+- With only Skyrim's ten presets it does nothing, and the menu stays on the race's first.
 
 ## <a id="two-wastelands"></a>Tale of Two Wastelands
 

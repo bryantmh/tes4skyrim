@@ -337,6 +337,16 @@ def _place_actor(run, site, where: tuple, base: str, item, actor: Actor) -> None
                             + ['RotX=0.0', 'RotY=0.0']))
 
 
+def write_preset(run, face: dict) -> None:
+    """Cyrus's face as one more of the race menu's Redguard presets.
+
+    See: docs/commentary/tes4_export_redguard.md#new-character
+    """
+    run.out['XPRE'].append((run.form_id(f'npc_:{CYRUS}:preset'), [
+        f'EditorID=RG{CYRUS}Preset', 'FULL=Cyrus', f'Copied={face["copied"]}', f'Race={face["race"]}', f'Parts={",".join(face["parts"])}', f'HairColor={face["hair_color"]}', f'Skin={face["skin"]}',
+        f'Morphs={",".join(map(str, face["morphs"]))}']))
+
+
 def export_people(run, sites: dict) -> People:
     """Weapons, then every scene's people in WORLD.INI order (a person stands in every scene that lists them)."""
     items = load_item_ini(run.library.files.read('item.ini').decode('latin1'))
@@ -350,6 +360,7 @@ def export_people(run, sites: dict) -> People:
     people.voices[CYRUS] = ('redguard', False)
     run.out['NPC_'].append((people.made[CYRUS], [f'EditorID=RG{CYRUS}', 'FULL=Cyrus',
                                                  f'RNAM.Race={RACE_FORMIDS["redguard"]:08X}', 'ACBS.Flags=0']))
+    write_preset(run, people.table['preset'])
     order = sorted(sites, key=lambda s: min(m.map_id for m in run.library.world_ini.maps.values() if m.scene == s))
     dead = run.library.function_id('isDead')
     people.mortal = {people.table['doubles'].get(name, name) for scene in order for name, program in run.library.scripts(scene)[0].items()

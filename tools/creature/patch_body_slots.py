@@ -14,7 +14,7 @@ there too.
 All input plugins merge into ONE patch, each a master, FormIDs remapped into
 the merged master list and unreferenced masters dropped; each record is its
 load-order winner. The conversion's own plugins already use the layout and are
-skipped. Localized FULL/DESC are inlined from the masters' string tables.
+skipped, but for the presets they add to a race. Localized FULL/DESC are inlined from the masters' string tables.
 
 Usage:
     python tools/creature/patch_body_slots.py "C:/.../Data/Skyrim.esm" -o patch.esp
@@ -25,6 +25,7 @@ See: docs/commentary/asset_convert_armor.md#body-slot-layout
 """
 
 import argparse
+import mmap
 import os
 import struct
 import sys
@@ -38,6 +39,7 @@ from asset_convert.character.body_slots import SECTIONS, SPLIT_STEMS, split_mesh
 from core.python_cmd import read_names
 from output_layout import BODY_SLOTS_PATCH
 from tes4_export.derived_formids import derive_unique
+from tes5_import.base.tes5_reader import records
 from tes5_import.base.writer import (
     FORM_VERSION_SSE,
     HEDR_VERSION_SSE,
@@ -184,6 +186,40 @@ def _patched_plugins(input_paths: list) -> list:
     return plugins
 
 
+def _added_presets(input_paths: list) -> list:
+    """[(path, header, {race FormID: its new RPRM FormIDs})] of the converted plugins adding presets to the race menu.
+
+    See: docs/commentary/asset_convert_armor.md#added-presets
+    """
+    found = []
+    for path in input_paths:
+        header = t5r.read_header(path)
+        if not _is_converted(header):
+            continue
+        own, races = len(header_masters(header)), {}
+        with open(path, 'rb') as handle, mmap.mmap(handle.fileno(), 0, access=mmap.ACCESS_READ) as raw:
+            for rec in records(raw, b'RACE'):
+                presets = [struct.unpack('<I', data)[0] for tag, data in rec.subs() if tag == b'RPRM' and data[3] == own]
+                if presets and rec.form_id >> 24 != own:
+                    races[rec.form_id] = presets
+        found += [(path, header, races)] if races else []
+    return found
+
+
+def list_presets(resolved: dict, added: list, merged: list) -> None:
+    """Append each plugin's `added` presets to the load-order winner of their race."""
+    for path, header, races in added:
+        to_merged = master_map(header_masters(header) + [os.path.basename(path)], merged)
+        own = to_merged[len(to_merged) - 1]
+        for fid, presets in races.items():
+            src = resolved[merged_id(fid, to_merged)]
+            slot = max(src.to_merged) + 1
+            last = max(i for i, sub in enumerate(src.rec.subrecords) if sub.type == 'RPRM')
+            src.rec.subrecords[last + 1:last + 1] = [t5r.Sub('RPRM', struct.pack('<I', slot << 24 | preset & 0xFFFFFF))
+                                                     for preset in presets]
+            src.to_merged[slot] = own
+
+
 def _resolve(plugins: list, merged: list, language: str) -> tuple:
     """(merged FormID -> Source of every ARMO/ARMA/RACE's load-order winner, the skins RACE/NPC_ name)."""
     resolved, skins = {}, set()
@@ -194,7 +230,7 @@ def _resolve(plugins: list, merged: list, language: str) -> tuple:
         for rec in records:
             if rec.type in EXTRAS:
                 resolved[merged_id(rec.form_id, to_merged)] = Source(
-                    rec, os.path.basename(path), to_merged, tables, localized)
+                    rec, os.path.basename(path), dict(to_merged) if rec.type == 'RACE' else to_merged, tables, localized)
             skins.update(merged_id(struct.unpack_from('<I', s.data)[0], to_merged)
                          for s in rec.subrecords if s.type == 'WNAM' and len(s.data) == 4)
     return resolved, skins
@@ -387,8 +423,10 @@ def patch_plugins(input_paths: list, output_path: str, language: str = 'english'
     rebuild. `folders`: where the game's files are, winner first (default: the first plugin's folder).
     """
     plugins = _patched_plugins(input_paths)
-    merged = _merged_masters(plugins)
+    presets = _added_presets(input_paths)
+    merged = _merged_masters(plugins + [(path, header) for path, header, _races in presets])
     resolved, skins = _resolve(plugins, merged, language)
+    list_presets(resolved, presets, merged)
     patch = _Patch(resolved, len(merged))
     added = patch.split_skins()
     rearmatured = patch.rearmature(added)

@@ -14,6 +14,8 @@ from .redguard_falls import BEHIND, BESIDE, EDGE_STEP, Fall, ground_at, left_of
 LIP, WIDTH, OVERHANG = 92.0, 84.0, 34.0
 #: How far up the bank the land that a side is chosen by lies.
 UPHILL = 200.0
+#: The scene that holds the rocks' models; the palace's has none.
+ROCK_SCENE = 'ISLAND'
 #: Redguard's rocks about the spout: model, distances into the bank, to its left and up, turn in degrees, scale.
 OUTCROP = (('ROCK3', 66.0, 0.0, 34.0, 90.0, 1.0), ('ROCK1', 74.0, 4.0, 84.0, 100.0, 1.3),
            ('ROCK2', 38.0, 104.0, 26.0, 70.0, 1.3), ('ROCK2', 46.0, -108.0, 16.0, 250.0, 1.3),
