@@ -23,6 +23,7 @@ from core import gauntlet_option
 from core.collision_options import OBLIVION_PLUGINS
 from core.gui import eta, mods, remaster
 from core.gui.config import EXPORT_DIR, STEPS, load_config, scan_plugins
+from core.official_plugins import FALLOUT3, NEW_VEGAS
 from core.redguard_options import REDGUARD_NAME, SOURCE_KEY as REDGUARD_KEY
 from output_layout import FINISHED_DIR_NAME, asset_root, configured_output, paths, record_dir
 from source_paths import find_game_path, installed_game_dirs
@@ -35,16 +36,12 @@ MOD_GAMES_KEY = "modGames"
 TES3_SKIPPED = frozenset({"scripts", "speedtrees"})
 #: Every pipeline step key, in run order.
 STEP_KEYS = [k for k, *_ in STEPS]
-#: Fallout 3's official plugins: its own game, and part of a Tale of Two Wastelands New Vegas install.
-FALLOUT3 = ("Fallout3.esm", "Anchorage.esm", "ThePitt.esm", "BrokenSteel.esm", "PointLookout.esm", "Zeta.esm")
 #: Each official game's plugins, its root master first.
 OFFICIAL = (
     OBLIVION_PLUGINS,
     ("Morrowind.esm", "Tribunal.esm", "Bloodmoon.esm"),
     FALLOUT3,
-    ("FalloutNV.esm", "DeadMoney.esm", "HonestHearts.esm", "OldWorldBlues.esm", "LonesomeRoad.esm",
-     "GunRunnersArsenal.esm", "CaravanPack.esm", "ClassicPack.esm", "MercenaryPack.esm", "TribalPack.esm",
-     *FALLOUT3),
+    NEW_VEGAS,
     ("Nehrim.esm", "Translation.esp"),
     ("Arktwend_English.esm",),
     ("MA_RoK_Eng v0001.esm", "Additional_Journal_Translations_ENG.esp",

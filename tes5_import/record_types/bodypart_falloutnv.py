@@ -114,7 +114,7 @@ def limb_static(writer, model: str) -> tuple:
     return fid, pack_record('MSTT', fid, 0, subs)
 
 
-def source_file(fid: int, plugin_name: str, masters=()) -> str:
+def source_file(fid: int, plugin_name: str, masters) -> str:
     """The file a converted FormID belongs to: `masters[index]`, Skyrim.esm for index 0 without them."""
     index = fid >> 24
     if index < len(masters):
@@ -122,9 +122,14 @@ def source_file(fid: int, plugin_name: str, masters=()) -> str:
     return 'Skyrim.esm' if index == 0 else os.path.basename(plugin_name)
 
 
-def form_ref(fid: int, plugin_name: str, masters=()) -> str:
+def form_ref(fid: int, plugin_name: str, masters) -> str:
     """A converted FormID as the `File.esm:LLLLLL` key the runtime resolves; '' for none."""
     return f'{source_file(fid, plugin_name, masters)}:{fid & 0xFFFFFF:06X}' if fid else ''
+
+
+def form_row(fid: int, plugin_name: str, masters) -> dict:
+    """A converted FormID as a sidecar row: its plugin-local id and owning file."""
+    return {'id': f'{fid & 0xFFFFFF:06X}', 'file': source_file(fid, plugin_name, masters)}
 
 
 def _effects(b: bytes, layout: tuple, plugin_name: str, masters) -> dict:
@@ -143,9 +148,13 @@ def _effects(b: bytes, layout: tuple, plugin_name: str, masters) -> dict:
             'decals': b[decals]}
 
 
-#: The GMSTs CombatFormulas::CheckDismemberOrExplode rolls against -> their sidecar keys.
+#: The GMSTs of a kill's dismemberment, and of Bloody Mess's -> their sidecar keys.
 _CHANCE_SETTINGS = {'iCombatDismemberPartChance': 'dismember_chance',
-                    'iCombatExplodePartChance': 'explode_chance'}
+                    'iCombatExplodePartChance': 'explode_chance', 'iMessTorsoExplodeChance': 'mess_torso',
+                    'iMessTargetedLimbExplodeBonus': 'mess_struck_bonus',
+                    'iMessCrippledLimbExplodeBonus': 'mess_crippled_bonus',
+                    'iMessIntactLimbDismemberChance': 'mess_intact',
+                    'iMessIntactLimbExplodeBonus': 'mess_intact_bonus'}
 
 #: BPND offsets of the explodable and the severable effect sets (wbBodyPartData, FNV and FO3).
 _EXPLODE_EFFECTS = (16, 12, (10, '<H'), 24, 72, 77)
@@ -185,7 +194,7 @@ def bptd_sidecar(rec: dict, plugin_name: str, limb_forms: dict, masters=()) -> d
         })
     fid = record_formid(rec)
     return {'formid': f'{fid:08X}', 'local': fid & 0xFFFFFF,
-            'file': source_file(fid, plugin_name),
+            'file': source_file(fid, plugin_name, masters),
             'edid': get_str(rec, 'EditorID'), 'humanoid': humanoid,
             'is_form': fid == DEFAULT_BODY_PART_DATA, 'parts': parts}
 
@@ -200,7 +209,7 @@ def _limb_damage_mult(rec: dict) -> float:
     return mult if mult > 0 else 1.0
 
 
-def weapon_hits(weapons: list, plugin_name: str) -> list:
+def weapon_hits(weapons: list, plugin_name: str, masters) -> list:
     """Every WEAP's authored On Hit (DNAM 52), Limb Dmg Mult (DNAM 116) and melee type, by local FormID and file.
 
     See: docs/commentary/asset_convert_falloutnv.md#dismemberment
@@ -208,7 +217,7 @@ def weapon_hits(weapons: list, plugin_name: str) -> list:
     out = []
     for rec in weapons:
         fid = get_formid(rec, 'FormID')
-        out.append({'local': fid & 0xFFFFFF, 'file': source_file(fid, plugin_name),
+        out.append({'local': fid & 0xFFFFFF, 'file': source_file(fid, plugin_name, masters),
                     'on_hit': get_int(rec, 'DNAM.OnHit', 0),
                     'limb_damage_mult': _limb_damage_mult(rec),
                     'melee': get_int(rec, 'DNAM.FalloutAnimType', 0) in _MELEE_ANIM_TYPES})
@@ -266,7 +275,7 @@ def write_sidecar(records: list, plugin_out_dir: str, plugin_name: str,
     data = {'version': SIDECAR_VERSION, 'source': os.path.basename(plugin_name),
             'limb_file': os.path.basename(plugin_name),
             'bodyparts': {s['formid']: s for s in side},
-            'weapons': weapon_hits(weapons, plugin_name),
+            'weapons': weapon_hits(weapons, plugin_name, masters),
             'debris': debris_sidecar(debris, limb_forms or {}, plugin_name, masters),
             'impacts': impacts or {}, 'concussion_sound': concussion, 'settings': chance_settings(gmsts), 'aliases': [],
             'cap_bodies': dict(zip(('male', 'female'), (m and prefix_path(m) for m in cap_bodies(races))))}
@@ -335,9 +344,9 @@ def write_falloutnv_sidecars(by_type: dict, writer, output_path: str, export_dir
     from .equipment import unclaimed_addon_slots
     from .equipment_falloutnv import write_armor_sidecar, write_gun_sidecar, write_runtime_sidecar
     scopes = write_scope_movies(by_type.get('WEAP', []), export_dir, output_path, writer.masters)
-    radiation = radiation_sidecar(by_type, lambda fid: {'id': f'{fid & 0xFFFFFF:06X}', 'file': source_file(fid, plugin)})
+    radiation = radiation_sidecar(by_type, lambda fid: form_row(fid, plugin, writer.masters))
     for side in (write_gun_sidecar(by_type.get('WEAP', []), out_dir, plugin, writer, scopes),
-                 write_armor_sidecar(by_type.get('ARMO', []), out_dir, plugin, unclaimed_addon_slots),
+                 write_armor_sidecar(by_type.get('ARMO', []), out_dir, plugin, writer.masters, unclaimed_addon_slots),
                  radiation and write_runtime_sidecar(out_dir, plugin, 'radiation', radiation)):
         if side:
             print(f"  FalloutRuntime sidecar -> {os.path.relpath(side, out_dir)}")

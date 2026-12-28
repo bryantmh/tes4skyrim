@@ -28,7 +28,7 @@ from asset_convert.havok.gun_vocabulary_falloutnv import (ANIM_TYPE_CLASS,
 from ..actors.stat_factions import FALLOUT_SKILL_AVS
 from ..base.equivalents import WEAPON_ANIM_CROSSBOW, WEAPON_ANIM_HAND_TO_HAND
 from ..base.master_export import records_of
-from .bodypart_falloutnv import SIDECAR_DIR, source_file
+from .bodypart_falloutnv import SIDECAR_DIR, form_row, source_file
 from .projectile_falloutnv import fuse_seconds, gun_ammo, is_junk_gun, is_lobber, mine_block
 from .scope_falloutnv import scope_model
 from .sound import get_soun_identity, sndr_editor_id
@@ -165,7 +165,7 @@ def fires_hidden_round(rec: dict) -> bool:
 def _ammo_entries(rec: dict, plugin: str, writer) -> list:
     """The sidecar's ammo list: the gun's rounds, or its own hidden round."""
     ammo = [thrown_ammo_id(rec, writer)] if fires_hidden_round(rec) and writer else gun_ammo(rec)
-    return [{'id': f'{a & 0xFFFFFF:06X}', 'file': source_file(a, plugin)} for a in ammo]
+    return [form_row(a, plugin, writer.masters if writer else ()) for a in ammo]
 
 
 #: DNAM Flags1 bit "Don't Use 1st Person IS Animations".
@@ -217,7 +217,7 @@ def gun_profile(rec: dict, plugin: str = '', writer=None) -> dict:
             'min_spread': get_float(rec, 'DNAM.MinSpread', 0.0),
             'spread': get_float(rec, 'DNAM.Spread', 0.0),
             'skill': FALLOUT_SKILL_AVS.get(get_int(rec, 'DNAM.Skill', -1), '').lower(),
-            'projectile': ({'id': f'{proj & 0xFFFFFF:06X}', 'file': source_file(proj, plugin)}
+            'projectile': (form_row(proj, plugin, writer.masters if writer else ())
                            if proj and not thrown else None),
             'ammo': _ammo_entries(rec, plugin, writer)}
 
@@ -227,7 +227,7 @@ DEFAULT_SIGHT_FOV = 65.0
 
 
 def write_gun_sidecar(records: list, plugin_out_dir: str,
-                      plugin_name: str, writer=None, scopes=None) -> str:
+                      plugin_name: str, writer, scopes=None) -> str:
     """Write every gun WEAP's profile for FalloutRuntime; the path ('' if none).
 
     Keyed by the plugin-local FormID with its owning file, resolved through
@@ -240,14 +240,14 @@ def write_gun_sidecar(records: list, plugin_out_dir: str,
         if prof is None:
             continue
         fid = get_formid(rec, 'FormID')
-        prof['file'] = source_file(fid, plugin_name)
+        prof['file'] = source_file(fid, plugin_name, writer.masters)
         prof['scope'] = (scopes or {}).get(scope_model(rec), '')
         guns[f'{fid & 0xFFFFFF:06X}'] = prof
     if not guns:
         return ''
     return write_runtime_sidecar(plugin_out_dir, plugin_name, 'guns', {
-        'guns': guns, 'mines': mine_block(lambda fid: source_file(fid, plugin_name)),
-        'mods': mod_rows(records, lambda fid: {'id': f'{fid & 0xFFFFFF:06X}', 'file': source_file(fid, plugin_name)})})
+        'guns': guns, 'mines': mine_block(lambda fid: source_file(fid, plugin_name, writer.masters)),
+        'mods': mod_rows(records, lambda fid: form_row(fid, plugin_name, writer.masters))})
 
 
 def write_runtime_sidecar(plugin_out_dir: str, plugin_name: str, kind: str, body: dict) -> str:
@@ -266,7 +266,7 @@ def write_runtime_sidecar(plugin_out_dir: str, plugin_name: str, kind: str, body
 _PIPBOY_BIT = 1 << 6
 
 
-def write_armor_sidecar(records: list, plugin_out_dir: str, plugin_name: str, unclaimed) -> str:
+def write_armor_sidecar(records: list, plugin_out_dir: str, plugin_name: str, masters, unclaimed) -> str:
     """Write the ARMOs FalloutRuntime handles: Pip-Boys and outfits drawing addons on slots they do not claim.
 
     `unclaimed(rec)` is the BOD2 mask of an ARMO's addon slots it leaves unclaimed. The path ('' if none).
@@ -274,8 +274,7 @@ def write_armor_sidecar(records: list, plugin_out_dir: str, plugin_name: str, un
     See: docs/commentary/tes4_export_falloutnv.md#biped-addons
     """
     def entry(rec, **extra):
-        fid = get_formid(rec, 'FormID')
-        return {'id': f'{fid & 0xFFFFFF:06X}', 'file': source_file(fid, plugin_name), **extra}
+        return {**form_row(get_formid(rec, 'FormID'), plugin_name, masters), **extra}
 
     pipboys = [entry(r) for r in records if get_int(r, 'BMDT.BipedFlags') & _PIPBOY_BIT]
     addons = [entry(r, slots=mask) for r, mask in ((r, unclaimed(r)) for r in records) if mask]

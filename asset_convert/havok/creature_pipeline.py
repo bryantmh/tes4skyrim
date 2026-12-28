@@ -30,6 +30,7 @@ from asset_convert.havok.behavior_vocabulary import movement_type_names
 import re
 import shutil
 
+from asset_convert.havok.creature_masters import complete_from_masters
 from asset_convert.havok.creature_bodies import (PartStage, convert_rider_bodies, creature_records,
                                                  model_dir, part_sets_by_folder, rig_file, rig_names_by_folder)
 from asset_convert.havok.creature_mesh import extract_death_pile, source_hidden_attachment_nodes
@@ -608,6 +609,7 @@ def convert_creatures(export_dir: str, out_meshes_dir: str,
         return {'projects': {}, 'errors': {}}
     dirs = _pick_creature_dirs(_creature_folders(export_dir, meshes_root, names, log)
                                + _borrowed_creatures(export_dir, names), log) if names != [] else []
+    complete_from_masters(export_dir, dirs, log)
     namespace = _namespace_for(out_meshes_dir)
     _remove_unnamespaced_projects(out_meshes_dir, log)
     _remove_non_ascii_projects(out_meshes_dir)

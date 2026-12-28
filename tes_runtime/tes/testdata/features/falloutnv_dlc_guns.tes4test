@@ -1,0 +1,25 @@
+# A gun only a New Vegas DLC has, whose fire clip only that DLC ships (docs/commentary/asset_convert_falloutnv.md):
+# Dead Money's police pistol names attack 7, and New Vegas itself has no 1hpattack7 clip.
+# The runtime log names the clip each shot plays: `1hpattack7_1st`, never `1hpattackleft_1st`.
+# It starts in QASmoke, which is lit and has a floor (a falling player cannot fire).
+# Run: python -m tools.live.test_instance questtest --cases <this file> --fast
+
+case dlc_pistol_fires
+run
+player.additem NVDLC01WeapPolicePistol 1
+player.additem Ammo357Magnum 60
+wait 60
+equip NVDLC01WeapPolicePistol
+wait 60
+press 5 Ready Weapon
+wait 90
+shot drawn -- the police pistol held up, ready to fire
+clip firing 3 -- the pistol's own fire clip (attack 7), not the pistol class's default one
+press 5 Right Attack/Block
+wait 20
+press 5 Right Attack/Block
+wait 20
+press 5 Right Attack/Block
+wait 60
+expect player.getitemcount NVDLC01WeapPolicePistol == 1
+end

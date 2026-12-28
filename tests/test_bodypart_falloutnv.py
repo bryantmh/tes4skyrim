@@ -99,7 +99,7 @@ class TestWeapons:
         """Every WEAP carries its authored On Hit, Limb Dmg Mult and melee type; missing ones are Normal and 1.0."""
         recs = [{'FormID': '01000ABC', 'DNAM.OnHit': '3', 'DNAM.LimbDmgMult': '0.5', 'DNAM.FalloutAnimType': '3'},
                 {'FormID': '00000123', 'DNAM.FalloutAnimType': '2'}]
-        out = weapon_hits(recs, 'FalloutNV.esm')
+        out = weapon_hits(recs, 'FalloutNV.esm', ['Skyrim.esm'])
         assert out[0] == {'local': 0xABC, 'file': 'FalloutNV.esm', 'on_hit': 3, 'limb_damage_mult': 0.5,
                           'melee': False}
         assert out[1]['on_hit'] == 0 and out[1]['file'] == 'Skyrim.esm'
@@ -107,7 +107,7 @@ class TestWeapons:
 
     def test_limb_mult_not_positive_is_one(self):
         """TESObjectWEAP::Load turns a Limb Dmg Mult of 0 or less into 1.0."""
-        out = weapon_hits([{'FormID': '01000ABC', 'DNAM.LimbDmgMult': '0.0'}], 'FalloutNV.esm')
+        out = weapon_hits([{'FormID': '01000ABC', 'DNAM.LimbDmgMult': '0.0'}], 'FalloutNV.esm', ['Skyrim.esm'])
         assert out[0]['limb_damage_mult'] == 1.0
 
 

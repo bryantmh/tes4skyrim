@@ -156,7 +156,8 @@ class GunClips:
         self.state_prefix = manifest.get('state_prefix', 'TES4Gun')
         self.set_file = manifest.get('set_file', 'TES4Guns.txt')
         self.claim = {'set': self.set_file,
-                      'precedence': GUN_SET_PRECEDENCE.get(current_namespace().lower(), 0)}
+                      'precedence': manifest.get('precedence',
+                                                 GUN_SET_PRECEDENCE.get(current_namespace().lower(), 0))}
         self.by_key = {}
         for stem, c in self.classes.items():
             if stem in self.entries:

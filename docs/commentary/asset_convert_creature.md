@@ -4195,3 +4195,13 @@ creature that talks: 37 responses in Skyrim.esm name `Dragon_PerchRoar` (Paarthu
 
 No Oblivion, Nehrim, Morrowind or Fallout creature has a kf of that name; Redguard's N'Gasta is the one that uses it
 ([his rig](assets_redguard_visual_overhaul.md#ngasta-motion)).
+
+### <a id="folders-that-add-to-a-masters"></a>Folders that add to a master's
+
+**Code:** `asset_convert/havok/creature_masters.py`.
+
+Old World Blues ships `creatures/dog` with its own rig (`skeleton_SonicBark.nif`), two bodies and eight `1hp` gun
+clips, and nothing else: the game overlays it on New Vegas's `creatures/dog`. Converted alone it had no idle clip and
+failed, its creatures fell back to the master's project, and the sonic bark was lost; the roboscorpion's laser went
+the same way with `creatures/radscorpion`. A folder with no idle of its own now gets the files it lacks from its
+masters' folder as aliases (`_ALIASES.txt`), except rigs, and converts whole. A folder with its own idle is untouched.

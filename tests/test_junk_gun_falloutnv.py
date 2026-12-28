@@ -19,6 +19,7 @@ class _Writer:
     def __init__(self):
         """Nothing added yet."""
         self.added = []
+        self.masters = ['Skyrim.esm']
 
     def derive_formid(self, site, key):
         """A stable id for (site, key)."""

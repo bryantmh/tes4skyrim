@@ -11,6 +11,7 @@ from tes4_export.tes4_reader import Record, Subrecord
 from tes5_import.base.text_reader import set_formid_index_offset
 from tes5_import.record_types.npc_markers_morrowind import linked_ref_subrecord
 from tes5_import.record_types import terminal_hacking_falloutnv
+from tes5_import.record_types.bodypart_falloutnv import form_row
 from tes5_import.record_types.terminal_falloutnv import terminal_entry
 from tes5_import.record_types.world_falloutnv import (activate_parent_subrecords, register_terminal_locks,
                                                       terminal_lock_level)
@@ -106,7 +107,7 @@ def test_the_screen_sidecar_names_each_items_page_button_sub_menu_note_and_scrip
     menus = reachable_menus(root, {'0000000A': root, '0000000B': sub})
     messages = {page_edid(m, p): 0x01800000 + n for n, m in enumerate(menus) for p in menu_pages(m)}
     notes = {'000C2F1B': {'DATA.Type': '1', 'TNAM': 'The Vault received contact.'}}
-    entry = terminal_entry(menus, messages, notes, 'Fallout3.esm')
+    entry = terminal_entry(menus, messages, notes, lambda fid: form_row(fid, 'Fallout3.esm', ['Skyrim.esm']))
     first = entry['menus'][0]
     assert first['text'] == 'Welcome, Overseer.' and first['server'] == 5
     report, dossiers, tunnel = first['items']

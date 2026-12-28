@@ -4,8 +4,11 @@ Everything here runs on synthetic packfile XML: the vanilla SSE graphs are
 only needed by the real build (gun_patch_falloutnv), where hkxconv
 round-trips them."""
 
+import json
 import struct
 import xml.etree.ElementTree as ET
+from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -18,7 +21,7 @@ from asset_convert.havok.gun_graph_falloutnv import (
 from asset_convert.havok.gun_patch_falloutnv import attack_blends
 from asset_convert.havok.gun_vocabulary_falloutnv import ATTACK_ACTIONS, spin_part_event
 from asset_convert.havok.humanoid_graph import HumanoidGraph, param_text
-from tes5_import.record_types.equipment_falloutnv import add_thrown_ammo, gun_profile
+from tes5_import.record_types.equipment_falloutnv import add_thrown_ammo, gun_profile, write_gun_sidecar
 from tes5_import.base.tes5_reader import first_sub
 from tes5_import.record_types.projectile_falloutnv import (FUSE_PROXIMITY, convert_PROJ, index_gun_projectiles,
                                                            mine_block)
@@ -364,6 +367,7 @@ class TestGunProfile:
             """Records what the converter adds."""
             def __init__(self):
                 self.added = []
+                self.masters = ['Skyrim.esm']
 
             def derive_formid(self, site, key):
                 """A stable id per (site, key)."""
@@ -385,6 +389,18 @@ class TestGunProfile:
         assert struct.pack('<II', 0x01000900, 0x02) in data
         add_thrown_ammo({'DNAM.FalloutAnimType': '5'}, writer)
         assert len(writer.added) == 1
+
+    def test_a_dlc_gun_names_the_master_that_owns_its_round(self, tmp_path):
+        """A DLC gun firing the base game's ammo names the base game's file, or the runtime finds no round."""
+        writer = SimpleNamespace(masters=['Skyrim.esm', 'FalloutNV.esm'])
+        gun = {'FormID': '02000801', 'DNAM.FalloutAnimType': '3', 'DNAM.Projectile': '01000900', 'NAM0': '01020772'}
+        override = {**gun, 'FormID': '01000802', 'DNAM.Projectile': '02000901'}
+        path = write_gun_sidecar([gun, override], str(tmp_path), 'OldWorldBlues.esm', writer)
+        guns = json.loads(Path(path).read_text(encoding='utf-8'))['guns']
+        assert guns['000801']['file'] == guns['000802']['projectile']['file'] == 'OldWorldBlues.esm'
+        assert guns['000801']['projectile'] == {'id': '000900', 'file': 'FalloutNV.esm'}
+        assert guns['000801']['ammo'] == [{'id': '020772', 'file': 'FalloutNV.esm'}]
+        assert guns['000802']['file'] == 'FalloutNV.esm'
 
     def test_a_fused_grenade_waits_and_carries_its_fuse(self):
         """A timer-only PROJ gets a positive proximity (Skyrim then holds its explosion) and the weapon its fuse."""

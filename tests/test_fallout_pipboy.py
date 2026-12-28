@@ -56,13 +56,13 @@ def test_armor_sidecar_lists_pipboys_and_unclaimed_addon_slots(tmp_path):
                {'FormID': '00025B83', 'BMDT.BipedFlags': '8'},
                {'FormID': '00075201', 'BMDT.BipedFlags': '4'}]
     unclaimed = {'00075201': _HANDS}.get
-    path = write_armor_sidecar(records, str(tmp_path), 'Fallout3.esm', lambda r: unclaimed(r['FormID'], 0))
+    path = write_armor_sidecar(records, str(tmp_path), 'Fallout3.esm', ['Skyrim.esm'], lambda r: unclaimed(r['FormID'], 0))
     with open(path, encoding='utf-8') as f:
         doc = json.load(f)
     assert doc['version'] == 1
     assert [p['id'] for p in doc['pipboys']] == ['015038']
     assert [(a['id'], a['slots']) for a in doc['addon_slots']] == [('075201', _HANDS)]
-    assert write_armor_sidecar(records[1:2], str(tmp_path / 'none'), 'Fallout3.esm', lambda r: 0) == ''
+    assert write_armor_sidecar(records[1:2], str(tmp_path / 'none'), 'Fallout3.esm', ['Skyrim.esm'], lambda r: 0) == ''
 
 
 def _piece():

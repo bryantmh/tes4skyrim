@@ -32,6 +32,8 @@ from asset_convert.havok.clip_retarget import (source_locals, TRANSLATED_BONES, 
                                                load_pose_deltas,
                                                retarget_clip,
                                                hold_track, lay_over, retarget_error)
+from asset_convert.havok.gun_masters_falloutnv import (characters_dir, converted_clips, gun_sources,
+                                                       set_precedence, source_meshes, split_plan)
 from asset_convert.havok.gun_pair_falloutnv import PairComposer, lower_and_raise, pair_stems, single_stem
 from asset_convert.havok.gun_sprint_falloutnv import sprint_clip
 from asset_convert.havok.creature_sounds import foot_enum_map
@@ -46,7 +48,6 @@ from asset_convert.havok.hkx_anim import (ROT_QUANT_48, decode_clip, event_annot
                                           parse_kf_events, verify_hkx,
                                           write_clip_hkx)
 from asset_convert.havok.hkx_xml import convert_hkx_to_amd64
-from output_layout import assets_for
 from tes5_import.base.text_reader import parse_export_file
 from core.worker_budget import worker_count
 
@@ -479,12 +480,9 @@ def gun_layout(out_meshes_dir: str, sub: str = '') -> dict:
 
 
 def read_manifest(out_meshes_dir: str) -> dict:
-    """The plugin's gun manifest, or {} when it has none."""
+    """The plugin's gun manifest, loose or archived, or {} when it has none."""
     path = os.path.join(gun_layout(out_meshes_dir)['dir'], GUN_MANIFEST)
-    if not os.path.isfile(path):
-        return {}
-    with open(path, encoding='utf-8') as f:
-        return json.load(f)
+    return json.loads(output_files.read_bytes(path).decode('utf-8')) if output_files.exists(path) else {}
 
 
 def _level_aim(corpus: dict, prefix: str, cls: str, iron: str = ''):
@@ -629,17 +627,32 @@ def _plan_view(bindings, corpus: dict, names) -> list:
     return list({p[0]: p for p in reversed(plan)}.values())[::-1]
 
 
+def _view_sources(sources, chars_dir: str, view) -> tuple:
+    """(skeleton or None, {stem: kf} of every source and the plugin itself, the later winning, the kfs no master
+    holds) of one view; the root master's skeleton is the one every clip is read on."""
+    folders = [(os.path.join(chars, view[0]), is_master) for chars, _manifest, is_master in sources]
+    folders.append((os.path.join(chars_dir, view[0]), False))
+    skeletons = (os.path.join(folder, 'skeleton.nif') for folder, _m in folders)
+    corpus, unshipped = {}, set()
+    for folder, is_master in folders:
+        own = clip_corpus(folder)
+        corpus.update(own)
+        unshipped |= set() if is_master else set(own.values())
+    return next((s for s in skeletons if source_files.exists(s)), None), corpus, unshipped
+
+
 def convert_gun_view(bindings, chars_dir: str, out_meshes_dir: str, view,
-                     names, workers, verify, log, hold=None, grip: str = None) -> dict:
+                     names, workers, verify, log, hold=None, grip: str = None, sources=()) -> dict:
     """Retarget one view's clips, the held model seated by `hold` and the fingers held by the view's `grip`
-    clip (a stem); its manifest section (None without clips)."""
-    folder, sub, _ = view
-    kf_dir = os.path.join(chars_dir, folder)
-    skeleton = os.path.join(kf_dir, 'skeleton.nif')
-    if not source_files.exists(skeleton):
+    clip (a stem); its manifest section (None without clips). `sources` are the plugins whose guns the set holds
+    too, as (characters folder, manifest, whether a master)."""
+    folder, sub, key = view
+    skeleton, corpus, unshipped = _view_sources(sources, chars_dir, view)
+    if not skeleton:
         return None
-    corpus = clip_corpus(kf_dir)
-    plan = _plan_view(bindings, corpus, names)
+    sections = [m if key == 'clips' else m.get(key) for _chars, m, is_master in sources if m and is_master]
+    plan, reused = split_plan(_plan_view(bindings, corpus, names), converted_clips([s for s in sections if s]),
+                              unshipped)
     grip = corpus.get(grip) if grip else None
     layout = gun_layout(out_meshes_dir, sub)
     os.makedirs(layout['dir'], exist_ok=True)
@@ -660,12 +673,13 @@ def convert_gun_view(bindings, chars_dir: str, out_meshes_dir: str, view,
             except Exception as e:
                 failures.append((stem, f'{type(e).__name__}: {e}'))
                 log(f'  [FAIL] {folder} {stem}: {failures[-1][1]}')
-    clips.sort(key=lambda c: c['stem'])
-    log(f'  Gun clips: {len(clips)} written, {len(failures)} failed -> '
+    converted = sorted(c['stem'] for c in clips)
+    clips = sorted(clips + reused, key=lambda c: c['stem'])
+    log(f'  Gun clips: {len(converted)} written, {len(reused)} kept from masters, {len(failures)} failed -> '
         f'{layout["anim_dir"]}')
     rig = gun_rig(skeleton)
     camera = rig['bone_map'].get(FIRST_PERSON_CAMERA)
-    return {'anim_dir': layout['anim_dir'], 'clips': clips,
+    return {'anim_dir': layout['anim_dir'], 'clips': clips, 'converted': converted,
             'classes': {c['stem']: classify_stem(c['stem']) for c in clips},
             'failures': failures,
             'camera_bone': rig['dst'].index.get(camera) if rig['anchor'] else None}
@@ -678,20 +692,25 @@ def convert_gun_clips(export_dir: str, out_meshes_dir: str, names=None,
 
     The third-person clips are the manifest's top level, the first-person
     set its `first_person` section. Returns the manifest ({} when the
-    plugin has no guns).
+    plugin has no guns). A plugin with masters gets their guns too.
     See: docs/commentary/asset_convert_falloutnv.md#first-person-rig
+    See: docs/commentary/asset_convert_falloutnv.md#gun-set-of-a-dlc
     """
-    chars_dir = os.path.join(str(assets_for(export_dir) / 'meshes'),
-                             'characters')
     bindings = weapon_bindings(export_dir)
     if not bindings:
         return {}
+    found = gun_sources(export_dir)
+    bindings = [b for _name, folder, _m in found for b in weapon_bindings(folder)] + bindings
+    sources = [(characters_dir(folder), read_manifest(source_meshes(export_dir, out_meshes_dir, name)), is_master)
+               for name, folder, is_master in found]
     manifest = {'weapons': bindings}
+    claim = {'precedence': set_precedence(export_dir, current_namespace())}
     for view in VIEWS:
-        section = convert_gun_view(bindings, chars_dir, out_meshes_dir, view,
-                                names, workers, verify, log)
+        section = convert_gun_view(bindings, characters_dir(export_dir), out_meshes_dir, view,
+                                names, workers, verify, log, sources=sources)
         if section is None:
             continue
+        section.update(claim)
         if view[2] == 'clips':
             manifest.update(section)
         else:

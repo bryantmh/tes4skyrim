@@ -14,7 +14,7 @@ from asset_convert.havok.gun_vocabulary_falloutnv import (ATTACK_ACTIONS, GUN_CL
                                                           MORROWIND_THROWN_TYPE)
 
 from ..base.equivalents import WEAPON_ANIM_CROSSBOW
-from .bodypart_falloutnv import source_file
+from .bodypart_falloutnv import form_row, source_file
 from .common import (get_float, get_formid, get_int, get_str, pack_obnd, pack_record, pack_string_subrecord,
                      pack_subrecord, prefix_path)
 from .equipment_falloutnv import DEFAULT_SIGHT_FOV, add_hidden_round, thrown_ammo_id, write_runtime_sidecar
@@ -79,8 +79,8 @@ def thrown_profile(rec: dict, plugin: str, writer) -> dict:
     return {'class': GUN_CLASSES.index('1gt'), 'reload': 0, 'attack': ATTACK_ACTIONS.index('attackthrow'),
             'clip_size': 0, 'auto': 0, 'thrown': 1, 'flight': 0, 'fuse': 0.0,
             'hand_type': MORROWIND_THROWN_HAND_TYPE, 'dry_sound': '', 'sight_fov': DEFAULT_SIGHT_FOV,
-            'ammo': [{'id': f'{ammo & 0xFFFFFF:06X}', 'file': source_file(ammo, plugin)}],
-            'file': source_file(get_formid(rec, 'FormID'), plugin)}
+            'ammo': [form_row(ammo, plugin, writer.masters)],
+            'file': source_file(get_formid(rec, 'FormID'), plugin, writer.masters)}
 
 
 def write_thrown_sidecar(records: list, plugin_out_dir: str, plugin_name: str, writer) -> str:

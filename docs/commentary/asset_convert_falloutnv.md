@@ -689,6 +689,26 @@ face-first into the wall; with +π his back is to it. Fallout 3 meshes with id 1
 New Vegas adds the Pitt welding markers (19) and 20 meshes with 22. Skyrim has
 no per-station idles, so every work station becomes the counter lean.
 
+## <a id="gun-set-of-a-dlc"></a>A DLC's gun set holds its masters' guns
+
+**Code:** `asset_convert/havok/gun_masters_falloutnv.py`
+
+The runtime plays one plugin's gun set, the one with the highest [claim](../reference/tes_runtime_fragments.md#claims).
+Each plugin built its set from its own guns and its own archives, which for a DLC hold only what it adds: Dead
+Money ships 33 of the 636 third-person clips, `patch_master` found no draw clip for a class and the creature
+stage failed (`KeyError: None`). Had it not, its claim would have tied with New Vegas's and both graphs applied.
+
+- **The guns** are the masters' and the plugin's, and so are the clip files, the later plugin's winning.
+- **The clips** a master converted stay in the master: the set names them. Only a clip built from a file no
+  master holds is written (`split_plan`); the manifest's `converted` lists those.
+- **The claim** is the game's plus 1000 for each step down the chain of masters, plus the plugin name's CRC below
+  1000, so two mods beside each other never tie. Fallout 3's base is far below New Vegas's, DLCs included.
+- **New Vegas's DLCs do not master each other**, so an official plugin's set also holds the official plugins before
+  it (`core/official_plugins.py`) that are exported, and ships their clips itself.
+
+Clips the guns need beyond the plugins before them, third person (TTW, 2026-12-27): Dead Money 12, Honest Hearts
+4, Lonesome Road 18, Fallout 3 36, Point Lookout 4, Zeta 8, `TaleOfTwoWastelands.esm` 18; the others none.
+
 ## <a id="gun-graph"></a>Guns are hand type 13, not crossbows
 
 **Code:** `asset_convert/havok/gun_anim_falloutnv.py`,

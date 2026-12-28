@@ -233,6 +233,12 @@ resolves them at DataLoaded. A shot whose current ammo is not in the list
 the right round automatically is not done yet: it needs the
 `Actor.EquipItem` native, whose id has not been measured.
 
+<a id="round-owner"></a>**A round is named with the file that owns it** (2026-12-27). A sidecar form is `{id, file}`, and the file comes
+from the FormID's master slot (`bodypart_falloutnv.source_file`). Its master list was optional and the gun, mine, kit, armor
+and terminal writers left it out, so a DLC's gun named New Vegas's ammo as the DLC's own. The form was not found, the list
+came out empty and every shot was refused, by the player and by creatures: 856 rounds and 256 projectiles in five New Vegas
+DLCs. The list is now a required argument. New Vegas and Fallout 3 themselves were right: they have no Fallout master.
+
 The reload key is read from `SKSE\Plugins\FalloutRuntime\FalloutRuntime.ini`
 (`[Guns] ReloadKey=<virtual-key code>`, default 0x52, R) and polled on a
 thread; a press posts a main-thread task that sends `TES4GunReloadRequest`
@@ -1234,7 +1240,7 @@ Both games patch the same humanoid graphs (`0_master.hkx`, the first-person one,
 with the same gun states and append the same set file, `TES4Guns.txt`. Applied together, the gun states
 never started (`sae TES4GunFire`: "The event was not processed by the graph"). Every behavior patch and
 every append now carries a [claim](../reference/tes_runtime_fragments.md#claims) on `TES4Guns.txt`
-(`GUN_SET_PRECEDENCE`: New Vegas 2, Fallout 3 1). CreatureRuntime drops Fallout 3's before anything is
+(`GUN_SET_PRECEDENCE`: New Vegas over Fallout 3, a DLC over its masters). CreatureRuntime drops Fallout 3's before anything is
 applied, so with both installed every gun, Fallout 3's included, plays New Vegas's clips through New
 Vegas's graph. The composer's first-wins rule for a repeated append only decides ties.
 

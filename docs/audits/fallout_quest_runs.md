@@ -385,6 +385,9 @@ one-off `shot` misses it; a 0.5 s capture loop during the run caught it). CASES:
   was reproduced, before or after).
 
 - 12-26 (FNV and FO3, FIXED): the player's Agility was always 40 low. `PlayerConcussed`'s Perception penalty is gated on a crippled head, and limb conditions (actor values 25-31) were dropped. They now read Skyrim's own limb values, 100 ([conditions](../commentary/tes5_import_conditions.md#fallout-actor-values)). Agility 0 -> 40 in game (New Vegas), 40 (Fallout 3). FNV: 2 SPEL and 24 dialogue records changed, no case reached. FO3: 2 SPEL and 10 dialogue records, cg00_birth 1/1. Hits (443 health lost) leave every limb at 100.
+- 12-27 (every DLC, FIXED): a DLC gun that fires the base game's ammo never fired, in the player's hands or an NPC's, and
+  Old World Blues' cyberdogs and roboscorpions attacked without a shot. The guns sidecar credited New Vegas's rounds to the
+  DLC ([round-owner](../commentary/tes_runtime_guns.md#round-owner)).
 
 ## Open
 - 12-26 (FNV items, cause proven, not fixed): `IsHardcore` (586) has no Skyrim function, so a condition on it is dropped
