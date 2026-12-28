@@ -79,7 +79,7 @@ def domed(shell):
 
 NAMES = ("pefrltbs", "pefrrtbs", "pearmytw", "peballr0", "peballrm", "pekitchn", "pemnbslt", "pemnbsrt", "pemndmlt", "pemndmrt", "pemntwt1", "pemntwtp", "pestable")
 #: The walls round the palace, their buttresses and back stairs; and what has a curved cap or dome.
-WALLS = ("pekingbt", "pelwbkbt", "pelwftbt", "peshbaly", "peupbkbt", "peupftbt", "pebkbrbs", "pebkwal0", "pebkwall", "peinwall", "penhwall", "pertwall", "pebgtowr")
+WALLS = ("pekingbt", "pelwbkbt", "pelwftbt", "peshbaly", "peupbkbt", "peupftbt", "pebkwal0", "pebkwall", "peinwall", "penhwall", "pertwall", "pebgtowr")
 DOMES = ("pebktowr", "pecrnrtw", "pesmdome", "pefrcrbs", "pesmtowr")
 GLASS = Look(True, glossiness=60, specular=.8)
 LOOKS = {page: Look(True, glossiness=12, specular=.2) for page in SKINS} | dict.fromkeys(("111_2", "111_3", "111_5", "111_8"), GLASS) | {"110_13": Look(True, glossiness=35, specular=.45)}

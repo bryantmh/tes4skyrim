@@ -678,12 +678,8 @@ def convert_GRAS(rec: dict) -> bytes:
     return pack_record('GRAS', get_formid(rec, 'FormID'), get_int(rec, 'RecordFlags'), subs)
 
 
-# TES5 TREE CNAM (48 bytes = 12 floats): Trunk Flexibility, Branch
-# Flexibility, Trunk Amplitude, Front Amplitude, Back Amplitude, Side
-# Amplitude, Front Frequency, Back Frequency, Side Frequency, Leaf
-# Flexibility, Leaf Amplitude, Leaf Frequency.  Values from vanilla
-# TreeReachTree01 — moderate sway that suits full-size trees.
-_TREE_CNAM = struct.pack('<12f', 1.0, 1.0, 0.04, 0.03, 0.04, 0.034,
+#: TREE CNAM of vanilla's TreeReachTree01, a moderate sway. See: docs/commentary/asset_convert_speedtree.md#wind
+TREE_CNAM = struct.pack('<12f', 1.0, 1.0, 0.04, 0.03, 0.04, 0.034,
                          0.5, 0.5, 0.4, 1.0, 2.0, 1.0)
 
 
@@ -722,7 +718,7 @@ def convert_TREE(rec: dict) -> bytes:
             'MODL',
             f'{current_namespace()}\\speedtrees\\{tree_nif_stem(rec)}.nif')
     subs += pack_subrecord('PFPC', struct.pack('<I', 0))
-    subs += pack_subrecord('CNAM', _TREE_CNAM)
+    subs += pack_subrecord('CNAM', TREE_CNAM)
     # Same size-derived LOD flags as STAT: trees flow through the standard
     # object-LOD pipeline (decimated _far.nif -> LODGen) like any other object.
     flags = get_int(rec, 'RecordFlags')

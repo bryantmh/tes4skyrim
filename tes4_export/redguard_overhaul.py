@@ -31,8 +31,8 @@ from .redguard_wardrobe import FOLDER, write_made_for, write_wardrobe
 REPEATS = 'repeats.json'
 #: The folder Redguard's models have in the converted meshes.
 NAMESPACE = 'redguard'
-#: What people wear, the bodies of creatures and the grasses stand in no scene, so the pack's own paths hold.
-OWN_PATHS = ('textures/', f'meshes/{NAMESPACE}/worn/', 'meshes/actors/', 'meshes/landscape/')
+#: What people wear, creatures' bodies, the grasses and the added scenery are in no scene, so the pack's own paths hold.
+OWN_PATHS = ('textures/', f'meshes/{NAMESPACE}/worn/', f'meshes/{NAMESPACE}/scenery/', 'meshes/actors/', 'meshes/landscape/')
 
 
 def placed(names, models: Path) -> dict:

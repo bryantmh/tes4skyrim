@@ -64,6 +64,7 @@ def trunk(model, shell):
 def add_frond(model, leaf, count, tone, skin="leaflet", wide=1.2):
     """One frond with its stalk."""
     leaflets, stalk = frond_rows(leaf, count, wide=wide)
+    stalk[:, 3:6] = leaf.way
     model.add(skin, leaflets, tone)
     model.add("stalk", stalk, tone)
 
@@ -88,6 +89,14 @@ def palm(shell):
     return model
 
 
+def wind(rows):
+    """How far the fronds sway: nothing at the crown, more and more toward their tips."""
+    crown = rows["bark"][rows["bark"][:, 2].argmax(), :3]
+    away = {skin: np.linalg.norm(part[:, :3] - crown, axis=1) for skin, part in rows.items() if skin != "bark"}
+    longest = max(part.max() for part in away.values())
+    return {skin: np.clip((part / longest - .08) / .92, 0, 1) ** 1.4 for skin, part in away.items()}
+
+
 def leaflet_skin(withered=0.0):
     """A leaflet in the source frond's greens, brought toward its stalk's; or one withered to straw."""
     dark, bright = (.45 * green + .55 * STALK * green.mean() / STALK.mean() for green in greens("351_10", .42))
@@ -99,7 +108,7 @@ FAMILY = Family(
     {name: palm for name in ("palmtr01", "palmtr02", "palmtr03", "palmtr04")},
     {"bark": bark_skin, "leaflet": leaflet_skin, "leaflet_dry": partial(leaflet_skin, 1.0), "stalk": partial(stem_skin, STALK * 255, 4, .35)},
     {"bark": Look(glossiness=9, specular=.22), "leaflet": Look(True, 24, .4, 3.0), "leaflet_dry": Look(True, 9, .15, 3.0)},
-    reach=45.0, shade=.6)
+    reach=45.0, shade=.6, wind=wind)
 
 if __name__ == "__main__":
     run(FAMILY, __doc__)

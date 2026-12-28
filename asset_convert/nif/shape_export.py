@@ -49,6 +49,24 @@ def cut_out(shape, threshold=110):
     shape.bs_properties[1].flags, shape.bs_properties[1].threshold = 4844, threshold
 
 
+def swaying(shape):
+    """Let the wind move a shape by its vertices' opacity, as Skyrim's plants; it needs a `BSLeafAnimNode` above it.
+
+    Its light is a vanilla tree's, without a shine. Skyrim draws no such shape without an alpha test.
+    See: docs/commentary/assets_redguard_visual_overhaul.md#palm-wind
+    """
+    if not shape.bs_properties[1]:
+        cut_out(shape)
+    shader = shape.bs_properties[0]
+    own, more = shader.shader_flags_1, shader.shader_flags_2
+    own.slsf_1_vertex_alpha = own.slsf_1_own_emit = own.slsf_1_remappable_textures = 1
+    own.slsf_1_specular = 0
+    more.slsf_2_tree_anim = more.slsf_2_double_sided = more.slsf_2_env_map_light_fade = more.slsf_2_soft_lighting = 1
+    shader.emissive_multiple, shader.glossiness, shader.specular_strength = 1.0, 80.0, 1.0
+    shader.lighting_effect_1 = shader.lighting_effect_2 = 2.0
+    shader.texture_set.textures[2] = shader.texture_set.textures[0]
+
+
 def seen_through(shape, solid):
     """Blend a glass shape over what is behind it, `solid` 0 to 1, by its vertices: the game dithers a material's own alpha."""
     shader = shape.bs_properties[0]

@@ -63,6 +63,21 @@ def replace_geometry(raw, shapes):
     return replacement
 
 
+def in_the_wind(raw) -> bytes:
+    """The NIF `raw` under a `BSLeafAnimNode`, the root whose swaying shapes a TREE record moves."""
+    data = read_nif(raw)
+    old, root = data.roots[0], NifFormat.BSLeafAnimNode()
+    root.name, root.flags, root.collision_object = old.name, old.flags, old.collision_object
+    if root.collision_object:
+        root.collision_object.target = root
+        data.replace_global_node(old, root)
+    for extra in old.get_extra_datas():
+        root.add_extra_data(extra)
+    root.set_children(list(old.children))
+    data.roots = [root]
+    return nif_bytes(data)
+
+
 def nif_bytes(data) -> bytes:
     """A NIF's bytes."""
     stream = io.BytesIO()

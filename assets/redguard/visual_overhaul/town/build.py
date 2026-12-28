@@ -30,7 +30,7 @@ FRAMES = [("132_2", ("133_0", "151_0"), None, (4, 4)), ("132_2", ("16_7", "133_6
 NAMES = ("tavern", "mguild", *(f"tsblg{i:02d}" for i in (1, 2, 3, 4, 5, 6, 7, 9, 11)), *(f"tssblg{i:02d}" for i in (1, 2, 3, 4)),
          "mkblg1", "mkblg2", "mkblg3a", "mkblg4", "mkblg5", "mkblg6", "mkblg7", "hbblg01", "hbblg02", "hbblg03", "hbblg04",
          "hbbridge", "twnbrdg", "stblg00", "stblg01", "stblg02", "hbbld01", "hbbld02", "hbbld03", "mkarchs1", "pkarch",
-         "hbbld04", "hbjump01", "hbjump02", "hbjump04", "peftbrbs", "bt_towr")
+         "hbbld04", "hbjump01", "hbjump02", "hbjump04", "bt_towr")
 HOUSE = partial(house, skins=SKINS, timbers=TIMBERS, roofs=ROOFS, fittings=pages.FITTINGS | blocks.FITTINGS | {"94_0": BUILT["94_0"]}, frames=FRAMES, crease=36,
                 deep=0.0, wear=.2)
 CHIMNEY = partial(house, skins=SKINS, deep=0.0, wear=.04)

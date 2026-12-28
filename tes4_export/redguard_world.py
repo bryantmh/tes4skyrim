@@ -11,12 +11,13 @@ from dataclasses import dataclass
 from typing import Callable
 
 import numpy as np
+from scipy import ndimage
 
 from .morrowind_land import HEIGHT_SCALE, encode_vhgt
 from .morrowind_world import cell_editor_id
 from .record_types.common import escape_value
 from .redguard_cover import covered_vertices
-from .redguard_detail import SLOPES, TWINS, Details, is_green, rim_quadrants, slope
+from .redguard_detail import BARE as GRASSLESS, SLOPES, TWINS, Details, is_green, rim_quadrants, slope
 from .redguard_drift import drift, lay_trail, lift_trails
 from .redguard_formats import WLD_CELL, WLD_SIZE
 from .redguard_materials import ground_lines
@@ -47,15 +48,32 @@ PERSISTENT = 0x400
 BYTE_MIDDLE = 0.25
 
 
+def _normals(h, ix0: int, iy0: int) -> bytes:
+    """33 x 33 signed-byte normals from the slope of the heights `h` over 128 units each way."""
+    n = h.shape[0] - 1
+    out = bytearray()
+    for y in range(VERTS):
+        for x in range(VERTS):
+            iy, ix = iy0 + y, ix0 + x
+            dx = (h[iy, min(ix + 1, n)] - h[iy, max(ix - 1, 0)]) / 256.0
+            dy = (h[min(iy + 1, n), ix] - h[max(iy - 1, 0), ix]) / 256.0
+            length = math.sqrt(dx * dx + dy * dy + 1)
+            out += bytes((int(round(-dx / length * 127)) & 0xFF, int(round(-dy / length * 127)) & 0xFF,
+                          int(round(127 / length)) & 0xFF))
+    return bytes(out)
+
+
 @dataclass
 class Site:
     """Where a scene's placements go: `cell_at(point)` gives the cell FormID; points move by `offset`, held in `reach`;
-    `land` a world's vertex heights (vertex_heights), None indoors; `world` its WRLD FormID, '' indoors."""
+    `land` a world's vertex heights (vertex_heights), None indoors; `world` its WRLD FormID, '' indoors; `ground` writes
+    a terrain cell's LAND anew (WorldExport.land_lines)."""
     cell_at: Callable
     offset: tuple = (0.0, 0.0, 0.0)
     reach: float = 0.0
     land: object = None
     world: str = ''
+    ground: Callable = None
 
 
 def place_point(position: tuple, site: Site) -> tuple:
@@ -204,36 +222,32 @@ class WorldExport:
 
     def land(self, cx: int, cy: int) -> None:
         """The LAND of terrain cell (cx, cy): heights, normals and ground layers."""
+        bare = np.zeros(self.heights.shape, bool)
+        self.run.out['LAND'].append((self.run.form_id(f'land:{self.scene}:{cx}:{cy}'), self.land_lines(self.heights, bare, cx, cy)))
+
+    def land_lines(self, heights, bare, cx: int, cy: int) -> list:
+        """The keys of the LAND of cell (cx, cy) with the `heights` of a whole world, and BARE ground at its vertices `bare`,
+        round which nothing grows."""
         ix0, iy0 = (cx + HALF_CELLS) * 32, (cy + HALF_CELLS) * 32
-        grid = [[self.heights[iy0 + y, ix0 + x] / HEIGHT_SCALE for x in range(VERTS)] for y in range(VERTS)]
-        lines = [f'DATA.Flags={LAND_FLAGS}', 'VHGT=' + encode_vhgt(grid).hex().upper(),
-                 'VNML=' + self._normals(ix0, iy0).hex().upper()]
-        lines.extend(self._layers(ix0, iy0))
-        cell = self.cell(cx, cy)
-        lines += [f'ParentWRLD={self.world_id}', f'ParentCELL={cell}']
-        self.run.out['LAND'].append((self.run.form_id(f'land:{self.scene}:{cx}:{cy}'), lines))
+        grid = [[heights[iy0 + y, ix0 + x] / HEIGHT_SCALE for x in range(VERTS)] for y in range(VERTS)]
+        return [f'DATA.Flags={LAND_FLAGS}', 'VHGT=' + encode_vhgt(grid).hex().upper(),
+                'VNML=' + _normals(heights, ix0, iy0).hex().upper(), *self._layers(ix0, iy0, bare),
+                f'ParentWRLD={self.world_id}', f'ParentCELL={self.cell(cx, cy)}']
 
-    def _normals(self, ix0: int, iy0: int) -> bytes:
-        """33 x 33 signed-byte normals from the height slope over 128 units each way."""
-        h, n = self.heights, self.heights.shape[0] - 1
-        out = bytearray()
-        for y in range(VERTS):
-            for x in range(VERTS):
-                iy, ix = iy0 + y, ix0 + x
-                dx = (h[iy, min(ix + 1, n)] - h[iy, max(ix - 1, 0)]) / 256.0
-                dy = (h[min(iy + 1, n), ix] - h[max(iy - 1, 0), ix]) / 256.0
-                length = math.sqrt(dx * dx + dy * dy + 1)
-                out += bytes((int(round(-dx / length * 127)) & 0xFF, int(round(-dy / length * 127)) & 0xFF,
-                              int(round(127 / length)) & 0xFF))
-        return bytes(out)
-
-    def _layers(self, ix0: int, iy0: int) -> list:
+    def _layers(self, ix0: int, iy0: int, bare) -> list:
         """Each quadrant's grounds: the widest the BASE, up to five more as ALPHA layers at their vertex shares."""
         lines, count = [], 0
+        beside = ndimage.binary_dilation(bare, np.ones((3, 3), bool)) & ~bare
         for q in range(4):
             vx, vy = ix0 + (q & 1) * 16, iy0 + (q >> 1) * 16
             held = self.details.grounds(self.details.shares[:, vy:vy + QUAD, vx:vx + QUAD])
-            order = sorted(held, key=lambda g: (-held[g].sum(), g))[:MAX_GROUNDS]
+            held = self._grassless(held, beside[vy:vy + QUAD, vx:vx + QUAD])
+            covered = bare[vy:vy + QUAD, vx:vx + QUAD]
+            if covered.any():
+                held = {ground: np.where(covered, 0, shares) for ground, shares in ({BARE: 0 * covered} | held).items()}
+                held[BARE] = held[BARE] + covered
+            order = sorted(held, key=lambda g: (g != BARE or not covered.any(), -held[g].sum(), g))[:MAX_GROUNDS]
+            order.sort(key=lambda g: (-held[g].sum(), g))
             whole = whole_shares(np.array([held[ground].ravel() for ground in order])) if order else ()
             for rank, (ground, shares) in enumerate(zip(order, whole)):
                 layer = _layer_lines(count, q, self.ground(*ground), rank, shares)
@@ -241,6 +255,15 @@ class WorldExport:
                     lines.extend(layer)
                     count += 1
         return [f'LayerCount={count}'] + lines if count else []
+
+    def _grassless(self, held: dict, where) -> dict:
+        """A quadrant's grounds `held` ({ground: shares}) with the twins that look the same but grow nothing at the vertices `where`."""
+        out = dict(held)
+        for (tile, twin), shares in held.items():
+            if tile in self.grassy and not twin and (shares * where).any():
+                out[(tile, twin)] = shares * ~where
+                out[(tile, GRASSLESS)] = out.get((tile, GRASSLESS), 0) + shares * where
+        return out
 
     def usable(self, tile: int) -> bool:
         """Whether a ground tile can be laid: water, or a picture through this world's palette."""
@@ -265,6 +288,8 @@ class WorldExport:
 
 #: Laid stone: gravel, pebbles and cobbles, whose borders people made.
 PAVED = (43, 55, 59)
+#: The ground that grows no grass: a steep face of sand.
+BARE = (1, 'steep')
 #: Half the side of a world in cells.
 HALF_CELLS = WLD_SIZE * WLD_CELL // CELL_UNITS // 2
 
@@ -287,6 +312,6 @@ def _layer_lines(index: int, quadrant: int, form_id: str, rank: int, shares: np.
 def export_world(run, scene: str, entry, climate: str = None) -> Site:
     """Write `scene`'s worldspace (under its own `climate`, if any), terrain and water; the Site its placements go into."""
     world = WorldExport(run, scene, entry, climate)
-    site = Site(world.cell_at, land=world.heights, world=world.world_id)
+    site = Site(world.cell_at, land=world.heights, world=world.world_id, ground=world.land_lines)
     WaterExport(run, scene, site, world.streams).export()
     return site

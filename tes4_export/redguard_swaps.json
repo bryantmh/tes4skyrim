@@ -32,5 +32,23 @@
  "items": {
   "ss_obj03": {"mesh": "clutter/silver/silvergoblet02", "color": [175, 178, 186], "keep_hue": 0},
   "ss_obj04": {"mesh": "clutter/silver/silvercandlestick03off", "color": [175, 178, 186], "keep_hue": 0}
+ },
+ "scenery": {
+  "rockcliff01": {"mesh": "landscape/rocks/rockcliff01", "color": [156, 113, 74], "keep_hue": 0.1},
+  "rockcliff02": {"mesh": "landscape/rocks/rockcliff02", "color": [156, 113, 74], "keep_hue": 0.1},
+  "rockcliff03": {"mesh": "landscape/rocks/rockcliff03", "color": [156, 113, 74], "keep_hue": 0.1},
+  "rockcliff04": {"mesh": "landscape/rocks/rockcliff04", "color": [156, 113, 74], "keep_hue": 0.1},
+  "rockcliff05": {"mesh": "landscape/rocks/rockcliff05", "color": [156, 113, 74], "keep_hue": 0.1},
+  "rockcliff06": {"mesh": "landscape/rocks/rockcliff06", "color": [156, 113, 74], "keep_hue": 0.1},
+  "rockcliff07": {"mesh": "landscape/rocks/rockcliff07", "color": [156, 113, 74], "keep_hue": 0.1},
+  "rockl01": {"mesh": "landscape/rocks/rockl01"},
+  "rockl02": {"mesh": "landscape/rocks/rockl02"},
+  "rockl03": {"mesh": "landscape/rocks/rockl03"},
+  "rockl04": {"mesh": "landscape/rocks/rockl04"},
+  "rockl05": {"mesh": "landscape/rocks/rockl05"},
+  "mountaincliff02": {"mesh": "landscape/mountains/mountaincliff02", "color": [156, 113, 74], "keep_hue": 0.1},
+  "mountaincliff03": {"mesh": "landscape/mountains/mountaincliff03", "color": [156, 113, 74], "keep_hue": 0.1},
+  "mountaincliffsm01": {"mesh": "landscape/mountains/mountaincliffsm01", "color": [156, 113, 74], "keep_hue": 0.1},
+  "mountaincliffslope": {"mesh": "landscape/mountains/mountaincliffslope", "color": [156, 113, 74], "keep_hue": 0.1}
  }
 }

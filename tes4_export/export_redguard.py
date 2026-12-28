@@ -55,6 +55,7 @@ from .redguard_music import PlaceMusic
 from .redguard_oblivion import open_oblivion
 from .redguard_overhaul_plugin import OverhaulPlugin
 from .redguard_scene import to_skyrim_point
+from .redguard_scenery import export_scenery
 from .redguard_shelves import place_shelves
 from .redguard_shouts import export_shouts
 from .redguard_hideout import export_hideout
@@ -317,9 +318,10 @@ def _export_speakers(run, sites: dict):
     return people
 
 
-def _write_run(run, scripts, out_dir: str) -> dict:
+def _write_run(run, island: Site, scripts, out_dir: str) -> dict:
     """Write the run's records, scripts and header to `out_dir`, and the overhaul's plugin below it; the record counts."""
     renew_references(run)
+    export_scenery(run, island)
     counts = write_export(run.out, out_dir)
     write_sources(scripts, out_dir)
     run.overhaul.write(out_dir, REDGUARD_NAME)
@@ -372,6 +374,6 @@ def run_redguard_export(export_dir: str, config: dict) -> bool:
         export_pathgrids(run, sites)
         out = record_dir(export_dir, REDGUARD_NAME)
         write_dialogue(dialogue, HerLines(run, people.nouns, config, out), remarks(run, people, scripts.items), out)
-    counts = _write_run(run, scripts, str(out))
+    counts = _write_run(run, sites['ISLAND'], scripts, str(out))
     print(f'[{REDGUARD_NAME}] Exported {counts}; models missing: {sorted(run.missing) or "none"}')
     return True

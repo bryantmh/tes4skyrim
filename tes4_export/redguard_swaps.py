@@ -2,7 +2,7 @@
 
 Skyrim's files may not be passed on, so the pack holds none of this: the Meshes step builds each one from the installed
 Skyrim. A static keeps its converted collision and takes Skyrim's shapes, turned, scaled and set where the model stood;
-an item is Skyrim's whole file, physics included, at its own size.
+an item is Skyrim's whole file, physics included, at its own size, and so is a cliff, but for the picture of its rock.
 
 redguard_swaps.json gives each its `mesh` and, where needed: `scale`, `turn` (degrees about z), `lean` (about x, first),
 `lay` (a matrix instead), `parts` (the shapes' names), `fit`, `color` (its mean) with `keep_hue`, `emblem`, `liquid`, `animal`.
@@ -27,11 +27,13 @@ from asset_convert.texture.image_transcode import encode_dds
 
 from .redguard_emblem import drawn_with, engraved
 from .redguard_swap_animals import ANIMALS
+from .redguard_swap_far import far_meshes
+from .redguard_swap_strata import FOLDER, layered
 
-#: The swaps, `statics` and `items`, by model name.
+#: The swaps, `statics` and `items`, by model name, and the `scenery` by the name it gets.
 TABLE = json.loads(Path(__file__).with_name('redguard_swaps.json').read_text(encoding='utf-8'))
-#: Where the recolored textures go inside the mod.
-TEX_DIR = 'textures/redguard/skyrim_swaps'
+#: Where the recolored textures and the pieces of scenery go inside the mod.
+TEX_DIR, SCENERY_DIR = 'textures/redguard/skyrim_swaps', 'meshes/redguard/scenery'
 #: The share of a recolored texel that keeps its own hue.
 KEEP_HUE = .35
 
@@ -50,6 +52,14 @@ def write_swaps(folder: Path, converted: Path) -> list:
         for rel in held[name]:
             files[rel] = item_swap(how, raw, files) if name in TABLE['items'] else \
                 static_swap(name, how, raw, converted / rel, files)
+    for name, how in TABLE['scenery'].items():
+        raw = get_asset_bytes(f'meshes/{how["mesh"]}.nif')
+        if raw is None:
+            missing.append(name)
+        else:
+            files[f'{SCENERY_DIR}/{name}.nif'] = cliff_swap(name, how, raw, files)
+            files.update({f'{SCENERY_DIR}/{name}{end}.nif': data for end, data in
+                          far_meshes(raw, lambda shapes, name=name: layered(shapes, name, far=True)).items()})
     for rel, data in files.items():
         target = folder / rel
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -61,15 +71,24 @@ def write_swaps(folder: Path, converted: Path) -> list:
 def is_swap(rel: str) -> bool:
     """Whether a file of the mod is made from Skyrim's, so it must never be packed."""
     path = Path(rel.lower())
-    return path.as_posix().startswith(TEX_DIR) or path.stem in TABLE['statics'] or path.stem in TABLE['items']
+    return path.as_posix().startswith(TEX_DIR) or any(path.stem.split('_far')[0] in own for own in TABLE.values())
 
 
 def item_swap(how: dict, raw: bytes, files: dict) -> bytes:
-    """Skyrim's own item file, recolored if the table asks."""
+    """Skyrim's own file, recolored if the table asks."""
     data = read_nif(raw)
     for shape in shapes_of(data):
         recolored(shape, how, files)
     return nif_bytes(data)
+
+
+def cliff_swap(name: str, how: dict, raw: bytes, files: dict) -> bytes:
+    """Skyrim's own cliff, physics included, as layered sandstone; the dirt on it is recolored."""
+    shapes = layered(shapes_of(read_nif(raw)), name)
+    for shape in shapes:
+        if not diffuse_of(shape).startswith(FOLDER.as_posix()):
+            recolored(shape, how, files)
+    return replace_geometry(raw, shapes)
 
 
 def static_swap(name: str, how: dict, raw: bytes, model: Path, files: dict) -> bytes:

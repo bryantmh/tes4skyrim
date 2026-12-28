@@ -44,6 +44,7 @@ rebuild after a conversion change leaves no orphaned override behind. Build agai
 
 | Family | Models | Status |
 |---|---|---|
+| `scenery` | `moatwall_*`, `aloe01`-`03`, and Skyrim's cliffs: in no scene of Redguard's | in the overhaul, [scenery](#scenery) |
 | `palms` | `palmtr01`–`palmtr04` | in the overhaul, [refined](#foliage) |
 | `boats` | `boat3up` (covered skiff), `boat4up` (red cutter), `boat5` (green cutter), `boat1`, `boat1upr` (striped lateen ship, sails set and furled), `boat2`, `boat2up` (square-rigged ship) | in the overhaul, [refined](#refining) |
 | `plants` | `plant000`–`plant004` | in the overhaul, [refined](#foliage) |
@@ -54,7 +55,7 @@ rebuild after a conversion change leaves no orphaned override behind. Build agai
 | `lighthouse` | `lh_ext1` and its 19 kit pieces, houses and furniture included | in the overhaul, [set piece](#set-pieces) |
 | `fountains` | `jc_fount`, `jc_water`, `ncfount1` | in the overhaul, [set piece](#set-pieces) |
 | `barren_trees` | `nctree1`, `nctree02`, `nctree03` | in the overhaul, [refined](#refining): limbs rounded, root flared, twigs at every branch end |
-| `town` | `bt_towr`, `ccgrate`, `hbbld01`-`hbbld04`, `hbblg01`-`hbblg04`, `hbbridge`, `hbjump01`, `hbjump02`, `hbjump04`, `jc_chim1`, `jc_chim2`, `mguild`, `mkarchs1`, `mkblg1`, `mkblg2`, `mkblg3a`, `mkblg4`-`mkblg7`, `peftbrbs`, `pkarch`, `stblg00`, `stblg01`, `stblg01c`, `stblg02`, `tavern`, `tsblg01`-`tsblg07`, `tsblg09`, `tsblg11`, `tssblg01`-`tssblg04`, `twnbrdg` | in the overhaul, [houses](#houses) |
+| `town` | `bt_towr`, `ccgrate`, `hbbld01`-`hbbld04`, `hbblg01`-`hbblg04`, `hbbridge`, `hbjump01`, `hbjump02`, `hbjump04`, `jc_chim1`, `jc_chim2`, `mguild`, `mkarchs1`, `mkblg1`, `mkblg2`, `mkblg3a`, `mkblg4`-`mkblg7`, `pkarch`, `stblg00`, `stblg01`, `stblg01c`, `stblg02`, `tavern`, `tsblg01`-`tsblg07`, `tsblg09`, `tsblg11`, `tssblg01`-`tssblg04`, `twnbrdg` | in the overhaul, [houses](#houses) |
 | `quarter` | `jailfr00`, `jc_bl000`-`jc_bl007`, `jc_bl009`, `jc_bl010`, `oq_beam`, `oq_ruin`, `oq_ruin2` | in the overhaul, [houses](#houses) |
 | `dwarf_statue` | `dr_statu`, `dr_rtaro`, `dr_lfari`, `dr_lfaro`, `dr_swor1` (dwarven armor in the observatory) | in the overhaul, [statue](#statues) |
 | `airship` | `dr_dirig` | in the overhaul, [inlays](#inlays) |
@@ -145,7 +146,7 @@ rebuild after a conversion change leaves no orphaned override behind. Build agai
 | `market_awning` | `canaa002` | in the overhaul, [joinery](#joinery) |
 | `market_cart` | `mkcart1` | in the overhaul, [joinery](#joinery) |
 | `palace_chandelier` | `pichndlr` | in the overhaul, [joinery](#joinery) |
-| `palace_halls` | `pearmbal`, `pearmory`, `pearmytw`, `pebalcny`, `peballr0`, `peballrm`, `pebgtowr`, `pebkbrbs`, `pebktowr`, `pebkwal0`, `pebkwall`, `pecrnrtw`, `peinwall`, `pekingbt`, `pekitchn`, `pelwbkbt`, `pelwftbt`, `pemnbslt`, `pemnbsrt`, `pemndmlt`, `pemndmrt`, `pemntwt1`, `pemntwtp`, `penhwall`, `pertwall`, `peshbaly`, `pesmdome`, `pestable`, `peupbkbt`, `peupftbt` | in the overhaul, [carved pages](#carved-pages) |
+| `palace_halls` | `pearmbal`, `pearmory`, `pearmytw`, `pebalcny`, `peballr0`, `peballrm`, `pebgtowr`, `pebktowr`, `pebkwal0`, `pebkwall`, `pecrnrtw`, `peinwall`, `pekingbt`, `pekitchn`, `pelwbkbt`, `pelwftbt`, `pemnbslt`, `pemnbsrt`, `pemndmlt`, `pemndmrt`, `pemntwt1`, `pemntwtp`, `penhwall`, `pertwall`, `peshbaly`, `pesmdome`, `pestable`, `peupbkbt`, `peupftbt` | in the overhaul, [carved pages](#carved-pages) |
 | `palace_lift` | `pelever0`-`pelever4`, `pelift00`-`pelift07` | in the overhaul, [timbers](#timbers) |
 | `remains` | `xear`, `xheart`, `xhorn`, `xpigsac`, `xsally` | in the overhaul, [grown things](#organic) |
 | `shipwreck` | `shipwrk1`, `shipwrk2` | in the overhaul, [joinery](#joinery) |
@@ -399,8 +400,8 @@ The bull and Vile are actors in every choice of models, so their meshes go into 
 
 ### <a id="future-pass"></a>Saved for a separate pass
 
-The user's decision of 2026-12-23: **schools of small fish** in the sea and rivers, and **more rocks and plants placed**
-around the island (new placements, not new models of placed things) are left for a later pass of their own.
+The user's decision of 2026-12-23: **schools of small fish** in the sea and rivers are left for a later pass of their own. The
+rocks and plants that were left with them are the [scenery](#scenery) of 2026-12-26.
 
 ### <a id="ensign"></a>The Imperial ensign flies
 
@@ -626,7 +627,8 @@ that were neither Skyrim's nor Redguard's. They are now in `Redguard Visual Over
 - the garments, and the recipes that improve the armored ones;
 - each person of `worn_by`, with only the outfit changed;
 - Gerrick's and Krisandra's chests, with the garments they sell (`overhaul` in the people table) added;
-- `RGStartClothes`, the list of what Cyrus starts in (`TMRgStart.Clothes`), which is Skyrim's barkeeper's clothes without it.
+- `RGStartClothes`, the list of what Cyrus starts in (`TMRgStart.Clothes`), which is Skyrim's barkeeper's clothes without it;
+- the island's [added scenery](#scenery), and a TREE for each palm.
 
 The export writes those records and `_CHANGES.json` into a folder below Redguard's. The import copies the changed records
 from the converted `Redguard.esm` byte for byte but for the one field, so it runs after every import of Redguard and after the
@@ -831,6 +833,112 @@ house's triangles, left notches where two pages met, and looked the same as thei
 A source roof whose triangles are each mapped a little apart is laid in pieces, with dark folds between them (the
 harbor towers `hbbld01` and `hbbld03`). `building.sloped` gives every slope the map of its largest face first, and turns
 the verges and small dormer cheeks into plain clay.
+
+## <a id="scenery"></a>Scenery Redguard never had
+
+**Code:** `scenery/` (`cliffs.py`, `moat.py`, `aloe.py`, `sandstone.py`, `build.py`, `place.py`), `tes4_export/redguard_scenery.py`, `tes5_import/redguard_overhaul_import.py`, `tes4_export/redguard_swaps.py`, `tes4_export/redguard_swap_strata.py`
+
+On Stros M'Kai only. Records and references are all in `Redguard Visual Overhaul.esp`, so Vanilla has none.
+`place.py` lays them out once and writes `tes4_export/redguard_scenery.json`, the authored list; the export places it as it is.
+The ids in it (`cliff-001`) are the keys of the FormIDs: laying out anew gives a number to another rock.
+
+- **The cliffs are Skyrim's own meshes** (`scenery` in `redguard_swaps.json`: seven `rockcliff`, four `mountaincliff`), made on each
+  player's machine from their game and never packed, with [our own picture of the rock](#sandstone). Rocks of our
+  own, sculpted and strewn as 893 small pieces, looked like debris, showed holes and were lost in the distance (user, 2026-12-27).
+- **No hole can show and none can float.** The meshes are open where Skyrim buries them, so every edge that no other
+  triangle runs back along (`rim_of`) must lie under the land. Direction matters: a second shape laid right on the first hides
+  open edges from a plain count. A cliff is sized to its cliff's whole height, stands at its foot or on another that does, and what
+  shows of it must be one patch. The largest gain in covered steep land goes first.
+- <a id="cliffs-far"></a>**Their distant meshes are our own** (`redguard_swap_far.py`, made with the swaps). The generic ones keep 5% of a model's
+  points (about 220 triangles), recompute the normals and drop the vertex colors, whose mean on these rocks is .68: from the sea the cliffs were
+  pale, flat shards that turned to rock when their cell loaded. Skyrim gives its mountain cliffs 517, 205 and 38 triangles and `rockcliff`
+  none, so each piece gets about 400, 130 and 40 points, the rock's own normals, a texture darker by .68 and no blended dirt.
+- **Check a layout by casting rays, not by eye** (`scenery/holes.py`): cameras round every cliff and along both sides of the moat; a ray
+  that first meets the back of a triangle has found a hole. The final layout has 744 views and no stray ray. The check fails when more
+  than 6 rays meet at one spot, because an average hid a slit 280 units long in the palace's rampart.
+- Paths keep 150 units of headroom, and paths, models, palms and plants 40 units on every side.
+- **Aloe** grows in small clusters on level dirt, dune and dry meadow (grounds 3, 42, 63, 35 to 38) and gives the game's own
+  `RGItem44Aloe`; picked, it shows its cut leaves.
+
+<a id="moat"></a>**The moat is masonry only where it is a building's foot**: all round the palace, and on the city's side from the
+drawbridge to the sea outlet. Both are straight, one height and full of houses. The first build walled every bank; the canal, the waterfall,
+the outlet and the outer banks were plainly natural, and stone there needed odd levels, short pieces and moved land (user, 2026-12-27).
+
+- **Drawn, not found.** Walls fitted to the bank the land happens to have came out leaning every way, with sheared stones and open corners.
+  `moat_lines.json` draws the foot of the `palace`'s and the `city`'s wall just inside the edge of the water as straight runs: a walk
+  at 800 and a rampart at 1328 behind it. The city's wall ends in a tower at each end, so no cut end shows.
+- <a id="grade"></a>**The paving is set into the ground** (`scenery/grade.py`). Land vertices are 128 units apart, so the ground at a wall's back edge
+  is a slope between a vertex under the wall and one behind it. The first builds sank every vertex within 182 units of the walk's back edge
+  (the farthest two corners of a land triangle lie apart) and raised none: a pit 20-120 units deep ran along 94% of the walls (user,
+  2026-12-27). Now `settled` solves for the vertices' heights: hidden under the walk and the rampart in either way a land square can be cut in two,
+  as near as can be to 6 units under the paving for 80 units behind it. Under the stone the land may be as low as the bed, which lets it climb
+  steeper to the edge. What is left lies within 2-7 units of the paving, 14-24 at the worst corners.
+  Every square that shares a moved vertex is held under the stone, not only those behind the wall: left out, land stood 147 units over the walk.
+  With the land this close, grass came up through the outer stones: the vertices round the paving take their ground's grassless twin (`_grassless`).
+- <a id="moat-water"></a>**The water is widened to the walls** (`scenery/moat_water.py`). The converter's stream follows Redguard's stepped water squares; the
+  straight channel left eleven dry slivers up to 112 units wide along its diagonals (user, 2026-12-27). The pieces by the walls are models of the mod
+  with the missing grid squares added, one square on under the stone, and as opaque as they are deep there. The plugin gives them to
+  the island's activators (`models` in `_CHANGES.json`): the EXTPALAC scene shares the converted meshes and has no walls.
+- **Other land does not move**, but what the straight channel digs. The
+  export writes those cells' LAND into the overhaul's plugin, with a ground that grows no grass under the paving (`changed_land`).
+- **Every wall is a swept closed solid** with a level top. Its lines run straight between the miters of its corners: set
+  square to the front instead, stations near an inner corner cross one another and turn inside out. A short side needs room for the whole
+  depth behind it (a rampart 566 units deep needs a diagonal of 469); `Mason.wall` refuses a line without it.
+- <a id="no-shared-planes"></a>**No two faces lie in one plane where they overlap**, or they flicker. The first build had 39 such places: the end of a wall
+  against the end of the pier on it, and a stair's landing level with the walk. A wall now ends inside a tower, the palace's line starts between
+  two corners, a landing lies 8 units under the walk, and the lowest step stays above the floor.
+- <a id="ashlar"></a><a id="no-seams"></a>**Every stone is a block of its own** (`ashlar.py`, `stonework.py`). Walls first wore a flat picture of stones. Wrapped round a wall it
+  showed what no mason builds: leaning joints, a joint down the edge of a corner, coping bent round a bend (user, 2026-12-27, twice). Now each block has its own
+  faces and tone and a V joint sunk 5 units round it; the stone's picture has no joints. The rules of the layout, held by `tests/test_redguard_moat.py`:
+  - All walls, towers and buttresses share one set of levels, so rows run on from one to the next. Beds are level and joints upright; a sloping rail
+    or stair cuts its stones to the slope and keeps their beds level.
+  - An outer corner is one stone in every course, 112 units on one side and 62 on the other, the next course the other way round. No joint lies on the edge.
+  - Coping, bands and paving meet at a bend in one joint cut along it. No stone is bent.
+  - No joint stands near the one under it. Paving lies in rows along its wall. A step is one stone, a post is whole drums under one cap.
+  - All of it is shaded as one model, so no seam shows where two cells' pieces meet.
+  - Far away a piece is its solid body with a flat picture of courses (`moatwall_*_far.nif`, `distant_nif`): thinning thousands of loose blocks leaves rags.
+- <a id="straight-channel"></a>**The channel by the drawbridge is one diagonal.** The land there jogs twice by up to 106 units. `reshaped` digs what then rises over
+  the water between the two walls to the bed; the stream's own surface reaches 256 units under its banks, so it needs no change.
+- <a id="bridge"></a>**The drawbridge's heads are part of the wall** (`bridge.py`: `pebkbrbs`, `peftbrbs`). The source stands each on a sloped foot in front of the
+  bank, open at the back; before a wall it left gaps, and it was a second and third kind of stone. The foot goes, the wall runs on beneath,
+  and the head stands on a corbel of level courses, each further out than the one under it. Its stones are `stonework.py`'s (`city_head`, `palace_head`),
+  to the source's own heights and slopes; its collision is the source's with that corbel.
+- **There is a way out of the water**: stairs by the drawbridge up to the walk and on to the rampart, and [rocks to hop up](#climbs).
+
+<a id="masonry-routes"></a>**People walk on the masonry** (`scenery/routes.py`). Navmesh grows from pathgrid points, and Redguard's walk maps have none on
+walls that are the overhaul's: the walks, the stairs and the bridge had no navmesh, nor had the whole palace side. The ways are worked out
+from the walls' plan (the city's walk and rampart, both flights, the bridge, the palace's rampart all round), listed as `walk` in
+`redguard_scenery.json`, joined to the town's nearest nodes, and exported as PGRDs of the overhaul's that only its navmesh build reads. The palace's
+lower walk has none: no stair leads to it.
+The palace's buildings are thin hollow shells, and the grown mesh ran through their walls in 64 places, a false short cut through the halls: cut pins
+(`navmesh_pins/Redguard.esm.json`, `RGISLANDX2Y2` to `X4Y4`) take the ground inside them out. All 199 points then lie on one connected mesh
+(2026-12-28). On the ledge between two of the buildings the way runs 46 units from the edge (`NARROW`), not in the middle of the paving, which is under them.
+
+<a id="overhaul-navmesh"></a>**The plugin carries navmesh for the cells it changes** (`tes5_import/redguard_overhaul_navmesh.py`), or people walk into rocks and
+through the moat's walls. The whole island is navmeshed again as Redguard.esm's import does it, with the scenery, the moved land and the bridge's heads
+in place. Cells nothing changed in come out of the geometry cache byte for byte, so whatever differs from Redguard.esm's navmesh is what the scenery touched, neighbors
+whose seams moved included: only that is written, under the id the cell's navmesh already has, and each door on a changed one gets its triangle anew.
+
+<a id="canyon"></a>**The other banks are a canyon** (`canyon` in `place.py`): the same rocks as the cliffs, in smaller sizes, on the land as Redguard has
+it. They may stand 110 units out into the water, and stop 10 short of the masonry. `--only canyon` lays them out anew and keeps the rest of the list.
+
+<a id="climbs"></a>**Boulders are set as steps** (`climbs.py`): two flights by the waterfall, one on the north bank and one at the
+outlet. Rocks laid for looks left two ways out in the whole canyon, by a search that stands on faces under 45 degrees and jumps 58 units. Each
+step is a boulder whose level top is at least 80 units wide, 46 over the last one and 88 further along the bank (a jump is 76). The other rocks
+close in round a flight but never rise through it, and the boulders' sizes are drawn by lot: alike and alone on the slope, they looked like beads.
+
+<a id="sandstone"></a>**The rock is layered sandstone** (`sandstone.py`, `redguard_swap_strata.py`). Tinting Skyrim's own slab kept its relief and looked like
+painted granite (user, 2026-12-27). Skyrim's texture places follow each rock's own twists, so beds laid by them would run every way: the triangles
+get new places by height instead, and the beds run level round every rock however it is turned. What faces up shows a bed's plain face. The
+pictures are Poly Haven's `cliff_side` and `sandstone_cracks` (CC0), so they ship; shape, dirt, vertex light and collision stay Skyrim's.
+
+<a id="palm-wind"></a>**The palms sway.** Skyrim moves only a TREE whose model has a `BSLeafAnimNode` root, the tree flag on its shader and a weight in
+each vertex's alpha (`Family.wind`: nothing at the crown, more toward the tips). Such a shape also needs an alpha property: without
+one Skyrim draws nothing of it, and the first build's palms were bare trunks (four variants side by side in game, 2026-12-26). Redguard.esm's palms are statics, so the
+overhaul's plugin adds a TREE for each palm (`trees` in `_CHANGES.json`) and gives every reference of the static that TREE. Its leaves swing by 15 at a rate of .3 (`PALM_CNAM`), picked in game from 10 to 25.
+The shapes are lit exactly as a vanilla tree's leaves (`swaying`: no specular, own emit, soft light 2.0 with the leaf's own picture). The
+first build kept our usual shine, and its fronds were pale and see-through in the user's game. No test instance showed that, so
+matching vanilla removes every difference rather than one proven cause.
 
 ## <a id="scanned-materials"></a>Scanned materials
 

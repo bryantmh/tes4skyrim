@@ -147,19 +147,30 @@ def run_tile(job):
     return tile_surface(dist, low, step, corner)
 
 
-def mesh_form(form, bounds, step):
-    """Mesh the picklable `form` (points -> Clay) inside `bounds` at `step` units per cell.
-
-    `form.guide(points)` is a rough distance; tiles farther than `form.reach` from it are skipped.
-    """
-    hold_heavy_lock("Redguard sculpt")
+def tile_jobs(form, bounds, step):
+    """The `run_tile` jobs of the tiles inside `bounds` that `form` may cross: those within `form.reach` of its rough
+    distance, `form.guide(points)`."""
     size = TILE * step
     origin = np.floor(np.asarray(bounds[0]) / size).astype(int)
     count = np.ceil(np.asarray(bounds[1]) / size).astype(int) - origin
     index = np.indices(count).reshape(3, -1).T + origin
     keep = np.abs(form.guide((index + .5) * size)) < size * .87 + form.reach
-    jobs = [(form, (corner - 1) * step, corner - 1, step) for corner in index[keep] * TILE]
-    with ProcessPoolExecutor(sculptors()) as pool:
-        pieces = [p for p in pool.map(run_tile, jobs, chunksize=2) if p is not None]
-    verts, quads = drop_scraps(*parted(*weld(pieces)))
+    return [(form, (corner - 1) * step, corner - 1, step) for corner in index[keep] * TILE]
+
+
+def joined(pieces):
+    """(vertices, quads) of the meshed tiles `pieces`, some of them None."""
+    verts, quads = drop_scraps(*parted(*weld([piece for piece in pieces if piece is not None])))
     return relax(verts, quads), quads
+
+
+def mesh_form(form, bounds, step):
+    """Mesh the picklable `form` (points -> Clay) inside `bounds` at `step` units per cell."""
+    hold_heavy_lock("Redguard sculpt")
+    with ProcessPoolExecutor(sculptors()) as pool:
+        return joined(pool.map(run_tile, tile_jobs(form, bounds, step), chunksize=2))
+
+
+def mesh_small(form, bounds, step):
+    """`mesh_form` for a form of a few tiles: here and now, without workers or the heavy-job lock."""
+    return joined([run_tile(job) for job in tile_jobs(form, bounds, step)])

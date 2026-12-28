@@ -130,116 +130,85 @@ def _strip_node(node) -> None:
             node.extra_data_list.update_size()
 
 
-def _write_shape_geometry(shape, d_v: np.ndarray, d_t: np.ndarray,
-                          d_uv: Optional[np.ndarray]) -> bool:
+def write_shape_geometry(shape, d_v: np.ndarray, d_t: np.ndarray,
+                         d_uv: Optional[np.ndarray],
+                         normals: Optional[np.ndarray] = None) -> bool:
     """Write decimated geometry into `shape`, compacting unused vertices.
 
-    Recomputes normals and tangents, strips vertex colors and clears the
-    VertexColors SF2 bit.  Shared by the per-shape path and the whole-model
-    welded path, which differ only in how the geometry was produced.
+    Recomputes tangents, and the normals unless `normals` gives them, strips
+    vertex colors and clears the VertexColors SF2 bit.
     """
     d = getattr(shape, 'data', None)
-    if d is None or not isinstance(d, NifFormat.NiTriShapeData):
+    if not isinstance(d, NifFormat.NiTriShapeData) or len(d_t) == 0:
         return False
-    if len(d_t) == 0:
-        return False
-
-    used  = np.unique(d_t)
+    used = np.unique(d_t)
     v_map = np.full(len(d_v), -1, dtype=np.int32)
     v_map[used] = np.arange(len(used), dtype=np.int32)
-    f_v  = d_v[used]
-    f_t  = v_map[d_t]
-    f_uv = d_uv[used] if d_uv is not None else None
-    f_n  = vertex_normals(f_v, f_t)
+    f_v, f_t = d_v[used], v_map[d_t]
+    f_n = vertex_normals(f_v, f_t) if normals is None else normals[used]
 
-    nv = len(f_v)
-    nt = len(f_t)
-
-    # --- Write geometry ---
-    d.num_vertices = nv
-    d.has_vertices = True
-    d.vertices.update_size()
-    for i, (x, y, z) in enumerate(f_v):
-        d.vertices[i].x = float(x)
-        d.vertices[i].y = float(y)
-        d.vertices[i].z = float(z)
-
-    d.has_normals = True
-    d.normals.update_size()
-    for i, (nx, ny, nz) in enumerate(f_n):
-        d.normals[i].x = float(nx)
-        d.normals[i].y = float(ny)
-        d.normals[i].z = float(nz)
-
-    # UVs (_ListWrap has no update_size; resize via list primitives)
-    if f_uv is not None:
-        try:
-            inner_uv = d.uv_sets[0]
-            elem_type = inner_uv._elementType
-            list.clear(inner_uv)
-            list.extend(inner_uv, [elem_type() for _ in range(nv)])
-            for i, (u, v) in enumerate(f_uv):
-                d.uv_sets[0][i].u = float(u)
-                d.uv_sets[0][i].v = float(v)
-        except Exception:
-            f_uv = None  # fall back: no UVs
-
-    # Vertex colors â€” remove
+    d.num_vertices = len(f_v)
+    d.has_vertices = d.has_normals = True
+    _fill_vectors(d.vertices, f_v)
+    _fill_vectors(d.normals, f_n)
+    f_uv = d_uv[used] if d_uv is not None and _fill_uvs(d, d_uv[used]) else None
     d.has_vertex_colors = False
-    if hasattr(d, 'vertex_colors'):
-        d.vertex_colors.update_size()
-
-    # Tangents + bitangents
-    has_tang = bool(getattr(d, 'extra_vectors_flags', 0) & 0x10)
-    if has_tang:
-        if f_uv is not None:
-            try:
-                f_tang, f_bita = compute_tangents(f_v, f_t, f_uv, f_n)
-                d.tangents.update_size()
-                for i, (tx, ty, tz) in enumerate(f_tang):
-                    d.tangents[i].x = float(tx)
-                    d.tangents[i].y = float(ty)
-                    d.tangents[i].z = float(tz)
-                d.bitangents.update_size()
-                for i, (bx, by, bz) in enumerate(f_bita):
-                    d.bitangents[i].x = float(bx)
-                    d.bitangents[i].y = float(by)
-                    d.bitangents[i].z = float(bz)
-            except Exception:
-                d.extra_vectors_flags = getattr(d, 'extra_vectors_flags', 0) & ~0x10
-                if hasattr(d, 'tangents'):   d.tangents.update_size()
-                if hasattr(d, 'bitangents'): d.bitangents.update_size()
-        else:
-            # No UVs â€” resize to new vert count with zero vectors
-            if hasattr(d, 'tangents'):   d.tangents.update_size()
-            if hasattr(d, 'bitangents'): d.bitangents.update_size()
-
-    d.num_triangles       = nt
-    d.num_triangle_points = nt * 3
-    d.has_triangles       = True
-    d.triangles.update_size()
-    for i, (a, b, c) in enumerate(f_t):
-        d.triangles[i].v_1 = int(a)
-        d.triangles[i].v_2 = int(b)
-        d.triangles[i].v_3 = int(c)
-
-    d.consistency_flags = 0x4000  # CT_STATIC
-    d.unknown_int_2     = 0
-
-    # Remove VertexColors bit from SF2 since vertex colors are stripped
+    d.vertex_colors.update_size()
+    if getattr(d, 'extra_vectors_flags', 0) & 0x10:
+        _fill_tangents(d, f_v, f_t, f_uv, f_n)
+    _fill_triangles(d, f_t)
+    d.consistency_flags = 0x4000
+    d.unknown_int_2 = 0
     for prop in getattr(shape, 'bs_properties', []):
-        if prop is None:
-            continue
-        sf2 = getattr(prop, 'shader_flags_2', None)
-        if sf2 is None:
-            continue
-        # SkyrimShaderPropertyFlags2 has no integer setter; use the named bit
-        try:
-            sf2.slsf_2_vertex_colors = 0
-        except Exception:
-            pass
-
+        if hasattr(prop, 'shader_flags_2'):
+            _clear_vertex_colors(prop)
     return True
+
+
+def _clear_vertex_colors(prop) -> None:
+    """Clear the VertexColors bit of a shader whose flags name it."""
+    if hasattr(prop.shader_flags_2, 'slsf_2_vertex_colors'):
+        prop.shader_flags_2.slsf_2_vertex_colors = 0
+
+
+def _fill_vectors(rows, values) -> None:
+    """Resize a PyFFI vector array to its block's count and fill it."""
+    rows.update_size()
+    for row, (x, y, z) in zip(rows, values):
+        row.x, row.y, row.z = float(x), float(y), float(z)
+
+
+def _fill_uvs(d, uvs) -> bool:
+    """Replace the first UV set; False when the block has none. A `_ListWrap` resizes only as a list."""
+    if not len(d.uv_sets):
+        return False
+    inner = d.uv_sets[0]
+    make = inner._elementType
+    list.clear(inner)
+    list.extend(inner, [make() for _ in range(len(uvs))])
+    for row, (u, v) in zip(inner, uvs):
+        row.u, row.v = float(u), float(v)
+    return True
+
+
+def _fill_tangents(d, verts, tris, uvs, normals) -> None:
+    """Recompute the tangents and bitangents; zeros without UVs."""
+    if uvs is None:
+        d.tangents.update_size()
+        d.bitangents.update_size()
+        return
+    for rows, values in zip((d.tangents, d.bitangents), compute_tangents(verts, tris, uvs, normals)):
+        _fill_vectors(rows, values)
+
+
+def _fill_triangles(d, tris) -> None:
+    """Replace the triangles and their counts."""
+    d.num_triangles = len(tris)
+    d.num_triangle_points = len(tris) * 3
+    d.has_triangles = True
+    d.triangles.update_size()
+    for row, (a, b, c) in zip(d.triangles, tris):
+        row.v_1, row.v_2, row.v_3 = int(a), int(b), int(c)
 
 
 def _collect_shapes(node, out: list) -> None:
@@ -404,7 +373,7 @@ def _decimate_nif_inplace(nif_data, ratio: float,
             inv = np.linalg.inv(world)
             s_v = (inv[:3, :3] @ d_v.T.astype(np.float64)).T + inv[:3, 3]
             s_v = s_v.astype(np.float32)
-        if _write_shape_geometry(shape, s_v, sel, d_uv):
+        if write_shape_geometry(shape, s_v, sel, d_uv):
             kept_shapes.add(id(shape))
             survivors += 1
 

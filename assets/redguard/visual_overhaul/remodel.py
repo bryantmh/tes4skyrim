@@ -15,12 +15,12 @@ from time import perf_counter
 import numpy as np
 from PIL import Image
 
-from asset_convert.nif.render_shapes import replace_geometry
+from asset_convert.nif.render_shapes import in_the_wind, replace_geometry
 from asset_convert.texture.image_transcode import encode_dds
 from core.heavy_lock import hold_heavy_lock
 from core.subprocess_flags import POPEN_FLAGS
 from asset_convert.nif.shaders import GLOW_SLOT
-from asset_convert.nif.shape_export import build_shape, cut_out, lighting, seen_through
+from asset_convert.nif.shape_export import build_shape, cut_out, lighting, seen_through, swaying
 from asset_convert.sources import output_files
 from overhaul_build import ARCHIVE, OUTPUT, ROOT, model_references, publish
 from refine import read_shell
@@ -57,7 +57,8 @@ class Look:
 class Family:
     """One remodel family: texture folder, model builders, skin painters, looks, occlusion distance and depth, thinning.
 
-    `rigs` holds the bones and motion of each model that moves by itself.
+    `rigs` holds the bones and motion of each model that moves by itself. `wind(rows)` gives, for a tree's {skin: rows},
+    how far each row of a skin that sways moves, 0 to 1.
     """
 
     folder: str
@@ -68,6 +69,7 @@ class Family:
     shade: float = .75
     thin: object = 1.0
     rigs: dict = field(default_factory=dict)
+    wind: object = None
 
     @property
     def tex_dir(self):
@@ -136,8 +138,9 @@ def payloads(rows):
 
 def build_shapes(family, name, rows):
     """{node name: its NIF shapes} of one model; a skin drawn below a node of the source is called `node/skin`."""
-    shapes = defaultdict(list)
+    shapes, wind = defaultdict(list), family.wind(rows) if family.wind else {}
     for key, part in rows.items():
+        part = np.column_stack([part, wind[key]]) if key in wind else part
         node, _, skin = key.rpartition("/")
         look = family.looks.get(skin, Look())
         for payload in payloads(part):
@@ -147,6 +150,8 @@ def build_shapes(family, name, rows):
             if look.mapped:
                 shader.texture_set.textures[GLOW_SLOT] = str(family.tex_dir / f"{skin}_g.dds").replace("/", chr(92)).encode()
             shapes[node].append(build_shape(f"{name}_{skin}", payload, shader))
+            if key in wind:
+                swaying(shapes[node][-1])
             if look.cutout:
                 cut_out(shapes[node][-1])
             if look.solid < 1:
@@ -220,7 +225,10 @@ def finish_job(job):
 def redrawn(family, name, raw, shapes):
     """The source NIF `raw` drawn with `shapes`, on their bones when the family gives the model some."""
     rig = family.rigs.get(name)
-    return rig_geometry(raw, shapes[""], rig) if rig else replace_geometry(raw, shapes)
+    if rig:
+        return rig_geometry(raw, shapes[""], rig)
+    made = replace_geometry(raw, shapes)
+    return in_the_wind(made) if family.wind else made
 
 
 def model_shapes(family, names, sources, blender):

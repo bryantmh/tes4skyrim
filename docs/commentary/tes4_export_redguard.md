@@ -514,12 +514,17 @@ The indoor scenes with painted water (CAVERNS, DRINT, VILE, PALACE) keep it.
 Redguard has no grass models: its grassland is a painted ground picture. The export plants Skyrim grass on the
 pictures that show growth, so this is an addition, not converted data.
 
-**The plants** are grown by [ProcThreeTree](https://github.com/SamG-Coder/ProcThreeTree) (MIT). Its grasses and
-ferns are three crossed cards, 6 triangles, with a 512 x 512 atlas of four clumps, the shape vanilla grass has. The
-atlas keeps the generator's own mip levels, which hold a thin blade's coverage at distance. Its big-leaf plants are
-full models (elephant ear: 6,736 triangles), which `bake.py` paints onto three such cards. A flat creeper (beach
-morning glory) does not survive that: seen from the side it is only stalks. A flat, wide grass (blanket grass) fails too:
-from above its cards read as a three-armed star.
+**The plants are photographs of scanned ones** (2026-12-26). `grass/render_blender.py` stands clumps of [Poly Haven's](https://polyhaven.com)
+CC0 scans (`grass_medium_01`, `grass_medium_02`, `fern_02`, `anthurium_botany_01`, `weed_plant_02`) on a card's foot line and renders
+each from the side, under an even sky and a high sun, with light through the leaves. Four such clumps are a plant's 2048 x 2048
+atlas on three crossed cards, 6 triangles, the shape vanilla grass has. `plants.json` names each plant's scan, parts, number of
+tufts and average color; the names (`elephantear`) are the plants first grown there, and stay because the records use them.
+Until then ProcThreeTree drew them, at 256 pixels a clump: blurry up close, some in a loud green. Its cards are kept as they were
+(`cards.json`), so cover, size and the [ground models](assets_redguard_visual_overhaul.md#ground-models) that carry the same cards are unchanged; the average
+colors are nearly the old ones. Smaller mip levels are made to keep a thin blade's coverage (`bake.py`).
+Every blade is rendered in a shade of its own, and every mip level's light is stretched to the same spread (.6 in logarithm): without that
+it was .14 to .25, and in game a tuft was one flat olive shape a few steps away (2026-12-27). A flat creeper does
+not survive cards: seen from the side it is only stalks. A flat, wide grass fails too: from above its cards read as a three-armed star.
 
 **Which plants, where** (`tes4_export/redguard_grass.json`). Low, broad, leafy plants; no bright flowers (the user's choice, 2026-12-22).
 The 1998 island is greener than ESO's: of its 844 palms and big-leaf plants about 700 stand on the green tiles, so

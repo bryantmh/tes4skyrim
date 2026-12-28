@@ -5,6 +5,7 @@ See: docs/commentary/assets_redguard_visual_overhaul.md#scanned-materials
 from dataclasses import dataclass
 from functools import lru_cache
 import io
+import json
 from pathlib import Path
 import shutil
 import tempfile
@@ -22,6 +23,8 @@ from skins import Skin, enlarge, noise, source_pixels, step
 #: Where scans of each size are kept once downloaded.
 CACHES = {"1K": ROOT / "temp/redguard_remodels/scans", "2K": ROOT / "temp/redguard_remodels/scans2k"}
 SOURCE = "https://ambientcg.com/get?file=%s_%s-JPG.zip"
+#: Poly Haven's list of a model's files, and where the models (CC0) are kept once downloaded.
+HAVEN, MODELS = "https://api.polyhaven.com/files/%s", ROOT / "temp/redguard_remodels/haven"
 #: Painted pages are lit a little brighter than their source, for the shadows baked into the models.
 LIFT = 1.12
 
@@ -43,6 +46,39 @@ def fetched(name, size, kinds):
         except FileExistsError:
             shutil.rmtree(whole)
     return folder
+
+
+def downloaded(url, target):
+    """The path of the file at `url`, kept at `target`, downloaded once."""
+    if not target.exists():
+        target.parent.mkdir(parents=True, exist_ok=True)
+        asked = urllib.request.Request(url, headers={"User-Agent": "texture-build/1.0"})
+        with urllib.request.urlopen(asked, timeout=300) as answer:
+            raw = answer.read()
+        part = target.with_name(f"{target.name}.part")
+        part.write_bytes(raw)
+        part.replace(target)
+    return str(target)
+
+
+def haven_model(name, size="2k"):
+    """{"model", "color", "alpha", "dry": files} of a scanned plant of Poly Haven, "" for a map it lacks."""
+    folder = MODELS / f"{name}_{size}"
+    listed = json.loads(Path(downloaded(HAVEN % name, folder / "files.json")).read_text("utf-8"))
+    model = listed["gltf"][size]["gltf"]
+    for rel, file in model["include"].items():
+        downloaded(file["url"], folder / rel)
+    maps = {kind: downloaded(listed[key][size]["png"]["url"], folder / f"{kind}.png") if key in listed else ""
+            for kind, key in (("color", "Diffuse"), ("alpha", "Alpha"), ("dry", "dry_diff"))}
+    return {"model": downloaded(model["url"], folder / f"{name}.gltf"), **maps}
+
+
+def haven_maps(name, kinds, size="2k"):
+    """The maps `kinds` of a texture of Poly Haven as (h, w, 3) arrays 0..255."""
+    folder = MODELS / f"{name}_{size}"
+    listed = json.loads(Path(downloaded(HAVEN % name, folder / "files.json")).read_text("utf-8"))
+    files = [downloaded(listed[kind][size]["jpg"]["url"], folder / f"{kind}.jpg") for kind in kinds]
+    return [np.asarray(Image.open(file).convert("RGB"), np.float32) for file in files]
 
 
 def scan_maps(name, size, kinds):

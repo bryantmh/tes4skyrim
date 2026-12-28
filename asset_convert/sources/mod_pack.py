@@ -55,6 +55,12 @@ def pack_companions(plugin: str, config: dict, export_dir, out_root) -> bool:
     return done
 
 
+def overhaul_of(plugin: str, out_root):
+    """The mod in `out_root` whose plugin and models the game draws over those of `plugin`; None without one."""
+    folder = Path(out_root) / REDGUARD_OVERHAUL
+    return folder if plugin.lower() == REDGUARD_NAME.lower() and ships_plugin(folder, folder.name) else None
+
+
 def pack_remaster(plugin: str, config: dict, out_root) -> bool:
     """Pack the remastered items mod of `plugin`, if it has one; False when that failed."""
     game = next((name for name in remaster.MOD_NAMES if name.lower() == plugin.lower()), None)

@@ -46,6 +46,7 @@ from core.process_job import create_pool_job
 from core.heavy_lock import hold_heavy_lock
 from core.plugin_masters import masters_first, masters_from_export_header
 from asset_convert.sources import hybrid_assets
+from asset_convert.sources.mod_pack import overhaul_of
 from asset_convert.lod.bake_record import record_bake
 from output_layout import DATA_ROOT, assets_for, forget_summary, record_dir
 
@@ -101,6 +102,7 @@ def _plan_jobs(wanted, owners, plugins, touched, out_root, export_root,
     actually place something here; `suppliers` is every dependency-legal
     plugin, because one that places nothing can still define the base objects
     another plugin's references point at.
+    An overhaul's plugin is overlaid last (`overhaul_of`).
     See: docs/commentary/asset_convert_terrain.md#lod-suppliers-vs-contributors
     """
     jobs = []
@@ -132,6 +134,8 @@ def _plan_jobs(wanted, owners, plugins, touched, out_root, export_root,
         overlays = [_out_root(out_root, n, export_root) / n
                     for n in contributors
                     if (_out_root(out_root, n, export_root) / n).is_file()]
+        overhaul = overhaul_of(owner, out_root)
+        overlays += [overhaul / f'{overhaul.name}.esp'] if overhaul else []
         jobs.append((edid, owner, owner_esm, overlays, contributors,
                      suppliers))
     return jobs
@@ -196,7 +200,8 @@ def _generate_worldspace(job, ctx) -> bool:
     if stale:
         print(f"  Cleared {stale} tile(s) from a previous run")
 
-    asset_dirs = ctx['supplier_asset_dirs']([owner] + suppliers)
+    overhaul = overhaul_of(owner, out_root)
+    asset_dirs = ctx['supplier_asset_dirs']([owner] + suppliers) + ([overhaul] if overhaul else [])
     overlay_dirs = ctx['supplier_overlay_dirs']([owner] + suppliers)
     texture_dirs = _all_plugin_dirs(out_root, lod_dir)
 

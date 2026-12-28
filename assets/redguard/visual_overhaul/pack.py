@@ -26,8 +26,6 @@ from tools.release.release_packs import record_pack
 
 #: Every member's date, so equal files give an equal zip.
 ZIP_DATE = (1998, 10, 31, 0, 0, 0)
-#: The licenses the packs carry, by the name each has there.
-LICENSES = {"licenses/ProcThreeTree.txt": SOURCE / "grass" / "LICENSE.txt"}
 
 
 def held_once(names, files):
@@ -54,10 +52,7 @@ def write_part(pin, files, same):
     target.parent.mkdir(parents=True, exist_ok=True)
     with zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED) as pack:
         own = {name: held for name, held in same.items() if part_of(name) == part}
-        members = [(REPEATS, json.dumps(own, indent=1))]
-        members += [(name, path.read_bytes()) for name, path in LICENSES.items()]
-        for name, raw in members:
-            pack.writestr(zipfile.ZipInfo(name, ZIP_DATE), raw, zipfile.ZIP_DEFLATED)
+        pack.writestr(zipfile.ZipInfo(REPEATS, ZIP_DATE), json.dumps(own, indent=1), zipfile.ZIP_DEFLATED)
         for name, path in files.items():
             raw = None if name in same or part_of(name) != part else member(name, output_files.read_source(path))
             if raw is not None:

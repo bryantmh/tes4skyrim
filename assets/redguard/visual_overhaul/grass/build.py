@@ -1,8 +1,10 @@
-"""Build the overhaul's grass: grow the plants, and write each as a finished grass model and its texture.
+"""Build the overhaul's grass: photograph scanned plants onto cards, and write each as a finished grass model and its texture.
 
-Needs Node and `npm install` in this folder. The conversion plants a model that shows nothing at the same paths.
+`cards.json` holds each plant's three crossed cards, `plants.json` the scan it is made of. The scans (Poly Haven, CC0) are
+downloaded once. The conversion plants a model that shows nothing at the same paths.
 See: docs/commentary/tes4_export_redguard.md#grass
 """
+import argparse
 import json
 import subprocess
 import sys
@@ -18,11 +20,14 @@ from asset_convert.game_paths import set_namespace
 from asset_convert.nif.grass_profile import apply_grass_profile, grass_model_dest
 from asset_convert.nif.nif_converter import convert_nif
 from asset_convert.texture.image_transcode import encode_mips
+from core.heavy_lock import hold_heavy_lock
 from core.subprocess_flags import POPEN_FLAGS
 from overhaul_build import OUTPUT, publish
+from remodel import BLENDER
+from scans import haven_model
 from tes4_export.redguard_nif import nif_bytes, textured_shape
 
-from bake import bake
+from bake import atlas
 
 #: Skyrim units in a meter.
 UNITS_PER_METER = 70.0
@@ -32,15 +37,29 @@ GOLDEN_ANGLE = 2.39996
 LEAN_SIDES = np.array([1, -1, 1])
 #: How much smaller than a model's first clump its last one would be.
 SHRINK = 0.3
-#: Triangles of the generator's own crossed cards; a plant with more is a full model to paint onto cards.
-CARD_TRIANGLES = 6
+#: Pixels along each of the four pictures of an atlas.
+PICTURE = 1024
 #: The folder the converted game has its models in.
 NAMESPACE = 'redguard'
 
 
-def grown(folder: Path) -> None:
-    """Run the generator into `folder`."""
-    subprocess.run(['node', str(SOURCE / 'grow.mjs'), str(folder)], check=True, **POPEN_FLAGS)
+def photographed(folder: Path, plants: dict, blender: Path) -> dict:
+    """{plant: its four views, foot first}, rendered into `folder` from the scans that `plants` names."""
+    job = {'side': PICTURE, 'out': str(folder), 'plants': {}}
+    for key, settings in plants.items():
+        points = np.array(cards()[key]['points']).reshape(-1, 3)
+        box = {'half': points[:, 0].max(), 'foot': points[:, 1].min(), 'top': points[:, 1].max()}
+        job['plants'][key] = {'dryness': 0, **settings['scan'], **haven_model(settings['scan']['model']), **box}
+    (folder / 'job.json').write_text(json.dumps(job), 'utf-8')
+    subprocess.run([str(blender), '--background', '--factory-startup', '--python-exit-code', '1', '--python',
+                    str(SOURCE / 'render_blender.py'), '--', str(folder / 'job.json')],
+                   check=True, stdout=subprocess.DEVNULL, **POPEN_FLAGS)
+    return {key: [np.load(folder / f'{key}_{view}.npy') for view in range(4)] for key in plants}
+
+
+def cards() -> dict:
+    """{plant: the points, normals, uvs (three crossed cards of four corners, Y up) and triangles}."""
+    return json.loads((SOURCE / 'cards.json').read_text('utf-8'))
 
 
 def z_up(values: list, scale: float = 1.0) -> np.ndarray:
@@ -94,29 +113,6 @@ def plant_nif(key: str, plant: dict, settings: dict) -> bytes:
     return nif_bytes([shape], collide=False)
 
 
-def mip_levels(plant: dict, raw: bytes) -> list:
-    """The generator's own mip levels of a plant's texture (RGBA bytes), largest first."""
-    mips, start, side = [], 0, plant['size']
-    for length in plant['mips']:
-        mips.append(np.frombuffer(raw, np.uint8, length, start).reshape(side, side, 4))
-        start, side = start + length, side // 2
-    return mips
-
-
-def on_cards(folder: Path, key: str) -> tuple:
-    """(crossed-card plant, its atlas's mip levels) of a grown plant, a full model painted onto cards."""
-    plant = json.loads((folder / f'{key}.json').read_text('utf-8'))
-    mips = mip_levels(plant, (folder / f'{key}.rgba').read_bytes())
-    if len(plant['triangles']) // 3 <= CARD_TRIANGLES:
-        return plant, mips
-    return bake(plant, mips[0])
-
-
-def plant_dds(mips: list, tint: list) -> bytes:
-    """One plant's atlas as a DDS, its colors multiplied by `tint`."""
-    return encode_mips([(level * np.array([*tint, 1])).round().astype(np.uint8) for level in mips])
-
-
 def finished(folder: Path, key: str, raw: bytes) -> bytes:
     """A plant's NIF as the conversion makes it: Skyrim's format, with its grass shader and wind weights."""
     source, made = folder / 'grass' / f'{key}.nif', folder / 'made' / f'{key}.nif'
@@ -130,19 +126,24 @@ def finished(folder: Path, key: str, raw: bytes) -> bytes:
 
 
 def main() -> None:
-    """Grow, convert and publish."""
+    """Photograph, convert and publish."""
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument('--only', nargs='*', help='Only these plants')
+    parser.add_argument('--blender', default=BLENDER, type=Path, help='Blender executable')
+    parser.add_argument('--output', default=OUTPUT, type=Path, help='Loose mod directory')
+    args = parser.parse_args()
     plants, files = json.loads((SOURCE / 'plants.json').read_text('utf-8'))['plants'], {}
+    plants = {key: settings for key, settings in plants.items() if not args.only or key in args.only}
     set_namespace(NAMESPACE)
+    hold_heavy_lock('Redguard grass')
     with tempfile.TemporaryDirectory() as name:
         folder = Path(name)
-        grown(folder)
-        for key, settings in sorted(plants.items()):
-            plant, mips = on_cards(folder, key)
+        for key, views in photographed(folder, plants, args.blender).items():
             path = grass_model_dest(f'{key}.nif').replace(chr(92), '/')
-            files[f'meshes/{path}'] = finished(folder, key, plant_nif(key, plant, settings))
-            files[f'textures/{NAMESPACE}/grass/{key}.dds'] = plant_dds(mips, settings.get('tint', [1, 1, 1]))
-    publish(OUTPUT, files, ())
-    print(f'{len(plants)} grasses in {OUTPUT}')
+            files[f'meshes/{path}'] = finished(folder, key, plant_nif(key, cards()[key], plants[key]))
+            files[f'textures/{NAMESPACE}/grass/{key}.dds'] = encode_mips(atlas(views, plants[key]['color']))
+    publish(args.output, files, ())
+    print(f'{len(plants)} grasses in {args.output}')
 
 
 if __name__ == '__main__':

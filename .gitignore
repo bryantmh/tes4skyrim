@@ -66,9 +66,8 @@ conversion_config.json
 tests/navmesh_authored/
 tests/navmesh_fixed/
 
-# Redguard grass: the generator its plants are grown with, and the pack of its own it once was.
+# Redguard grass: the pack of its own it once was.
 redguard_grass/
-assets/redguard/visual_overhaul/grass/node_modules/
 
 # Redguard guard voices: the pack, and the takes and listening page its build.py makes.
 redguard_voices/

@@ -98,30 +98,38 @@ def test_a_low_floor_covers_the_land_and_a_roof_does_not():
     assert not covered_vertices([([face], [(x, y, 300) for x, y, _ in floor])], heights).any()
 
 
-def test_a_full_model_is_painted_onto_three_cards():
-    """A green square a meter high fills its card's picture from the ground up, and small mips keep the coverage."""
-    plant = {'points': [-1, 0, 0, 1, 0, 0, 1, 1, 0, -1, 1, 0], 'uvs': [0, 0, 1, 0, 1, 1, 0, 1],
-             'triangles': [0, 1, 2, 0, 2, 3], 'colors': [0, .5, 0] * 4}
-    cards, mips = _pack_module('bake').bake(plant, np.full((4, 4, 4), 255, np.uint8))
-    assert len(cards['triangles']) == 18 and [m.shape[0] for m in mips][:3] == [512, 256, 128] and len(mips) == 10
-    front = mips[0][:256, :256]
-    assert front[5, 128, 3] == 255 and front[240, 128, 3] == 255 and front[255, 128, 3] < 100
-    assert front[128, 128, 1] > front[128, 128, 0]
-    cover = [(m[..., 3] >= 100).mean() for m in mips[:5]]
-    assert max(cover) - min(cover) < .05
+def test_four_views_make_one_atlas_of_the_wanted_color():
+    """The views lie side by side foot first, their mean color is the plant's, and small mips keep the coverage."""
+    view = np.zeros((256, 256, 4))
+    view[:128, ::4] = (.2, .4, .1, 1)
+    mips = _pack_module('bake').atlas([view, view * .5, view, view], [90, 120, 60])
+    assert [m.shape[0] for m in mips][:3] == [512, 256, 128] and len(mips) == 10
+    assert mips[0][5, 4, 3] == 255 and mips[0][200, 4, 3] == 0 and mips[0][5, 260, 3] == 128
+    assert np.abs(mips[0][5, 4, :3].astype(int) - (90, 120, 60)).max() <= 1
+    assert np.abs(mips[0][200, 4, :3].astype(int) - (90, 120, 60)).max() <= 1
+    cover = [(m[..., 3] >= 100).mean() for m in mips[:3]]
+    assert min(cover) >= cover[0] - .01
+
+
+def test_every_plant_has_its_cards_and_a_scan():
+    """Each plant names a scan, its parts and a color, and has three cards of four corners."""
+    cards = json.loads(PLANTS.with_name('cards.json').read_text('utf-8'))
+    assert set(cards) == set(_plants())
+    for key, plant in _plants().items():
+        assert plant['scan']['parts'] and len(plant['color']) == 3
+        assert len(cards[key]['points']) == 36 and len(cards[key]['triangles']) == 18
 
 
 def test_leaned_cards_fan_out_evenly(monkeypatch):
     """A plant's three cards keep their height and foot, and tip outward a third of a turn apart."""
     monkeypatch.syspath_prepend(str(PLANTS.parent))
     monkeypatch.syspath_prepend(str(PLANTS.parents[1]))
-    cards, _ = _pack_module('bake').bake(
-        {'points': [-1, 0, 0, 1, 0, 0, 1, 1, 0, -1, 1, 0], 'uvs': [0, 0, 1, 0, 1, 1, 0, 1],
-         'triangles': [0, 1, 2, 0, 2, 3], 'colors': [0, .5, 0] * 4}, np.full((4, 4, 4), 255, np.uint8))
-    upright = np.array(cards['points']).reshape(3, 4, 3)
-    tipped = _pack_module('build').leaned(cards['points'], 30).reshape(3, 4, 3)
+    points = json.loads(PLANTS.with_name('cards.json').read_text('utf-8'))['elephantear']['points']
+    upright = np.array(points).reshape(3, 4, 3)
+    tipped = _pack_module('build').leaned(points, 30).reshape(3, 4, 3)
     rise = tipped[:, 2] - tipped[:, 0]
     assert np.allclose(tipped[:, :2], upright[:, :2])
-    assert np.allclose(np.linalg.norm(rise, axis=1), 1.02)
-    assert np.allclose(rise[:, 1], 1.02 * np.cos(np.radians(30)))
+    tall = max(points)
+    assert np.allclose(np.linalg.norm(rise, axis=1), tall)
+    assert np.allclose(rise[:, 1], tall * np.cos(np.radians(30)))
     assert np.allclose(rise[:, [0, 2]].sum(0), 0)
