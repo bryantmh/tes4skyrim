@@ -669,19 +669,47 @@ backwards; dolphins dipped, then flew to z 787 and hung there; a pure turn snapp
 when its position is reached; a turn of 180 degrees or more took the short way, a full one none; the later of two moves
 started together replaced the first. The opening ship needed its moves and turns chained by hand; they now add up.
 
-A save made in an older build while `RunThread` ran can hang or crash on load: the VM resumes the saved code against the
-changed script (2026-12-22; declaring the deleted `glide` variables again did not help). Scripts change between
-versions, so this is accepted (the user, 2026-12-22); test runs remake their checkpoints instead.
+<a id="own-events"></a>**A script may go; its events must be its own.** **Code:** `tes4_export/redguard_events.py`. A save keeps every event
+that runs when it is made. Until 2026-12-28 the converted scripts only inherited theirs (`OnUpdate`, `OnActivate` ...) from `TMRgSoup`, and an
+older save hung or crashed on load once a later build had dropped a script. In the dump (SkyrimSE 1.6.1170, 0x1422ec0, the wait for an object's
+lock): `TMRgSoup.OnUpdate` resumed for an object of `TMRgISLAND_TORCH`, a script that was gone, with 1 for the object's address. Skyrim drops a
+stack that holds a function of a missing script ("flagged as invalid ... will not be resumed"), but this one held only the engine's.
+
+Each script now declares the engine's 11 events and hands them on. Measured in the opening's sea, `TMRgISLAND_SHARK` taken out before the load:
+inherited events, dead 2 of 2; its own, alive 5 of 5, up to 28 stacks dropped. The number of ticks is the same.
+
+- **A changed function or variable was never the cause.** Saves made while `RunThread` ran load with the function changed, and with a variable
+  added before the others: Skyrim goes on with the function as the save has it. The old explanation (2026-12-22) was wrong.
+- **Saves of older builds** made on the island die on load once the sound scenery's scripts are gone: 3 of 3 (its water alone ticked in 207 places).
+- **What is left:** a function of the engine that one object's script calls on another object, saved in the middle of that call.
 
 <a id="every-frame"></a>**Every object is placed every frame.** The tick ran 30 times a second. Skyrim ends a glide that only turns in the frame it
 is asked for, so a turn was drawn as 30 steps a second, however fast the game ran, and what also moves in between: the guild's
 door went in steps of 0.84 degrees and its KEEP OUT sign, its slave, jumped up to 1.1 units against it (measured on the drawn nodes, 2026-12-26).
 
-<a id="chained-strokes"></a>**Strokes that follow each other are sent ahead.** The guild's pendulum is nine blocks of turns and waits, and
-begins again. Each block ran when Papyrus came to it, 0.15 s late, and going round again counted as a poll, 1 s or more: it stood
-still for 2.3 to 2.5 s at the bottom of every swing and 0.15 s between strokes (measured, 2026-12-26). Blocks that only move, turn or
-wait by fixed amounts are now named by the script (`Steady`), and an object without a second thread runs them up to 2.5 s ahead: each
-request says how long after the chain's first it starts. Redguard's own swing has three speeds and a rest of 0.7 s at each end; that is kept.
+<a id="chained-strokes"></a>**Strokes that follow each other are sent ahead.** **Code:** `tes4_export/redguard_strokes.py` (`Early`), `TMRgSoup.RunThread`,
+`redguard_motion.cpp` (`AddAhead`, `StartOf`). Redguard moves an object in strokes: so far, in so many tenths of a second, then the next. Papyrus
+reaches the next one 0.15 to 0.4 s late, and a loop going round again counted as a poll, 1 to 5 s by distance: the opening's sharks stood still
+for 3.8 s of every lap, a gull stopped 13 times in 45 s. On 2026-12-26 the guild's pendulum was cured alone: its rule covered 24 of the 340
+loops that move something. Since 2026-12-28 `Early(b)` says how long before its time each block may run:
+
+- 2.5 s when it only moves, turns, waits, computes, or tests its own variables or the player's distance;
+- 0.25 s when it also sounds or reads a flag;
+- not at all when it does anything else, or uses a variable the script's other thread sets.
+
+355 scripts have such blocks. A loop that moved something on its way round is no poll. Each request says how long after the chain's first it starts;
+one that still comes late moves the chain's clock by as much (`StartOf`). Cut short instead, `HIDEINT_BOAT3`'s strokes, each with a sound, lost
+more every time, and its rests grew from 1.0 to 2.1 s.
+
+A lone move was handed to Skyrim as one glide to its end, and arrived up to 0.5 s early. Every move is placed every frame now.
+
+Measured 2026-12-28 at normal speed: sharks, three kinds of gull, bats, signs, cloths, the orrery, a hanging weight, a tilting platform
+and the pendulum never stood still in flight for as much as 0.12 s. The sharks, gulls, dolphin and fish were sampled with the standard
+models and the overhaul's, the others with one of the two. Rests the scripts ask for are kept.
+
+**Why not the mover of Oblivion's scripts** (`legacy/spin.cpp`): it steps Skyrim's three angles one by one, along the world's axes, 30 times a second.
+326 of Redguard's 706 scripted turners lean about several axes, where that takes an object off its path (see the figures of 2026-12-22 above).
+The pauses were never the mover's: they lay between a script's requests, and either mover would have shown them.
 
 <a id="slaves"></a>**Masters and slaves** (`tes4_export/redguard_slaves.py`, `redguard_motion.cpp` `Link`, 2026-12-23).
 SOUP386.DEF gives an actor `attr_master` (25) and `attr_slave` (26): an object with slave number N goes and turns with
@@ -904,6 +932,25 @@ Played one at a time, about ten frames each, the island's seagulls sent more tha
 when ten wait already, as many as the channels it could take (Redguard drops one that finds none free), and the sixteen
 channels are tested against one reading of the clock. A placed sound further off than Redguard's radius (2304) is not
 sent at all: most gulls' cries were never heard.
+
+### <a id="ambience"></a>Scenery that only sounds
+
+**Code:** `tes4_export/redguard_ambience.py`
+
+547 of Redguard's 1,894 scripted objects do nothing but sound (counted 2026-12-28): water (WATERSND 207), fires (FIRESND
+145), lava (LAVABUB1 141), wind (WINDSND 29) and six smaller kinds. Each ran a Papyrus script that polled the player's distance for
+as long as its cell was loaded. They are now placed sounds, as Oblivion's are, and have no script.
+
+- **Which.** `sounding` reads the program: only `AmbientSound`, `Sound`, `Wait` and arithmetic, ending in a jump to its
+  start, and named by no other script of the scene. Anything else in it, an `if` above all, keeps its script.
+- **AmbientSound in a loop** is a reference to the looping SOUN the script played (same recording, attenuation and
+  reach). Every effect so used loops until stopped (loop byte 0xFF).
+- **A cycle of Sound and Wait** (LAVABUB1, GEARSND) is baked into one looping recording with its waits, its end wrapping
+  round to its start. LAVABUB1 waits 1 to 8 seconds at random, so it has eight recordings of about 32 seconds, and each object takes
+  the one whose nearest other copy is farthest away: with one, the 42 in earshot of each other would sound as one.
+- **References.** An object without a model keeps the FormID its marker had. One with a model (a torch, a pillar) is a plain
+  static again, with the sound beside it.
+- Not converted: LAVABUB1's `FlatAnimate`, a flat picture of the bubble. It was not drawn before either.
 
 ### <a id="merchants"></a>Merchants
 

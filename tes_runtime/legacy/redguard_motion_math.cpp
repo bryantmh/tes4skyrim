@@ -155,8 +155,10 @@ void Advance(Motion& motion, double from, double to) {
                        motion.tasks.end());
 }
 
-bool IsPlain(const Motion& motion) {
-    return motion.tasks.size() == 1 && motion.tasks[0].kind != TaskKind::kTurn;
+void WayToPlace(const Motion& motion, double from, double end, const double target[3], double way[3]) {
+    Motion ahead = motion;
+    Advance(ahead, from, end);
+    for (int i = 0; i < 3; ++i) way[i] = target[i] - ahead.at[i];
 }
 
 }  // namespace tesruntime::redguard

@@ -55,11 +55,10 @@ void SkyrimAngles(const Angles& angles, const double near[3], double out[3]);
 // the two angles and down to the smaller (RGFX.EXE 0x2b057, in 2048ths).
 double WayTo(double from, double to);
 
+// The way still to go at `end` to stand at `target`, for a move sent before its time.
+void WayToPlace(const Motion& motion, double from, double end, const double target[3], double way[3]);
+
 // `motion` carried from time `from` to `to`; tasks over by then are dropped.
 void Advance(Motion& motion, double from, double to);
-
-// One glide to the end matches the way there: a single move. A turn is never
-// one: Skyrim ends a turn when its place is reached, at once when only turning.
-bool IsPlain(const Motion& motion);
 
 }  // namespace tesruntime::redguard

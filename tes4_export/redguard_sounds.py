@@ -13,7 +13,10 @@ import math
 import struct
 from dataclasses import dataclass
 
+import numpy as np
+
 from .record_types.common import escape_value
+from .redguard_ambience import mixed
 
 #: Under `sound\`, where the effects' WAVs go.
 SFX_FOLDER = 'fx\\rg\\sfx\\'
@@ -81,8 +84,14 @@ def sfx_wav(b: bytes, e: Effect, rate: int = 0) -> bytes:
         pcm = b''.join(struct.pack(fmt, (struct.unpack_from(fmt, pcm, i)[0] + struct.unpack_from(fmt, pcm, i + size)[0])
                                    // 2) for i in range(0, len(pcm) - 2 * size + 1, 2 * size))
     hz = rate or e.rate
+    return _wav(pcm, hz, e.bits)
+
+
+def _wav(pcm: bytes, hz: int, bits: int) -> bytes:
+    """Mono PCM as a WAV."""
+    size = bits // 8
     return (b'RIFF' + struct.pack('<I', 36 + len(pcm)) + b'WAVEfmt ' + struct.pack('<IHHIIHH', 16, 1, 1, hz, hz * size,
-                                                                                    size, e.bits)
+                                                                                    size, bits)
             + b'data' + struct.pack('<I', len(pcm)) + pcm)
 
 
@@ -124,31 +133,65 @@ class SoundWriter:
         self.data = run.library.files.read('sound/main.sfx')
         self.effects = load_sfx(self.data)
         self.folder = run.meshes.parent.joinpath('sound', *SFX_FOLDER.split('\\')[:-1])
+        self.made = {}
 
     def sound(self, index: int, kind: int, off: int, rate_off: int):
         """(SOUN FormID, seconds, reach, loops) of one way to play effect `index`; None when it is never heard."""
+        key = (index, kind, off, rate_off)
+        if key not in self.made:
+            self.made[key] = self._sound(*key)
+        return self.made[key]
+
+    def placed(self, index: int, off: int, rate_off: int) -> str:
+        """The SOUN of an effect played in the world."""
+        return self.sound(index, PLACED, off, rate_off)[0]
+
+    def recording(self, name: str, off: int, plays: list, seconds: float) -> str:
+        """The SOUN of several effects as one looping recording: `plays` [(second, effect)] over `seconds`."""
+        rate = self.effects[plays[0][1]].rate
+        self._write(name.lower(), _wav(mixed(plays, seconds, rate, lambda i: self._samples(i, rate)), rate, 16))
+        return self._record(f'RGAmbience{name}', name.lower(), PLACED, off, True)[0]
+
+    def _samples(self, index: int, rate: int):
+        """An effect's samples at `rate`, 16-bit."""
         e = self.effects[index]
-        hz = e.rate if not rate_off else min(max(e.rate + rate_off, MIN_RATE), MAX_RATE)
-        top = min(max(e.volume + off, 0), 127) if kind == FLAT else min(max(127 + off, 0), 127)
-        wav = sfx_wav(self.data, e, hz)
-        if top <= 0 or not wav:
-            return None
-        name = f'sfx{index:03d}' + ('' if not rate_off else f'_{hz}hz')
+        pcm = sfx_wav(self.data, e)[44:]
+        wide = np.frombuffer(pcm, '<i2') if e.bits == 16 else (np.frombuffer(pcm, np.uint8).astype(np.int32) - 128) * 256
+        return np.interp(np.arange(0, len(wide), e.rate / rate), np.arange(len(wide)), wide).astype(np.int32)
+
+    def _write(self, name: str, wav: bytes) -> None:
+        """A WAV of the effects' folder."""
         self.folder.mkdir(parents=True, exist_ok=True)
         (self.folder / f'{name}.wav').write_bytes(wav)
+
+    def _sound(self, index: int, kind: int, off: int, rate_off: int):
+        """`sound`, made now."""
+        e = self.effects[index]
+        hz = e.rate if not rate_off else min(max(e.rate + rate_off, MIN_RATE), MAX_RATE)
+        wav = sfx_wav(self.data, e, hz)
+        if (e.volume if kind == FLAT else 127) + off <= 0 or not wav:
+            return None
+        name = f'sfx{index:03d}' + ('' if not rate_off else f'_{hz}hz')
+        self._write(name, wav)
         edid = (f'RGSfx{index:03d}{"Flat" if kind == FLAT else ""}{"Minus" if off < 0 else "Plus" if off else ""}'
                 f'{abs(off) or ""}{f"At{hz}" if rate_off else ""}')
+        loops = 0.0 if e.loop == LOOP_FOREVER else e.seconds(hz) * max(1, e.loop)
+        fid, reach = self._record(edid, name, kind, off, bool(e.loop), e.volume)
+        return fid, loops, reach, 1 if e.loop else 0
+
+    def _record(self, edid: str, name: str, kind: int, off: int, loop: bool, volume: int = 127) -> tuple:
+        """(FormID, reach) of a new SOUN of the WAV `name`; a flat sound plays at its effect's `volume`."""
+        top = min((volume if kind == FLAT else 127) + off, 127)
         reach = 0.0 if kind == FLAT else min(RADIUS, (127 + off) * 65536.0 / DIVISOR)
         lines = [f'EditorID={edid}', f'FNAM.Filename={escape_value(SFX_FOLDER + name)}.wav',
-                 f'SNDX.Flags={(LOOP_FLAG if e.loop else 0) | (FLAG_2D if kind == FLAT else 0)}',
+                 f'SNDX.Flags={(LOOP_FLAG if loop else 0) | (FLAG_2D if kind == FLAT else 0)}',
                  f'SNDX.StaticAttenuation={round(20 * math.log10(127 / top) * 100)}']
         if kind == PLACED:
             lines += [f'SNDX.MinAttDist={round(max(0, off) * 65536.0 / DIVISOR / 5)}',
                       f'SNDX.MaxAttDist={max(1, round(reach / 100))}']
         fid = self.run.form_id(f'soun:{edid}')
         self.run.out['SOUN'].append((fid, lines))
-        loops = 0.0 if e.loop == LOOP_FOREVER else e.seconds(hz) * max(1, e.loop)
-        return fid, loops, reach, 1 if e.loop else 0
+        return fid, reach
 
     def properties(self, xmarker: str) -> list:
         """TMRgState's sound properties: the Sounds list (base entries by index, then variants) and its tables."""

@@ -21,6 +21,7 @@ from tes5_import.base.text_reader import GENERATED_PREFIX
 from .record_types.common import escape_value
 from .record_types.morrowind_bark_conditions import ctda
 from .redguard_actors import CYRUS
+from .redguard_ambience import Ambience, sounding
 from .redguard_arrivals import arrival_point
 from .redguard_casts import SUMMONS, write_casts
 from .redguard_chests import CHESTS, KEY_LOCK, REPLACED
@@ -120,6 +121,7 @@ class Attach:
         self.counts = Counter()
         self.acted, self.line_topics, self.replaced, self.slaves, self.movers = {}, {}, {}, {}, {}
         self.menus = Menus(self.run, scripts.dialogue, scripts.items)
+        self.sounds = SoundWriter(self.run, self.form_list)
 
     def persistent(self, fid: str) -> str:
         """Make a reference persistent (scripts point at it); its FormID."""
@@ -153,12 +155,14 @@ class Attach:
 def attach_scripts(scripts) -> Attach:
     """Carriers and properties for every scene's scripts, the lines, and the RGScripts quest."""
     att = Attach(scripts)
-    library = scripts.run.library
+    library, ambience = scripts.run.library, Ambience(scripts.run, att.sounds)
     for scene in sorted(scripts.sites):
+        ambience.place(scene, scripts.sites[scene])
         objects = library.scene(scene).objects
         programs = library.scripts(scene)[0]
         scripted = [(i, o) for i, o in enumerate(objects) if o.script and o.script.upper() != TORCH_SCRIPT
-                    and does_something(programs.get(o.script.upper()))]
+                    and does_something(programs.get(o.script.upper()))
+                    and not sounding(library, scene, o.script.upper())]
         for index, obj in scripted:
             att.carriers[(scene, index)] = _carrier(att, scene, index, obj)
         att.replaced.update((att.carriers[(scene, i)][0], o.script.upper()) for i, o in scripted
@@ -177,6 +181,7 @@ def attach_scripts(scripts) -> Attach:
     write_lines(att)
     write_state(att)
     write_start(att)
+    att.counts['sounds placed'] = ambience.count
     print(f'[Redguard.esm] Scripts attached: {dict(att.counts)}')
     return att
 
@@ -825,7 +830,7 @@ def write_state(att: Attach) -> None:
              ('Greeters', 'object', f'{GENERATED_PREFIX}{FORCE_GREET_QUEST}'),
              ('ClockBase', 'object', att.glob('RGClockBase')), ('RopeHeld', 'object', att.glob('RGRopeHeld'))]
     props += slave_properties(att)
-    props += SoundWriter(att.run, att.form_list).properties(skyrim('XMarker'))
+    props += att.sounds.properties(skyrim('XMarker'))
     pictures, att.counts['unreadable pictures'] = write_pictures(att.run, s.pictures, att.form_list, skyrim('XMarker'))
     props.append(('Pictures', 'object', pictures))
     props.append(('LogQuests', 'objects', ','.join(s.dialogue.log.form_ids())))

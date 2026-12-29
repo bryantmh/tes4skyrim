@@ -6,6 +6,7 @@ from types import SimpleNamespace
 
 from script_convert.context_setup import EXPORT_PAPYRUS, deploy_export_papyrus
 from tes4_export import redguard_menus, redguard_scripts, redguard_talkers
+from tes4_export.redguard_ambience import mixed, schedule, sounding
 from tes4_export.redguard_attach import does_something, start_angles
 from tes4_export.redguard_door_faces import door_sound
 from tes4_export.redguard_menus import Menus
@@ -16,9 +17,11 @@ from tes4_export.redguard_movement import rope_model
 from tes4_export.redguard_pictures import read_gxa
 from tes4_export.redguard_scene import Placed
 from tes4_export.redguard_script import papyrus_lines
-from tes4_export.redguard_papyrus import Translator, load_library, of_opening, steady
+from tes4_export.redguard_events import ENGINE, own_events
+from tes4_export.redguard_papyrus import Translator, load_library, of_opening
 from tes4_export.redguard_scripts import SceneContext
 from tes4_export.redguard_sealed import ASKS, never_opens
+from tes4_export.redguard_strokes import early
 from tes4_export.redguard_soup import TASK, AssignStmt, CallStmt, Flag, FnValue, IfStmt, JumpStmt, Num, Other, Program
 from tes5_import.base.object_scripts import authored_vmad
 from tes5_import.base.obstacles import LEADS_NOWHERE
@@ -164,12 +167,31 @@ def test_a_person_casts_with_the_group_he_changes_cyrus_with():
     assert 'S_PushCast(1)' in _pushes('DRAM', 10)
 
 
-def test_blocks_that_only_move_are_steady():
-    """Two strokes that follow each other run ahead; a block that does anything else does not."""
-    stroke = '  Task(S_RotateByAxis(1, 20, 5), {})'
-    swing = ['Function B0()', stroke.format(1), 'EndFunction', '', 'Function B1()', stroke.format(0), 'EndFunction', '']
-    assert '  Return b == 0 || b == 1' in steady(swing)
-    assert steady(swing[:5] + ['  S_Sound(1, 127, 0)', stroke.format(0), 'EndFunction', '']) == []
+def _blocks(*bodies: str) -> list:
+    """A script's blocks, each of these lines."""
+    return [line for n, body in enumerate(bodies) for line in (f'Function B{n}()', *body.split('|'), 'EndFunction', '')]
+
+
+def test_how_long_before_its_time_a_block_may_run():
+    """One that only moves, 2.5 s; one that sounds, a quarter; one that touches anything else, or a variable the other
+    thread sets, not at all."""
+    move, sound = '  Task(S_MoveObjectAxis(2, 131072, v2), 1)', '  S_Sound(1, 127, 0)|  EndTo(0)'
+    assert early(_blocks(move, sound), 0)[1:7] == ['  If b == 0', '    Return 2.5', '  EndIf', '  If b == 1',
+                                                   '    Return 0.25', '  EndIf']
+    assert '  If b == 0' in early(_blocks(move, '  S_ShowMe()|  EndTo(0)'), 0)
+    assert early(_blocks('  S_ShowMe()|  EndTo(0)'), 0) == []
+    assert early(_blocks('  v2 = 1', move), 1) == []
+
+
+def test_every_script_declares_the_engines_events():
+    """Each converted script has every event of the engine as its own, so a save never goes on with one of a script that
+    is gone."""
+    declared = {line.split('(')[0] for line in own_events() if line.startswith('Event ')}
+    engine = (ENGINE / 'TMRgSoup.psc').read_text(encoding='utf-8').splitlines()
+    assert declared == {line.split('(')[0] for line in engine if line.startswith('Event ')} and 'Event OnUpdate' in declared
+    out = Translator(NAMES, set(), [], load_library(LIBRARY)).translate(
+        'TMRgTest_E', 'test', Program('E', [CallStmt(0, WAIT, (Num(5),))], [], [], 0), _Context(), False, ()).source
+    assert all(line in out for line in own_events()) and '  Parent.OnActivate(akActionRef)' in out
 
 
 def test_a_talker_opens_its_own_conversation_and_follows_the_picks():
@@ -381,3 +403,36 @@ def test_an_object_carries_its_redguard_angles_when_the_placed_ones_are_ambiguou
     assert start_angles(placed(128, 0, 0)) == []
     assert start_angles(placed(1024, 0, 0)) == [('Angles', 'floats', '180.0000,0.0000,0.0000')]
     assert start_angles(placed(15, 192, 0)) == [('Angles', 'floats', '2.6367,33.7500,0.0000')]
+
+
+# ----------------------------------------------------------------------------
+# Scenery that only sounds
+# ----------------------------------------------------------------------------
+
+def _scenery(body: list, others: dict = None):
+    """A library of one scene whose script WATER has `body`; functions 1 AmbientSound, 2 Sound, 3 Wait, 4 other."""
+    ids = {'AmbientSound': 1, 'Sound': 2, 'Wait': 3}
+    programs = {'WATER': Program('WATER', body, [], [], 0), **(others or {})}
+    return SimpleNamespace(function_id=lambda name: ids.get(name, -1), scripts=lambda _scene: (programs, []))
+
+
+def test_only_a_script_that_just_sounds_loses_it():
+    """An if, another call, or another script naming the object keeps the script."""
+    end = JumpStmt(9, 'end', 0)
+    sound = CallStmt(0, 1, (Num(3), Num(-70), Num(0)))
+    assert sounding(_scenery([sound, end]), 'S', 'WATER').loops == [(3, -70, 0)]
+    assert sounding(_scenery([sound, CallStmt(1, 4, ()), end]), 'S', 'WATER') is None
+    assert sounding(_scenery([IfStmt(1, [], [sound]), end]), 'S', 'WATER') is None
+    namer = {'LEVER': Program('LEVER', [], ['water'], [], 0)}
+    assert sounding(_scenery([sound, end], namer), 'S', 'WATER') is None
+
+
+def test_a_cycle_of_sounds_is_one_seamless_recording():
+    """The waits place each sound, and one that outlasts the cycle goes on at its start."""
+    body = [CallStmt(0, 2, (Num(5), Num(0), Num(0))), CallStmt(1, 3, (Num(10),)), CallStmt(2, 2, (Num(6), Num(0), Num(0))),
+            CallStmt(3, 3, (Num(10),)), JumpStmt(9, 'end', 0)]
+    library = _scenery(body)
+    plays, seconds = schedule(library, library.scripts('S')[0]['WATER'], 0.0, None)
+    assert (plays, seconds) == ([(0.0, 5), (1.0, 6)], 2.0)
+    pcm = mixed(plays, seconds, 2, lambda effect: [effect] * 3)
+    assert struct.unpack('<4h', pcm) == (5 + 6, 5, 5 + 6, 6)

@@ -40,8 +40,6 @@ constexpr double kLongestAim = 1.0;
 constexpr float kMovedAway = 1.0f;
 // Requests of one run arrive within this long.
 constexpr double kRunLasts = 1.0;
-// A script's chained request this late starts its chain's clock anew.
-constexpr double kChainLate = 1.0;
 
 // Fastened to a boat, the player goes with it (PlayerOffsettask).
 constexpr std::uint32_t kPlayerFormId = 0x14;
@@ -79,7 +77,22 @@ struct Request {
 struct Run {
     int number = 0;
     double at = 0.0;
+    double wait = 0.0;  // of the last request: those of one moment share it
 };
+
+// When a request of `run`, sent `wait` s into it, starts. One sent too late moves the run on by as much, so a stroke
+// is never cut short and the next is not late again.
+double StartOf(Run& run, int number, double wait, double now) {
+    const double late = now - (run.at + wait);
+    const bool known = run.number == number && (wait > 0.0 || (late >= 0.0 && late <= kRunLasts));
+    if (!known) {
+        run = Run{number, now - wait, wait};
+    } else if (wait != run.wait) {
+        run.at += (std::max)(0.0, late);
+        run.wait = wait;
+    }
+    return run.at + wait;
+}
 
 struct Body {
     Motion motion;
@@ -187,6 +200,10 @@ void AddAhead(Body& body, const Request& req) {
         AddTask(body, req, TaskKind::kMove, 0, req.value);
     } else if (req.op == kOpMoveOwnAxis) {
         AddTask(body, req, TaskKind::kMoveOwnAxis, axis, amount);
+    } else if (req.op == kOpMoveTo) {
+        double way[3];
+        WayToPlace(body.motion, body.done, req.at + req.seconds, req.value, way);
+        AddTask(body, req, TaskKind::kMove, 0, way);
     } else {
         if (req.op == kOpTurnTo) amount[0] = WayTo(AngleAt(body, axis, req.at), req.value[1]);
         AddTask(body, req, TaskKind::kTurn, axis, amount);
@@ -297,7 +314,7 @@ void Apply(const Request& req) {
     void* ref = LiveRef(req.formId);
     if (!ref || req.op < kOpMove || req.op > kOpPlaced) return;
     Body& body = BodyOf(ref, req);
-    if (req.at > g_lastTick && req.op <= kOpTurnTo) {
+    if (req.at > g_lastTick && (req.op <= kOpTurnTo || req.op == kOpMoveTo)) {
         AddAhead(body, req);
         return;
     }
@@ -379,14 +396,8 @@ bool StepUnseen(std::uint32_t formId, void* ref, Body& body, double now, double 
     return true;
 }
 
-// Whether an object goes in one glide to its end: a single move under way, no master and no slaves.
-bool GoesPlain(std::uint32_t formId, const Body& body) {
-    return !body.motion.tasks.empty() && IsPlain(body.motion) && body.motion.tasks[0].start <= g_lastTick &&
-           !g_masters.count(formId) && !g_links.count(formId);
-}
-
-// Glides `ref` to where its tasks, and its master when that moved (`led`), put it `aim` seconds from now; a plain one,
-// in one glide to its end. Whether it moved.
+// Glides `ref` to where its tasks, and its master when that moved (`led`), put it `aim` seconds from now. Whether it
+// moved.
 bool StepSeen(std::uint32_t formId, void* ref, Body& body, double now, double aim, bool led) {
     if (body.turned) {
         const Pose pose = PoseOf(formId, body);
@@ -398,40 +409,13 @@ bool StepSeen(std::uint32_t formId, void* ref, Body& body, double now, double ai
         body.active = now < body.until;
         return false;
     }
-    const bool plain = GoesPlain(formId, body);
-    if (idle && !led) {
-        aim = kShortestAim;
-    } else if (plain) {
-        if (!body.dirty && now < body.until) return false;
-        const Task& task = body.motion.tasks[0];
-        aim = (std::max)(kShortestAim, task.start + task.seconds - now);
-    }
-    const double to = (std::max)(body.done, now + aim);
-    Motion ahead = body.motion;
-    Advance(ahead, body.done, to);
-    if (plain) {
-        // The tasks stay until their time is up: a new one may join them on the way.
-        const Motion whole = body.motion;
-        body.motion = ahead;
-        GlideTo(g_api.vm, ref, PoseOf(formId, body), static_cast<float>(aim));
-        body.motion = whole;
-    } else {
-        body.motion = ahead;
-        body.done = to;
-        GlideTo(g_api.vm, ref, PoseOf(formId, body), static_cast<float>((std::max)(to - now, kShortestAim)));
-    }
+    const double to = (std::max)(body.done, now + (idle && !led ? kShortestAim : aim));
+    Advance(body.motion, body.done, to);
+    body.done = to;
+    GlideTo(g_api.vm, ref, PoseOf(formId, body), static_cast<float>((std::max)(to - now, kShortestAim)));
     body.until = to;
     body.dirty = false;
     return true;
-}
-
-// A plain glide's tasks end when their time is up.
-void Settle(std::uint32_t formId, Body& body, double now) {
-    if (!GoesPlain(formId, body)) return;
-    const Task& task = body.motion.tasks[0];
-    if (body.dirty || task.start + task.seconds > now) return;
-    Advance(body.motion, body.done, now);
-    body.done = now;
 }
 
 // Moves one object for this tick, its master before it. Whether it moved.
@@ -450,7 +434,6 @@ bool Step(std::uint32_t formId, Body& body, double now, double aim) {
     } else if (!RefPosition(ref, here)) {
         body.moved = StepUnseen(formId, ref, body, now, aim);
     } else {
-        Settle(formId, body, now);
         body.moved = StepSeen(formId, ref, body, now, aim, led);
         body.active = body.active || led;
     }
@@ -498,11 +481,7 @@ int MotionSink::ReceiveEvent(const ModEvent* event, void*) {
     const double wait = req.op <= kOpPlaced ? numbers[9] : 0.0;
     std::lock_guard<std::mutex> hold(g_lock);
     if (req.run) {
-        Run& run = g_runs[req.formId];
-        const double late = req.at - (run.at + wait);
-        const bool known = run.number == req.run && (wait > 0.0 ? late <= kChainLate : late <= kRunLasts && late >= 0.0);
-        if (!known) run = Run{req.run, req.at - wait};
-        req.at = run.at + wait;
+        req.at = StartOf(g_runs[req.formId], req.run, wait, req.at);
     }
     g_pending.push_back(req);
     return 0;

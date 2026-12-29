@@ -16,11 +16,13 @@ from pathlib import Path
 from script_convert.context_setup import EXPORT_PAPYRUS
 
 from .redguard_actors import CYRUS
+from .redguard_ambience import sounding
 from .redguard_casts import cast_of
 from .redguard_chests import REPLACED
 from .redguard_clutter import TAKEN
 from .redguard_creatures import speaks
 from .redguard_doors import PEOPLE, door_actors
+from .redguard_events import ENGINE
 from .redguard_groups import PERFORMING, clips, push_name
 from .redguard_greetings import is_greeting
 from .redguard_items import description_tags
@@ -32,7 +34,6 @@ from .redguard_script import function_names, sentence_case, tag_string
 from .redguard_weapons import item_ini_list, load_item_ini
 from .redguard_world import place_point
 
-ENGINE = Path(__file__).with_name('redguard_engine')
 #: ITEM.INI's list of the items Cyrus starts with, and the one he holds (his sabre).
 START_LIST, DEFAULT_WEAPON = 'start_item_list', 'default_weapon_item'
 #: Scripts acting on Cyrus rather than on their own object (as Redguard's player scripts did).
@@ -200,7 +201,8 @@ def export_scripts(run, people, dialogue, sites: dict) -> Scripts:
     remains = Remains(run.library)
     for scene in order:
         for actor, program in sorted(run.library.scripts(scene)[0].items()):
-            if actor.upper() not in REPLACED | TAKEN.keys() | {TORCH_SCRIPT}:
+            if (actor.upper() not in REPLACED | TAKEN.keys() | {TORCH_SCRIPT}
+                    and not sounding(run.library, scene, actor)):
                 _translate(scripts, scene, actor, remains.without(program))
     counts = Counter()
     for output in scripts.by_source.values():

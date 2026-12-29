@@ -47,6 +47,10 @@ Cases: `tes_runtime/tes/testdata/quests/redguard_main/`. Engine and conversion:
   (`expect player.GetPos z`), and `wait 100` when a jump potion may still work.
 - `cover`, `board` and `ride` ([steps](../commentary/headless_testing.md)): the ogre's columns, the turning rings.
 
+- **A checkpoint made before 2026-12-28 23:06 crashes on load** unless the 17 scripts removed that night (sound scenery, torches,
+  loose potions) stand empty in the instance's `Data/Scripts` ([why](../commentary/tes4_export_redguard.md#own-events)). One made since loads.
+- **A shark kills through god mode**, and Skyrim then loads the newest save: a probe in the sea keeps the player above the water.
+
 ## Launch
 - Build: `convert.py -f Redguard.esm` (export, import, scripts stages); install with
   `python -m tools.release.vortex_install Redguard.esm`.

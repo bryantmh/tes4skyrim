@@ -18,9 +18,11 @@ from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from .redguard_events import own_events
 from .redguard_routes import talk_starts
 from .redguard_script import tag_string
 from .redguard_soup import TASK, AssignStmt, CallStmt, Flag, FnValue, IfStmt, JumpStmt, Local, Num, Other, OtherStmt
+from .redguard_strokes import early
 
 TABLE = json.loads(Path(__file__).with_name('redguard_papyrus.json').read_text(encoding='utf-8'))
 #: What a statement became: Skyrim's own behavior, approximated, no Skyrim counterpart, or held by the dialogue.
@@ -41,11 +43,6 @@ TOLD_APART = (('S_ResetGlobalFlag(', 'S_TestGlobalFlag(', 'S_TestOwnFlag('),
               ('S_LoadWorld(', 'S_projectileAI(', 'S_None('), ('S_adjustHealth(', 'S_projectileAI(', 'S_None('))
 CAMERA_NAMES = ('XResetCamera', 'updatePlayerViewAttrib', 'cameraController')
 ENDS = ('return', 'endint')
-#: A line of a block that only moves, turns or waits, by fixed amounts; and the block a line goes on to.
-STROKE = re.compile(r'\s*(Task\(S_(RotateByAxis|RotateToAxis|MoveByAxis|MoveAlongAxis|Wait)\([-\d, ]+\), \d+\)|If !TaskRunning\(\d+\)'
-                    r'|MultiBegin\(\)|MultiAt\(\d+, S_(RotateByAxis|RotateToAxis|MoveByAxis|MoveAlongAxis)\([-\d, ]+\)\)'
-                    r'|EndIf|EndTo\(\d+\)|Go\(\d+\))')
-NEXT_BLOCK = re.compile(r'(?:Task\(.*, |EndTo\(|Go\()(\d+)\)$')
 OPS = {1: '({} + {})', 2: '({} - {})', 3: '({} * {})', 4: 'Div({}, {})', 5: 'Shl({}, {})', 6: 'Shr({}, {})',
        7: 'BitAnd({}, {})', 8: 'BitOr({}, {})', 9: 'BitXor({}, {})'}
 CMPS = ('==', '!=', '<', '>', '<=', '>=')
@@ -230,7 +227,7 @@ class Translator:
         talk = self._conversation(st, ins, addresses, entry, program) if talks else set()
         blocks = self._blocks(st, ins, starts, addresses, talk)
         head = [f'ScriptName {name} extends TMRgSoup', '{' + description.replace('{', '(').replace('}', ')') + '}', '']
-        head += self._variables(st, program.locals) + ['', *steady(blocks), *of_opening(blocks), 'Function Dispatch(Int b)']
+        head += self._variables(st, program.locals) + ['', *early(blocks, entry), *of_opening(blocks), *own_events(), 'Function Dispatch(Int b)']
         _dispatch(head, starts, 0, len(starts) - 1, '  ')
         source = _told_apart('\n'.join(head + ['EndFunction', ''] + blocks) + '\n')
         return Output(name, source, sum(st.counts.values()), st.counts, st.by_function, st.objects, st.places, [],
@@ -592,25 +589,6 @@ def of_opening(blocks: list) -> list:
     if f'  SetFlag({LANDED}, 1)' not in blocks:
         return []
     return ['Bool Function OfOpening()', '  Return True', 'EndFunction', '']
-
-
-def steady(blocks: list) -> list:
-    """The `Steady` function naming the blocks that only move, turn or wait, if two or more follow each other.
-
-    See: docs/commentary/tes4_export_redguard.md#chained-strokes
-    """
-    leads, start = {}, None
-    for line in blocks:
-        if line.startswith('Function B'):
-            start = int(line[len('Function B'):-2])
-            leads[start] = []
-        elif line and line != 'EndFunction':
-            leads[start].append(line)
-    after = {b: {int(n) for line in lines for n in NEXT_BLOCK.findall(line)} for b, lines in leads.items()
-             if lines and all(STROKE.fullmatch(line) for line in lines)}
-    if not any(n in after for ends in after.values() for n in ends):
-        return []
-    return ['Bool Function Steady(Int b)', '  Return ' + ' || '.join(f'b == {b}' for b in sorted(after)), 'EndFunction', '']
 
 
 def _returns_seconds(expr: str, name: str, lib: dict) -> bool:

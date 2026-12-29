@@ -638,19 +638,25 @@ Int Property FASTEN_AT_START = 12 AutoReadOnly Hidden
 
 ; Counts RunThread: Redguard starts every move and turn of one run at the same moment.
 Int _run = 0
-; Strokes that follow each other (Steady blocks) are sent up to 2.5 s before they begin, as one run: `_ahead` is how far
-; into that run, begun at `_base`, the main thread has got.
+; Strokes that follow each other are sent before they begin (Early), as one run: `_ahead` is how far into that run, begun
+; at `_base`, the main thread has got. `_moved`: it has moved something since it last went round.
 ; See: docs/commentary/tes4_export_redguard.md#chained-strokes
 Bool _chain = False
 Float _ahead = 0.0
 Float _base = 0.0
+Bool _moved = False
 
 Float Function Motion(ObjectReference r, Int op, Float seconds, Float v0, Float v1, Float v2)
   Float after = 0.0
+  Int run = _run
   If thread == 0
     after = _ahead
+    _moved = _moved || seconds > 0.0
+  ElseIf _chain
+    ; The chain's run goes on under the other thread, whose moves start as they come.
+    run = 0
   EndIf
-  r.SendModEvent("RGMotion", op + " " + seconds + " " + v0 + " " + v1 + " " + v2 + " " + StartOf(r) + " " + _run + " " + after, 0.0)
+  r.SendModEvent("RGMotion", op + " " + seconds + " " + v0 + " " + v1 + " " + v2 + " " + StartOf(r) + " " + run + " " + after, 0.0)
   Return seconds
 EndFunction
 
@@ -662,17 +668,19 @@ Float Function Moment()
   Return Now()
 EndFunction
 
-; Overridden by a converted script: whether block b only moves, turns or waits, by fixed amounts.
-Bool Function Steady(Int b)
-  Return False
+; Overridden by a converted script: how long before its time block b may run (redguard_strokes.py).
+Float Function Early(Int b)
+  Return 0.0
 EndFunction
 
 ; How long before it is due the main thread runs: a chain's next strokes must be sent before the last one ends.
 Float Function Lead()
-  If _chain
-    Return 1.0
+  If !_chain
+    Return 0.0
+  ElseIf Early(pc0) < 1.0
+    Return Early(pc0)
   EndIf
-  Return 0.0
+  Return 1.0
 EndFunction
 
 String Function StartOf(ObjectReference r)
@@ -708,20 +716,21 @@ String Function StartAngles()
 EndFunction
 
 Function RunThread()
-  If thread == 0 && _chain
+  Bool main = thread == 0
+  If main && _chain
     ; A pause or a slow machine ran the clock on: the chain goes on where it was.
     Float late = Now() - _base - _ahead
     If late > 0.0
       _base += late
     EndIf
-  Else
+  ElseIf main || !_chain
     _run += 1
-    If thread == 0
+    If main
       _ahead = 0.0
       _base = Now()
     EndIf
   EndIf
-  Bool chains = thread == 0 && !Interrupt && !((Self as ObjectReference) as Actor)
+  Bool chains = main && !((Self as ObjectReference) as Actor)
   _yield = 0.0
   _retried = False
   Int steps = 0
@@ -730,13 +739,21 @@ Function RunThread()
     _cur = _pc
     Dispatch(_pc)
     steps += 1
-    If chains && _yield > 0.0 && !_retried && Steady(_cur) && Steady(_pc)
+    If chains && _yield > 0.0 && (_retried || !Moves())
+      chains = False
+    ElseIf chains && _pc >= 0
+      If _ahead == 0.0 && Early(_cur) == 0.0
+        ; It may have taken its time (a line, a menu): its wait counts from its end.
+        _base = Now()
+      EndIf
       _ahead += _yield
-      If _base + _ahead - Now() < 2.5
+      Float may = Early(_pc)
+      If _base + _ahead - Now() > may
+        ; Not yet: it waits for its time, or for as long before it as it may run.
+        _yield = 0.01
+      ElseIf may > 0.0
         _yield = 0.0
       EndIf
-    ElseIf chains
-      chains = _yield <= 0.0
     EndIf
   EndWhile
   Who = Home()
@@ -744,21 +761,31 @@ Function RunThread()
     _yield = 0.01
   EndIf
   Bool poll = _pc >= 0 && _pc <= _cur && (_retried || _yield <= 0.01)
-  If thread == 0
-    _chain = chains && _ahead > 0.0 && _pc >= 0
-    polled0 = poll && !_chain
+  If main
+    Bool timed = chains && _ahead > 0.0 && _pc >= 0
+    _chain = timed && Early(_pc) > 0.0
+    polled0 = poll && !timed
+    If timed
+      due0 = _base + _ahead
+    ElseIf _yield > 0.0
+      due0 = Moment() + _yield
+    EndIf
   Else
     polled1 = poll
-  EndIf
-  If _yield > 0.0
-    If _chain
-      due0 = _base + _ahead
-    ElseIf thread == 0
-      due0 = Moment() + _yield
-    Else
+    If _yield > 0.0
       due1 = Now() + _yield
     EndIf
   EndIf
+EndFunction
+
+; Whether the main thread goes straight on: a loop going round again is a poll unless it moved something on its way.
+Bool Function Moves()
+  If _pc > _cur || _yield > 0.01
+    Return True
+  EndIf
+  Bool did = _moved
+  _moved = False
+  Return did
 EndFunction
 
 ; Overridden by each converted script: runs block b.
@@ -878,7 +905,8 @@ Bool Function SlotBusy(Int k)
   If mWalker[k]
     Return Walking(k)
   EndIf
-  Return Moment() < mDue[k]
+  ; Seconds this large round: a slot is over a moment early, never late.
+  Return Moment() < mDue[k] - 0.02
 EndFunction
 
 Int Function FreeSlot()
@@ -973,7 +1001,7 @@ Float Function MultiLeft()
   If !mSite
     Return 0.0
   EndIf
-  Float now = Now()
+  Float now = Moment()
   Float left = 0.0
   Int k = 0
   While k < 6

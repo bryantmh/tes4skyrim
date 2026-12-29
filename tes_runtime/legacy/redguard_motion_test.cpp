@@ -105,7 +105,6 @@ void TestDolphin() {
 void TestSums() {
     Motion m;
     m.tasks = {Make(TaskKind::kTurn, 0, 360.0, 2.0)};
-    Check(!IsPlain(m), "a full turn is not one glide");
     Advance(m, 0.0, 1.0);
     Check(Near(m.angles.at[0], 180.0), "a full turn is halfway round at half its time");
     m = Motion{};
@@ -114,10 +113,16 @@ void TestSums() {
     Advance(m, 0.0, 0.7);
     Advance(m, 0.7, 5.0);
     Check(Near(m.at[1], 100.0) && Near(m.at[2], 50.0) && m.tasks.empty(), "a climb and a flight together add up");
-    m.tasks = {Make(TaskKind::kTurn, 1, 90.0, 1.0)};
-    Check(!IsPlain(m), "a door's quarter turn is stepped, never one glide");
+    m = Motion{};
     m.tasks = {Make(TaskKind::kMoveOwnAxis, 2, 100.0, 1.0)};
-    Check(IsPlain(m), "a move alone is one glide");
+    const double target[3] = {30.0, 400.0, 5.0};
+    Task onward;
+    WayToPlace(m, 0.0, 3.0, target, onward.amount);
+    onward.start = 1.0;
+    onward.seconds = 2.0;
+    m.tasks.push_back(onward);
+    Advance(m, 0.0, 3.0);
+    Check(Near(m.at[0], 30.0) && Near(m.at[1], 400.0) && Near(m.at[2], 5.0), "a move to a place, sent ahead, ends there");
 }
 
 void TestHalfTurns() {
