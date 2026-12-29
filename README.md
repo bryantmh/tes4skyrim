@@ -3,20 +3,14 @@
 </p>
 
 <p align="center">
-  A complete pipeline for converting <b>Morrowind</b>, <b>Oblivion</b>,
-  <b>Fallout 3</b>, <b>Fallout: New Vegas</b> and, experimentally, <b>Redguard</b> into
-  <b>Skyrim Special Edition</b>: records, meshes, textures, collision,
-  animations, sounds, dialogue, and scripts.
+  A complete pipeline for converting <b>Redguard</b>, <b>Morrowind (Arktwend, Myar Aranath)</b>, <b>Oblivion (Nehrim, Morroblivion)</b>,
+  <b>Fallout 3</b>, and <b>Fallout: New Vegas (TTW)</b> and any DLC or mod based on them into
+  <b>Skyrim Special Edition</b>
 </p>
 
 <p align="center">
-  <img src="docs/assets/readme_img.png" alt="An Oblivion Vista" width="720">
+  <img src="docs/assets/readme_collage.jpg" alt="Oblivion, Morrowind, Nehrim, Redguard, Fallout 3 and New Vegas running in Skyrim" width="720">
 </p>
-
-
----
-
-**This project is pre-alpha. Expect issues.** Conversions are incomplete, and some features are only half implemented. Bugs are common across every stage, and output can change or break between releases. Updates will likely break your saves from converted games, so expect to start a new game after updating. Back up your saves before installing converted content.
 
 ---
 
@@ -31,97 +25,77 @@
 
 ## What it does
 
-This is a full data-conversion pipeline. It takes an `.esm`/`.esp` (plus its BSA or loose file assets) and produces a working Skyrim mod. Plugin, meshes, animations, everything, ready to install with your mod manager. It's in early alpha with a long bug list, but every part of the conversion is handled in one package.
+This is a full data-conversion pipeline and converts *nearly everything*, including meshes, scripts, sounds, voicelines, quests, speedtrees, guns, radio, character faces, hair, particles, spells, clothing, weapons, and more! This project aims to be nothing less than a complete, faithful conversion of each game.
 
-### Which games
+### New beyond the original games
 
-Four source games are supported: **Morrowind**, **Oblivion**, **Fallout 3** and **Fallout: New Vegas**. Total conversions such as **Nehrim** and **Arktwend** are also supported. **Redguard** (1998) is **experimental**: it converts from its installed folder or its install disc as `Redguard.esm`, and its main quest is tested from the opening to the ending. The two side quests are untested.
+<p align="center">
+  <img src="docs/assets/readme_features.jpg" alt="Oblivion Remastered items, Redguard Remastered, dual wielding, Morrowind's dialogue, the shared menus and More Perks" width="720">
+</p>
 
-Morrowind is the odd one out and has [its own section](#morrowind) below.
+**All the games together**
 
-- **Record conversion** — Every record type is remapped to its Skyrim equivalent, with all the structural fixups Skyrim
-  requires and the companion records it expects alongside them.
-- **Creatures** — Creature records become real Skyrim actors: skeletons and skinned meshes are ported, animations are recompiled to Havok `.hkx`, and, since the source games have no equivalent, a full Havok **behavior graph is generated from scratch** per creature (locomotion state machine, ragdoll, attack events, foot IK) based on the original data instead of reusing a donor from Skyrim. There are still a lot of bugs here.
-- **Mesh conversion** — Source NIFs → Skyrim NIFs (v20.2.0.7): NiTriStrips→NiTriShape, shader system upgrade, texture path rewriting, bone remapping, and root-node conversion. Only a handful of meshes are currently unsupported or buggy.
-- **Havok collision** — Full rigid-body, constraint, and mesh-collision conversion with real MOPP generation via a bundled Havok bridge. No crash-prone collision like the original Skyblivion generator.
-- **Skeleton retargeting** — Armor and clothing meshes are re-posed from the source
-  skeleton onto the Skyrim skeleton using an animation-corpus + optimization solver. Weapons, armor, and clothing (including pants/greaves) are fully functional and wearable alongside your existing Skyrim outfits without major clipping, though a few meshes still clip slightly. The Body Slot Patch splits Skyrim's body so separate pants, pauldrons and single gauntlets hide only the part they cover.
-- **Navmesh generation** — Skyrim has no equivalent to the older games' pathgrids, so navmeshes are built from scratch:  Collision is voxelized and triangulated per-cell into Skyrim `NAVM`/`NAVI` data using the original pathgrid as a guide so NPCs can actually path around the world. Could use a bit more refinement, but it mostly works well.
-- **Particles, fire & animated objects** — Particle systems, flame nodes, flip-book fire, and keyframed collision are all converted to their Skyrim equivalents.
-- **SpeedTree conversion** — `.spt` trees are procedurally rebuilt as Skyrim flora NIFs. The converter hooks directly into your Oblivion.exe so they are faithful replicas, but with leaves in an X shape instead of billboards.
-- **Dialogue & quests** — Converted into Skyrim's branch/voice-type architecture, including voice-file renaming, topic/quest restructuring so NPCs greet and respond correctly, and barter/training menu hookup.
-- **Scripts** — Source scripts are transpiled to Papyrus (`.psc`) source and compiled,
-  which combined with the dialogue work means many quests are already playable.
-- **Guns (Fallout)** — Guns get a purpose-built animation graph using faithfully converted animations, with reloading, iron sights, energy weapons, explosives, and more.
-- **Sounds** — Voice and sound files are converted (via ffmpeg + xWMAEncode), and lip-sync
-  tracks are generated for every transcribed line using the Creation Kit's LipGenerator
-  (voice ships as `.fuz`). Expect the occasional silent line.
+- **One save, every world.** A new game asks which world to begin in, and an Elder Scroll takes the same character between them.
+- **Shared menus.** One character sheet, level-up screen, repair window and spellmaking window serve every game, using your choice of Morrowind, Oblivion, Skyrim, Fallout designs. 
+- **Attributes, classes and birthsigns.**
+- **New Skills.** Guns, Energy Weapons, Explosives, Science, Medicine and Unarmored are real skills, each with its own perk tree. Fallout's tree gets a unique pip-boy-inspired design.
+- **Spellmaking** is back. Combine any effects you know, whichever game or mod they came from.
+- **Mix and match armor.** Greaves, pauldrons and single gauntlets are worn as separate pieces, and can be worn without clipping Skyrim's armor, and you can optionally split Skyrim or Oblivion gauntlets into a left and right one automatically.
+- **Wear and repair.** Gear will degrade and can be repaired with a unified system combining Fallout and Morrowind/Oblivion. Can be optionally enabled for Skyrim as well.
+- **Optional quest markers** for Morrowind-based games and Redguard, which never had them.
+- **MCM Menu.** Change many of these as well as a few more on the fly ingame.
 
-In short, this project aims to be nothing less than a complete, faithful conversion of these
-games into Skyrim, and it's getting closer all the time. Contributions are very welcome, see
-`TODO.txt` for the current bug list and roadmap.
+**Remastered models**
 
----
+- **Oblivion Remastered items.** If you own the remaster, select models can replace the originals in Oblivion and Nehrim.
+- **Redguard Remastered.** An optional download that rebuilds the 1998 models and textures in high detail. This pack contains more than 1,500 models, including clothing, as well as added scenery objects such as rock cliffs and walls to make Stros M'Kai feel new again.
+- **Hybrid and Morroblivion modes.** Play Morrowind with a reviewed selection of Morroblivion's models, or convert Morroblivion itself and run Morrowind mods on top of it.
 
-## Morrowind
+**Fallout**
 
-Morrowind converts from its own files like any other game here, with two differences.
+- **Dual wielding.** Halo 2 is a masterpiece you say? Well, now you can dual-wield guns in Skyrim too.
+- **Fallout Dismemberment.** With a Fallout game installed, people across games can be crippled and dismembered.
 
-**Dialogue runs natively.** Morrowind's conversation system is a searchable topic list with
-its own filtering, journal and scripting language, none of which Skyrim can represent.
-Rather than flatten it and lose most of it, this project runs the real thing: a port of the
-[OpenMW](https://openmw.org/) dialogue engine and script interpreter, shipped in the
-converter's SKSE plugin (`LegacyRuntime.dll`) with a Morrowind-style menu. It is set up automatically.
-Morrowind's character sheet, level-ups and attributes come along too; they can be turned off in
-`LegacyRuntime.ini` or the in-game settings page.
+**Redguard**
 
-**Three modes.** Picking a Morrowind game in TESRACT asks which one to build:
+- **Rope climbing.** Brand new animations allow the player to climb and swing all over Stros M'Kai.
+- **Restored voices.** Nearly 3,900 muffled 1998 recordings, restored, so the original performances sound far clearer.
+- **A living economy.** The original had a few shops with fixed wares. Now four merchants buy and sell through Skyrim's barter menu, a fence takes stolen goods, and guards arrest anyone who breaks the law.
+- **Full crafting.** Forge, improve, smelt, tan and enchant at stations placed all around the island.
+- **Loot everywhere.** Weapons, armor, clothing and ingredients to wear, wield and collect, with hundreds of crates and barrels to search.
+- **Play as anyone.** Choose any race, male or female (with voice lines referencing the player's sex automatically modified). Enable or disable the original protagonist voice.
 
-| Mode | Objects come from |
-|---|---|
-| **Hybrid** (default) | Your own `Morrowind.esm`, `Tribunal.esm` and `Bloodmoon.esm`, wearing [Morroblivion](https://morroblivion.com/)'s improved models where each one was reviewed as better, and its furniture and grass. Needs `Morrowind_ob.esm` exported only, not converted; TESRACT offers to do that. |
-| **Vanilla** | Your own converted `Morrowind.esm`, `Tribunal.esm` and `Bloodmoon.esm`, nothing else. |
-| **Morroblivion** | Morroblivion, the fan remake of Morrowind in Oblivion, converted through the normal Oblivion path. |
+**Under the hood**
 
-Morroblivion mode needs a compatibility patch, which TESRACT builds for you from your Morrowind
-`Data Files` (convert `Morrowind_ob.esm` first). Changing the mode later offers to rebuild it.
-
-Morrowind's quests have no compass markers, as in the original. To add them (Morrowind, Tribunal, Bloodmoon,
-Tamriel Rebuilt, Arktwend, Myar Aranath and Redguard), turn on **Generated Quest Markers** on the LegacyRuntime MCM page,
-or set `Enabled = 1` under `[QuestMarkers]` in `SKSE\Plugins\LegacyRuntime\LegacyRuntime.ini`.
-
-In Redguard, Cyrus says the lines you pick in his own recorded voice when your character is male, and people speak to a woman as
-a woman. The first press of skip ends Cyrus's line, the next one the answer. **Cyrus Speaks** on the same MCM page switches his voice.
+- **Morrowind's real dialogue and scripts inside Skyrim.** Topics, disposition, persuasion and Morrowind's scripting language run natively, on a port of [OpenMW](https://openmw.org/)'s engine.
+- **Generated navmesh.** Redguard, Morrowind and Oblivion have none, so TESRACT builds it from the shape of the world and people can find their way around in Skyrim. A built-in editor lets you fix a bad spot yourself.
+- **Enderal support.** Play converted games inside Enderal Special Edition. Nehrim uses Enderal's leveling system. See [Playing inside Enderal](#playing-inside-enderal).
+- **Large Worlds.** Skyrim's physics stops working far from the center of a map; an included plugin raises that limit for lands the size of Tamriel Rebuilt.
+- **VR and older Skyrim.** Skyrim 1.6, 1.7, 1.5.97 and VR are all supported.
 
 ---
 
 ## Tested questlines
 
-How many of each game's journal quests automated playthroughs have advanced. Each questline listed has at least one tested quest (tested / total); ✅ = the questline passes start to finish multiple times in a row. A questline's total includes branches one playthrough can't take (killing instead of sparing, alternate routes), so a complete run doesn't reach 100%.
-
-An untested quest is not an unconverted one. Every quest in a game runs on the same converted dialogue, scripts, AI and navigation, so each passing questline also proves out the machinery the untested ones use. **Confidence** is how likely an untested quest in that game is to work: a game can be high confidence with a low percentage.
+TESRACT is in beta, so expect bugs. Quests played by automated tests in the running game (tested / total). ✅ marks a questline that passes from start to finish. An untested quest isn't necessarily broken; it just hasn't been checked yet.
 
 <!-- quest-coverage:start -->
-| Game | Quests tested | Confidence | Questlines tested |
-|---|---:|---|---|
-| Oblivion | 20 / 218 (9%) | medium | ✅ Main quest 17/17, Thieves Guild 1/25, Daedric shrines 1/15, Misc 1/82 |
-| Shivering Isles | 17 / 34 (50%) | medium | Main quest 17/19 |
-| Nehrim | 8 / 84 (10%) | low | Main quest 5/44, Misc 3/40 |
-| Morrowind | 154 / 632 (24%) | high | ✅ Main quest 48/104, ✅ Great House Hlaalu 31/31, ✅ Thieves Guild 30/31, ✅ Tribunal Temple 30/31, ✅ Daedric shrines 7/7, ✅ Vampire clans 6/13, Great House Redoran 1/39, Misc 1/111 |
-| Tribunal | 31 / 59 (53%) | high | ✅ Main quest 21/31, Misc 10/28 |
-| Bloodmoon | 36 / 68 (53%) | high | ✅ Main quest 18/44, ✅ Raven Rock 17/23, Misc 1/1 |
-| Arktwend | 47 / 123 (38%) | high | ✅ Main quest 46/100, Misc 1/23 |
-| Morroblivion | 1 / 599 (0%) | medium | Main quest 1/61 |
-| Tamriel Rebuilt | 37 / 1,322 (3%) | high | ✅ Great House Telvanni 31/41, Misc 6/723 |
-| Fallout 3 | 15 / 33 (45%) | medium | ✅ Main quest 14/14, Misc 1/19 |
-| Fallout: New Vegas | 2 / 123 (2%) | low | Main quest 2/10 |
-| Redguard (experimental) | 11 / 13 (85%) | medium | ✅ Main quest 11/11 |
-| **All games** | **379 / 3,308 (11%)** | | |
+| Game | Quests tested | Questlines tested |
+|---|---:|---|
+| Redguard | 11 / 13 (85%) | ✅ Main quest 11/11 |
+| Morrowind | 154 / 632 (24%) | ✅ Main quest 48/104, ✅ Great House Hlaalu 31/31, ✅ Thieves Guild 30/31, ✅ Tribunal Temple 30/31, ✅ Daedric shrines 7/7, ✅ Vampire clans 6/13, Great House Redoran 1/39, Misc 1/111 |
+| Tribunal | 31 / 59 (53%) | ✅ Main quest 21/31, Misc 10/28 |
+| Bloodmoon | 36 / 68 (53%) | ✅ Main quest 18/44, ✅ Raven Rock 17/23, Misc 1/1 |
+| Tamriel Rebuilt | 37 / 1,322 (3%) | ✅ Great House Telvanni 31/41, Misc 6/723 |
+| Arktwend | 47 / 123 (38%) | ✅ Main quest 46/100, Misc 1/23 |
+| Oblivion | 20 / 218 (9%) | ✅ Main quest 17/17, Thieves Guild 1/25, Daedric shrines 1/15, Misc 1/82 |
+| Shivering Isles | 17 / 34 (50%) | ✅ Main quest 17/19 |
+| Nehrim | 40 / 84 (48%) | ✅ Main quest 37/44, Misc 3/40 |
+| Morroblivion | 1 / 599 (0%) | Main quest 1/61 |
+| Fallout 3 | 15 / 33 (45%) | ✅ Main quest 14/14, Misc 1/19 |
+| Fallout: New Vegas | 4 / 123 (3%) | Main quest 4/10 |
+| **All games** | **413 / 3,308 (12%)** | |
 <!-- quest-coverage:end -->
-
-**Known blockers:**
-- **Redguard:** Skyrim has no ledge climbing, so the catacombs need a Potion of Leaping, which Falicia sells for about 372 gold. Buy one before going in: a player who enters without one can get stuck there.
-- **Shivering Isles:** two quests still fail in every full playthrough. *The Lady of Paranoia* stops after the torture scene, because Herdir doesn't follow the player into Anya's cell for her line. *Ritual of Dementia* stops at the ambush in the chambers, because the quest has already moved past the stage the ambush needs by the time the player gets there.
 
 Details: [docs/audits/quest_test_coverage.md](docs/audits/quest_test_coverage.md).
 
@@ -129,283 +103,97 @@ Details: [docs/audits/quest_test_coverage.md](docs/audits/quest_test_coverage.md
 
 ## Quick start
 
-### Setting up
+### What you need
 
-1. **Install the Skyrim Special Edition Creation Kit**, free on Steam.
-2. **Install [SKSE](https://skse.silverlock.org/)** by copying its files straight into your Skyrim folder.
-3. **Install the [Address Library for SKSE Plugins](https://www.nexusmods.com/skyrimspecialedition/mods/32444)** with your mod manager.
-   - **Older Skyrim versions** (SE 1.5.97, VR 1.4.15) also need the mod that lets them load plugins saved by
-     Skyrim 1.6.1130 or later (header version 1.71), which every converted plugin is:
-     - **SE 1.5.97: [Backported Extended ESL Support](https://www.nexusmods.com/skyrimspecialedition/mods/106441)**.
-     - **VR 1.4.15: [Skyrim VR ESL Support](https://www.nexusmods.com/skyrimspecialedition/mods/106712)**, with
-       [SKSEVR](https://skse.silverlock.org/) and the [VR Address Library for SKSEVR](https://www.nexusmods.com/skyrimspecialedition/mods/58101) it needs
-       in place of the Address Library above.
-   - **Recommended: [SSE Engine Fixes](https://www.nexusmods.com/skyrimspecialedition/mods/17230)**, both parts. A large converted game (Fallout 3, New Vegas) can fill Skyrim's built-in 2 GB memory heap and freeze on a loading screen; its memory patch removes that limit.
-   - **Recommended: [SkyUI](https://www.nexusmods.com/skyrimspecialedition/mods/12604)**, for the in-game settings page (Mod Configuration, "Legacy Runtime"). Without it, everything still works and the settings are edited in `SKSE\Plugins\LegacyRuntime\LegacyRuntime.ini`.
-4. **Download TESRACT:** on the latest [release](https://github.com/bryantmh/tes4skyrim/releases), under **Assets**
-   click **TESRACT-&lt;version&gt;.zip**, then unzip it somewhere like your Documents folder (not `Program Files`).
-5. **Double-click `TESRACT.exe`** in the unzipped folder.
+- **[Creation Kit](https://store.steampowered.com/app/1946180/)**, free on Steam. TESRACT uses it for scripts and lip sync.
+- **[SKSE](https://skse.silverlock.org/)**
+- **[Address Library for SKSE Plugins](https://www.nexusmods.com/skyrimspecialedition/mods/32444)**
 
-TESRACT opens on **Dependencies** while Skyrim, SKSE or the Address Library is missing, and says what. It asks to download a free
-Microsoft tool used for voice lines (xWMAEncode, which can't be bundled); say yes. Your conversions and
-settings live in the same folder (`export/`, `output/`, `conversion_config.json`), so keep it when you update.
+Converting is heavy work. Expect 15 to 30 minutes and around 10-12 GB of RAM use for a big game like Oblivion on a fast 16-core processor. The time it takes to run will be proportionally longer on a slower processor and RAM usage will be somewhat lower.
 
-You'll want a strong PC: it was tested with 32 GB of RAM, and converting Oblivion uses about 16 GB.
+Recommended:
 
-### Converting
+- **[SSE Engine Fixes](https://www.nexusmods.com/skyrimspecialedition/mods/17230)** stops big games like Fallout 3 from freezing on a loading screen.
+- **[SkyUI](https://www.nexusmods.com/skyrimspecialedition/mods/12604)**
 
-TESRACT walks through five steps, down its left side. **Dependencies**, below them, lists what it found on your PC
-(Skyrim, SKSE, the Creation Kit, your mod manager) and the folders it uses.
+<details>
+<summary><b>Minimum Skyrim SE version of 1.5.97 or VR</b></summary>
 
-1. **Settings** shows the in-game menus every converted game shares and lets you pick their look and icons, whether a new
-   character picks a class and a birthsign, whose birthsigns, whether equipment wears out (Skyrim's too, if you like),
-   and more. All but the birthsigns can be changed while playing, under Mod Configuration > Legacy Runtime (needs SkyUI).
-2. **Choose** the game and plugins to convert. Your Oblivion install is found automatically; add Morrowind and
-   Fallout installs with **Add a game**. For Redguard, pick its install folder (or the folder holding its
-   install disc image, `.cue`/`.bin`; keep the play disc image beside it for the movies) with **Add a game**; it shows as its own game with one plugin,
-   `Redguard.esm`. Out-of-date plugins start ticked, and the steps each one needs are picked
-   for you (**Advanced** overrides them).
-3. **Convert** runs it, with a timeline of every step and the log.
-4. **Shared mods** builds the mods every converted game uses; **Build ready** builds whatever is out of date:
-   - **SKSE runtime**: the converter's SKSE plugins. Converted games don't work without it.
-   - **Body patch**: splits Skyrim's body into torso, legs and each hand, so converted armor pieces like
-     greaves or a single gauntlet hide only the part they cover. Keep it last in your load order.
-   - **Start mod**: the new-game menu where you pick which world to start in.
-   - **Distant LOD**: the distant view of the converted worlds, one mod for every worldspace.
-   - Optional: **Oblivion's message boxes and cursor** (read from your Oblivion install).
-5. **Install & play** installs every mod into Mod Organizer 2 or Vortex (hardlinked, so it costs no disk
-   space on the same drive), or zips them into `output/Finished Mods/` for a manual install. Then start the
-   game through SKSE (`skse64_loader.exe`, or your mod manager's SKSE button) and pick your world from the
-   new-game menu.
+<br>
 
-Each converted game or mod is a folder in `output/`; the shared mods are `TESRuntime`, `Body Slots Patch`,
-`TESGameSelect`, `AutoConvertLOD` (install it after the mods it covers)
-and `Oblivion UI`. The rest of `output/` is working space.
+These versions also need a mod that lets them load newer plugins:
 
-If you'd like to use modded source-game models or textures, copy your modded files (`meshes/`, `textures/`)
-into `export/<plugin name>/`: a file there wins over the game's own copy.
+- **SE 1.5.97:** [Backported Extended ESL Support](https://www.nexusmods.com/skyrimspecialedition/mods/106441)
+- **VR 1.4.15:** [Skyrim VR ESL Support](https://www.nexusmods.com/skyrimspecialedition/mods/106712), plus
+  [SKSEVR](https://skse.silverlock.org/) and the
+  [VR Address Library](https://www.nexusmods.com/skyrimspecialedition/mods/58101) in place of the two above
 
-The Import step downloads a [prebuilt navmesh cache](https://github.com/bryantmh/tes4skyrim/releases)
-automatically, which turns minutes of work into seconds. It only saves time and never changes the result.
-To skip the download, untick **Advanced ▸ TESRACT ▸ Download finished navmeshes**. Offline, drop the release's `.zip` into
-`navmesh_cache/`.
+</details>
 
-### Converting a downloaded mod
+### Converting a game
 
-Drop a `.zip` / `.7z` / `.rar` or a mod folder on the **Choose** page, or use **Add mod archive** / **Add mod
-folder**, and it becomes a source like any game in the list. Loose files, BSAs and nested archives are all
-handled, and an installer with options asks which parts to use; nothing is written to your game install. A
-mod with no plugin (a texture pack) imports too; the steps that need one are skipped.
+1. Download **TESRACT-&lt;version&gt;.zip** from the latest [release](https://github.com/bryantmh/tes4skyrim/releases/latest)
+   and unzip it.
+2. Run **`TESRACT.exe`**. It tells you if anything is missing, and asks to download a free Microsoft tool for voice lines; say yes.
+3. Follow the five steps down the left side.
 
-A copy of the archive is kept under `export/<plugin>/_source/` so steps can be re-run after you delete the
-download. **Manage added mods** removes them, with their converted output. If a master has not been converted
-yet, the import says so.
+<p align="center">
+  <img src="docs/assets/readme_choose.jpg" alt="The Choose step, with a card for each game" width="720">
+</p>
 
-### Updating
+| Step | What to do |
+|---|---|
+| **1. Settings** | Pick the menu design and which optional features you want. |
+| **2. Choose** | Pick a game and its plugins; use **Add a game** for any TESRACT didn't find automatically. |
+| **3. Convert** | Let it run. |
+| **4. Shared mods** | Press **Build ready** to make the mods that every converted game needs. |
+| **5. Install & play** | Install everything into Mod Organizer 2 or Vortex, or make zip files to install by hand. |
 
-When a newer release is out, the footer shows **Update available**: Dependencies downloads it and replaces the
-program files, keeping everything you made. The plugin list then marks exactly the steps the new version
-changed, so only those run again.
+<p align="center">
+  <img src="docs/assets/readme_window.jpg" alt="The Settings step and the Install & play step" width="720">
+</p>
 
-### Starting a converted game
+The first time you open some games, TESRACT asks how you want them converted. You can change any answer later from the menus on the same page.
 
-The intended way in is the **TESGameSelect** plugin (*Threads of Prophecy*), the **Start mod** above: a small
-standalone Skyrim SE plugin built separately from the conversion itself. It takes over Skyrim's opening quest
-so that starting a **new game** shows a menu asking which world to begin in: Skyrim, Cyrodiil, Vvardenfell,
-Nehrim, Arktwend, the Mojave or the Capital Wasteland. Choosing Skyrim runs the vanilla Helgen opening
-untouched; choosing a converted game hands off to that game's own character generation, with its real
-starting equipment and start location. Games whose plugin is not in your load order are detected at runtime
-and simply never appear in the menu, so any subset works. It also gives your character an Elder Scroll for
-traveling between the games within one save.
+| Game | What it asks |
+|---|---|
+| **Morrowind** | **Conversion mode.** *Hybrid* (recommended) is Morrowind with a selection of Morroblivion's assets, *Vanilla* is Morrowind exactly as authored, and *Morroblivion* lets Morrowind mods work with Morroblivion. Hybrid and Morroblivion need `Morrowind_ob.esm` from [Morroblivion](https://morroblivion.com/).<br>**Thrown weapons.** New Vegas's throwing animations (recommended, needs New Vegas installed) or Morrowind's. |
+| **Oblivion** | **Item models.** Keep the original items or use the ones from your Oblivion Remastered install. |
+| **Nehrim** | **Where you will play it.** Skyrim, Enderal (recommended) or both.<br>**Item models.** Same choice as Oblivion. |
+| **Redguard** | **Models.** Redguard Remastered (recommended) or the 1998 originals.<br>**Creatures.** Oblivion's goblins, zombies and ogres (recommended, needs Oblivion converted first) or Skyrim's stand-ins. |
 
-Because it overrides `MQ101`, it conflicts with other alternate-start mods (Live Another Life, Skyrim Unbound,
-Alternate Perspective) — use one at a time. See [TESGameSelect/README.md](TESGameSelect/README.md) for how it
-works, configuring it, and rebuilding.
+To add Redguard, pick its install folder or its install disc image (`.cue`/`.bin`). Keep the play disc image beside it to get the movies.
 
-#### Playing inside Enderal
+When everything is installed, start Skyrim through SKSE, begin a **new game** and pick your world. Keep **Body Slots Patch** last in your load order.
 
-Converted games can also be played inside Enderal Special Edition, from the same output. **Choose** asks where you
-will play Nehrim (Enderal is recommended); for any other game, press **Change** beside "Plays in Skyrim". Your answer
-decides which games the **Start mod** and the **Body patch** are built for, and **Install & play** has a Skyrim / Enderal
-switch showing what is left to install in each. Installed into Enderal, Nehrim uses Enderal's leveling; its MCM page
-chooses between Nehrim's trainers and Enderal's training books. This is new: starting,
-leveling and traveling are tested, a whole playthrough is not.
+### Playing inside Enderal
 
-Without the plugin, you can start a converted Oblivion game from the console instead:
+Enderal is recommended for Nehrim only. To play another game there, set its **Play in** menu on the **Choose** page, then use the
+Skyrim / Enderal switch on **Install & play**. Starting, leveling and traveling are tested, but a whole playthrough is not.
 
-```bash
-setstage Charactergen 5
-```
-or simply teleport to the worldspace with a command like
+### Good to know
 
-```bash
-cow tes4tamriel 20 20
-```
+- **Converting mods:** drop a `.zip`, `.7z`, `.rar` or a mod folder on the **Choose** page. Nothing is written to your game install.
+- **Replacement textures and models:** copy their `meshes/` and `textures/` folders into `export/<plugin name>/` before converting.
+- **Updating:** when TESRACT shows **Update available**, it can update itself. Your conversions are kept, and only the
+  steps the new version changed need to run again. TESRACT is in beta, and an update can still break saves made in
+  converted games, so back them up first and be ready to start a new game.
+- **Other alternate-start mods** (Live Another Life, Skyrim Unbound, Alternate Perspective) conflict with the new-game menu. Use one at a time.
+- **Settings and keys** are in game under **Mod Configuration ▸ Legacy Runtime**, or in `SKSE\Plugins\LegacyRuntime\LegacyRuntime.ini`.
+  Guns reload with **mouse button 4** and aim with **right mouse** unless you change them.
+- **Reporting a bug:** post on [Discord](https://discord.gg/NTkCDfYUru) or open an [issue](https://github.com/bryantmh/tes4skyrim/issues).
+  Attach `LegacyRuntime.log` from `Documents\My Games\Skyrim Special Edition\SKSE` for a problem in game, or the newest
+  file in TESRACT's `logs` folder for a failed conversion.
 
-### TESRuntime (SKSE plugins)
-
-`TESRuntime` holds the converter's own SKSE plugins, one DLL each. They need
-[SKSE](https://skse.silverlock.org/) and the
-[Address Library for SKSE Plugins](https://www.nexusmods.com/skyrimspecialedition/mods/32444), and the game
-launched through SKSE. They run on AE (1.6, 1.7), SE 1.5.97 and VR 1.4.15 (SKSEVR); on SE and VR the
-converted plugins also need the ESL-support mod from [Setting up](#setting-up).
-
-- **LegacyRuntime.dll**, needed by every converted game: jails, quest journals and alchemy apparatus that
-  behave like the source games; Fallout 3 / New Vegas guns and terminals; Morrowind's
-  dialogue, scripts and services, and the character sheet.
-- **ArchiveLoader.dll**: loads a big converted game's extra `Part` archives.
-- **CreatureRuntime.dll**: registers converted creatures' animations, so several mods can each add creatures
-  without fighting over Skyrim's animation cache.
-- **HavokWorldSize.dll** (below).
-
-Settings are in `Data\SKSE\Plugins\LegacyRuntime\LegacyRuntime.ini`, or in game under **Mod Configuration ▸
-Legacy Runtime** with SkyUI. Each plugin logs to `Documents\My Games\Skyrim Special Edition\SKSE\<name>.log`
-(`Skyrim VR\SKSE` on VR). See [tes_runtime/README.md](tes_runtime/README.md) for the details and for building
-them yourself.
-
-#### HavokWorldSize
-
-`HavokWorldSize.dll` stands on its own and is useful with any large worldspace. Skyrim's
-physics only works within 64 cells of the world center — past that, NPCs bounce
-in and out of the ground and you can't open doors or hit anything. Big
-worldspaces like Tamriel Rebuilt go well beyond that, so this widens the limit.
-Edit `Data\SKSE\Plugins\HavokWorldSize.ini` to change it (128 by default; use the
-smallest that fits your worldspace).
-
-#### Changing the gun keys
-
-The reload key defaults to **mouse button 4** (the first side button) and the iron-sight (zoom) key to
-**right mouse**. To change either use the in-game
-settings page or edit LegacyRuntime.ini directly
+More detail: [the SKSE plugins](tes_runtime/README.md) and [the new-game menu](TESGameSelect/README.md).
 
 ---
 
-## Command line
+## For developers
 
-To run from a source checkout instead of a release, double-click `TES Auto-Convert.cmd`: the first time, it
-installs Python if needed and sets up a private `.venv`, then opens the same window (`python gui.py`). For the
-command line, open a terminal in this folder and run `.venv\Scripts\activate` first, so `python` is the
-converter's own.
-
-### Run the full pipeline
-
-```bash
-python convert.py -f Oblivion.esm
-```
-
-With no `--*-only` flag, the default pipeline runs:
-
-> **Export → Meshes → SpeedTrees → Creatures → Import → Sounds → Scripts**, then packs the BSAs
-
-### Run a single step
-
-Each `--*-only` flag runs exactly that step, then packs the BSAs when the step writes files they hold:
-
-```bash
-python convert.py -f Oblivion.esm --export-only        # Parse the source binary → text cache
-python convert.py -f Oblivion.esm --meshes-only        # Convert NIFs + copy textures
-python convert.py -f Oblivion.esm --speedtrees-only    # Convert SpeedTree (.spt) files
-python convert.py -f Oblivion.esm --creatures-only     # Convert creature models & animations
-python convert.py -f Oblivion.esm --import-only        # Build TES5 ESM/ESP from text cache
-python convert.py -f Oblivion.esm --sounds-only        # Convert sound and voice files
-python convert.py -f Oblivion.esm --scripts-only       # Transpile scripts → Papyrus
-python convert.py -f Oblivion.esm --pack-only          # Pack output assets into Skyrim BSAs
-python convert.py -f Oblivion.esm --pack-zip-only      # Zip plugin + BSAs → output/Finished Mods/
-python convert.py --modify-body-meshes                 # Build the body slot patch (takes no -f)
-python convert.py --modify-body-meshes --patch-game enderal  # ... for Enderal
-python convert.py --modify-body-meshes --split-skyrim-gauntlets  # ... and make Skyrim's gauntlets a left and a right item
-python tools/release/create_lod.py --worldspaces TES4Tamriel   # Bake distant LOD (no --worldspaces: all)
-python tools/release/package_runtime_dll.py            # Build the TESRuntime mod folder
-python tools/release/package_start_mod.py              # Build the TESGameSelect starter mod folder
-python tools/release/make_enderal_select_esp.py        # Build Enderal's start mod (needs Enderal SE)
-python tools/release/make_enderal_nehrim_esp.py        # Build Nehrim's leveling for Enderal (an install does this)
-```
-
-### Common options
-
-| Flag | Description |
-|------|-------------|
-| `-f, --files FILE…` | Plugin(s) to process (default: all listed in the config) |
-| `--data-dir PATH` | Data folder to read plugins from, when two installs have a plugin of the same name |
-| `--output-dir PATH` | Output directory (default: `output/`) |
-| `--config PATH` | Path to `conversion_config.json` |
-| `--keep-loose` | Keep the loose copies of packed files after packing |
-| `--only NAME…` | With `--creatures-only`: only these creature folders (e.g. `rat mudcrab`) |
-| `--mesh-subdirs SUB…` | Limit mesh conversion to folders or single meshes under `meshes/` (e.g. `architecture dungeons/caves/triggers`) |
-| `--skip-hair` | Skip the hair baking pass after mesh conversion |
-| `--import-mod ARCHIVE…` | Add a mod archive or folder as a source, then exit (`--list-mods`, `--remove-mod` manage them) |
-
-`python convert.py --help` lists the rest.
-
-### Tests
-
-```bash
-python -m pytest tests/<file>.py
-```
-
-Only the test suite needs [pytest](https://pytest.org/) (`pip install pytest`); a conversion never uses it.
-A few `tools/` analysis scripts need extras nothing else does: `pefile` and `capstone` (exe disassembly),
-and `pywin32` for `game_bridge/test_protocol.py`. Install those only if you run those scripts.
-
----
-
-## Pipeline phases
-
-These are the steps a conversion runs, in order:
-
-| # | Phase | What happens |
-|---|-------|--------------|
-| 1 | **Export** | Parse the source binary into a per-record-type KEY=VALUE text cache (`export/<name>/`). A pure dump — no transformation. |
-| 2 | **Meshes** | Convert source NIFs → Skyrim NIFs and copy textures, reading them straight from the source game's BSA archives. |
-| 3 | **SpeedTrees** | Procedurally rebuild `.spt` trees as Skyrim flora NIFs. |
-| 4 | **Creatures** | Convert creature models and animations (skeletons, ragdolls, behavior graphs). |
-| 5 | **Import** | Read the text cache and write the Skyrim binary ESM/ESP — all record transformations happen here. |
-| 6 | **Sounds** | Convert voice files to XWM and copy sound files. |
-| 7 | **Scripts** | Transpile source scripts to Papyrus and compile. |
-
-Morrowind-format plugins have no SpeedTrees or Scripts step. A run that converts anything ends by packing
-the result into Skyrim BSA archives; that is not a step to choose.
-
-LOD is **not** in that list. LOD tiles sit on a fixed grid shared by every plugin
-that edits a worldspace, so baking them per plugin would generate each contested
-tile once per plugin and then throw all but one away. It is a shared mod
-instead (**Distant LOD**), baked once for the whole load order; its plugin order decides which plugin wins a
-contested tile (defaults to your `plugins.txt` order).
-
-> **Design principle:** the export is a *pure* dump of TES4 data — no type mapping, no path
-> prefixing, no derived fields. **All** transformations live in the import and asset steps.
-
----
-
-## Project structure
-
-```
-TESConversion/
-├── gui.py                # TESRACT, the window (core/gui/)
-├── convert.py            # Pipeline orchestrator (all phases, CLI)
-├── tes4_export/          # Source binary → KEY=VALUE text export
-├── tes5_import/          # KEY=VALUE text → TES5 binary import (all record transforms, navmesh)
-├── asset_convert/        # Asset conversion
-│   ├── nif/              #   NIF mesh conversion (strips, shaders, bones, particles)
-│   ├── collision/        #   Havok collision and MOPP generation
-│   ├── havok/            #   Creature skeletons, animations and behavior graphs
-│   ├── character/        #   Armor and clothing retargeting, hair, faces
-│   ├── speedtree/        #   SpeedTree (.spt) → Skyrim flora NIF
-│   ├── audio/            #   Sounds, voice and lip sync
-│   ├── lod/              #   Distant LOD
-│   └── sources/          #   Reading BSAs, loose files and mod archives; BSA packing
-├── script_convert/       # Script → Papyrus transpiler
-├── native/               # C++ extensions (navmesh, mesh geometry, SpeedTree, head fitting) and the TESRACT launcher
-├── tes_runtime/          # The SKSE plugins (TESRuntime)
-├── TESGameSelect/        # The start mod
-├── EnderalGameSelect/    # Enderal's start mod
-├── EnderalNehrim/        # Nehrim by Enderal's progression
-├── external/             # Third-party binaries & vendored code (see License below)
-├── tools/                # Release, analysis and test utilities
-├── tests/                # Pytest suite
-├── docs/                 # Format notes and reference docs
-└── conversion_config.json
-```
+To run from source, double-click `TES Auto-Convert.cmd`. The command line, the pipeline and the project layout are
+covered in [docs/reference/development.md](docs/reference/development.md), and the rest of the technical documentation
+is in [docs/](docs/README.md). Contributions are very welcome; see [TODO.txt](TODO.txt) for the bug list and roadmap.
 
 ---
 
@@ -441,21 +229,18 @@ covered by this project's MIT license.
 > `asset_convert/havok/hkx_anim.py`) and `external/openmw/` (linked into
 > `LegacyRuntime.dll`) are both GPL-3.0. If you redistribute a build that includes
 > either, the GPL's terms apply to that distribution. `LegacyRuntime.dll` is therefore a
-> GPL-3.0 binary (it also carries a line-for-line port of OpenMW's alchemy apparatus
-> formula, `tes_runtime/tes/alchemy.cpp`); the other runtime DLLs are MIT.
-
+> GPL-3.0 binary; the other runtime DLLs are MIT.
+>
 > **Note on LGPL (FFmpeg):** `external/ffmpeg/ffmpeg.exe` is built from **unmodified**
 > FFmpeg 7.1.2 sources under LGPL v2.1, with no GPL components (`--enable-gpl` and
 > `--enable-version3` are both off). Because it is statically linked, LGPL §6 requires
 > that recipients be able to relink it against a modified FFmpeg — satisfied by
 > `tools/generators/build_ffmpeg.py`, which pins the exact upstream tarball and records every
 > configure flag used to produce the shipped binary.
-
-> ### ⚠️ Note on Havok
 >
+> **Note on Havok:**
 > Two bundled binaries — `hkxcmd.exe` and `dovah_hkp_mesh_mopp_bridge.exe` — statically
 > link the **proprietary Havok SDK**. Both embed the notice:
->
 > > *Copyright 1999-2011 Havok.com Inc. (and its Licensors). All Rights Reserved.
 > > See www.havok.com for details.*
 >

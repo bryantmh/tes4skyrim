@@ -20,10 +20,6 @@ How much of each game the headless quest cases exercise, and which questlines pa
 - **Why a complete run is not 100%:** the clean 97/97 Morrowind main-quest run advanced 48 of the 104
   main-quest journals; the rest are branches one playthrough cannot take (17 `A1_Sleepers_*`, the
   `*Kill` / `B8_Failed_Nerevarine` paths, the six `B8_BackDoor*` routes, `CX_BackPath`).
-- **Confidence** (`GAMES` in the tool) is a judgment of how likely an untested quest works: high where
-  long clean runs prove the shared dialogue, script and AI conversion (the Morrowind-format games), medium
-  for Oblivion / Shivering Isles / Morroblivion / Fallout 3 (main quest through MQ11, every case passing 12-11), low for Nehrim (no
-  clean run yet) and New Vegas (chargen only).
 - **Folder to plugin:** `tools/live/full_run.py` `STAGES` (the plugins each lane loads). A folder missing
   from there (`oblivion_si`, `oblivion_conversations`, `morroblivion_guilds`, `morrowind_chargen_quiz`)
   takes the stage its name starts with. `fallout3_*` / `falloutnv_*` have no full_run lane; the tool's

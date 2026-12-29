@@ -33,6 +33,7 @@ What a format or contract IS. Stable; no dates, no status.
 | [address_library_formats.md](reference/address_library_formats.md) | Address Library database formats 1/2/5, and why VR resolves by signature |
 | [creature_bug_reports.md](reference/creature_bug_reports.md) | User-filed creature bug reports, verbatim |
 | [creature_race_equivalence.md](reference/creature_race_equivalence.md) | Skyrim ↔ Oblivion Creature Equivalence Map |
+| [development.md](reference/development.md) | Running from source, the command line, the pipeline phases and the project layout |
 | [dialogue_engine_contracts.md](reference/dialogue_engine_contracts.md) | Dialogue contracts read out of SkyrimSE.exe |
 | [engine_hooking.md](reference/engine_hooking.md) | Finding SkyrimSE functions through RTTI, which prologues a detour can move, and the console dispatcher's target argument |
 | [havok_contact_hook.md](reference/havok_contact_hook.md) | The engine's contact callback: classes, slot 8, stable IDs |

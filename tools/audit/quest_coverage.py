@@ -176,22 +176,22 @@ TR_LINES = tuple((n, r'tr_m\d_' + rx + '_') for n, rx in MW_FACTIONS
 #: Oblivion.esm's questlines outside Shivering Isles (`dark` before `da`: the first match wins).
 OB_LINES = (('Main quest', r'mq\d|charactergen'), ('Fighters Guild', 'fg'), ('Mages Guild', 'mg'),
             ('Thieves Guild', 'tg'), ('Dark Brotherhood', 'dark'), ('Daedric shrines', 'da'))
-#: (game, plugin, id scope regex, questlines, confidence that an untested quest works); unmatched ids are Misc.
+#: (game, plugin, id scope regex, questlines) in the README's order; unmatched ids are Misc.
 GAMES = (
-    ('Oblivion', 'Oblivion.esm', r'(?!se\d)', OB_LINES, 'medium'),
-    ('Shivering Isles', 'Oblivion.esm', r'se\d', (('Main quest', r'se(0\d|1[0-4])(?!\d)'),), 'medium'),
-    ('Nehrim', 'Nehrim.esm', '', (('Main quest', 'mq'),), 'low'),
-    ('Morrowind', 'Morrowind.esm', '', MW_LINES, 'high'),
-    ('Tribunal', 'Tribunal.esm', '', (('Main quest', 'tr'),), 'high'),
-    ('Bloodmoon', 'Bloodmoon.esm', '', (('Main quest', 'bm'), ('Raven Rock', 'co')), 'high'),
-    ('Arktwend', 'Arktwend_English.esm', '', (('Main quest', 'a_'),), 'high'),
-    ('Morroblivion', 'Morrowind_ob.esm', '', MB_LINES, 'medium'),
-    ('Tamriel Rebuilt', 'Tamriel Rebuilt 25.08.12', '', TR_LINES, 'high'),
-    ('Fallout 3', 'Fallout3.esm', '', (('Main quest', r'(mq|cg)\d'),), 'medium'),
-    ('Fallout: New Vegas', 'FalloutNV.esm', '', (('Main quest', r'v(mq|cg)\d'),), 'low'),
+    ('Morrowind', 'Morrowind.esm', '', MW_LINES),
+    ('Tribunal', 'Tribunal.esm', '', (('Main quest', 'tr'),)),
+    ('Bloodmoon', 'Bloodmoon.esm', '', (('Main quest', 'bm'), ('Raven Rock', 'co'))),
+    ('Tamriel Rebuilt', 'Tamriel Rebuilt 25.08.12', '', TR_LINES),
+    ('Arktwend', 'Arktwend_English.esm', '', (('Main quest', 'a_'),)),
+    ('Oblivion', 'Oblivion.esm', r'(?!se\d)', OB_LINES),
+    ('Shivering Isles', 'Oblivion.esm', r'se\d', (('Main quest', r'se(0\d|1[0-4])(?!\d)'),)),
+    ('Nehrim', 'Nehrim.esm', '', (('Main quest', 'mq'),)),
+    ('Morroblivion', 'Morrowind_ob.esm', '', MB_LINES),
+    ('Fallout 3', 'Fallout3.esm', '', (('Main quest', r'(mq|cg)\d'),)),
+    ('Fallout: New Vegas', 'FalloutNV.esm', '', (('Main quest', r'v(mq|cg)\d'),)),
 )
-#: (game, case stage, confidence) of Redguard, whose data holds no quests (one log; ours are redguard_quests.json).
-STORY_GAME = ('Redguard (experimental)', 'redguard', 'medium')
+#: (game, case stage) of Redguard, whose data holds no quests (one log; ours are redguard_quests.json).
+STORY_GAME = ('Redguard', 'redguard')
 #: (questline, quest, prefixes of its case files) per UESP Redguard:Quests, its walkthrough split of the story.
 STORY_QUESTS = (
     ('Main quest', 'Starting Out', ('00', '01', '02')),
@@ -208,7 +208,8 @@ DONE = (('Oblivion', 'Main quest'), ('Morrowind', 'Main quest'), ('Morrowind', '
         ('Morrowind', 'Thieves Guild'), ('Morrowind', 'Tribunal Temple'), ('Morrowind', 'Daedric shrines'),
         ('Morrowind', 'Vampire clans'), ('Tribunal', 'Main quest'), ('Bloodmoon', 'Main quest'),
         ('Bloodmoon', 'Raven Rock'), ('Arktwend', 'Main quest'), ('Tamriel Rebuilt', 'Great House Telvanni'),
-        ('Fallout 3', 'Main quest'), ('Redguard (experimental)', 'Main quest'))
+        ('Fallout 3', 'Main quest'), ('Redguard', 'Main quest'), ('Shivering Isles', 'Main quest'),
+        ('Nehrim', 'Main quest'))
 #: The README comments that bracket the generated block.
 README_MARKS = ('<!-- quest-coverage:start -->', '<!-- quest-coverage:end -->')
 
@@ -241,27 +242,25 @@ def story_row(stage: str) -> tuple:
     files = [n for f, s in case_folders().items() if s == stage for n in os.listdir(f)]
     hit = {q for _, q, prefixes in STORY_QUESTS if any(n.startswith(prefixes) for n in files if prefixes)}
     groups = [(line, {q for ln, q, _ in STORY_QUESTS if ln == line}) for line in ('Main quest', 'Side quests')]
-    game, _, confidence = STORY_GAME
-    row = f'| {game} | {share(len(hit), len(STORY_QUESTS))} | {confidence} | {questlines_cell(game, groups, hit)} |'
+    game = STORY_GAME[0]
+    row = f'| {game} | {share(len(hit), len(STORY_QUESTS))} | {questlines_cell(game, groups, hit)} |'
     return row, len(hit), len(STORY_QUESTS)
 
 
 def readme_block(plugins: dict, story: tuple) -> str:
-    """The README's table: per game, quests tested, confidence, and each questline with a tested quest.
+    """The README's table: per game, quests tested and each questline with a tested quest.
 
-    `story` (story_row) follows the games and counts in the total.
+    `story` (story_row) comes before the games and counts in the total.
     """
-    out = ['| Game | Quests tested | Confidence | Questlines tested |', '|---|---:|---|---|']
-    all_hit, all_total = 0, 0
-    for game, plugin, scope, lines, confidence in GAMES:
+    out = ['| Game | Quests tested | Questlines tested |', '|---|---:|---|', story[0]]
+    all_hit, all_total = story[1:]
+    for game, plugin, scope, lines in GAMES:
         own, hit = plugins.get(plugin, (set(), set()))
         groups = [(n, g) for n, g in game_lines(own, scope, lines) if g]
         total, tested = sum(len(g) for _, g in groups), sum(len(g & hit) for _, g in groups)
         all_hit, all_total = all_hit + tested, all_total + total
-        out.append(f'| {game} | {share(tested, total)} | {confidence} | {questlines_cell(game, groups, hit)} |')
-    out.append(story[0])
-    all_hit, all_total = all_hit + story[1], all_total + story[2]
-    out.append(f'| **All games** | **{share(all_hit, all_total)}** | | |')
+        out.append(f'| {game} | {share(tested, total)} | {questlines_cell(game, groups, hit)} |')
+    out.append(f'| **All games** | **{share(all_hit, all_total)}** | |')
     return '\n'.join(out)
 
 
