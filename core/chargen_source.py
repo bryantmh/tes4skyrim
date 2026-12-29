@@ -22,7 +22,7 @@ from core.birthsign_text import (EFFECT, WORDS, icon_key, sign_lines, tes3_spell
                                  tes3_words, tes4_spell)
 from output_layout import record_dir
 from script_convert.chargen_plan import chargen_menu_plan, chargen_records
-from script_convert.message_menus import class_line, sign_line
+from script_convert.message_menus import class_line, own_sign_line, sign_line
 
 #: The config key naming the set the menus show, one of SETS.
 CHARGEN_SOURCE_KEY = 'chargenSource'
@@ -146,3 +146,26 @@ def shared_lines(export_root, chosen=None) -> tuple:
     lines = [class_line(i, row) for i, row in enumerate(plan['class']['rows'])]
     lines += [sign_line(i, row) for i, row in enumerate(signs)]
     return source, lines, icons
+
+
+@functools.lru_cache(maxsize=None)
+def _shared_sign_ids() -> frozenset:
+    """The lowercase EditorID of every sign in the built-in sets."""
+    return frozenset(rec['EditorID'].lower() for name, plugin in SETS.items()
+                     for rec in chargen_records(str(BUILT_IN / name), plugin, ('BSGN',))['BSGN'])
+
+
+def own_sign_lines(folder: str, plugin: str) -> list:
+    """The `own_sign.<i>` rows, each listing its powers by name, of a plugin none of whose signs is one of the sets'
+    (Nehrim's four fighting styles); [] for any other.
+
+    See: docs/commentary/morrowind_runtime.md#own-signs
+    """
+    signs = chargen_records(folder, plugin, ('BSGN',))['BSGN']
+    if not signs or any(rec.get('EditorID', '').lower() in _shared_sign_ids() for rec in signs):
+        return []
+    rows = chargen_menu_plan(folder, plugin)['birthsign']['rows']
+    sign_display('', folder, plugin, rows)
+    for row in rows:
+        row['display'] = [line for line in row['display'] if line[0] != EFFECT]
+    return [own_sign_line(i, row) for i, row in enumerate(rows)]

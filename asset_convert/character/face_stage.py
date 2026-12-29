@@ -14,7 +14,7 @@ from pathlib import Path
 import numpy as np
 
 from asset_convert.character import face_bake, face_paint, race_parts
-from asset_convert.character.face_heads import converted_mesh, head_transfer, ships, target_head, uv_box, worn_shapes
+from asset_convert.character.face_heads import converted_mesh, has_face, head_transfer, ships, target_head, uv_box, worn_shapes
 from asset_convert.character.facegen_ctl import load_age_axis
 from asset_convert.character.facegen_shape import HeadTransfer
 from asset_convert.character.hair_plan import iter_records
@@ -263,7 +263,7 @@ def _bake(job: dict) -> tuple:
     """(NPC id, FaceGeom bytes, FaceTint bytes), or (NPC id, reason, None) when it cannot be built."""
     transfer = head_transfer(*job['source'])
     if transfer is None:
-        return job['id'], 'no .egm/.tri beside ' + job['source'][1], None
+        return job['id'], 'no FaceGen face in ' + job['source'][1], None
     parts, moved = [], head_offsets(transfer, job)
     for edid, kind, model, race_tri, textures in job['parts']:
         mesh = converted_mesh(model, job['out'])
@@ -309,9 +309,10 @@ def _part_job(world: Converted, part: list, skins: tuple) -> tuple:
 
 
 def _skin(entry: dict, female: int, age: float, head: tuple, part: tuple, race: str):
-    """The `face_paint.Skin` a face of `race` shows on `head` (`head_transfer`'s arguments); None on a beast or without a texture."""
+    """The `face_paint.Skin` a face of `race` shows on `head` (`head_transfer`'s arguments); None on a beast, without a texture or without a face."""
     texture = entry['faces'][female]
-    if any(name in race for name in _BEASTS) or not texture or not ships(entry['dir'], 'textures', texture):
+    if (any(name in race for name in _BEASTS) or not texture or not ships(entry['dir'], 'textures', texture)
+            or not has_face(*head[:3])):
         return None
     shown = {**face_bake.head_textures(converted_mesh(part[2], head[4])), **part[4]}
     decade = int(min(max(age, -1), 100) // 10)

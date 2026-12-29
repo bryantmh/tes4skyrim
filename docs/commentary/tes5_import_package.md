@@ -1187,6 +1187,29 @@ target is near. `TES4LeadWhenNear` is `TES4EscortWhenNear` with the near branch 
 17) and the flag vanilla's EscortPlayerWhenNear gives its own Travel. Only a TES4 escort whose target is the player uses
 it. An escorted NPC follows only while Escort leads it, so those keep the Escort root, and so does Morrowind's AiEscort.
 
+### A leader of the player crosses water
+<a id="a-leader-crosses-water"></a>
+
+**Code:** `packages/converter.py` (`_leader_swims`).
+
+Nehrim MQ21 (2026-12-26): Callisto leads the player over the river at (-1480, -79390). On the bank he turned back and ran
+in circles above the water for minutes. The engine's triangle search refuses every Water triangle to an actor whose
+package lacks Allow Swimming, however shallow it is; only a start in the water is let through. His search from
+(-337, -77535) ended after 194 triangles, exactly those a flood of our mesh reaches without a Water triangle. The next
+one went round by land (19,403 triangles, cost 30,098), could not be smoothed, and left a path of a few steps. He got on
+only when he happened to step into the water. With the flag set on his package in the running game the whole path came
+at once, 3 of 3 from the same spots (3,328 triangles, cost 16,371).
+
+Oblivion's leader walks the pathgrid, which crosses the ford, so an escort of the player gets Allow Swimming: 26 more in
+Oblivion.esm and 58 more in Nehrim.esm (2 and 10 had it). Water still costs the search 4 times as much, and 5 times to
+enter, so a bridge is preferred. Fallout's packages walk authored navmeshes and keep their own flag. Morrowind's follow
+and escort packages have the flag already (`_SWIMMING_KINDS`).
+
+Not changed: we flag a triangle Water by its center, Bethesda when all three corners are under the surface (Skyrim.esm
+exteriors, by the top corner: 0.4% flagged above the water, 85.5% at 0 to 5 under it). With that rule this ford has a dry
+route. It would turn 14,089 of Nehrim's 958,755 wet exterior triangles into land and 42,365 of Oblivion's 1,778,705, but
+the flag is set in the navmesh generator (`navgrow/navm.cpp`), which is not to be changed.
+
 ### An escort restarts when its cell attaches
 <a id="an-escort-restarts-when-its-cell-attaches"></a>
 
@@ -1236,6 +1259,42 @@ door after them. `evp` changes nothing; `resetai` puts her on Follow, and she go
 Unloaded she also stopped for good 100 units before the door into the player's cell, and `resetai` took her through. So an
 unloaded actor on that root is looked at every 5 s (`WatchFollower`) and reset if it has not moved since.
 
+### A rider is not reset
+<a id="a-rider-is-not-reset"></a>
+
+**Code:** `TES4_StagePackageAlias.psc` `FollowAfresh`.
+
+Nehrim MQ17 (2026-12-26): the game faulted at SkyrimSE+0x11af7f2 (1.6.1170) in 4 of 6 runs of the ride to Cahbaet.
+Callisto follows Arantheal (Use Horse, on `TES4AmbushNear`). The reset at his loading took him off his horse; over 2048
+from his leader he then began the root's Travel beside the horse. Skyrim has one Travel tick per process level. The one for
+an actor that is loaded but not near (level 1, 0x481eb0) mounts first and then applies the path it has not made yet: a null
+pointer. The near one (0x481460), the unloaded one (0x4824a0) and every other procedure that rides skip that step after
+mounting. So a follower on a mount is never reset. Exempting only one whose cell is attached was not enough (4 passes, then
+the fault again): `OnLoad` comes before the cell attaches, and the look at a standing unloaded follower resets it every 5 s.
+The engine takes a rider off for a package change only when the evaluation is a reset (0x66ccf0, third argument).
+
+Ruled out: a root of its own for riders (Follow while loaded, Travel only unloaded). The ride no longer faulted (3 of 3),
+but in MQ19 Callisto stopped 960 and 1,360 units from Arantheal for good (stage 12 wants 900): a mounted actor whose path
+was interrupted counts as still on it, and the near Follow (0x468f10) then returns before it looks at the distance.
+
+### A Travel never mounts
+<a id="a-travel-never-mounts"></a>
+
+**Code:** `packages/riders.py`, `ambush_near.py` (`follow_riding_root`).
+
+The fault above has a second way in (2026-12-26): in MQ18 Callisto, still mounted from the ride, began a Travel on foot. Level 1
+Travel gets him off, and applies the same missing path. No package order avoids it, and a script comes too late: the
+first tick runs before Papyrus hears of the package. So the packages of a horse owner (a placed actor with `XHRS`) that
+travel use roots of their own: a first branch runs Skyrim's Wander, which mounts or gets off without a path, while the
+actor is loaded and rides against what the package says; the Travel then starts with that settled. Mounting also asks
+for the horse, within 2900 (Skyrim's limit is 3000), alive, not fighting and not ridden: else the actor walks, as before.
+
+The Wander has an area of its own, 512 around the rider. It mounts only once it has a point to go to (0x48e279); given the
+Travel's place, a marker of radius 0, it found none, and Arantheal stood 520 from his horse for good (MQ17 25, 2 of 2).
+
+Riders: Nehrim 6 (with the kept copies 219 packages on foot, 42 riding, 7 follows), Oblivion 35, Knights 4. All their horses are persistent.
+Open: the Travel inside the other roots (Eat, Sleep, Sandbox, a seat, a player escort) keeps the fault for a horse owner.
+
 ### A leader waits past a load door
 <a id="a-leader-waits-past-a-load-door"></a>
 
@@ -1261,7 +1320,10 @@ looks every 0.25 s whether his cell is attached. After: held 205 units past the 
 
 An `OnCellAttach` inside that 0.1 s cancels the hold. MQ06 moves Melvin out of the sanctum and the player right after
 (`MelvinRef.MoveTo`, `Player.MoveTo`): his cell attached before the look, and he was restrained in the loaded town for
-good (stage 15 never came; one run of three, by load time).
+good (stage 15 never came; one run of three, by load time). That caught one order only (2026-12-26, one run in about
+60): attached between the look at his cell and the start of the wait, the event had passed before the hold and nothing
+ended it. The script now looks at the cell once more right after holding him and lets go when it is attached; an attach
+after that look finds the hold and ends it.
 
 ## A quest package that ran today steps aside
 <a id="script-packages-go-first"></a>
@@ -1557,6 +1619,14 @@ The actor's own `IsInDialogueWithPlayer` is tested too. `PlayerIsInDialogue` ask
 until the new conversation's first line begins that is someone else. SE03A's Kiliban after chamber three
 (2026-12-21): his greeting opened within the 0.1 s, `GetCurrentPackage` still gave the package before it, the guard
 answered False while his own answer was True, and the reset closed the menu 14 ticks later with no line said (3 of 3).
+
+**A reset is checked and given again (2026-12-27).** One `ResetAI` can leave the old package running. Nehrim MQ09:
+Melvin arrives at the cellar door, his package's end sets stage 165 and calls `StartConversation`; he took Slot1 and, in
+4 runs of 17, stood on MQ09MelvinZurKellertuer (0x2206) for good. A trace of a failed run shows the reset called with
+the slot held and the old package still there after it; the console's `resetai` later opened the greeting at once. Why
+the engine lets the first one pass is not known. `ReplacePackage` now looks every 0.1 s, up to ten times, until the
+running package's owning quest is the pool, and resets again while it is not. It stops when the actor's slot is empty (a
+touch cast on a near target can be over by then), in combat and in dialogue.
 
 ## An evp ends a Must Complete or Continue If PC Near hold
 <a id="an-evp-ends-a-continue-if-pc-near-hold"></a>
@@ -1875,20 +1945,25 @@ greeted the player from 270 units away, and the script that spares him when the 
 fired at once, so the player never got to choose. NPCs without a package: 823 in Nehrim, 132 in Oblivion, 743 in New
 Vegas and 275 in Fallout 3 (before templates are flattened), 80 in Morrowind_ob, 2 in Knights.
 
-Other NPCs keep `DefaultMasterPackageList`. Creatures are unchanged, since their
-PKID always ends in vanilla's always-valid `DefaultMasterPackageCreature`.
+Other NPCs keep `DefaultMasterPackageList`. A creature with packages of its own is unchanged: its PKID ends in
+vanilla's always-valid `DefaultMasterPackageCreature`.
 
-<a id="a-moved-creature-stays"></a>
-### A creature without packages stays where a script puts it
+<a id="a-creature-without-packages-stands"></a>
+### A creature without packages stands
 
-**Code:** `mark_moved_creatures` in `packages/moved_at_end.py`, `_crea_ai_subs` in `record_types/creature.py`
+**Code:** `mark_standing_creatures` in `packages/stand_still.py`, `_crea_ai_subs` in `record_types/creature.py`
 
-Every creature ends on vanilla's `DefaultMasterPackageCreature`, which roams within 512 units of the EDITOR location. One
+A creature with no authored package stands where it is, as an NPC does, and has no master package. Nehrim MQ16 needs it: the
+second light-shy creature waits behind the light beam that kills it on its charge. On the master package it strolled, by
+chance through the beam while the player was still elsewhere, and then stood in front of it for good (runs b190, tg6,
+2026-12-26). Creatures without a package: 307 bases with 1,629 placed in Nehrim, 36 with 149 in Oblivion, 10 with 3 in
+Knights. Summoned ones still follow: nine of vanilla's own summons have neither a package nor a default list, so the engine
+does that. Fallout and Morrowind-format plugins keep the master package (open).
+
+The first version covered only the creatures a script moves. Every creature ends on vanilla's `DefaultMasterPackageCreature`, which roams within 512 units of the EDITOR location. One
 that a script moves therefore walks home. Nehrim MQ18 moves Arantheal's, Taranor's and Callisto's horses
 (`MQ17Pferd0Nc.MoveTo MQ19Pferd0NMarker`) to the gate of the north; the horses walked 73,000 units back to the abbey, and
-their riders, whose MQ19 packages are Use Horse, went after them, so MQ19 never left stage 10. A creature with no
-authored package that a script moves by name now has no master package and the stand-still list: 12 in Nehrim (these
-horses, Barateon's two, Daromith, the chargen cell's trolls), 0 in Oblivion and Knights, 1 marker in Morrowind_ob.
+their riders, whose MQ19 packages are Use Horse, went after them, so MQ19 never left stage 10.
 
 <a id="an-actor-keeps-its-package"></a>
 ## An actor none of whose packages holds goes on with the one it runs
@@ -1913,6 +1988,26 @@ before `DefaultMasterPackageCreature`), so any authored package that holds outra
 the source's next evaluation. They are allocated after every other generated record and patched into the
 written actors (as the creature chains are): allocated in the package plan, 2 of Nehrim's 1,283 took the
 FormIDs of an existing DLBR and NAVM, which then moved.
+
+<a id="a-kept-package-survives-an-unload"></a>
+### A kept package survives an unload
+
+**Code:** `packages/keep_current.py` (`current_package_gate`, `kept_ranks`, `kept_vmad`), `TES4_KeptPackage.psc`.
+
+**What broke (2026-12-26, full27 `kim_to_sanktum`).** After the gear chest (MQ04 61) Kim runs
+`MQ04KimFollowPackagePlayerKeep`. When the player leaves by fast travel or `moveto`, her process drops to the low
+level (`process+0x137` = 3) and its next update finds no current package (1.6.1170: 0x6da2b5 reads `process+0x20`,
+and 0x6da32a picks only when it is 0). `GetIsCurrentPackage` was the copy's only gate, so she dropped to
+`TES4StandStill` for good: 18 of 21 moves away. With the quest condition still true (stage 60) she kept Follow, 4 of
+4, and `Game.FastTravel` set her down 50 units from the player; at stage 61 it left her in the fortress, 4 of 4. The
+source keeps the current package in the low process.
+
+**Now.** While a keep copy runs, its actor holds the copy's rank in the hidden faction `TES4KeptPackage`. The copy
+also holds when the actor has NO package (`GetCurrentAIPackage` is 0; -1 with any template package) and that rank is
+its own. While some package runs the gate is as strict as before. Packages listed by the same actor never share a rank
+(at most 67 on one actor). A copy that gives way to another package takes its rank back.
+
+Not covered: an original that stops holding while its actor is already unloaded, as only the copy sets the rank.
 
 <a id="a-travel-that-ends-in-a-move-is-not-kept"></a>
 ### A Travel whose end block moves its actor gets no keep copy

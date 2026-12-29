@@ -116,7 +116,7 @@ cl %MWFLAGS% %MWINCLUDES% /I"%MWP%" /I"%RT%\legacy" ^
    ..\morrowind\plugin\menu.cpp menu_widgets.cpp ..\morrowind\plugin\attribute_buffs.cpp ^
    karma.cpp stat_tip.cpp stats_sheet.cpp ^
    stat_rows.cpp journal_stats.cpp perks_button.cpp hero_menu.cpp ..\morrowind\plugin\perks_skills.cpp levelup_menu.cpp ^
-   ..\morrowind\plugin\chargen_tables.cpp ..\morrowind\plugin\topic_events.cpp ..\morrowind\plugin\skyrim_persuasion.cpp ^
+   chargen_tables.cpp ..\morrowind\plugin\topic_events.cpp ..\morrowind\plugin\skyrim_persuasion.cpp ^
    ..\morrowind\plugin\filter.cpp ..\morrowind\plugin\session.cpp activation.cpp ..\morrowind\plugin\game_actor.cpp ^
    conversation.cpp ..\morrowind\plugin\script_context.cpp ..\morrowind\plugin\dialogue_state.cpp ..\morrowind\plugin\script_runner.cpp ^
    ..\morrowind\plugin\script_ops_world.cpp ..\morrowind\plugin\script_ops_events.cpp ..\morrowind\plugin\script_ops_sound.cpp ^
@@ -158,7 +158,7 @@ if errorlevel 1 (
 echo [build] compiling weapon condition, quest markers and limbs...
 cl %MWFLAGS% %MWINCLUDES% /I"%MWP%" /I"%RT%\legacy" ^
    condition.cpp condition_rules.cpp condition_math.cpp ^
-   gun_mods.cpp repair.cpp repair_menu.cpp quest_markers.cpp battle_music.cpp limbs.cpp limb_page.cpp factions_page.cpp sheet_page.cpp sheet_view.cpp radio.cpp radio_talk.cpp radio_wave.cpp ^
+   gun_mods.cpp repair.cpp repair_menu.cpp quest_markers.cpp battle_music.cpp limbs.cpp test_sunk.cpp limb_page.cpp factions_page.cpp sheet_page.cpp sheet_view.cpp radio.cpp radio_talk.cpp radio_wave.cpp ^
    /Fo:obj\morrowind\
 if errorlevel 1 (
     echo [build] ERROR: weapon condition, quest markers or limbs failed to compile

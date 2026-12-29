@@ -6,11 +6,13 @@ import struct
 
 from tes5_import.packages.actor_wiring import PKID_CREATURE_MASTER
 from tes5_import.packages.converter import ANY_TIME_PSDT, T5_ONCE_PER_DAY
-from tes5_import.packages.keep_current import can_stop_holding, keep_body, subrecords, with_keeps
+from tes5_import.packages.keep_current import can_stop_holding, keep_body, kept_ranks, subrecords, with_keeps
 from tes5_import.packages import moved_at_end as moved_at_end_module
 from tes5_import.packages.moved_at_end import destinations_of_moved, moved_at_end
 
 _FOLLOW, _FOLLOW_KEEP, _AMBUSH_KEEP = 0x011BCA09, 0x01FF0002, 0x01FF0003
+#: The kept faction and the copy's rank in it.
+_KEPT = (0x01FF0004, 7)
 
 
 def _sub(sig: bytes, body: bytes) -> bytes:
@@ -60,25 +62,37 @@ def test_keeps_end_an_npc_list_and_precede_a_creatures_master():
 
 
 def test_keep_body_runs_any_time_gated_on_the_current_package():
-    """Gates and fragments go; any time, no Once Per Day; GetIsCurrentPackage of each, OR-ed but the last."""
+    """Source gates and fragments go; it holds while one runs, or none does and the actor has its rank."""
     pkdt = struct.pack('<I', T5_ONCE_PER_DAY | 0x4) + b'\0' * 8
     data = (_sub(b'EDID', b'Kim\0') + _sub(b'VMAD', b'x') + _sub(b'PKDT', pkdt) + _sub(b'PSDT', b'\1' * 12)
             + _sub(b'CTDA', b'\0' * 32) + _sub(b'CIS2', b'v\0') + _sub(b'PKCU', b'\0' * 12))
-    subs = subrecords(keep_body(data, [_FOLLOW, _FOLLOW_KEEP]))
-    assert [s for s, _ in subs] == [b'EDID', b'PKDT', b'PSDT', b'CTDA', b'CTDA', b'PKCU']
-    assert subs[0][1] == b'KimKeep\0' and struct.unpack_from('<I', subs[1][1])[0] == 0x4
-    assert subs[2][1] == ANY_TIME_PSDT
-    gates = [struct.unpack_from('<B3xIH2xI', body) for _, body in subs[3:5]]
-    assert [(g[2], g[3]) for g in gates] == [(161, _FOLLOW), (161, _FOLLOW_KEEP)]
-    assert gates[0][0] & 0x01 and not gates[1][0] & 0x01
+    subs = subrecords(keep_body(data, [_FOLLOW, _FOLLOW_KEEP], _KEPT))
+    assert [s for s, _ in subs] == [b'EDID', b'VMAD', b'PKDT', b'PSDT'] + [b'CTDA'] * 6 + [b'PKCU']
+    assert subs[0][1] == b'KimKeep\0' and struct.unpack_from('<I', subs[2][1])[0] == 0x4
+    assert b'TES4_KeptPackage' in subs[1][1] and subs[3][1] == ANY_TIME_PSDT
+    gates = [struct.unpack_from('<B3xfH2xI', body) for _, body in subs[4:10]]
+    runs = [(161, _FOLLOW), (161, _FOLLOW_KEEP)]
+    assert [(g[2], g[3]) for g in gates] == runs + [(73, _KEPT[0])] + runs + [(110, 0)]
+    assert [g[0] & 0x01 for g in gates] == [1, 1, 0, 1, 1, 0]
+    assert (gates[2][1], gates[5][1]) == (_KEPT[1], 0.0)
+
+
+def test_packages_of_one_actor_have_ranks_of_their_own():
+    """A package two actors list has one rank that is free on both lists."""
+    lists = (('00000300', '00000400'), ('00000400', '00000500', '00000600'))
+    npcs = [{'FormID': f'0000010{i}', 'AIPackageCount': str(len(packs)),
+             **{f'AIPackage[{n}]': fid for n, fid in enumerate(packs)}} for i, packs in enumerate(lists)]
+    ranks = {fid & 0xFFFFFF: rank for fid, rank in kept_ranks({'NPC_': npcs}).items()}
+    assert ranks[0x300] != ranks[0x400] and len({ranks[f] for f in (0x400, 0x500, 0x600)}) == 3
+    assert min(ranks.values()) >= 1
 
 
 def test_a_kept_travel_stops_holding_at_its_destination():
     """With a destination the copy also needs the actor more than 128 units from it."""
     data = _sub(b'PSDT', ANY_TIME_PSDT)
-    gates = [body for sig, body in subrecords(keep_body(data, [_FOLLOW, _FOLLOW_KEEP], 0x01D3EEC)) if sig == b'CTDA']
-    assert len(gates) == 3
-    kind, value, func, _, ref = struct.unpack_from('<B3xfHHI', gates[2])
+    gates = [body for sig, body in subrecords(keep_body(data, [_FOLLOW, _FOLLOW_KEEP], _KEPT, 0x01D3EEC)) if sig == b'CTDA']
+    assert len(gates) == 7
+    kind, value, func, _, ref = struct.unpack_from('<B3xfHHI', gates[6])
     assert (kind, value, func, ref) == (0x40, 128.0, 1, 0x01D3EEC)
 
 

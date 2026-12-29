@@ -8,4 +8,8 @@ namespace tesruntime {
 // Repoints the one call that queues a path. Logs whether it took.
 void InstallPathQueueLimit();
 
+// Keeps a path job from deleting itself while the thread pool still holds its lock. Logs whether it took.
+// See: docs/commentary/headless_testing.md#a-path-job-deletes-itself
+void InstallPathJobGuard();
+
 }  // namespace tesruntime

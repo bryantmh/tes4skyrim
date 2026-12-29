@@ -13,6 +13,7 @@ See: docs/commentary/tes5_import_pipeline.md#phase-0-dependent-skips-support-rec
 from asset_convert.audio.voice_races import load_race_voices, vtyp_edid
 
 from ..packages.ambush_near import AMBUSH_NEAR_EDID, set_ambush_template_fid
+from ..packages.riders import FOLLOW_RIDING_EDID, TRAVEL_ON_FOOT_EDID, TRAVEL_RIDING_EDID, set_rider_root
 from ..packages.sit_at import SIT_AT_EDID, set_sit_at_template_fid
 from ..packages.stand_at import STAND_AT_EDID, set_stand_at_fid
 from ..packages.escort_when_near import (ESCORT_HOLD_EDID, ESCORT_WHEN_NEAR_EDID, LEAD_WHEN_NEAR_EDID,
@@ -82,6 +83,8 @@ def adopt_master_special_records(ctx, master_dirs) -> int:
     WELL_KNOWN_PROPERTIES[ESCORT_HOLD_EDID] = index.find_by_edid(b'FACT', ESCORT_HOLD_EDID)
     set_escort_hold_fid(WELL_KNOWN_PROPERTIES[ESCORT_HOLD_EDID] or 0)
     set_ambush_template_fid(index.find_by_edid(b'PACK', AMBUSH_NEAR_EDID))
+    for edid in (TRAVEL_ON_FOOT_EDID, TRAVEL_RIDING_EDID, FOLLOW_RIDING_EDID):
+        set_rider_root(edid, index.find_by_edid(b'PACK', edid))
     set_greet_once_fid(index.find_by_edid(b'PACK', GREET_ONCE_EDID))
     set_greet_then_wait_fid(index.find_by_edid(b'PACK', GREET_THEN_WAIT_EDID))
     set_sit_at_template_fid(index.find_by_edid(b'PACK', SIT_AT_EDID))

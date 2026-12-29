@@ -26,9 +26,11 @@ from script_convert.command_rows import (
 )
 from script_convert import symbols as _symbols
 from script_convert.conversation_sequence import hold_runs
+from script_convert.player_revival import VIEW_NOTE, VIEW_VAR
 from script_convert.poll_motion import GLIDE_GOALS, POLL_GLIDE, load_glides, relative_sets, scale_frame_fades
 from script_convert.spin_stops import spin_stops
 from script_convert.away_polls import pass_while_away
+from script_convert.timer_chain import count_once
 from script_convert.timer_limits import limit_timer_steps
 from script_convert.effect_target import act_on_event_target
 from script_convert.game_loads_falloutnv import load_helpers
@@ -39,10 +41,11 @@ from script_convert.remote_adds import pass_start, pass_waits, remote_adders
 from script_convert.redress import armor_names, redress_runs
 from script_convert.resolve import is_placed_object
 from script_convert.held_package import end_holds
-from script_convert.release_order import greet_after_stage, release_into_package
+from script_convert.release_order import arrive_with_player, greet_after_stage, release_into_package
 from script_convert.evp_window import pick_before_flip
 from script_convert.poll_wake import wake_parts, wake_readers
-from script_convert.trigger_events import trigger_events
+from script_convert.stand_aside import aside_function, aside_waits
+from script_convert.trigger_events import clocked, restart_on_entry, trigger_events
 from script_convert.package_done import move_off_package, original_of_copy, package_done_events, repeats
 from script_convert.poll_interval import counts_effect_frames, deleted_stop, rearm_interval
 from script_convert.say_to_done import block_header as say_to_done_header
@@ -80,10 +83,10 @@ def build(conv, name: str, source: str, extends: str, editor_id: str) -> str:
     body += helpers(conv) + load_helpers(conv.sc, extends)
     body += chargen_latch(conv)
     body += stage_latches(conv)
-    body += quest_restart(conv, tree, extends, name)
+    body += quest_restart(conv, tree, extends, name) + aside_function(conv)
     body = halt_guards(conv, body)
     body = greeting_before_fight('\n'.join(body).split('\n'))
-    body = movie_last(greet_after_stage(release_into_package(body)))
+    body = movie_last(greet_after_stage(release_into_package(arrive_with_player(body))))
     body = redress_runs(body, armor_names(conv.sc.property_refs))
     if conv.xref:
         body = wake_readers(pick_before_flip(hold_runs(body, conv.xref.holds), conv.xref, conv.sc.edid),
@@ -430,16 +433,16 @@ def _repeats_stages(conv, script: str) -> bool:
 def quest_restart(conv, tree, extends: str, name: str) -> list:
     """`TES4Start(quest)` and `TES4SetStage(quest, stage)`, keeping TES4 variables.
 
-    Skyrim's `Start()` on a stopped quest re-initialises its scripts, as does a
-    `SetStage` that starts it; TES4 kept its variables. The stage re-checks the
-    alias packages. A stopped quest is not started for a done stage unless it
-    allows repeated stages.
+    TES4 kept the variables of a stopped quest. A done stage starts no quest
+    unless stages may repeat. A slow poll passes first after the starting stage.
     See: docs/commentary/script_convert.md#stopquest-converts-stop-run-bit
     See: docs/commentary/script_convert.md#setstage-start-keeps-variables
     See: docs/commentary/script_convert.md#setstage-re-evaluates-alias-packages
+    See: docs/commentary/script_convert.md#the-first-pass-sees-the-starting-stage
     """
     if extends != 'Quest':
         return []
+    slow = conv.sc.has_gamemode and conv.sc.quest_delay <= 0
     kept = variable_properties(conv, tree)
     script = papyrus_script_name(name)
     out = ['', f'Function TES4Start({script} akQuest) Global']
@@ -447,12 +450,14 @@ def quest_restart(conv, tree, extends: str, name: str) -> list:
     out.append('  akQuest.Start()')
     out += [line for i, (prop, ptype) in enumerate(kept) for line in _restore_if_reset(prop, ptype, i)]
     out += ['EndFunction', '',
-            f'Bool Function TES4SetStage({script} akQuest, Int aiStage) Global',
-            '  If !akQuest.IsRunning()']
+            f'Bool Function TES4SetStage({script} akQuest, Int aiStage) Global']
+    out += ['  Bool TES4_started = !akQuest.IsRunning()', '  If TES4_started'] if slow else ['  If !akQuest.IsRunning()']
     out += [] if _repeats_stages(conv, script) else ['    If akQuest.GetStageDone(aiStage)',
                                                      '      Return False',
                                                      '    EndIf']
-    out += ['    TES4Start(akQuest)', '  EndIf'] + _settling(conv, script)
+    settling = _settling(conv, script)
+    first_pass = ['  If TES4_started', '    akQuest.RegisterForSingleUpdate(0.5)', '  EndIf'] if slow else []
+    out += ['    TES4Start(akQuest)', '  EndIf'] + settling[:-1] + first_pass + settling[-1:]
     return out + ['EndFunction'] + (_settle_pair(conv.sc.gsp_realtime) if conv.xref.fragment_stages_of(script) else [])
 
 
@@ -642,7 +647,7 @@ def events(conv, tree, extends: str, skip_poll: bool = False) -> list:
         body = _block_body(conv, tree, block, extends, header[0])
         if not body and not consumes:
             continue
-        body = move_off_package(block, _guarded(conv, block, body), extends)
+        body = move_off_package(block, _guarded(conv, block, clocked(body)), extends)
         if consumes:
             body = door_preamble(conv, extends, _names_npc_user(body)) + body + user_rethinks(extends)
         if block.btype.lower() == 'onactivate':
@@ -656,11 +661,12 @@ def events(conv, tree, extends: str, skip_poll: bool = False) -> list:
     out = (_carried_read(conv, tree, extends, merged, order)
            + _record_last_activator(conv, merged, order)
            + _track_holder(conv, tree, merged, order))
-    trigger = BLOCK_MAP['ontrigger']
+    trigger, entry = BLOCK_MAP['ontrigger'], BLOCK_MAP['ontriggerenter']
+    restart_on_entry(merged.get(trigger, []), merged.get(entry, []))
     for header in order:
         opener, closer = header
         if header == trigger:
-            out += trigger_events(opener, closer, merged[header], BLOCK_MAP['ontriggerenter'] in merged)
+            out += trigger_events(opener, closer, merged[header], entry in merged)
         elif header == BLOCK_MAP['onpackagedone']:
             out += package_done_events(header, merged[header], done_guards, extends, original_of_copy(conv, tree))
         else:
@@ -891,7 +897,7 @@ def _pass_waits(conv, tree, extends: str) -> list:
     See: docs/commentary/script_convert.md#a-stage-fragment-runs-before-its-poll
     """
     edid = conv.sc.edid
-    waits = pass_waits(conv, tree, edid)
+    waits = pass_waits(conv, tree, edid) + aside_waits(conv)
     if extends == 'Quest' and conv.xref.fragment_stages_of(papyrus_script_name(edid)):
         waits.append('(TES4_settling >= 0 && TES4_passNow - TES4_settlingAt < 1.0)')
     return waits
@@ -969,7 +975,7 @@ def _poll_body(conv, tree, extends: str, interval: str, load_gated: bool) -> lis
         if btype in POLL_BLOCKS or (btype == 'menumode'
                                      and _menumode_kind(block) == 'poll'):
             blocks += _script.emit_body(conv, block.body, extends, 1)
-    return out + _sweep_memo(sc) + _latched(sc, blocks)
+    return out + _sweep_memo(sc) + _latched(sc, count_once(blocks))
 
 
 def _sweep_memo(sc) -> list:
@@ -979,19 +985,20 @@ def _sweep_memo(sc) -> list:
     """
     if not sc.sweep_movers:
         return []
-    return ['  If !TES4_Sweeps', f'    TES4_Sweeps = new Float[{SWEEP_SLOTS * SWEEP_SITES}]', '  EndIf',
+    floats = SWEEP_SLOTS * SWEEP_SITES
+    return [f'  If !TES4_Sweeps || TES4_Sweeps.Length < {floats}', f'    TES4_Sweeps = new Float[{floats}]', '  EndIf',
             '  TES4_SweepPass += 1']
 
 
 def _latched(sc, blocks: list) -> list:
-    """`blocks`, then each stage-arrival latch, which also runs before every TES4 `return` in them.
+    """`blocks`, then each stage-arrival latch and a reviver's note of the player's view, which also runs before every TES4 `return` in them.
 
     The latch records the stage a pass ENDED on, so the guards above compare
     against the previous pass; a pass that left by an early `return` still
     saw the stage, or its `GetStage()==N && timer <= 0` guard never fires.
     """
     latches = [f'{var} = {var[len("TES4_LastStage_"):]}.GetStage()'
-               for _, var in sorted(sc.stage_latches.items())]
+               for _, var in sorted(sc.stage_latches.items())] + [VIEW_NOTE] * sc.revives_player
     if not latches:
         return blocks
     return [_before_returns(line, latches) for line in blocks] + ['  ' + s for s in latches]
@@ -1143,13 +1150,13 @@ def _stopped_quest_skip(sc) -> list:
 
 
 def _menu_clock_hold(sc) -> list:
-    """A dialogue-skipped pass holds the clock only while the Dialogue Menu is open (TES4 counted none of it).
+    """A dialogue-skipped pass holds the clock where TES4 would have stood still.
 
     See: docs/commentary/script_convert.md#a-slow-pass-keeps-its-time
     """
     if not sc.gsp_realtime:
         return []
-    return ['    If UI.IsMenuOpen("Dialogue Menu")', '      TES4_LastTick = Utility.GetCurrentRealTime()', '    EndIf']
+    return ['    If TES4Polyfill.DialogueStopsClock()', '      TES4_LastTick = Utility.GetCurrentRealTime()', '    EndIf']
 
 
 def _clock_restart(sc, indent: str) -> list:
@@ -1603,9 +1610,9 @@ def stage_latches(conv) -> list:
     `latch == N`: the guard then waits one pass, which is what lets that
     stage's fragment charge the timer before the poll tests it.
     """
-    if not conv.sc.stage_latches:
+    if not conv.sc.stage_latches and not conv.sc.revives_player:
         return []
-    out = ['']
+    out = [''] + [f'Bool {VIEW_VAR} = False'] * conv.sc.revives_player
     for _, var in sorted(conv.sc.stage_latches.items()):
         quest = var[len('TES4_LastStage_'):]
         out.append('Int %s = -1  ; stage of %s on the previous poll pass'

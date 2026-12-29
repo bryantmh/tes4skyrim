@@ -833,6 +833,12 @@ def test_hold_fragment_sits_beside_the_done_fragment():
     assert b'Fragment_Hold' in _vmad(slot) and b'Fragment_Hold' not in _vmad(flee)
 
 
+def test_a_scripted_speaker_comes_as_near_as_the_source_and_the_engine_allow():
+    """See: docs/commentary/tes5_import_package.md#how-near-the-speaker-comes"""
+    from tes5_import.dialogue.force_greets import _package
+    assert struct.pack('<4sHiIi', b'PLDT', 12, 0, 0x14, 200) in _package('P', 0x01000F01, 0, 0x01000F02, (1, 0))
+
+
 def test_forced_greet_pool_outranks_the_package_host():
     """A script's StartConversation slot (pool) beats the actor's own list on the host (SE03A Kiliban).
 

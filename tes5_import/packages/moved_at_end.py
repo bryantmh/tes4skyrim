@@ -15,8 +15,6 @@ _END_BLOCK = re.compile(r'^[ \t]*begin[ \t]+onpackage(?:end|done)[ \t]+(\w+)(.*?
 _MOVE = re.compile(r'(?:\b(\w+)[ \t]*\.[ \t]*)?\b(?:moveto|positioncell|positionworld)\b', re.I)
 #: Record types whose text holds script lines, and the end of the keys that hold them.
 _SCRIPTED, _SCRIPT_KEYS = ('SCPT', 'QUST', 'INFO', 'PACK'), ('SCTX', 'ResultScript')
-#: The key `mark_moved_creatures` sets on a CREA record.
-MOVED_CREATURE = 'MovedByScript'
 #: PLDT.Type near a reference.
 _NEAR_REFERENCE = 0
 
@@ -62,18 +60,6 @@ def moved_refs(by_type: dict) -> set:
                 if key.endswith(_SCRIPT_KEYS):
                     moved.update(ref.lower() for ref in _MOVE.findall('\n'.join(code_lines(get_str(rec, key)))))
     return moved - {''}
-
-
-def mark_moved_creatures(by_type: dict) -> None:
-    """Tag every creature that has no package and is moved by name in a script: it stays where it is put.
-
-    See: docs/commentary/tes5_import_package.md#a-moved-creature-stays
-    """
-    moved = moved_refs(by_type)
-    bases = {ref.get('NAME', '') for ref in by_type.get('ACRE', []) if get_str(ref, 'EditorID').lower() in moved}
-    for creature in by_type.get('CREA', []):
-        if creature.get('FormID', '') in bases and not authored_packages(creature):
-            creature[MOVED_CREATURE] = '1'
 
 
 def destinations_of_moved(by_type: dict) -> dict:

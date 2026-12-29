@@ -83,6 +83,7 @@ constexpr int kPending = -2;
 // NPC the player is put -- on a spot the NPC itself stood on, so on the ground.
 constexpr float kFollowSlack = 150.0f;
 constexpr float kTrailStep = 40.0f;
+constexpr float kFell = 150.0f;  // a player this far under the trail fell through its floor
 // Closer than this, a followed NPC is walking into the player (`fillTrail` games only).
 constexpr float kInTheWay = 32.0f;
 // A followed NPC standing this many ticks with the player close is waiting for the player to clear its path
@@ -516,7 +517,8 @@ bool AnsweredSince(std::size_t from, const std::string& npc) {
 // unanswered. One left open with someone else gets its Goodbye first, as the player clicks it, and fails the
 // step when it stays open kHeldTicks (a held line's choices). A game with
 // `talkClicks` clicks again when a click opened nothing (the engine swallows some, 60a: Martin at Cloud Ruler).
-bool Talked(const std::string& npc) {
+// A talk that may end itself (endsItself) needs no menu.
+bool Talked(const std::string& npc, bool endsItself) {
     if (g_case.ticksLeft < 0 && TalkingToOther(npc)) {
         if (++g_case.byeTicks > kHeldTicks) {
             g_case.byeTicks = 0;
@@ -542,12 +544,14 @@ bool Talked(const std::string& npc) {
     }
     if (--g_case.ticksLeft > 0) return false;
     g_case.ticksLeft = -1;
+    // See: docs/commentary/headless_testing.md#a-leader-held-by-a-long-step
+    if (g_game.freeLeader) g_game.freeLeader(npc);
     if (g_case.talkClicks++ < g_game.talkClicks) {
         Log("test: a click on %s opened nothing; the player clicks again", npc.c_str());
         return false;
     }
     g_case.talkClicks = 0;
-    if (!AnsweredSince(g_case.talkHeard, npc)) g_case.error = "talk " + npc + ": no conversation opened";
+    if (!endsItself && !AnsweredSince(g_case.talkHeard, npc)) g_case.error = "talk " + npc + ": no conversation opened";
     return true;
 }
 
@@ -576,6 +580,8 @@ bool Until(const TestCase& test, const TestStep& step) {
     if (MoveLanding()) return false;
     if (g_case.ticksLeft < 0) g_case.ticksLeft = step.number;
     StartDeadline(step.number);
+    // See: docs/commentary/headless_testing.md#an-npc-under-the-terrain
+    if (g_game.raiseSunk && !step.ref.empty()) g_game.raiseSunk(step.ref);
     std::string left = "null";
     const int verdict = Judge(test.actor, step.text, g_game.judge ? nullptr : &left);
     if (verdict == kPending) return false;
@@ -1458,13 +1464,20 @@ bool Switched(const TestStep& step) {
     return true;
 }
 
+// Whether the talk at this step may end itself, its greeting a Goodbye line begun before the click: the case
+// follows it with `bye if open`, and its next judge decides.
+bool TalkMayEndItself(const TestCase& test) {
+    const std::size_t next = g_case.step + 1;
+    return next < test.steps.size() && test.steps[next].kind == Kind::kBye && test.steps[next].text == "if open";
+}
+
 // Does `step`; true once it is finished.
 bool Advance(const TestCase& test, const TestStep& step) {
     switch (step.kind) {
         case Kind::kWait:
             return step.text == kBeat ? BeatWaited(step.number) : Waited(step.number);
         case Kind::kTalk:
-            return Talked(step.text);
+            return Talked(step.text, TalkMayEndItself(test));
         case Kind::kExpect:
             return Expect(test.actor, step.text);
         case Kind::kRun:
@@ -1556,6 +1569,15 @@ void FillTrail(std::deque<Spot>& trail, const Spot& at) {
         const float part = kTrailStep / Apart(from, at);
         trail.push_back({from.x + (at.x - from.x) * part, from.y + (at.y - from.y) * part,
                          from.z + (at.z - from.z) * part});
+    }
+}
+
+// A `fillTrail` game: a leader that sank into a stair for one long step stands on its tread again at the next, so
+// the trail's points where it now stands are raised to it; a storey apart (kFell) is another floor.
+// See: docs/commentary/headless_testing.md#a-follower-under-the-floor
+void RaiseTrail(std::deque<Spot>& trail, const Spot& at) {
+    for (Spot& point : trail) {
+        if (Apart(point, at) < kTrailStep && point.z < at.z && at.z - point.z < kFell) point.z = at.z;
     }
 }
 
@@ -1651,7 +1673,10 @@ void KeepFollowing() {
     const float gameSlack = g_game.followSlack > 0.0f ? g_game.followSlack : kFollowSlack;
     const float slack = g_case.followGap > 0.0f ? g_case.followGap : gameSlack;
     Spot aside;
-    if (g_game.fillTrail) FillTrail(trail, at);
+    if (g_game.fillTrail) {
+        FillTrail(trail, at);
+        RaiseTrail(trail, at);
+    }
     if (trail.empty()) g_case.followFrom = at;
     if (trail.empty() || Apart(trail.back(), at) >= kTrailStep) trail.push_back(at);
     while (trail.size() > kTrailPoints) trail.pop_front();
@@ -1704,7 +1729,8 @@ void KeepFollowing() {
         closer = {at.x + (me.x - at.x) * part, at.y + (me.y - at.y) * part, at.z};
         spot = &closer;
     }
-    if (Apart(me, *spot) < kTrailStep) return;
+    const bool fell = g_game.fillTrail && spot->z - g_game.position("player", 2) >= kFell;
+    if (Apart(me, *spot) < kTrailStep && !fell) return;
     Log("follow: the player moves to (%g, %g, %g), %g behind %s", spot->x, spot->y, spot->z, gap, npc.c_str());
     MovePlayerTo(*spot, at);
 }
@@ -1834,6 +1860,7 @@ void RunSteps(const TestCase& test, bool held) {
         g_case.heldTicks = 0;
         if (verdict == 1 && !g_game.judge) {
             g_case.deadline = -1;
+            g_case.ticksLeft = -1;
             Record(step.text, 1, left);
         } else if (!Advance(test, step)) {
             return;
@@ -1918,6 +1945,11 @@ std::vector<TestCase> ParseTestCases(std::istream& in) {
         if (word == "until" || word == "punch" || word == "strike" || word == "hear" || word == "press" ||
             word == "again" || word == "ride") {
             step.text = Trim(rest.substr(std::min(rest.size(), rest.find(' '))));
+        }
+        if (word == "until" && !step.text.empty() && step.text[0] == '@') {
+            const std::size_t end = std::min(step.text.size(), step.text.find(' '));
+            step.ref = step.text.substr(1, end - 1);
+            step.text = Trim(step.text.substr(end));
         }
         const bool quoted = rest.size() > 1 && rest.front() == '"' && rest.back() == '"';
         if (quoted && word != "run" && word != "expect") step.text = rest.substr(1, rest.size() - 2);

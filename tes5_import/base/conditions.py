@@ -116,6 +116,7 @@ FUNC_GET_NO_RUMORS = 320
 FUNC_HAS_MAGIC_EFFECT = 214
 FUNC_HAS_MAGIC_EFFECT_KEYWORD = 699
 FUNC_GET_VAMPIRE = 40
+FUNC_IS_ACTOR = 353
 FUNC_GET_TALKED_TO_PC = 50
 
 #: Source function -> (TES5 function, the conversion-owned form it reads instead, by EditorID).

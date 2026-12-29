@@ -9,7 +9,7 @@ from pathlib import Path
 
 import numpy as np
 
-from asset_convert.character.facegen_shape import HeadTransfer, Tri, nearest_on, read_egm
+from asset_convert.character.facegen_shape import HeadTransfer, Tri, expressive, nearest_on, read_egm
 from asset_convert.game_paths import find_nocase
 from asset_convert.nif.nifcore import NifFormat
 from asset_convert.sources import output_files, source_files
@@ -165,13 +165,21 @@ def worn_shapes(folder: str, model: str, coefficients: np.ndarray, length: float
             for uvs, verts, modes, longer in _worn(folder, model, skin)]
 
 
+@lru_cache(maxsize=None)
+def has_face(folder: str, head: str, female: int) -> bool:
+    """Whether a source head has FaceGen files and expressions, so that a face can be mapped from it."""
+    stem = gendered(folder, 'meshes', head.rsplit('.', 1)[0], female, '.nif')
+    tri = source_file(folder, stem, '.tri')
+    return bool(tri and source_file(folder, stem, '.egm') and expressive(Tri(tri)))
+
+
 @lru_cache(maxsize=2)
 def head_transfer(folder: str, head: str, female: int, target: str, out_dir: str, ears: str = ''):
-    """The mapping from a source head, its `ears` mesh beside it, onto a Skyrim head; None without FaceGen files."""
+    """The mapping from a source head, its `ears` mesh beside it, onto a Skyrim head; None without a face (has_face)."""
+    if not has_face(folder, head, female):
+        return None
     stem = gendered(folder, 'meshes', head.rsplit('.', 1)[0], female, '.nif')
     source, egm = drawn(folder, stem), source_file(folder, stem, '.egm')
-    if source is None or not egm:
-        return None
     base = None if _CHILD in stem.lower() else drawn(folder, stem.rsplit('/', 1)[0] + '/' + _PLAIN_HEADS[female])
     if base is not None and not np.array_equal(base.faces, source.faces):
         base = None

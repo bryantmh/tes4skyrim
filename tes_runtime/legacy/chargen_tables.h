@@ -45,6 +45,7 @@ struct SignRow {
     std::vector<std::string> spells;
     std::vector<std::string> spellIds;
     std::vector<SignLine> lines;
+    std::string record;  // `Plugin.esm@FormID` of a sign of one game's own, else empty
 };
 
 // One question of the class quiz Morrowind.ini holds: the question, its three
@@ -59,7 +60,9 @@ struct QuizRow {
 
 // One plugin's side of the menus: the request global its converted scripts
 // ask through, the two choice globals they read back, its own class and
-// sign names in its menu order, and its install's class quiz.
+// sign names in its menu order, its install's class quiz, and the whole rows of
+// signs that are its game's own (Nehrim's fighting styles), if any.
+// See: docs/commentary/morrowind_runtime.md#own-signs
 struct ChargenTable {
     std::string plugin;
     int layer = -1;
@@ -69,6 +72,7 @@ struct ChargenTable {
     std::vector<std::string> classes;
     std::vector<std::string> signs;
     std::vector<QuizRow> quiz;
+    std::vector<SignRow> ownSigns;
 };
 
 // The class quiz of the first table that has one, or empty.
@@ -83,6 +87,10 @@ void LoadChargenTable(const std::string& pluginDir, int layer);
 void LoadSharedChargen(const std::string& rootDir);
 
 const std::vector<ChargenTable>& ChargenTables();
+
+// The own signs `asker`'s script offers: those of the last loaded plugin that
+// shares its sign choice global and has any (a translation's), else null.
+const std::vector<SignRow>* OwnSigns(const ChargenTable& asker);
 
 // The one class menu's and birthsign menu's rows.
 const std::vector<ClassRow>& MenuClasses();

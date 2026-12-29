@@ -14,6 +14,7 @@ import struct
 from dataclasses import replace
 
 from .custom_roots import PLAYER_REF, procedure, root_record, stacked, within_distance_gate
+from .riders import AROUND_NAME, FOLLOW_RIDING_EDID, HORSE_NAME, mount_step, with_step
 from .templates import FOLLOW, T_BOOL, T_FLOAT, T_LOCATION, T_SINGLEREF, Template
 
 #: PTDA "Self": the place reference of a location that names none (the check then runs on the actor).
@@ -85,12 +86,22 @@ def _procedure_tree() -> bytes:
 
 
 def ambush_root_record(fid: int) -> bytes:
+    """The ambush root's PACK record at `fid`."""
+    return _root(fid, AMBUSH_NEAR_EDID, _BASE, _procedure_tree(), _INPUT_NAMES)
+
+
+def follow_riding_root(fid: int) -> bytes:
+    """The root of a rider's follow at `fid`: the same tree, mounting first."""
+    return _root(fid, FOLLOW_RIDING_EDID, with_step(_BASE, True), stacked(mount_step(_IN_PREFERRED, 6), _procedure_tree()),
+                 _INPUT_NAMES + (HORSE_NAME, AROUND_NAME))
+
+
+def _root(fid: int, edid: str, template: Template, tree: bytes, names) -> bytes:
     """The PKDT type-19 root record at `fid`, defaulting its target to the player.
 
     Imports `converter` here: converter imports this module for ambush_template.
     """
     from .converter import Inputs, package_markers
-    root_inputs = Inputs(_BASE)
+    root_inputs = Inputs(template)
     root_inputs.set_slot(0, (0, PLAYER_REF, 0))
-    return root_record(fid, AMBUSH_NEAR_EDID, _ROOT_PKDT, _BASE, root_inputs.emit(), _procedure_tree(),
-                       _INPUT_NAMES, package_markers())
+    return root_record(fid, edid, _ROOT_PKDT, template, root_inputs.emit(), tree, names, package_markers())

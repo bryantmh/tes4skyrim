@@ -4,6 +4,7 @@ See: docs/commentary/tes5_import_ambient_conversations.md
 """
 
 import random
+import struct
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -16,7 +17,7 @@ from tes5_import.dialogue import voice_gate
 from tes5_import.dialogue.ambient import write_voice_copies
 from tes5_import.dialogue.ambient.lines import ctda_fields, running_condition, stopped_quests
 from tes5_import.dialogue.ambient.logic import any_of, build_atom
-from tes5_import.dialogue.ambient.records import story_manager
+from tes5_import.dialogue.ambient.records import Packer, story_manager
 from tes5_import.dialogue.ambient.scene import EVENT_ATOMS, Compiler, Gate, sequential
 from tes5_import.dialogue.ambient.voices import recorded_voices
 
@@ -127,3 +128,13 @@ def test_any_of_holds_exactly_when_an_alternative_does(seed):
         true = {atom for i, atom in enumerate(atoms) if bits >> i & 1}
         assert all(c & true for c in clauses) == any(all(g & true for g in alt) for alt in alternatives)
     assert not any(a < b for a in clauses for b in clauses)
+
+
+def test_only_a_partner_within_reach_starts_the_conversation():
+    """The Partner alias asks for GetDistance(Starter) < 200, the engine's own test for letting the scene begin."""
+    subs = Packer._quest(SimpleNamespace(edid='TES4AC', name='Talk'), 0x01000800, [])
+    starter, partner = subs.split(b'ALST')[1:]
+    assert b'CTDA' not in starter
+    ctda = partner[partner.index(b'CTDA') + 6:][:32]
+    assert struct.unpack('<B3xfH2xI4xI', ctda[:24]) == (0x82, 200.0, 1, 0, 0)
+    assert partner.index(b'ALFD') < partner.index(b'CTDA') < partner.index(b'VTCK')

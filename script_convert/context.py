@@ -84,6 +84,8 @@ class ScriptContext:
 
     #: Quest -> latch variable for stage timers; per script, so one script's latch never declares into the next.
     stage_latches: dict = field(default_factory=dict)
+    #: The script revives the player, so its poll notes their view.
+    revives_player: bool = False
     #: The arm a TES4 `return` must emit before `Return` inside a poll body.
     poll_return_prefix: str = ''
     #: Glide duration expression while a moving poll body is emitted; SetPos/SetAngle there glide over it.

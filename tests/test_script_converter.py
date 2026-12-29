@@ -2483,6 +2483,35 @@ class TestObseBlockAndCallFixes:
         assert converter._property_refs['TES4MiscStat22'] == 'GlobalVariable'
 
 
+class TestHealthLeft:
+    """A dead actor has no Health left, as in Oblivion: a Skyrim killmove takes none."""
+
+    def test_current_health_goes_through_the_polyfill(self, converter):
+        """Nehrim's MQ34TriggerHerz01SCN waits for the dead player's Health to be below 40."""
+        body = TestObseBlockAndCallFixes._poll(converter, 'if player.getav health < 40\nset n to 1\nendif')
+        assert 'TES4Polyfill.HealthLeft(Game.GetPlayer()) < 40' in body
+
+    def test_base_reads_and_writes_stay(self, converter):
+        """The base value and every write stay the plain actor value."""
+        body = TestObseBlockAndCallFixes._poll(converter, 'player.setav health 40\nset n to player.getbaseav health')
+        assert 'GetBaseActorValue("Health")' in body and 'HealthLeft' not in body
+
+
+class TestPlayerRevival:
+    """Skyrim keeps its death camera, and the slow time with it, for a player a script revives."""
+
+    def test_the_players_revival_restores_the_view_the_poll_noted(self, converter):
+        """Nehrim's MQ34TriggerHerz01SCN: the view is noted each pass and handed to the revival."""
+        body = TestObseBlockAndCallFixes._poll(converter, 'if player.getav health < 40\nplayer.resurrect\nendif')
+        assert 'TES4Polyfill.RevivePlayer(TES4_ThirdPerson)' in body
+        assert 'TES4_ThirdPerson = TES4Polyfill.InThirdPerson(TES4_ThirdPerson)' in body
+
+    def test_another_actors_revival_stays_plain(self, converter):
+        """Only the player has a camera."""
+        body = TestObseBlockAndCallFixes._poll(converter, 'x.resurrect')
+        assert '.Resurrect()' in body and 'RevivePlayer' not in body
+
+
 class TestSplitSkillReads:
     """Blade and Blunt read the higher of One-Handed and Two-Handed; writes stay One-Handed."""
 
@@ -2681,7 +2710,8 @@ class TestSingletonFixes:
         converter._property_refs['VictimRef'] = 'ObjectReference'
         result = conv_line(converter, 'MarkerRef.pushActorAway VictimRef 30',
                                          'ObjectReference')
-        assert 'MarkerRef.PushActorAway((VictimRef as Actor), 30)' in result
+        assert ('MarkerRef.PushActorAway((VictimRef as Actor), TES4_Attributes.PushForce((VictimRef as Actor), 30, '
+                'TES4AttributeAgility, TES4PlayerAgility))') in result
         assert ';TODO' not in result
 
     def test_getarmorrating(self, converter):
@@ -6863,7 +6893,7 @@ class TestMovingRefTestedAlongItsPath:
         assert 'TES4Polyfill.SweptDistance(Self, MarkerRef, TES4_Sweeps, 0, 0, TES4_SweepPass) <= 100' in out
         assert 'TES4_SweepPass += 1' in out
         assert 'Float[] TES4_Sweeps' in out
-        assert 'TES4_Sweeps = new Float[80]' in out
+        assert 'TES4_Sweeps = new Float[128]' in out
 
     def test_second_test_of_one_ref_shares_its_position(self, converter):
         """A second marker test of the same moved ref reads the first site's position (share 0)."""
@@ -6883,7 +6913,7 @@ class TestMovingRefTestedAlongItsPath:
         out = converter.convert_standalone('G', src, 'ObjectReference', 'G')
         assert 'SweptDistance' not in out
 
-    @pytest.mark.parametrize('rtype, radius, swept', [('REFR', 80, True), ('REFR', 300, False), ('ACHR', 80, False)])
+    @pytest.mark.parametrize('rtype, radius, swept', [('REFR', 80, True), ('REFR', 200, True), ('REFR', 300, False), ('ACHR', 80, False)])
     def test_an_actor_running_through_a_small_circle_is_swept(self, converter, rtype, radius, swept):
         """Nehrim's creature burns in a beam 160 wide, less than it runs between two passes."""
         converter.xref.edid_to_formid['beamref'] = '001DD1E4'

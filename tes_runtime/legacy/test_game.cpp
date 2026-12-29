@@ -35,6 +35,7 @@
 #include "test_menu_clock.h"
 #include "test_path_queue.h"
 #include "test_runner.h"
+#include "test_sunk.h"
 #include "test_voices.h"
 #include "ui_message.h"
 
@@ -105,6 +106,9 @@ constexpr float kWalkMoved = 2.0f;
 // in the way is stepped past, kWalkPasts times a walk at most.
 // See: docs/commentary/headless_testing.md#a-follower-in-the-way
 constexpr float kWalkHeadway = 1000.0f;
+// The drops of its path without headway after which a walk steps on along that path, and how far.
+constexpr int kWalkDrops = 6;
+constexpr float kWalkStepOn = 150.0f;
 constexpr int kWalkHeldTicks = 150;
 constexpr int kWalkPasts = 10;
 // Full speed: the player runs, as a player does.
@@ -187,6 +191,10 @@ struct Walk {
     float headway[2] = {};
     int held = 0;
     int past = 0;
+    // The drops of the path since that headway, and the point a step further along the last path.
+    int drops = 0;
+    bool known = false;
+    float ahead[3] = {};
 };
 
 Walk g_walk;
@@ -547,10 +555,63 @@ void AddSubtitleHook(void* manager, void* speaker, const char* text, bool force)
     g_c.addSubtitle(manager, speaker, text, force);
 }
 
+// The line set up on each speaker, and whether its subtitle came.
+struct OnLips {
+    std::string text;
+    bool shown = false;
+};
+std::map<std::string, OnLips> g_onLips;
+
+// Adds each line that began and was over since the last look, without a subtitle; `now` holds the lines on lips.
+void AddPassedLines(const std::map<std::string, OnLips>& now, std::vector<test::SpokenLine>* lines) {
+    for (const BegunLine& begun : TakeBegunLines()) {
+        char speaker[16];
+        std::snprintf(speaker, sizeof(speaker), "%08X", begun.speaker);
+        const auto on = [&](const std::map<std::string, OnLips>& lips) {
+            const auto found = lips.find(speaker);
+            return found != lips.end() && found->second.text == begun.text;
+        };
+        const auto same = [&](const test::SpokenLine& said) { return said.speaker == speaker && said.text == begun.text; };
+        if (on(now) || on(g_onLips) || std::any_of(lines->begin(), lines->end(), same)) continue;
+        Log("test: %s's line began and was over between two looks: %s", speaker, begun.text.c_str());
+        lines->push_back({speaker, begun.text, GetTickCount64(), GameMs()});
+    }
+}
+
+// Adds each line that was over before its voice file was read, which the engine then shows no subtitle for,
+// ahead of the lines begun since: it was on its speaker's lips at the last look.
+// See: docs/commentary/headless_testing.md#a-line-over-before-its-voice-is-read
+void AddLostLines(std::vector<test::SpokenLine>* lines) {
+    std::map<std::string, OnLips> now;
+    EachLineOnLips([&](void* actor, const std::string& text) { now[HexId(actor)] = {text, false}; });
+    AddPassedLines(now, lines);
+    std::vector<test::SpokenLine> lost;
+    for (auto& [speaker, line] : g_onLips) {
+        const auto same = [&](const test::SpokenLine& said) { return said.speaker == speaker && said.text == line.text; };
+        line.shown = line.shown || std::any_of(lines->begin(), lines->end(), same);
+        const auto still = now.find(speaker);
+        if (still != now.end() && still->second.text == line.text) {
+            still->second.shown = line.shown;
+        } else if (!line.shown) {
+            Log("test: %s's line was over before its voice was read: %s", speaker.c_str(), line.text.c_str());
+            lost.push_back({speaker, line.text, GetTickCount64(), GameMs()});
+        }
+    }
+    lines->insert(lines->begin(), lost.begin(), lost.end());
+    for (auto& [speaker, line] : now) {
+        const auto same = [&, id = speaker](const test::SpokenLine& said) { return said.speaker == id && said.text == line.text; };
+        line.shown = line.shown || std::any_of(lines->begin(), lines->end(), same);
+    }
+    g_onLips.swap(now);
+}
+
 std::vector<test::SpokenLine> Spoken() {
-    const std::lock_guard<std::mutex> lock(g_spokenMutex);
     std::vector<test::SpokenLine> lines;
-    lines.swap(g_spoken);
+    {
+        const std::lock_guard<std::mutex> lock(g_spokenMutex);
+        lines.swap(g_spoken);
+    }
+    AddLostLines(&lines);
     return lines;
 }
 
@@ -833,6 +894,45 @@ bool Overran(void* actor, float goal[3]) {
     return past > kAtGoal && past < kOverrunMost;
 }
 
+bool Nudge(float x, float y, float z, float zRot);
+void PlaceHere(const std::string& ref, float x, float y, float z, float zRot);
+
+// Notes the point kWalkStepOn further along the path the walking player follows.
+void NoteWalkPath() {
+    void* player = g_walk.target ? Player() : nullptr;
+    char* arbiter = player ? PathArbiter(player) : nullptr;
+    void* path = arbiter && At<std::int32_t>(arbiter, kOffPathState) == kPathFollowing ? At<void*>(arbiter, kOffPath) : nullptr;
+    const auto count = path ? At<std::uint32_t>(path, kOffPathCount) : 0u;
+    float from[3];
+    for (int axis = 0; axis < 3 && player; ++axis) from[axis] = RefPositionAxis(g_api.vm, player, axis);
+    float left = kWalkStepOn;
+    for (std::uint32_t i = 0; i < count; ++i) {
+        const auto* point = reinterpret_cast<const float*>(At<const char*>(path, kOffPathPoints) + i * kPathPointSize);
+        const float apart = std::hypot(point[0] - from[0], point[1] - from[1]);
+        const float share = apart > left ? left / apart : 1.0f;
+        for (int axis = 0; axis < 3; ++axis) from[axis] += share * (point[axis] - from[axis]);
+        if (apart > left) break;
+        left -= apart;
+    }
+    if (!count) return;
+    g_walk.known = true;
+    std::copy(from, from + 3, g_walk.ahead);
+}
+
+// Moves a player whose path is dropped again and again without headway on along that path.
+// See: docs/commentary/headless_testing.md#a-walk-dropped-on-a-slope
+void StepOnAlongPath(void* player) {
+    if (++g_walk.drops < kWalkDrops || !g_walk.known) return;
+    constexpr float kAboveMesh = 16.0f;
+    const float* to = g_walk.ahead;
+    const float heading = std::atan2(to[0] - RefPositionAxis(g_api.vm, player, 0), to[1] - RefPositionAxis(g_api.vm, player, 1)) *
+                          kDegreesPerRadian;
+    Log("test: the engine dropped the walk %d times -- the player goes on to (%g, %g, %g)", g_walk.drops, to[0], to[1], to[2]);
+    if (!Nudge(to[0], to[1], to[2] + kAboveMesh, heading)) PlaceHere("player", to[0], to[1], to[2] + kAboveMesh, heading);
+    g_walk.known = false;
+    g_walk.settleTicks = kWalkStillTicks;
+}
+
 // Asks for the path again once the player has stood still, its path dropped, for the walk's wait.
 void RetryPath(void* player) {
     float at[3];
@@ -850,7 +950,8 @@ void RetryPath(void* player) {
     } else if (++g_walk.still >= g_walk.wait) {
         g_walk.still = 0;
         g_walk.wait = (std::min)(2 * g_walk.wait, kWalkRetryTicks);
-        RequestPath(player);
+        StepOnAlongPath(player);
+        if (g_walk.settleTicks <= 0) RequestPath(player);
     }
 }
 
@@ -861,6 +962,7 @@ bool PastFollower(void* player) {
         g_walk.headway[0] = x;
         g_walk.headway[1] = y;
         g_walk.held = 0;
+        g_walk.drops = 0;
         return false;
     }
     const auto past = PeerCalls().pastFollower;
@@ -1134,8 +1236,16 @@ void GlideOnGameTime() {
     if (GameMs() - last < static_cast<unsigned>(kTickMs)) return;
     last = GameMs();
     TickSpins();
+    NoteWalkPath();
+    if (void* player = Player()) {
+        const float at[3] = {RefPositionAxis(g_api.vm, player, 0), RefPositionAxis(g_api.vm, player, 1),
+                             RefPositionAxis(g_api.vm, player, 2)};
+        KeepListenerAt(at);
+    }
+    QuickenAudio();
     StartVoicesOnGameTime(last);
     if (!Talking()) EndCutVoices(last);
+    EndOverdueSounds(last);
 }
 
 // Logs the way of the player under a `press`, a point each kTraceMs of game, with the game step a frame makes.
@@ -1156,6 +1266,7 @@ void TraceFlight() {
 }
 
 void HeldTick() {
+    WatchSunk();
     GlideOnGameTime();
     TraceFlight();
     StopTick();
@@ -1289,6 +1400,17 @@ bool Nudge(float x, float y, float z, float zRot) {
 void PlaceHere(const std::string& ref, float x, float y, float z, float zRot) {
     const auto place = PeerCalls().placeHere;
     if (place) place(RuntimeId(ref), x, y, z, zRot);
+}
+
+// Puts an NPC who stands still just under the terrain back onto it; false when it does not stand so.
+// See: docs/commentary/headless_testing.md#an-npc-under-the-terrain
+bool RaiseSunk(const std::string& id) {
+    void* actor = RefNamed(id);
+    float at[3];
+    if (!actor || At<std::uint8_t>(actor, kFormType) != kFormTypeActor || !SunkUnder(actor, at)) return false;
+    Log("test: %s stands under the terrain -- back onto it, at (%g, %g, %g)", id.c_str(), at[0], at[1], at[2]);
+    PlaceHere(id, at[0], at[1], at[2], 0.0f);
+    return true;
 }
 
 // Undoes what a long step did to a leader who stands still: a swing whose end was lost (it holds the actor in combat
@@ -1441,6 +1563,7 @@ void InstallTestRunner() {
     game.placeHere = PlaceHere;
     game.nudge = Nudge;
     game.freeLeader = FreeLeader;
+    game.raiseSunk = RaiseSunk;
     game.onPath = OnPath;
     game.talkingWith = TalkingWith;
     game.dismissNotice = DismissNotice;
@@ -1463,6 +1586,7 @@ void InstallTestRunner() {
     HookSubtitles();
     InstallListLockGuard();
     InstallPathQueueLimit();
+    InstallPathJobGuard();
     KeepActorsUnfaded();
     test::SetTestBackend(game);
     const bool ticking = StartMainThreadTick(kTickMs, test::TickTestRunner) && StartMainThreadTick(1, HeldTick);

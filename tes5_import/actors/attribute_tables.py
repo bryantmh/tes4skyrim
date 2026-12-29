@@ -16,6 +16,7 @@ from script_convert.message_menus import (CHARGEN_BIRTHSIGN_GLOBAL, CHARGEN_CLAS
 from tes4_export.record_types.morrowind import MW_SKILL_TO_TES4
 from tes4_export.record_types.morrowind_quiz import QUIZ_SIG
 
+from core.chargen_source import own_sign_lines
 from core.plugin_masters import is_tes3_export
 from ..base.equivalents import RACE_MAP, SKYRIM_VAMPIRE_RACES
 from ..base.owned_records import (CHARGEN_REQUEST_GLOBAL, DIALOGUE_OPEN_GLOBAL, PLAYER_ATTRIBUTE_GLOBALS,
@@ -227,7 +228,8 @@ def write_chargen_table(plan: dict, writer, output_path: str, export_dir: str) -
     """
     plugin = os.path.basename(output_path)
     out_dir = os.path.join(os.path.dirname(output_path), SIDECAR_DIR, plugin_stem(plugin))
-    lines = (chargen_lines(plan, plugin, writer.masters) if plan else []) + quiz_lines(export_dir)
+    lines = chargen_lines(plan, plugin, writer.masters) + own_sign_lines(export_dir, plugin) if plan else []
+    lines += quiz_lines(export_dir)
     if lines:
         os.makedirs(out_dir, exist_ok=True)
     return _write(os.path.join(out_dir, CHARGEN_TABLE), lines)

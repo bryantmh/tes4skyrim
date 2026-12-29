@@ -113,6 +113,11 @@ def read_egm(data: bytes) -> np.ndarray:
                      for at in range(_EGM_HEADER, _EGM_HEADER + (symmetric + asymmetric) * step, step)])
 
 
+def expressive(tri: Tri) -> bool:
+    """Whether each landmark expression moves something; a faceless head's (an Ash Ghoul) do not."""
+    return all(np.any(tri.moved.get(name, 0)) for name in _LANDMARK_MORPHS)
+
+
 def _feature_points(tri: Tri) -> list:
     """Center and half-width points of each landmark expression's moving region."""
     points = []

@@ -34,6 +34,7 @@ from script_convert.emit.commands import emit_row
 from script_convert.commands_falloutnv import FALLOUT_HANDLERS
 from script_convert.game_loads_falloutnv import LOAD_HANDLERS
 from script_convert.commands_nvse import NVSE_HANDLERS
+from script_convert.player_revival import REVIVAL_HANDLERS
 from script_convert.message_menus import PAGE_OPTIONS, parse_button_box, resolve_pipe_box
 from script_convert.poll_motion import rate_scale
 from script_convert.spin_stops import move_key
@@ -53,12 +54,12 @@ from tes5_import.packages.touch_cast_calls import touch_cast_key
 from tes5_import.actors.disposition import (AGGRESSION_FACTION, DISPOSITION_FACTION,
                                             HOSTILE_FACTION)
 from script_convert.stat_access import (actor_subject, attribute_call, custom_skill_call, karma_call, kept_skill_call,
-                                        radiation_call, special_call)
+                                        push_force, radiation_call, special_call)
 from script_convert.misc_stats import is_script_kept, misc_stat_global
 from tes5_import.base.owned_records import CHARGEN_REQUEST_GLOBAL
 
 #: TES4 command name (lowercase) -> handler `(ctx, call) -> str | None`.
-REGISTRY: dict = {**FALLOUT_HANDLERS, **NVSE_HANDLERS, **LOAD_HANDLERS}
+REGISTRY: dict = {**FALLOUT_HANDLERS, **NVSE_HANDLERS, **LOAD_HANDLERS, **REVIVAL_HANDLERS}
 
 
 def command(*names: str):
@@ -861,7 +862,10 @@ def push_actor_away(ctx, call) -> str:
     """
     ref = ctx._resolve_objref_ref(call.ref, call.extends)
     target = _as_actor(ctx, call.arg(0)) if len(call) else 'Game.GetPlayer()'
-    push = f'{ref}.PushActorAway({target}, {call.arg(1, "1.0")})'
+    force = call.arg(1, '1.0')
+    if not ctx.fallout_source:
+        force = push_force(ctx, target, force)
+    push = f'{ref}.PushActorAway({target}, {force})'
     ctx.sc.pushes_player = ctx.sc.pushes_player or _is_player(target)
     return _end_players_glide(ctx, target) + push
 
@@ -1948,6 +1952,8 @@ def actor_value(ctx, call) -> str:
     split = SPLIT_SKILLS.get(raw.lower())
     if split and papyrus in _SPLIT_READS:
         return f'TES4Polyfill.HigherActorValue({subject}, "{split[0]}", "{split[1]}")'
+    if av.lower() == 'health' and call.name in _AV_READ:
+        return f'TES4Polyfill.HealthLeft({subject})'
     expr = f'{papyrus}({", ".join(args)})'
     return expr if subject == 'Self' else f'{subject}.{expr}'
 

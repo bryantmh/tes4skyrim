@@ -103,9 +103,8 @@ from .packages.touch_cast_command import write_touch_cast_quest
 from .packages.use_weapon_calls import build_use_weapon_slots
 from .packages.use_weapon_command import write_use_weapon_quest
 from .packages.actor_wiring import set_stand_still_list
-from .packages.moved_at_end import mark_moved_creatures
 from .packages.keep_current import kept_list
-from .packages.stand_still import create_stand_still
+from .packages.stand_still import create_stand_still, mark_standing_creatures
 from .packages.held_list import held_list
 from .packages.hosts import PackageHosts, forced_lists
 from .packages.continue_in_combat_falloutnv import load_continue_in_combat
@@ -410,7 +409,7 @@ def _prescan_special_records(by_type: dict, ctx, writer, export_dir: str, _step_
                                                   getattr(ctx, 'master_index', None), is_tes3_export(export_dir)))
     load_contact_settings(by_type, getattr(ctx, 'master_export', None))
     if tes4_source:
-        mark_moved_creatures(by_type)
+        mark_standing_creatures(by_type)
         WELL_KNOWN_PROPERTIES.update(create_misc_stat_globals(writer, getattr(ctx, 'master_index', None), by_type))
     create_combat_styles(writer, by_type, getattr(ctx, 'master_export', None),
                          getattr(ctx, 'master_index', None), wanted=tes4_source or is_fallout_export(by_type))

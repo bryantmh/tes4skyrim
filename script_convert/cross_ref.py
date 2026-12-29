@@ -16,6 +16,7 @@ from script_convert.command_rows import (
 from script_convert.held_package import HOLDS
 from script_convert.remote_adds import index_adds
 from script_convert.script_owners import adopt_ref_scripts, listed_function
+from script_convert.spoken_stage import saying_stages
 from tes5_import.base.mesh_bounds import get_mesh_physics_flags
 from tes5_import.base.text_reader import parse_export_file
 from asset_convert.game_paths import current_namespace
@@ -70,6 +71,7 @@ def _new_scan_out() -> dict:
         'record_scri': {}, 'record_base': {}, 'record_type': {},
         'record_parent': {},
         'quest_edids': set(), 'repeat_stage_quests': set(), 'npc_formids': set(), 'fragment_stages': {},
+        'saying_stages': {},
         'gate_scripts': set(), 'radio_scripts': set(),
         'mgef_models': set(), 'spell_effects': {},
         'global_types': {}, 'global_values': {},
@@ -240,12 +242,13 @@ def scan_pack(rec: dict, formid: str, _edid: str, out: dict) -> None:
 
 
 def _scan_qust(rec: dict, _formid: str, edid: str, out: dict) -> None:
-    """A quest's EditorID, whether it allows repeated stages (DATA flag 0x08), and its stages with a fragment."""
+    """A quest's EditorID, whether it allows repeated stages (DATA 0x08), its stages with a fragment and with a Say."""
     if edid:
         out['quest_edids'].add(edid.lower())
         if (_int_field(rec, 'DATA.Flags', 0) or 0) & 0x08:
             out['repeat_stage_quests'].add(edid.lower())
         out['fragment_stages'][edid.lower()] = _fragment_stages(rec)
+        out['saying_stages'][edid.lower()] = saying_stages(rec)
 
 
 def _fragment_stages(rec: dict) -> set:
@@ -442,6 +445,8 @@ class CrossRefGraph:
         self.repeat_stage_quests: set[str] = set()
         #: Lowercased quest EditorID -> the stage indices that have a stage fragment.
         self.fragment_stages: dict[str, set] = {}
+        #: Lowercased quest EditorID -> the stages whose fragment waits for a line it says (spoken_stage).
+        self.saying_stages: dict[str, set] = {}
         #: FormIDs of scripts attached to a DOOR flagged Oblivion Gate.
         self.gate_scripts: set[str] = set()
         #: The scripts of activators that are Fallout radios.
@@ -505,6 +510,8 @@ class CrossRefGraph:
         self.package_tests: dict[str, set] = {}
         #: (script, variable) -> {(carrier ref EditorID, reader script)} whose GameMode reads it (poll_wake.watched_reads).
         self.watched_reads: dict[tuple, set] = {}
+        #: (placed reference, variable) its own GameMode names -> the quest scripts whose GameMode sets it (stand_aside).
+        self.contested_writes: dict[tuple, set] = {}
 
     def load_from_export(self, export_dir: str, workers: int = None):
         """Load cross-reference data from all export .txt files.
@@ -580,6 +587,7 @@ class CrossRefGraph:
         self.quest_edids.update(out['quest_edids'])
         self.repeat_stage_quests.update(out['repeat_stage_quests'])
         self.fragment_stages.update(out['fragment_stages'])
+        self.saying_stages.update(out['saying_stages'])
         self.gate_scripts.update(out['gate_scripts'])
         self.radio_scripts.update(out['radio_scripts'])
         self.npc_formids.update(out['npc_formids'])

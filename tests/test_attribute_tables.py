@@ -167,6 +167,27 @@ def test_chargen_table_names_its_globals(monkeypatch):
     assert 'class.0=Mage/x' in lines
 
 
+def _sign_export(folder, edid: str) -> str:
+    """A TES4 export of one sign `edid` that grants one power."""
+    folder.mkdir()
+    records = {'BSGN': ['FormID=00000A01', f'EditorID={edid}', 'FULL=Der Krieger', 'Spell[0]=00000B01'],
+               'SPEL': ['FormID=00000B01', 'EditorID=Rage', 'FULL=Raserei', 'SPIT.Type=2']}
+    (folder / '_HEADER.txt').write_text('', encoding='utf-8')
+    for sig, fields in records.items():
+        lines = ['---RECORD_BEGIN---', f'Signature={sig}', *fields, '---RECORD_END---', '']
+        (folder / f'{sig}.txt').write_text('\n'.join(lines), encoding='utf-8')
+    return str(folder)
+
+
+def test_a_game_with_signs_of_its_own_carries_their_rows(tmp_path):
+    """Signs of neither set (Nehrim's) are whole rows of the plugin's table, powers by name; the sets' are not."""
+    own = chargen_source.own_sign_lines(_sign_export(tmp_path / 'Own.esm', 'BirthKrieger'), 'Own.esm')
+    assert len(own) == 1
+    assert own[0].startswith('own_sign.0=Own.esm@00000A01|Der Krieger||')
+    assert '|Raserei|Own.esm@00000B01|' in own[0] and own[0].endswith('s~~Raserei')
+    assert not chargen_source.own_sign_lines(_sign_export(tmp_path / 'Set.esm', 'BirthSignWarrior'), 'Set.esm')
+
+
 def test_shared_rows_name_each_spell_by_its_owner():
     """The shared table's rows: a class whole, a TES4 sign's spell as Owner@FormID
     read off the sign's own masters, a TES3 sign's by its TES3 id."""

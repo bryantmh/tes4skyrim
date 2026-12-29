@@ -1397,6 +1397,23 @@ Resistance and armor. Without the first, a character with Stunted Magicka had no
 bounces spells, so it is Magic Resistance like Oblivion's Reflect Spell, not ReflectDamage, which is for melee hits.
 Vampirism and Corprus only name the state: Oblivion's Vampirism gave its magnitude, up to 100, as health.
 
+## <a id="attribute-effects-skip-scenery"></a>Attribute effects skip scenery
+
+**Code:** `magic_morrowind.py` (`ACTORS_ONLY`), `magic_variants.py` (`build_av_variants`).
+
+An attribute effect (Drain, Damage, Restore, Fortify, Absorb) is a Script effect the runtime sums up on actors. Skyrim also
+applies Script effects to whatever a bolt strikes, a wall too: a reference that is no actor gets a list of its own
+(`NonActorMagicTarget`), and each later hit ages the whole list by one second. A 10-second drain therefore stays on the wall
+until ten more bolts have struck it. Projectiles run on several job threads, and nothing locks that list.
+
+Nehrim MQ08 (2026-12-26, full30): the game faulted at SkyrimSE+0x5acc43 (1.6.1170) in the fight on the square. A guard's
+Frostpfeil struck scenery 0521FFD0; its list held two of the spell's Drain Speed effects, 1 and 2 seconds old of 10, and a
+third already freed (full dump). Suspected, not seen: two threads in that list at once; no second one was in it when the
+dump was taken. So these effects have the condition `IsActor`: none ever lies on scenery. Vanilla's lasting Script effects
+nearly all have a condition too. No script of Nehrim, Oblivion or Knights waits for an attribute effect on an object.
+
+Open: a scripted effect (`SEFF`) still lands on scenery, as Nehrim's soul fragments need.
+
 ## <a id="recast"></a>Casting a buff again replaces it
 
 **Code:** `tes5_import/record_types/magic_shield.py`, `script_convert/static_scripts/TES4_SecondValueEffect.psc`

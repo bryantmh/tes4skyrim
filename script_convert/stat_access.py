@@ -63,6 +63,16 @@ def _subject_and_faction(ctx, call, raw: str) -> list:
     return [actor_subject(ref, call.extends), faction]
 
 
+def push_force(ctx, target: str, force: str) -> str:
+    """TES4 PushActorAway's `force` on `target` (an Actor expression) as Skyrim's.
+
+    See: docs/commentary/script_convert.md#a-push-is-a-knockback-speed
+    """
+    faction, edid = _STAT_FACTIONS['agility'], _PLAYER_ATTRIBUTE_GLOBALS['agility']
+    ctx.sc.property_refs.update({faction: 'Faction', edid: 'GlobalVariable'})
+    return f'TES4_Attributes.PushForce({target}, {force}, {faction}, {edid})'
+
+
 def attribute_call(ctx, call, raw: str, modding: bool, scale: int = 1) -> 'str | None':
     """A TES4 attribute read or write: the player's global, any other actor's stat
     faction rank, on a scale `scale` times coarser; None for a name that is no TES4 attribute.

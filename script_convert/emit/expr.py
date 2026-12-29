@@ -466,17 +466,17 @@ def _names_get_container(node: N.Expr) -> bool:
     return False
 
 
-#: Floats of TES4_Sweeps one swept site keeps (x, y, z, distance, pass); a moving poll holds at most SWEEP_SITES sites.
-SWEEP_SLOTS, SWEEP_SITES = 5, 16
+#: Floats of TES4_Sweeps one swept site keeps (x, y, z, pass, the target's x, y, z, spare); 128 is Papyrus's longest array.
+SWEEP_SLOTS, SWEEP_SITES = 8, 16
 
 _GET_DISTANCE = '.GetDistance('
 
-#: The widest radius a running actor can cross between two passes of a 0.5 s poll, in units.
-OWN_SWEEP_RADIUS = 125.0
+#: The widest circle an actor's own poll sweeps, in units: its path may cross or graze it between two 0.5 s passes.
+OWN_SWEEP_RADIUS = 200.0
 
 
 def _own_sweep(conv, a, b, extends) -> bool:
-    """True for a polling actor's own test against a placed object, in a circle it can run through between passes."""
+    """True for a polling actor's own test against a placed object, in a circle it can cross between passes."""
     return (extends == 'Actor' and conv._current_event == 'Event OnUpdate()' and a.receiver is None and len(a.args) == 1
             and is_placed_object(conv.xref, getattr(a.args[0], 'name', '')) and float(getattr(b, 'text', 'inf')) <= OWN_SWEEP_RADIUS)
 

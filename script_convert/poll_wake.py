@@ -20,13 +20,10 @@ _HEAD = re.compile(r'^\s*(?:\w+\s+)?(?:Event|Function)\s+(\w+)', re.I)
 _WRITE = re.compile(r'^(?P<pad>\s*)(?P<var>\w+) = ')
 
 
-def _gamemode_reads(source: str) -> set:
-    """`(owner, variable)` names, lowercase, that the GameMode blocks of a TES4 script read."""
-    reads = set()
-    for block in _GAMEMODE.findall(source):
-        code = '\n'.join(line.split(';', 1)[0] for line in block.splitlines())
-        reads.update((a.lower(), b.lower()) for a, b in _REMOTE.findall(code))
-    return reads
+def gamemode_code(rec: dict) -> str:
+    """The code of a script record's GameMode blocks, comments out."""
+    blocks = _GAMEMODE.findall(unescape_value(rec.get('SCTX', '')))
+    return '\n'.join(line.split(';', 1)[0] for block in blocks for line in block.splitlines())
 
 
 def _carriers(xref) -> dict:
@@ -55,7 +52,7 @@ def watched_reads(scripts: list, xref) -> dict:
         if not carrier:
             continue
         reader = papyrus_script_name(rec.get('EditorID', ''))
-        for owner, var in _gamemode_reads(unescape_value(rec.get('SCTX', ''))):
+        for owner, var in {(a.lower(), b.lower()) for a, b in _REMOTE.findall(gamemode_code(rec))}:
             script = xref.script_formid_to_edid.get(
                 owner_script(xref, xref.edid_to_formid.get(owner, '')), '').lower()
             if var in xref.script_all_vars.get(script, {}):

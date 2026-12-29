@@ -655,6 +655,7 @@ class TestConverters:
         result = convert_CREA(rec)
         sig = result[:4].decode('ascii')
         assert sig == 'NPC_'
+        assert not any(self._get_subrecord_data(result, 'OBND'))
 
     def test_crea_spells_are_emitted(self):
         """CREA spells must reach SPLO — convert_CREA emitted NONE, so all
@@ -6568,6 +6569,7 @@ class TestMgefConversion:
             kinds[_s.unpack_from('<I', blob, 12)[0]] = (
                 _s.unpack_from('<I', data, magic.O_ARCHETYPE)[0], _s.unpack_from('<i', data, 68)[0])
         assert kinds[strength] == kinds[endurance] == (magic.A_SCRIPT, magic.AV_NONE)
+        assert all(_s.unpack_from('<H', _find_subrecord(blob, b'CTDA'), 8)[0] == 353 for _, blob in writer.records)
 
     def test_ability_effects_are_constant_on_self(self):
         """Every effect slot carries its owner's casting type and delivery.

@@ -67,6 +67,17 @@ Float Function ReadActor(Actor who, Faction stat, GlobalVariable playerValue) Gl
   Return 100.0
 EndFunction
 
+; Oblivion's PushActorAway force as Skyrim's: its knockback speed from the pushed
+; actor's Agility, on Skyrim's Havok scale.
+; See: docs/commentary/script_convert.md#a-push-is-a-knockback-speed
+Float Function PushForce(Actor who, Float force, Faction agility, GlobalVariable playerAgility) Global
+  Float held = ReadActor(who, agility, playerAgility)
+  If held > 100.0
+    held = 100.0
+  EndIf
+  Return (1.0 - 0.008 * held) * (50.0 + 10.0 * force) * 0.0873
+EndFunction
+
 Function WriteActor(Actor who, Faction stat, GlobalVariable playerValue, Float value) Global
   If IsPlayer(who)
     Write(playerValue, value)

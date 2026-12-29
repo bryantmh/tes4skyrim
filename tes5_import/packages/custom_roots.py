@@ -61,6 +61,17 @@ def in_faction_gate(faction: int, value: float) -> bytes:
     return pack_subrecord('CTDA', struct.pack('<B3xfHHIIIIi', 0, value, GET_IN_FACTION, 0, faction, 0, 0, 0, -1))
 
 
+def own_gate(function: int, value: float) -> bytes:
+    """CTDA function() == value on the subject."""
+    return pack_subrecord('CTDA', struct.pack('<B3xfHHIIIIi', 0, value, function, 0, 0, 0, 0, 0, -1))
+
+
+def on_input_gate(function: int, value: float, on_input: int) -> bytes:
+    """CTDA function() == value, run on SingleRef input `on_input`."""
+    return pack_subrecord('CTDA', struct.pack('<B3xfHHIIIIi', 0, value, function, 0, 0, 0, RUN_ON_PACKAGE_DATA, 0,
+                                              on_input))
+
+
 def branch(kind: str, children, flags: int = 0, ctdas=()) -> bytes:
     """A Stacked / Sequence / Simultaneous node over `children`."""
     out = pack_string_subrecord('ANAM', kind)

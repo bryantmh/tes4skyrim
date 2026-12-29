@@ -965,6 +965,19 @@ EndEvent
   `OnTriggerEnter` alone re-freezes the per-frame counters above; leaving it on
   `OnTrigger` alone means trap triggers never fire. Both are required.
 
+<a id="bare-state-reads"></a>**Bare names read from the script's state** (`resolve_name.py`, `_CONTEXT_READINGS`):
+
+- `GetCurrentTime`/`GameHour` keep the fraction. The bell scripts bracket the top of each hour with a +-0.02
+  window; cut to a whole hour the test is always true, and the Erodans-Kapelle bell (and Oblivion's
+  `BellTowerScript`) rang without end.
+- A sleep read inside a sleep-idiom MenuMode body is the script-managed flag. Elsewhere Oblivion never ran a script
+  while the player slept, so the raw `GetSleepState()` keeps the same truth.
+- `GetDisabled` and `GetDestroyed` go through the polyfill. Oblivion keeps two independent bits, and closing a gate
+  sets only destroyed. `GetCurrentDestructionStage()` is 0 for every converted record (no DEST is written): read
+  that way, MS48's Kvatch gate never set stage 50 and the quest stopped at 10.
+- `GetContainer` is the actor of an equip event. Papyrus cannot walk from an item to its container, so elsewhere it
+  is None; a comparison is answered on the BinOp before this read.
+
 <a id="one-trigger-at-a-time"></a>**One OnTrigger at a time (2026-09-25, confirmed
 in game).** TES4 finished each frame's `OnTrigger` before the next frame's began.
 Papyrus gives every event its own thread, and a thread waiting on a game call
@@ -977,6 +990,21 @@ was a multi-second stutter as the lift started. The body now lives in
 `Function TES4_OnTriggerBody`, and the event skips while a `TES4_TriggerBusy`
 flag is set. It is a function so that a TES4 `return` inside the body still
 clears the flag. After the fix, the same run made one autosave.
+
+<a id="a-trigger-body-has-its-own-clock"></a>**A trigger body has its own clock (2026-12-25).**
+
+**Code:** `script_convert/trigger_events.py` (`clocked`, `restart_on_entry`), `resolve_name.py` (`_elapsed_seconds`).
+
+`GetSecondsPassed` inside `Begin OnTrigger` used to read the poll's `TES4_SecondsPassed`, or a bare 0.1 in a
+script with no poll. Both are the length of a POLL pass, but the body runs once per Skyrim `OnTrigger` event, which
+comes at its own rate. Nehrim's `MQ34TriggerHerz01SCN` (`Set Timer to Timer + GetSecondsPassed` in the trigger, the
+speeches in GameMode) gained 1.6 in 66 game seconds in a test run, so Arantheal's speech of about 100 seconds took
+3650. The body now measures the time since it last ran for an actor its block's filter admits, and a gap over 1 s
+goes through `WorldSeconds` like a late poll pass
+([a slow pass](#a-slow-pass-keeps-its-time)). The first run, and the first after an `OnTriggerEnter` (the script's own
+one too), counts one TES4 frame, so time spent outside the box is not counted. In an unfiltered block all actors in the
+box share the clock: TES4 added a frame's time once per actor.
+Scripts that read it there: New Vegas 13, Nehrim 3, Oblivion, Knights and Fallout 3 none.
 
 <a id="player-trigger-loop"></a>**A player-only trigger runs a loop, not the per-frame event
 (2026-11-24, unconfirmed in game).** Skyrim sends `OnTrigger` every frame for EVERY
@@ -1032,6 +1060,19 @@ script declares `var`; each write of that variable outside the writer's own OnUp
 chargen; the only main-quest one is CPLog01Script (MQ15's rolling rock). Measured first: with the evp
 window fixed, se03a_chamber1 still failed 1 of 3 at stage 12 with Grommok and Lewin at Go 2 and
 Syndelius already on her Mania03 leg.
+
+<a id="a-quest-poll-stands-aside-for-its-results"></a>**A quest's poll stands aside for its own results (2026-12-28).** `script_convert/stand_aside.py`.
+SE05: the victim's "Please, no!" sets `SEHerdirRef.TargetRef`, and Herdir's GameMode, one frame later in TES4, copies it to
+`SE05.HerdirTarget` and casts. SE05's own GameMode, every 5 s, clears `TargetRef` when `HerdirTarget` is in another cell than
+the player, and until Herdir's pass that is still the victim before. Our polls are not one frame: the quest's check takes several
+frames and Herdir's pass comes up to 0.1 s later. Traced in the running game: target Ma'zaddha, HerdirTarget Anya, her cell the
+House of Dementia, the player's the Sacellum, CastSpell 1; the target was cleared, no torture came and he walked off. It needs the
+last victim's cell still loaded, so a replay from a save passes (12 of 12) and one session with both victims fails (2 of 3 with the
+quest polling every 0.1 s). A result of a quest that writes a variable of a placed reference which the reference's own GameMode
+names and the quest's GameMode sets now first calls `TES4_StandAside`: it waits out a pass under way and holds off the next for 1 s.
+Waking Herdir's poll instead left the quest's running pass free to clear the target after it. Of 1,281 result writes to a variable
+their owner reads, 19 in Oblivion.esm qualify (18 on `SEHerdirRef.TargetRef`, 1 on `SE32HlovaldRethRef.CastSpell`), none in Nehrim
+or Knights.
 
 <a id="trap-damage"></a>
 ### Physical-trap damage: TES4's ENGINE read the script's variables (2026-08-09, in-game confirmed)
@@ -1649,6 +1690,28 @@ range to 0/1 and quietly kills every threshold above 1.
   One-Handed to Two-Handed's value on one lesson. The same rule covers NPC
   skills and dialogue conditions; see
   [the character sheet plan](../plans/character_sheet.md#bug-blade-blunt).
+- <a id="a-killmove-takes-no-health"></a>**A script reads an actor's current Health through
+  `TES4Polyfill.HealthLeft`**, -1 once dead. In Oblivion a dead actor never has any left, so
+  scripts test a death as `GetAV Health < 1` or `< 40`; a Skyrim killmove kills without
+  taking any. Nehrim's MQ34 (`MQ34TriggerHerz01SCN`) read 100 from a dead player for good and
+  never woke them in the soul keeper's sphere (measured in the stuck game: with 90 Health
+  taken from the corpse the script revived the player at once). The ending has the same test:
+  `MQ33Endkampf` sets stage 80 once Sarantha's Health is below 1. Scripts reading Health:
+  Nehrim 24, Oblivion 25 (the arena's fighters, `Dark07CabinetScript`, `DAMolagBalScript`),
+  Knights 3, Morroblivion 19, New Vegas 4, Fallout 3 8. A living actor reads as before.
+- <a id="a-revived-player-leaves-the-death-camera"></a>**`Player.Resurrect` is
+  `TES4Polyfill.RevivePlayer`**, which also ends the death camera. When the player dies Skyrim
+  enters its bleedout camera (state 11), and entering it sets the world's speed to 0.8
+  (1.6.1170 RVA `0x8de060`); leaving it sets it back (`0x8de1a0`). The engine leaves it when a
+  life state of bleeding out ends (`0x680740`) or the player gets up from a ragdoll
+  (`0x7114b0`), never for a dying or dead player who is alive again, as Skyrim revives none.
+  Nehrim's MQ34 (`MQ34TriggerHerz01SCN`: the Eliath kills the player, who wakes in the soul
+  keeper's sphere) so ran at 80% speed from there to the end of the game, and the save keeps
+  it. `ForceThirdPerson` does nothing in any state from 9 up; `ForceFirstPerson` ends the
+  camera. Oblivion and Nehrim go back to the view the player had (`ForceTemp3rdPerson`), which
+  a dead player's camera no longer tells, so the script's poll notes it each pass
+  (`InThirdPerson`). Scripts: Nehrim 1, Oblivion 2 (`DAMolagBalScript`,
+  `SE14ProtectionScript`), Knights, New Vegas, Fallout 3 and Morroblivion 0.
 - **An actor script's own `Self` is written bare** (`GetActorValue(...)`):
   `Self.` changes nothing at runtime but makes every such line differ from the
   reference output. Any other `Self` is cast, `(Self as Actor)`.
@@ -1733,6 +1796,20 @@ plugin adopts its master's, and creates any its master lacks.
   about 90 NPC attribute calls in Oblivion, Nehrim and Morroblivion. The
   two NPC-subject conditions in Morroblivion (Intelligence, Strength) are
   `GetFactionRank` on the faction.
+
+<a id="a-push-is-a-knockback-speed"></a>**A push is a knockback speed (2026-12-26).**
+Both engines add `direction * number * body-part factor` to each ragdoll body's velocity
+(Oblivion.exe 0x5364b0, SkyrimSE 1.6.1170 0x3fd570), but the number differs. Oblivion's
+`PushActorAway` (0x50eab0) first makes a speed of the script's force (0x547690):
+`(fKnockbackAgilBase + fKnockbackAgilMult * Agility) * (fKnockbackDamageBase + fKnockbackDamageMult * force)`
+= `(1 - 0.008 * Agility) * (50 + 10 * force)`, in Havok units of 7; Skyrim's (0xa2f4f0) takes
+the force as it is, in Havok units of 69.99. The factors, weighted by mass over each game's
+human skeleton, average 0.660 (its 0.75 + 0.25 / inertia included) and 0.756; gravity is the
+same. So Skyrim's force is Oblivion's speed * 0.0873 (`TES4_Attributes.PushForce`; Luck and
+fatigue, which shift Agility a little, are left out). A force of 30 at Agility 50 is 18.3.
+Passed on unchanged it threw the player 2,600 units in Nehrim's last fight, off the arena and
+into the void; the engine set them down at the entrance, where Arkt cannot come, with the
+controls off: the ending stopped there (3 of 15 runs). FO3 and New Vegas keep the raw force.
 
 Three places must agree, and a change to one needs the same change in the others:
 `tes5_import/base/conditions.py` (`_TES4_AV_ATTRIBUTES` / `_TES4_AV_TO_TES5`,
@@ -2114,9 +2191,8 @@ marker (a 182-unit window); 9 is needed for 10, which gives the controls back. A
 real and a pass moved the gondola ~240 units: run n38 missed the Var07 window and the player stayed frozen
 (n35 passed by luck). In a moving poll (`sc.glide_secs`), `A.GetDistance(B) <= R` and `< R` become
 `TES4Polyfill.SweptDistance(A, B, TES4_Sweeps, site, share, TES4_SweepPass)`: the distance from B to the straight
-path A covered since that site last ran (5 floats per site in the script's `TES4_Sweeps`: x, y, z, distance and the
-pass number; at most 16 sites). It costs one `GetDistance` per site: the closest approach comes from the two
-distances and the step (triangle sides), and every site after the first testing the same A reads that site's
+path A covered since that site last ran (at most 16 sites; the memo is described below). It costs one `GetDistance` per
+site, and every site after the first testing the same A reads that site's
 position (`share`) once it ran this pass. Each ObjectReference native costs the pass a frame: the first version
 read A's and B's positions at every site (7 natives x 5 sites), the gondola's passes grew, and it stopped up to
 200 short of `SchattenrufGondelAnkunftMarkerRef` (needs <= 300; 1 of 3 failed). The stop is an authored race:
@@ -2134,7 +2210,20 @@ keep it. Only `<`/`<=` against a number with GetDistance on the left change. Sit
 units of the light beam. The script polls every 0.5 s and a charging creature crosses the 160 units in about that, so the
 second of the two ran through and lived. A polling actor's own `GetDistance <placed object> < R` with R up to 125
 (`OWN_SWEEP_RADIUS`, what an actor at 500 units a second crosses in one pass) now uses the same sweep. Actors as the
-target keep the plain test, as the sweep needs a target that stands still. Sites by source census: Nehrim 8, Oblivion 15,
+target keep the plain test, as the sweep needs a target that stands still.
+
+**R up to 200 (2026-12-26).** A path that only grazes the circle is inside it as briefly. Nehrim's ending waits for Arkt
+within 200 of `MQ16MarkerArantheal` (`ArktEndeScript` state 10); he starts 232 from it, his path dips to 176, his goal is
+230 from it. In 1 of 8 runs no pass fell into the dip: he stood at the grave in state 10 for good.
+
+**The path is measured against the target's position (2026-12-26).** The first version worked the closest approach out of the
+two distances and the step. The distance and the position are read some frames apart, and a creature at 500 units a second
+moves 25 units meanwhile at 60 fps, 50 to 100 in a test run. The second light-shy creature ran straight through the marker,
+the triangle said 92 units, and it lived (run b190; the errors grow with the square root of the leg). Each site now
+remembers where its target stands and measures the leg against that; it reads the target again when the leg is new or the
+distance does not fit. The memo is eight floats a site (128 in all); a save's shorter one is replaced.
+
+**Sites of the second kind.** Sites by source census: Nehrim 8, Oblivion 15,
 Knights 9, Fallout 3 7, New Vegas 0; at nearly all of them the actor walks to the marker and stops there.
 
 ## <a id="onload-places-itself"></a>An OnLoad that turns its own object
@@ -2151,6 +2240,16 @@ Sites (non-actor scripts): `EuclidTargetSCRIPT` and `DLC03TeslaChainEffectScript
 `SEBruscusDannusItemSCRIPT` in Oblivion; none in Fallout 3 or Nehrim.
 
 ## GameMode steps are rates (2026-09-26, confirmed in game)
+<a id="the-others-arrive-with-the-player"></a>**The others arrive with the player (2026-12-26).** **Code:**
+`release_order.py:arrive_with_player`, `TES4Polyfill.PutBack`. A TES4 block that moves people and then the player does it in
+one frame, so they start from their markers once the player is there. In Papyrus each `MoveTo` takes a frame or more, and in
+between they are far from the player, where Skyrim advances an actor by the clock and sets it down at its package's goal.
+Nehrim's ending (`ArktEndeScript`) moves Arkt to the grave, sets the clock to 6:36 and then moves the player: in 2 of 20
+runs Arkt was already at the end of his walk, 230 from the marker he has to pass within 200 of, and the quest stopped at
+stage 85. Put back once the player was there he walked past it at 150 and the quest went on. So after the player's `MoveTo`
+everyone moved before it in the same run of statements, and now more than 128 from where they were put, is moved again.
+Sites: Nehrim 13 blocks, Knights 1, Oblivion 0; Morroblivion's 22 move a marker, which `PutBack` leaves alone.
+
 <a id="a-teleport-ends-the-glide"></a>**A teleport or a push ends the glide.** **Code:** `commands.py:_end_players_glide`, from
 `move_to` and `push_actor_away`. TES4's `SetPos` is over at once, so a `MoveTo` after it wins. A `TranslateTo` still runs
 and takes the player back. Nehrim's prison lift (`GefAufzug`, MQ15) drops the player 33,000 units in 8 seconds, pushes
@@ -2402,6 +2501,22 @@ gated on `convTimer <= 0`, then started about 2.8s late, which played as a
 silent gap before his "Let me see your face..." force-greet. Oblivion.esm had
 4 stage-fragment sites (`QF_Charactergen` 2, `QF_SE06` 2) and 22 in callbacks,
 which still use `SayLineNoWait`.
+
+#### <a id="a-result-that-waits-for-a-say"></a>A result that waits for a Say runs beside the talk
+
+**Code:** `script_convert/spoken_stage.py`, `pipeline._end_watch`.
+
+The Dialogue Menu goes on only when the line's OnEnd fragment has returned (1.6.1170 0x5e1e50 clears the manager's
+`+0xba` as it runs the fragment, and 0x5e1ba0 does nothing while it is 0). SE06: "I'll help you. Let's go." sets stage 50, whose
+fragment says Kaneh's battle cry with SayLine. SetStage returns after the fragment, SayLine waits until Kaneh is
+out of the conversation, and the conversation waits for the OnEnd: it stayed open until SayLine gave up after 600 s
+(`SAY_HOLD`), or until the player pressed Tab. Seen 2026-12-28 in `se06_kaneh_plans`, 3 of 3; earlier passes took the
+10 minutes within the step's limit.
+
+An INFO whose result sets a stage that says a timed line (`set T to ref.sayTo ...`, `CrossRefGraph.saying_stages`) now
+only reports in its OnEnd. OnBegin, which already runs on its own stack until the line is over, then runs the result, with
+the line counted as ended first, because SayLine waits for that too. Nothing else changes: Oblivion.esm has 4 such stages, set by six lines (CharacterGen 2,
+SE06 2).
 
 #### Why results stay in the END fragment
 
@@ -5805,7 +5920,10 @@ counts one interval. Three things restart the clock (`TES4_LastTick = 0`), so th
 one interval:
 - a stopped quest's skipped pass (`_stopped_quest_skip`);
 - the quest's start (`_clock_restart` in `lifecycle`);
-- every pass skipped while the Dialogue Menu is open (`_menu_clock_hold`).
+- every pass skipped while the Dialogue Menu is open, or while a forced greeting is spoken without one
+  (`_menu_clock_hold`, `TES4Polyfill.DialogueStopsClock`). Without the second half the first pass after Arantheal's greeting
+  at Zelara's grave (Nehrim MQ16) counted its 68 s at once: his 24.5 s and 10.3 s timers were over, and his next line and
+  the second talk cut the one he had just begun (3 of 3 runs, 2026-12-26).
 
 TES4 did not run GameMode under a menu, so time spent talking counts for nothing. A first version
 restarted the clock on every dialogue-gate skip; that delayed chargen lines and was narrowed to the
@@ -5817,6 +5935,23 @@ in two runs.
 
 The 11-27 failure came back once with this clock, at `--fast` (new game, 12-05). The pre-charge is
 now a hold that outlasts any SayLine call ([a-say-holds-its-timer](#a-say-holds-its-timer)).
+
+<a id="a-pass-counts-once-per-timer"></a>
+### A pass counts once for each timer
+
+**Code:** `script_convert/timer_chain.py` (`count_once`), `script_convert/assemble.py:_poll_body`.
+
+A timed scene is a chain of steps on one timer: `if state == 12` adds `GetSecondsPassed`, and past 4 it sets the timer to
+0 and the state to 13; the next block, `if state == 13`, adds `GetSecondsPassed` again in the same frame. In TES4 that is
+1/60 s. A converted pass adds the whole time since the last pass, and the second step got it too, although it went by before
+the reset. One pass of 6 s (Calisto's script starting MQ19) paid for the 4 s step and nearly all of the 6.5 s step: stage 5
+stood 1.25 s instead of 10.5 (traced 2026-12-27), and MQ19's own poll, every 5 s, never saw it (run b229). A pass held up by
+a save does the same in ordinary play.
+
+Each timer that a pass can set and then advance further down now has its own share of the pass
+(`TES4_Elapsed_<timer>`): the whole elapsed time, and nothing once the timer has been set. Other timers keep the full time.
+Source scripts of that shape: 272 of Nehrim's 448 timed ones, Oblivion 381 of 516, Knights 48 of 52, New Vegas 131 of 255,
+Fallout 3 165 of 238. At a usual pass of 0.1 s each step lasts at most 0.1 s longer than before.
 
 <a id="a-quest-script-keeps-its-delay"></a>
 ### A quest script runs at its own fQuestDelayTime
@@ -5910,6 +6045,19 @@ time (no `--fast`: `iFPSClamp=0`, vsync on), the greeting's start after "You ...
 I've seen you ..." (3.07 s audio): before 2.72, 3.31, 2.83, 3.14, 3.30 s (cut 2 of
 5); after 3.59-3.94 s (0 of 5). Under `--fast` the same case read 2.67-3.59 s
 either way: see [timing under the governor](headless_testing.md#quiet).
+
+<a id="the-first-pass-sees-the-starting-stage"></a>
+### The first pass of a quest sees the stage that started it
+
+**Code:** `script_convert/assemble.py:quest_restart`.
+
+TES4 `setstage` on a stopped quest starts it and sets the stage in one step, so the quest script's first pass reads that
+stage. Skyrim's `Start()` is latent: MQ19's took 23 frames (0.38 s at 60 fps, 0.77 s at 30 fps), and the pass `OnInit` arms
+is due 0.5 s after the start. When it comes first it reads stage 0 and the poll sleeps its whole interval (5 s for a quest
+without a delay of its own). Nehrim's `CalistoScn` sets MQ19 to 5, and to 10 on its two timers (4 and 6.5 s, which also
+count the time `Start()` took: 3.8 to 9.1 s measured); `MQ19Script` burns the farm only at stage 5. Run b229 (2026-12-27)
+missed it: Kim was never brought to the bridge and the quest was dead. A `TES4SetStage` that had to start its quest now
+arms the poll again (0.5 s) once the stage is in. A quest with an authored delay (Fallout) keeps it for the first pass too.
 
 ### The dialogue poll gate
 <a id="the-dialogue-poll-gate"></a>

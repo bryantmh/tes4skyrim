@@ -17,7 +17,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from tes5_import.packages import escort_when_near as ewn
-from tes5_import.packages.converter import PackContext, convert_PACK
+from tes5_import.packages.converter import T5_ALLOW_SWIMMING, PackContext, convert_PACK
 from tes5_import.packages.templates import ESCORT
 
 
@@ -91,6 +91,14 @@ def test_only_an_escort_of_the_player_uses_the_travel_root(target, root):
     finally:
         ewn.set_escort_template_fid(0)
         ewn.set_lead_template_fid(0)
+
+
+@pytest.mark.parametrize('target, swims', [('00000014', True), ('00000E9E', False)], ids=['player', 'npc'])
+def test_only_a_leader_of_the_player_may_cross_water(target, swims):
+    """Without Allow Swimming the engine refuses every Water triangle, a ford's too."""
+    subs = _subs(convert_PACK({**_escort_rec(), 'PTDT.Target': target}, PackContext()))
+    flags = struct.unpack_from('<I', next(p for s, p in subs if s == b'PKDT'))[0]
+    assert bool(flags & T5_ALLOW_SWIMMING) == swims
 
 
 def test_a_hold_stops_both_roots_and_the_host_names_both():

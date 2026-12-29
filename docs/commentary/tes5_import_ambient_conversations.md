@@ -261,6 +261,25 @@ Measured on Oblivion.esm: 407 quests (305 rumor, 59 unpaired, 43 family), 3,567
 shared lines, scenes of 3-53 phases, 0 dangling references, and 15,050 voice
 copies made by the sound stage.
 
+### <a id="a-pair-on-a-stair"></a>A pair on a stair
+
+**Code:** `records.py` (`_within_reach`).
+
+Shivering Isles SE05 (2026-12-28): Anya Herrick met a guard on the palace steps, both stopped facing each other, and
+neither spoke or moved again for the rest of the day, so the quest's next step never came. The engine (1.6.1170) uses
+one number, `iAISocialDistanceToTriggerEvent` (200), in two different ways:
+
+- The initiator's walk is a path request with an arrival range of 180 to 220. On the steps she had arrived, 210 to
+  219 away on the flat, so every further request was finished before its first step.
+- The scene of an ADIA quest then waits (`+0xB2`), and only 0x71f950 lets it go: when the two are less than 200 apart
+  in three dimensions. They stood 226 to 255 apart (57 to 144 of it height), so it waited for good.
+
+Nothing ends the package or the quest while the scene waits. So the Partner alias carries the engine's own test as a
+condition, `GetDistance(Starter) < 200`: a pair that could not begin gets no quest. Measured in the Roxey Inn by changing
+the loaded condition's value: at 200, 4 to 11 talks in 75 seconds of test time; at 1 (every pair refused) none, and nobody
+stopped for one, because the game makes the package only for a quest that can start; back at 200, the talks returned. On the
+steps: two of four sessions froze before, none of the 9 logged ones after. Vanilla puts conditions on event-filled aliases 3,482 times.
+
 ## Voice files
 
 A line is gated to the voice types that hold a recording of it

@@ -33,7 +33,7 @@ pushd "%RT%\morrowind"
 if not exist objt mkdir objt
 echo [build] compiling the Morrowind part's tests...
 cl %MWFLAGS% %MWINCLUDES% /I"%MWP%" /I"%RT%\legacy" plugin\store.cpp plugin\scope.cpp plugin\filter.cpp ^
-   plugin\chargen_tables.cpp ^
+   "%RT%\legacy\chargen_tables.cpp" ^
    "%COMMON%\log.cpp" "%COMMON%\paths.cpp" ^
    plugin\session.cpp plugin\store_test.cpp plugin\filter_test.cpp ^
    plugin\session_test.cpp plugin\game_actor.cpp ^

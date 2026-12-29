@@ -396,3 +396,8 @@ def sign_line(i: int, row: dict) -> str:
                      for kind, key, text in row.get('display', ()))
     return (f"sign.{i}={table_field(row['name'])}|{row['image']}|{table_field(row['desc'])}|"
             f"{spells}|{ids}|{lines}")
+
+
+def own_sign_line(i: int, row: dict) -> str:
+    """`own_sign.<i>=Owner.esm@FormID|<sign_line's fields>`: a sign only its own game's menu shows."""
+    return f"own_sign.{i}={row['record']}|" + sign_line(i, row).split('=', 1)[1]

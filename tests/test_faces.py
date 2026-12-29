@@ -161,10 +161,17 @@ def test_old_is_an_age_and_old_aged_is_the_elder(monkeypatch):
     rf.register_races({}, None)
 
 
+def test_a_head_whose_expressions_move_nothing_has_no_face():
+    """Morroblivion's Ash Ghoul has every expression, all empty: no eyes or lips to find."""
+    still = {name: np.zeros((4, 3)) for name in ('blinkleft', 'blinkright', 'browupleft', 'browupright', 'bmp')}
+    assert not facegen_shape.expressive(SimpleNamespace(moved=still))
+    assert facegen_shape.expressive(SimpleNamespace(moved={name: offsets + 1 for name, offsets in still.items()}))
+
+
 def test_a_beard_is_facial_hair_with_its_texture_swap():
     """BeardThin converts to HDPT type 4 naming its mesh and the swapped texture set."""
     data = convert_HDPT({'FormID': '0002F21F', 'EditorID': 'BeardThin', 'Model.MODL': 'Characters/Hair/BeardThin.NIF',
-                         'MODS[0].TextureSet': '0009F926'})
+                         'Model.MODS[0].TextureSet': '0009F926'})
     assert b'PNAM\x04\x00\x04\x00\x00\x00' in data and b'beardthin.nif\x00' in data and b'TNAM' in data
 
 

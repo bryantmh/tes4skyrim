@@ -1376,6 +1376,20 @@ MQ16 11 (every run). The package now marks itself spent at the first one-second 
 `StartConversation` from a spent one empties that slot and takes another. A greeting still on its way is left alone, as a
 script may call `StartConversation` in every pass of its poll.
 
+<a id="a-greeting-that-ends-the-talk-holds-the-scripts"></a>**A greeting that ends the talk holds the scripts (2026-12-25).**
+**Code:** `TES4_ForceGreetDone.TakesLine`, `TES4Polyfill.LineBegan`. Oblivion opens the dialogue menu for a greeting flagged
+Goodbye as well, and no GameMode block runs until it is spoken. Skyrim speaks such a greeting without a menu: measured in
+Nehrim's last arena, `IsInDialogueWithPlayer` stayed False for the whole greeting, with the player's controls on or off. The
+polls then ran on, and Sarantha's speech of seven lines (110 s) was cut after one second by the scene's next `Say`. The
+first line of a forced greeting now marks its speaker as the player's dialogue partner, menu or not, and
+`PlayerIsInDialogue` answers True until that speaker is done, as it already did for a Goodbye reply that outlasts its menu.
+A Goodbye greeting ends its package in the frame its line begins (traced in Nehrim MQ09, both at 297.268), so `LineBegan`
+reads the package before anything else, and a package that ends with no line taken marks its actor itself
+(`GreetingEndedOnLine`). Read a few calls later, the package was gone: Melvin's script, which calls `StartConversation` until
+stage 170, called it 1.4 s into the line, the line was cut, its result set 170, and he went on with his farewell from the
+cave-in (1 run in 5; 2026-12-26). A pass begun just before the line may still call it once: `ForceGreet` does nothing while
+its actor speaks to the player without a menu and more than 2 s are left.
+
 <a id="an-ending-line-comes-first"></a>**An ending line comes first (2026-12-24).** **Code:** `TES4Polyfill.ForceGreet`. The
 same scene times its second talk by hand: 10.3 s after a line of 9.67 s whose result sets the stage the talk's greeting
 asks for. Skyrim starts a line 0.15 to 0.31 s after the call and runs its result 0.4 to 0.7 s after its sound, so the

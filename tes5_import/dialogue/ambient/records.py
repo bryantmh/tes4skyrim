@@ -13,6 +13,7 @@ import struct
 from collections import Counter
 from itertools import product
 
+from ...base.conditions import build_ctda
 from ...base.writer import (pack_formid_subrecord, pack_float_subrecord, pack_group,
                             pack_record, pack_string_subrecord, pack_subrecord,
                             pack_uint16_subrecord, pack_uint32_subrecord)
@@ -35,6 +36,12 @@ EVENT_ACTOR = (0x3152, 0x3252)
 
 #: Alias flags: Allow Reserved, as vanilla ADIA aliases carry.
 _ALIAS_FLAGS = 0x200
+
+#: Skyrim's iAISocialDistanceToTriggerEvent: a conversation scene waits until its two actors are this close.
+_TALK_REACH = 200.0
+
+#: GetDistance to the alias in parameter 1, less than (vanilla WIDragonKilled's operator byte).
+_GET_DISTANCE, _LESS_OF_ALIAS = 1, 0x82
 
 #: Scene flags: Begin on Quest Start | Stop Quest on End | 0x4, the vanilla ADIA majority.
 _SCENE_FLAGS = 0x07
@@ -213,8 +220,18 @@ class Packer:
                      + pack_uint32_subrecord('FNAM', _ALIAS_FLAGS)
                      + pack_subrecord('ALFE', EVENT_ADIA)
                      + pack_uint32_subrecord('ALFD', EVENT_ACTOR[alias])
+                     + (_within_reach(0) if alias else b'')
                      + pack_uint32_subrecord('VTCK', 0) + pack_subrecord('ALED', b''))
         return pack_record('QUST', quest, 0, subs)
+
+
+def _within_reach(alias: int) -> bytes:
+    """An alias condition: its actor stands within a conversation's reach of `alias`.
+
+    See: docs/commentary/tes5_import_ambient_conversations.md#a-pair-on-a-stair
+    """
+    return pack_subrecord('CTDA', build_ctda(_GET_DISTANCE, alias, comp_value=_TALK_REACH,
+                                             operator=_LESS_OF_ALIAS))
 
 
 def _scene(edid: str, fid: int, quest: int, phases: list, topics: dict) -> bytes:

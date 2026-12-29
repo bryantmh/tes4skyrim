@@ -63,7 +63,7 @@ EndEvent
 
 Function FollowAfresh()
   Actor who = GetActorReference()
-  If FollowRoot && who && RootOf(who) == FollowRoot && !who.IsInCombat() && !who.IsInDialogueWithPlayer()
+  If FollowRoot && who && RootOf(who) == FollowRoot && !who.IsOnMount() && !who.IsInCombat() && !who.IsInDialogueWithPlayer()
     who.ResetAI()
   EndIf
 EndFunction
@@ -115,6 +115,10 @@ Function WaitIfAlone()
   If LeadRoot && who && RootOf(who) == LeadRoot && alone && !left && !waits
     waits = True
     who.SetRestrained(True)
+    If IsHere(who)   ; attached before the hold: no event is left to end it
+      waits = False
+      who.SetRestrained(False)
+    EndIf
   EndIf
 EndFunction
 

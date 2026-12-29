@@ -26,7 +26,7 @@ from .magic import (
     mgef_parts, mgef_tail, morrowind_index, resolve_actor_value, source_record)
 from .common import pack_keywords
 from .magic_art import explosion, master_signature, projectile, sound_set, touch_projectile
-from .magic_morrowind import JUMP_HEIGHT_EFFECT, runtime_attribute_index
+from .magic_morrowind import ACTORS_ONLY, JUMP_HEIGHT_EFFECT, runtime_attribute_index
 
 #: {output MGEF FormID: (EditorID, subrecords before DATA, DATA, subrecords after)} of every emitted MGEF.
 _parts: dict = {}
@@ -347,7 +347,7 @@ def build_av_variants(mgef_records: list, effect_records: list, writer, spellmak
         archetype, tes5_av = (A_SCRIPT, AV_NONE) if runtime else (get_archetype(code, src), tes5_av)
         data = build_data(src, code, archetype, tes5_av, 0)
         head += pack_formid_subrecord('MDOB', menu_display_object(data))
-        _emit(writer, fid, edid, head, data, mgef_tail(src), src,
+        _emit(writer, fid, edid, head, data, mgef_tail(src) + (ACTORS_ONLY if runtime else b''), src,
               code_to_fid.get(code, 0))
         _av_variants[(code, av)] = fid
         written += 1

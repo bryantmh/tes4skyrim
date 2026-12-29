@@ -48,6 +48,8 @@ from script_convert.message_menus import build_message_plan
 from script_convert.movie_last import movie_last
 from script_convert.evp_window import package_tests
 from script_convert.poll_wake import watched_reads
+from script_convert.spoken_stage import beside_talk, waits_for_say
+from script_convert.stand_aside import contested_writes, hand_over
 from script_convert.commands_falloutnv import (quest_objective_indices,
                                                set_objective_mirrors,
                                                set_quest_objectives)
@@ -356,6 +358,7 @@ def _index_script_reads(export_dir: str, xref) -> None:
     scripts = load_chain_records(export_dir, 'SCPT')
     xref.package_tests = package_tests(load_chain_records(export_dir, 'PACK'), scripts, xref)
     xref.watched_reads = watched_reads(scripts, xref)
+    xref.contested_writes = contested_writes(scripts, xref)
 
 
 def _write_conversation_driver(export_dir: str, output_dir: str,
@@ -598,7 +601,6 @@ def _fix_udf_call_arg_types(output_dir: str, sigs: dict, callers: dict) -> None:
         print(f'    UDF call arg casts inserted in {fixed} script(s)')
 
 
-
 def _needs_cast(have: str, want: str, arg: str) -> bool:
     """Papyrus converts freely UP, so only a DOWNCAST needs an explicit `as`."""
     return (bool(have) and have.lower() in UDF_WIDE_TYPES
@@ -753,18 +755,20 @@ _NEXT_RESPONSE = ['  If TES4_pending > 0 && TES4_speaker == akSpeakerRef', '    
                   '  TES4_speaker = akSpeakerRef']
 
 
-def _end_watch(begin: list, end: list, length: float, responses: int = 1) -> list:
+def _end_watch(begin: list, end: list, length: float, responses: int = 1, says: bool = False) -> list:
     """The two fragments, with OnBegin running a non-empty OnEnd itself when the engine never does.
 
     A count of lines begun and not yet ended keeps one INFO's overlapping
     speakers apart; a line of several `responses` counts once. OnEnd waits (2 s
     at most) until OnBegin's own steps are done, as a cut line's OnEnd can run
-    while they are under way.
+    while they are under way. A result that `says` a line of its own runs beside the talk (beside_talk).
     See: docs/commentary/script_convert.md#lost-line-ends
     """
     if len(end) <= 4:
         return begin + end
     wait = length + _END_GRACE if length > 0 else _UNVOICED_WAIT
+    if says:
+        return beside_talk(begin, end, wait)
     several = responses > 1
     begun = [begin[0], *(_NEXT_RESPONSE if several else ()), '  TES4_pending += 1', *begin[1:-2], '  TES4_stepped += 1',
              f'  Utility.Wait({wait:g})', '  If TES4_pending > 0',
@@ -877,7 +881,8 @@ def _info_fragment_psc(rec: dict, xref: CrossRefGraph, reveals: list,
                              zip(('Begin.', 'End.'), _info_parts(rec, result_script)))
         prop_refs = dict(conv.sc.property_refs)
         begun = redress_runs(begun, armor_names(prop_refs))
-        body_lines = redress_runs(body_lines, armor_names(prop_refs))
+        body_lines = hand_over(redress_runs(body_lines, armor_names(prop_refs)), xref, rec.get('QSTI.Quest', ''),
+                               'GetOwningQuest()')
     length = info_seconds(ScriptConverter.say_durations, formid)
     seq_gate = sequence_gate(rec, _WORKER_CTX.get('quest_script_vars') or {},
                              _WORKER_CTX.get('quest_edid_by_fid') or {})
@@ -907,7 +912,8 @@ def _info_fragment_psc(rec: dict, xref: CrossRefGraph, reveals: list,
         service_kind, length,
         fragment_calls((_WORKER_CTX.get('say_to_done') or {}).get((rec.get('ParentDIAL') or '').upper(), ()))
         + goodbye_says(reveals))
-    out += _end_watch(begin, end, length, int(rec.get('ResponseCount') or 1))
+    out += _end_watch(begin, end, length, int(rec.get('ResponseCount') or 1),
+                      waits_for_say(result_script, xref.saying_stages))
     if conv is not None:
         out.extend(conv.get_cell_family_helpers())
     return script_name, '\n'.join(out)

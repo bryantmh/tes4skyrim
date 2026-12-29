@@ -48,6 +48,12 @@ void Take(ChargenTable& table, const std::string& key, const std::string& value)
         const std::vector<std::string> f = SplitFields(value, '|');
         Slot(kind == "class" ? table.classes : table.signs, index) =
             f.empty() ? std::string() : Unescape(f.front());
+    } else if (kind == "own_sign") {
+        const std::size_t bar = value.find('|');
+        if (bar == std::string::npos) return;
+        SignRow& row = Slot(table.ownSigns, index);
+        row = ParseSignRow(value.substr(bar + 1));
+        row.record = value.substr(0, bar);
     } else if (kind == "quiz") {
         const std::vector<std::string> f = SplitFields(value, '|');
         if (f.size() < 5) return;
@@ -218,6 +224,21 @@ void LoadSharedChargen(const std::string& rootDir) {
 }
 
 const std::vector<ChargenTable>& ChargenTables() { return g_tables; }
+
+const std::vector<SignRow>* OwnSigns(const ChargenTable& asker) {
+    if (asker.signChoice.plugin.empty()) return nullptr;
+    const std::vector<SignRow>* found = nullptr;
+    int layer = -1;
+    for (const ChargenTable& table : g_tables) {
+        if (table.ownSigns.empty() || table.layer < layer || table.signChoice.formId != asker.signChoice.formId ||
+            _stricmp(table.signChoice.plugin.c_str(), asker.signChoice.plugin.c_str()) != 0) {
+            continue;
+        }
+        found = &table.ownSigns;
+        layer = table.layer;
+    }
+    return found;
+}
 
 const std::vector<QuizRow>& MenuQuiz() {
     static const std::vector<QuizRow> kNone;

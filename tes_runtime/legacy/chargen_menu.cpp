@@ -19,7 +19,6 @@
 #include "conversation.h"
 #include "conversation_modal.h"
 #include "dialogue_state.h"
-#include "engine.h"
 #include "ids.h"
 #include "leveling.h"
 #include "levelup_menu.h"
@@ -102,11 +101,13 @@ ListPane g_signs{{cl::kBirthListViewX, cl::kBirthListViewY, cl::kBirthListViewW,
                   cl::kBirthListScrollH}, cl::kRowH, cl::kListRows};
 
 // What was asked for: the menu, and the TES4 plugin whose script asked (null
-// for a TES3 script or the console). `open` once the menu has been posted open.
+// for a TES3 script or the console). `open` once the menu has been posted open;
+// `ownSigns` when the script offers its game's own signs.
 struct Asked {
     int kind = 0;
     const ChargenTable* table = nullptr;
     bool open = false;
+    const std::vector<SignRow>* ownSigns = nullptr;
 };
 Asked g_asked;
 
@@ -320,7 +321,7 @@ void EraseFromName() {
 
 // ------------------------------------------------------------- the birthsign menu
 
-const std::vector<SignRow>& Signs() { return MenuSigns(); }
+const std::vector<SignRow>& Signs() { return g_asked.ownSigns ? *g_asked.ownSigns : MenuSigns(); }
 
 void ShowSignImage(const std::string& image) {
     if (image == g_shownSign) return;
@@ -405,19 +406,54 @@ void FinishClass() {
 
 // The sign's spells are granted here for every game, and the last sign's
 // taken back, as OpenMW rebuilds the player's spells from the new sign.
-void GrantSignSpells(const SignRow& row) {
+void SwapSpells(const SignRow* old, const SignRow& row) {
     if (!Hooks().addSpell) return;
-    if (const SignRow* old = FindSignRow(ChosenBirthsign()); old && Hooks().removeSpell) {
+    if (old && Hooks().removeSpell) {
         for (const std::string& id : old->spellIds) Hooks().removeSpell(kPlayer, id);
     }
     for (const std::string& id : row.spellIds) Hooks().addSpell(kPlayer, id);
 }
 
+// The asker's own index of the own sign `record`, or -1.
+int OwnSignIndex(const std::string& record) {
+    const std::vector<SignRow>& own = g_asked.table->ownSigns;
+    for (std::size_t i = 0; i < own.size(); ++i) {
+        if (own[i].record == record) return static_cast<int>(i);
+    }
+    return -1;
+}
+
+// The own sign picked before in this game's own menu, as its choice global says, or null.
+const SignRow* PickedOwnSign() {
+    const float* slot = Slot(g_asked.table->signChoice);
+    const int picked = slot ? static_cast<int>(*slot) - 1 : -1;
+    if (picked < 0) return nullptr;
+    for (const SignRow& row : *g_asked.ownSigns) {
+        if (OwnSignIndex(row.record) == picked) return &row;
+    }
+    return nullptr;
+}
+
+// Grants a pick of the game's own signs in place of the last such pick, and
+// answers its script. The character's birthsign stays what it is.
+// See: docs/commentary/morrowind_runtime.md#own-signs
+void FinishOwnSign(const SignRow& row) {
+    SwapSpells(PickedOwnSign(), row);
+    if (float* slot = Slot(g_asked.table->signChoice)) *slot = static_cast<float>(OwnSignIndex(row.record) + 1);
+    if (float* slot = Slot(g_asked.table->request)) *slot = 0.0f;
+}
+
+void FinishSharedSign(const SignRow& row) {
+    SwapSpells(FindSignRow(ChosenBirthsign()), row);
+    ChooseBirthsign(row.name);
+    if (!g_asked.table) return;
+    // A game with signs of its own keeps its choice global for those.
+    Answer(g_asked.table->ownSigns.empty() ? g_asked.table->signChoice : FormRef{}, g_asked.table->signs, row.name);
+}
+
 void FinishSign() {
     const SignRow& row = Signs()[static_cast<std::size_t>(g_signs.chosen)];
-    GrantSignSpells(row);
-    ChooseBirthsign(row.name);
-    if (g_asked.table) Answer(g_asked.table->signChoice, g_asked.table->signs, row.name);
+    g_asked.ownSigns ? FinishOwnSign(row) : FinishSharedSign(row);
     g_asked = {};
     SignMenu().Close();
 }
@@ -537,7 +573,8 @@ int ChosenClassIndex() {
 // The sign the player has now, else the first, as OpenMW's BirthDialog starts.
 int ChosenSignIndex() {
     const std::vector<SignRow>& rows = Signs();
-    const int row = RowNamed(rows, ChosenBirthsign());
+    const SignRow* own = g_asked.ownSigns ? PickedOwnSign() : nullptr;
+    const int row = own ? static_cast<int>(own - rows.data()) : RowNamed(rows, ChosenBirthsign());
     return row >= 0 ? row : rows.empty() ? -1 : 0;
 }
 
@@ -609,7 +646,8 @@ void TakeRequest() {
         const int value = slot ? static_cast<int>(*slot) : 0;
         const bool once = value == kClassKind + kOnce || value == kSignKind + kOnce;
         const int kind = once ? value - kOnce : std::abs(value);
-        if (value > 0 && (kind == kClassKind || kind == kSignKind) && !g_menusOn) {
+        const std::vector<SignRow>* own = kind == kSignKind && !once ? OwnSigns(table) : nullptr;
+        if (value > 0 && (kind == kClassKind || kind == kSignKind) && !g_menusOn && !own) {
             AnswerSwitchedOff(kind, once, table);
             continue;
         }
@@ -627,13 +665,13 @@ void TakeRequest() {
             continue;
         }
         if (kind != kClassKind && kind != kSignKind) continue;
-        const bool rows = HasRows(kind);
+        const bool rows = own || HasRows(kind);
         *slot = rows ? static_cast<float>(-kind) : 0.0f;
         Log("chargen: %s asks for the %s menu%s", table.plugin.c_str(),
             kind == kClassKind ? "class" : "birthsign",
             rows ? "" : " -- the runtime's menu table has none, the script shows its own");
         if (!rows) continue;
-        g_asked = {kind, &table, false};
+        g_asked = {kind, &table, false, own};
         return;
     }
 }
@@ -644,20 +682,6 @@ void TakeRequest() {
 // there to open a menu over.
 // See: docs/plans/character_sheet.md#redesign
 constexpr const char* kIntroEvent = "LegacyRuntimeAskChargen";
-constexpr const char* kKeepRaceEvent = "LegacyRuntimeKeepRace";
-
-// TESNPC's race before a script's SetRace (skse64's overlayRace), the same on AE, SE and VR: while it is set, the race
-// is passing (a vampire lord's), and the head drawn is the race's default, not the player's own head parts.
-constexpr std::size_t kNpcRaceBefore = 0x1E8;
-
-// Makes the race a script gave the player his own.
-// See: docs/commentary/tes4_export_redguard.md#new-character
-void KeepRace() {
-    auto* base = reinterpret_cast<char*>(::tesruntime::FormFromFile(ids::kPlayerBaseFormId, ids::kSkyrimMaster));
-    if (!base) return;
-    *reinterpret_cast<void**>(base + kNpcRaceBefore) = nullptr;
-    Log("chargen: the player's race is kept");
-}
 
 struct Intro {
     std::string plugin;
@@ -669,7 +693,6 @@ std::deque<Intro> g_intros;
 class IntroSink : public ModEventSink {
 public:
     int ReceiveEvent(const ModEvent* event, void*) override {
-        if (event && event->eventName && std::strcmp(event->eventName, kKeepRaceEvent) == 0) KeepRace();
         if (!event || !event->eventName || !event->strArg || std::strcmp(event->eventName, kIntroEvent) != 0) return 0;
         const int kind = static_cast<int>(event->numArg);
         if (kind != kClassKind && kind != kSignKind) return 0;

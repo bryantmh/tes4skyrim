@@ -9,6 +9,7 @@ template at the actor's current location, radius 64.
 
 import struct
 
+from .actor_wiring import authored_packages
 from .converter import ANY_TIME_PSDT, SPEED_WALK, Inputs, build_pkdt, package_markers
 from .templates import HOLD_POSITION
 from ..record_types.common import (pack_formid_subrecord, pack_record,
@@ -17,11 +18,24 @@ from ..record_types.common import (pack_formid_subrecord, pack_record,
 #: EditorIDs of the list and its one package; a dependent plugin adopts its master's list by the first.
 STAND_STILL_LIST, _PACK_EDID = 'TES4StandStillList', 'TES4StandStill'
 
+#: The key `mark_standing_creatures` sets on a CREA record.
+STANDING_CREATURE = 'StandsInPlace'
+
 #: derive_formid sites.
 _PACK_SITE, _LIST_SITE = 'STAND_STILL_PACK', 'STAND_STILL_FLST'
 
 #: PLDT type 2, near the actor's current location, at DefaultHoldPositionCurrentLoc64's radius.
 _CURRENT_LOCATION, _RADIUS = 2, 64
+
+
+def mark_standing_creatures(by_type: dict) -> None:
+    """Tag every creature that has no package: it stands where it is placed or put.
+
+    See: docs/commentary/tes5_import_package.md#a-creature-without-packages-stands
+    """
+    for creature in by_type.get('CREA', []):
+        if not authored_packages(creature):
+            creature[STANDING_CREATURE] = '1'
 
 
 def _package(fid: int) -> bytes:

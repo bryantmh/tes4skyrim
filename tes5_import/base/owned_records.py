@@ -10,10 +10,13 @@ these call nothing else in that file, and only import_plugin calls them.
 
 import struct
 import textwrap
+from functools import partial
 
 from .master_export import values_of
 from ..overrides.adoption import adopted_formid, generated_formid
-from ..packages.ambush_near import AMBUSH_NEAR_EDID, ambush_root_record, set_ambush_template_fid
+from ..packages.ambush_near import AMBUSH_NEAR_EDID, ambush_root_record, follow_riding_root, set_ambush_template_fid
+from ..packages.riders import (FOLLOW_RIDING_EDID, TRAVEL_ON_FOOT_EDID, TRAVEL_RIDING_EDID, set_rider_root,
+                               travel_on_foot_root, travel_riding_root)
 from ..packages.sit_at import SIT_AT_EDID, set_sit_at_template_fid, sit_at_root_record
 from ..packages.stand_at import STAND_AT_EDID, set_stand_at_fid, stand_at_root_record
 from ..packages.escort_when_near import (ESCORT_HOLD_EDID, ESCORT_WHEN_NEAR_EDID, LEAD_WHEN_NEAR_EDID,
@@ -130,6 +133,11 @@ def emit_global(writer: PluginWriter, edid: str, type_char: str, value: float = 
     return fid
 
 
+#: The riders' package roots, by EditorID.
+_RIDER_ROOTS = {TRAVEL_ON_FOOT_EDID: travel_on_foot_root, TRAVEL_RIDING_EDID: travel_riding_root,
+                FOLLOW_RIDING_EDID: follow_riding_root}
+
+
 def _emit_template_root(writer: PluginWriter, edid: str, build, install) -> int:
     """Write one of the converter's package template roots and point its converted packages at it."""
     fid = writer.derive_formid('PACK_TEMPLATE', edid)
@@ -162,6 +170,8 @@ def create_tes4_special_records(writer: PluginWriter):
                                                      set_greet_then_wait_fid)
     made[SIT_AT_EDID] = _emit_template_root(writer, SIT_AT_EDID, sit_at_root_record, set_sit_at_template_fid)
     made[STAND_AT_EDID] = _emit_template_root(writer, STAND_AT_EDID, stand_at_root_record, set_stand_at_fid)
+    for edid, build in _RIDER_ROOTS.items():
+        made[edid] = _emit_template_root(writer, edid, build, partial(set_rider_root, edid))
     print('  Created TES4 special records: '
           + ', '.join(f'{k}={v:08X}' for k, v in made.items()))
 

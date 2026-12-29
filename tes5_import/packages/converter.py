@@ -37,6 +37,7 @@ from .greet_hold import hold_vmad
 from .types_falloutnv import (FNV_DIALOGUE, FNV_PATROL, LINKED_LOCATION, LINKED_TARGET, dialogue_topic,
                               is_player_conversation, linked_gate, patrol_inputs, says_to_player, travel_goal, trigger_place)
 from .use_weapon_falloutnv import FNV_USE_WEAPON, OBJECT_ID, target_two, use_weapon_inputs
+from .riders import for_rider
 from .escort_when_near import NPC_NEAR_RADIUS, NPC_WAIT, escort_template, lead_template
 from .greet_once import greet_then_wait_template, is_force_greet
 from .templates import (
@@ -1505,7 +1506,7 @@ def convert_PACK(rec: dict, ctx: PackContext = None) -> bytes:
     hostile = not (is_forcegreet or _approaches_ref(rec, ptype))
     flags, speed = convert_flags(get_int(rec, 'PKDT.Flags'), ptype, hostile,
                                  quest_gated=ctx.quest_of(pack_fid) is not None or bool(done_gate))
-    flags = _held_pick(pack_fid, conversation_flags(pack_fid, _let_go(rec, flags), T5_MUST_COMPLETE), ctx)
+    flags = _held_pick(pack_fid, conversation_flags(pack_fid, _let_go(rec, _leader_swims(rec, flags)), T5_MUST_COMPLETE), ctx)
     is_activate = _operate_target(rec, ctx)
     if is_forcegreet:
         flags, speed, interrupt = _forcegreet_flags(rec, flags, bool(done_gate)), SPEED_RUN, FORCEGREET_INTERRUPT
@@ -1516,7 +1517,7 @@ def convert_PACK(rec: dict, ctx: PackContext = None) -> bytes:
     subs += pack_subrecord('PKDT', build_pkdt(flags, speed, fallout_interrupt(rec, oblivion_interrupt(rec, interrupt))))
     subs += pack_subrecord('PSDT', build_psdt(rec))
 
-    inputs = _choose(rec, ctx, pack_fid)
+    inputs = for_rider(_choose(rec, ctx, pack_fid), pack_fid)
     t = inputs.t
     subs += dialogue_gate(t) + done_gate + linked_gate(rec) + _source_conditions(rec, ctx) + _conversation_guards(pack_fid, ctx)
 
@@ -1722,6 +1723,15 @@ _QUEST_PARAM_FUNCS = frozenset({
     79,    # GetQuestVariable
     62,    # GetQuestRunning
 })
+
+
+def _leader_swims(rec: dict, flags: int) -> int:
+    """`flags`, with Allow Swimming on a TES4 escort of the player.
+
+    See: docs/commentary/tes5_import_package.md#a-leader-crosses-water
+    """
+    leads = get_int(rec, 'PKDT.Type', -1) == T4_ESCORT and _targets_player(rec) and not is_fallout_source()
+    return flags | T5_ALLOW_SWIMMING if leads else flags
 
 
 def _let_go(rec: dict, flags: int) -> int:

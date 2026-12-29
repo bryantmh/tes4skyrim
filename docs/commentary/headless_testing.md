@@ -108,17 +108,13 @@ with: rebuilding `tes_runtime` (or another instance) never touches a running
 game, and a new runtime reaches an instance only on its next `build`. The
 bridge DLL and the converted **plugins** (`.esm`/`.esp`/`.esl`) are copies for
 the same reason: a linked bridge DLL could not be relinked while any instance
-ran, and the game holds its plugin open, so a linked plugin made the next
-`--import-only` fail at its final rename ("file is locked"). Assets and
-scripts stay hard links. A packed output's root **archives** are copies too
-(skipped when size and time match), and `build` removes any file in Data at a
-path those archives hold that it did not link this time: a link to a loose
-copy the pack has since deleted would override the archive
-([archive-only output](asset_convert_bsa.md#archive-only-output)). Because
-these copies are real disk space (~2 GB per archive), `build` also deletes every
-plugin or archive in the root of Data that it did not place this time; before,
-each instance kept full copies of every mod ever built into it (measured
-2026-11-28: 6–22 GB per instance). `--mod`
+ran, and tools patch a built plugin in place (`navm_patch`, `make_master`), which
+a link would carry into a running game. Everything else is a hard link, a packed
+output's root **archives** included ([below](#linked-archives)). `build` removes
+any file in Data at a path those archives hold that it did not link this time: a
+link to a loose copy the pack has since deleted would override the archive
+([archive-only output](asset_convert_bsa.md#archive-only-output)). It also deletes
+every plugin or archive in the root of Data that it did not place this time. `--mod`
 also takes an absolute output folder, for a scratch output root.
 Instance N's `Saves` is a **junction** to
 instance 1's, so a checkpoint saved by one loads in the other. Never run the
@@ -129,6 +125,19 @@ never `rmtree` an instance profile: it follows the junction into instance 1's sa
 python -m tools.live.test_instance --instance 2 build --mod Morrowind.esm --mod TESGameSelect
 python -m tools.live.test_instance --instance 2 mwtest --cases <folder> --fast --from <case>
 ```
+
+### <a id="linked-archives"></a>Archives are links, plugins are copies
+
+**Code:** `test_instance.link_mod`.
+
+Archives were copied until 2026-12-27, on the belief that a pack fails while a game
+holds a linked one: 78 GB in five instances, 73 GB of it identical to `output/`.
+Measured then on Windows 11, with a file held open for reading (sharing read only,
+or memory-mapped): replacing or deleting **another hard link** to it succeeds, and the
+holder keeps the old bytes; only the very name the game opened is refused (error 5).
+`bsa_pack` writes `<name>.tmp` and `os.replace`s it, so a pack never waits for a test
+game and never changes the one it runs on. A write **in place** does reach every link,
+which is why plugins stay copies.
 
 ### <a id="cleanup"></a>Cleanup when a session stops
 
@@ -239,8 +248,9 @@ the AE install's.
   SSE's: `SkyrimVR.exe` forces `SkyrimVR.esm` (`sTestFile3`), and its player
   setup demands `Data\Meshes\questMarker.nif` (`sTargetLockModelName:VR`), found
   only in `Skyrim_VR - Main.bsa`; without it a null model crashes the
-  loading thread. A source on another drive than the instances is copied once to
-  `<instance 1>\_other_drive` and hard-linked from there.
+  loading thread. A source on another drive than the instances is copied to
+  `<instance 1>\_other_drive` (hard links cannot cross drives) and linked from there;
+  the [cleanup](#cleanup) deletes the copy once no instance links it.
 - Checked 2026-12-12 on SE: smoke passes (QASmoke, no pausing menu, game time
   advancing), an Oblivion interior renders, every hook installs and no address
   is unresolved. VR, with the null headset: smoke passes the same way, an
@@ -692,14 +702,23 @@ spans about 3.7 times the game time it spans in play. Measured 2026-12-19 on the
 authored (unswept) Nehrim gondola script: 13 passes in its 45 s ride, 3.45 s
 each, and the gondola skipped its 182-unit marker window in 7 of 10 runs.
 
-`VmUpdateHook` (`legacy/game_calls_query.cpp`) wraps the update call inside job
-39074: after the frame's own round it runs one more full round (tasklets,
-functors A, functors B, update) per further 1/60 s of the step, within a quarter
+`VmFunctorsBHook` (`legacy/game_calls_query.cpp`) wraps the second functor queue at the end of the
+engine job "Post process" (39092): after the frame's own round it runs one more full round (update, tasklets,
+functors A, functors B) per further 1/60 s of the step, within a quarter
 of the frame's real time at the target speed (`kVmRoundShare`), so a VM with
 more work than that gets what fits and the game keeps its speed. After: 49
 passes, 0.92 s each, the gondola stops at x 9057 (Oblivion's), 6/6, 20-35×.
 The pace log line counts the extra rounds; an unclamped game has no step and
 runs none.
+
+<a id="extra-rounds-run-after-the-frame"></a>**The rounds run after the frame, never in the VM update job**
+(2026-12-26). Until then they ran inside "VM update" (39074), which the engine runs beside "Combat and magic" and the
+actor jobs. The engine drains the functor queues only in "VM render-safe" (39073) and "Post process", behind its sync
+points: a delayed call (SetPos, Cast, Enable) changes the world. Nehrim MQ31 hung in 2 of 6 passes as Esara cast twelve
+shockwaves at once: a job worker looped forever in the allocator on a free list holding one block twice, a small array
+of consecutive 32-bit numbers of 16 bytes in one dump and 32 in the other (an array growing on two threads frees its old
+buffer twice). Only test runs had this: an unclamped game runs no extra round. Rare faults of test runs only (effect
+lists 0x5acc43 / 0x5c3b9c, silent exits) may be the same; not shown.
 
 Tried and wrong: raising `fUpdateBudgetMS`/`fExtraTaskletBudgetMS` (no change);
 rounds from Main::Update's direct call (36564 +0x533, gated off in game); rounds
@@ -788,6 +807,13 @@ The cage's collision is not at fault: its five bodies are closed convex boxes (t
 moves at 60 units a second at most), so two-sided triangles cannot matter, and a two-sided build of it is identical byte
 for byte. A game needs under 10 frames a second to show the fall.
 
+<a id="the-shortest-held-step"></a>**Nor may a held step be shorter than 16.7 ms (2026-12-28).** The hold for a spoken line
+([below](#a-line-starts-in-real-time)) set the step to 1 ms. The engine sets a keyframed body's velocity from the frame's length
+and moves it by a physics step of 1/60 s, so each correction overshot about 16 times. `mq15_cage` again dropped the player into
+the lava: read in the running game while Eldamil's line was held, the cage floor's body stood at 45, 238, -2,787 and 44,602
+with the floor itself at 57. The hold now steps 1/60 s at most: the body stays within 9 units of its floor, 4 of 4 rides pass,
+and every line that began did so before its script's wait was over (8 of 8).
+
 ### <a id="a-leader-off-the-navmesh"></a>A leader off the navmesh is put back on it
 
 **Code:** `tes_runtime/common/test_runner.cpp` (`AsksForLeader`), `tools/navmesh/navmesh_rescue.py`.
@@ -848,6 +874,9 @@ game minutes in his fighting stance, combat state 1 without a target. His attack
 the graph had left the swing (it refused `attackStop`), and the engine does not end a fight during a swing. Clearing the
 state in the kept game ended the fight at once and he ran on to his next marker. Graph and code are Skyrim's own. `follow`
 undoes both of these only for an NPC with nobody to fight: full17 put a fighting Narel onto the goal of a combat path.
+`talk` does the same before it clicks again (2026-12-26): Arantheal in `mq31_tower` and `mq17_akarus` stood so, and an NPC in
+combat does not talk. A `talk` followed by `bye if open` passes without a menu (2026-12-27): a greeting flagged Goodbye
+can begin before the click and end the talk itself (`mq29_rising`, stage already set); the next `until` judges it.
 
 **A step aside that never ends.** Nehrim MQ01 (full19, 2026-12-23): Porim ran the engine's own step-aside package (type
 32, id `FF`) for 5 minutes: its path was 36 units long, he stood 4 past its last point, and it stayed "following" with the
@@ -914,6 +943,16 @@ So at 90 ms the drop is the steered player's. `walk` asks again after 10 ticks w
 given the path up; the wait doubles, up to 300 ticks, while an ask moves the player nowhere. A player held by an obstacle
 or bad navmesh still has a path, is not asked for sooner than every 300 ticks, and so still shows as a stall.
 
+Asking again is not enough on a long steep slope (2026-12-27, `mq07_to_stormwend`, about 42 degrees at (-33200, 187500), steps
+of 70 to 90 ms on a busy PC): the player slid back as far as each ask took him, for four minutes, with a whole path every
+time; the same with that morning's DLL. After six drops without 1,000 units of headway the walk now puts the player 150 further
+along the engine's own path (`StepOnAlongPath`) and asks from there. A route the engine refuses gives no path, so it still stalls.
+
+NPCs on their schedule meet it too (2026-12-28, `se05_mazaddha_confront`): at the foot of a 45-degree stair in Crucible the path
+smoother refuses the way for an obstacle of the walker's own radius, 6 to 18 ahead of him on the stair (`tools/live/path_tap.py`).
+Alone he asks again and gets up; two side by side hold each other there for hours. A case that needs an NPC at the end of such a
+stair takes him wherever a player could.
+
 What does not change the drop: the controller's sub-steps (20/s capped at 2, raised to 60/s capped at 8), and the ini
 settings fMaxDistFromPathRadiusMult, fMovementBlockedTimer, fTotalDisplacementThresholdRadiusMult,
 fDistFromPathForFollowingRadiusMult, fMinDist, fMinStairSpeed, fMinFailureDistance. The engine-side cause is not known.
@@ -979,6 +1018,37 @@ that one starting to walk is not blocked again. Nehrim MQ09 forbids that: a sold
 270 from Reman ends the escape (`MQ09SoldatenScript`). Reman turns at Wolff's desk, walks onto the player, and the
 case was lost whenever that happened in a soldier's sight (mc202, 2026-12-24). With `close` the player is after him
 again at 1.5 distances. It is opt-in: Jayred (SE02) and Fawkes (Fallout 3) need the long hold.
+
+### <a id="a-follower-under-the-floor"></a>A follower under the floor
+
+**Code:** `tes_runtime/common/test_runner.cpp` (`RaiseTrail`, `KeepFollowing`)
+
+`follow` puts the player on the leader's own trail. At test speed a leader who turns round on a stair can sink into it
+for one long step: in full36 (Nehrim MQ12, ZwergenHalle) Haimon was at z 5832 where the tread lies at 5891. The player,
+put on that point, began under the stair and fell 865 units, and Haimon waited for good, as a Follow leader does. Two
+faults, both the harness's: a trail point kept the sunken height after the leader stood on the tread again, and the
+"player is already there" test looked at x and y alone, so the fallen player was never fetched back. Now the trail's
+points where the leader stands are raised to it, and a player 150 or more under the point is moved again.
+
+### <a id="an-npc-under-the-terrain"></a>An NPC under the terrain
+
+**Code:** `tes_runtime/legacy/test_sunk.cpp`, `RaiseSunk` in `test_game.cpp`, `Until` in `test_runner.cpp`, `until_line` in `tools/live/tes4_cases.py`
+
+Nehrim MQ16: after the mages' fight, beside a low wall, Arantheal stood at z 3034.6 where the terrain lies at 3078, and never asked for a
+path to Barateon's marker: under the terrain he is on no navmesh. The player put on that spot stands on the
+ground, and Arantheal lifted out walked to the marker at once. An `until`
+whose condition begins with a placed actor now carries it (`@<FormID>`, written by the harness), and that actor, standing
+still for a real second 25 to 150 under the loaded terrain, is put back on it; deeper is a cave. The runtime log says so
+(`stands under the terrain`), and names each NPC near the player the moment it goes under (`goes ... under the terrain`).
+
+### <a id="a-bump-cuts-a-line"></a>A bump cuts a line
+
+A `hear` can miss a line although its result script ran (Nehrim 2026-12-27: Dratis outside the sewer, Porim at the abbey;
+1 pass in 4 to 14). The engine answers the player's body pushing an NPC with a "step aside" package (type 32, 1.6.1170 RVA
+`0x66e080`, called from the bump handler `0x695aa0`), and starting it stops the line the NPC is on
+(`0x68eb00`). Recorded for Porim: line begun, the bump 66 ms later, silence, stage set. `follow` had put the player 19 units
+from him, and Dratis comes out of a door onto the spot the player stands on. Skyrim does the same in play, so nothing is
+converted differently: a case keeps the player 150 or more from an NPC about to speak.
 
 ### <a id="a-follow-move-is-a-setpos-outdoors"></a>`follow <npc> <distance> setpos`: no teleport outdoors
 
@@ -1062,6 +1132,22 @@ Neither gives up. It is the engine's own lock order, so a player's game can meet
 either stack. The guard waits up to 200 ms for the array lock at that one call, and then queues the actor
 (0x76e5c0), the branch the engine takes itself when an AI job creates an actor. The main thread puts it on its list.
 A fired guard logs `test: list locks crossed`.
+
+### <a id="a-path-job-deletes-itself"></a>A path job that deletes itself hangs the game
+
+**Code:** `tes_runtime/legacy/test_path_queue.cpp` (`RunJob`, test runs only).
+
+Dump of 2026-12-27 (Nehrim `mq19_roof`, `hang_1227_092506`), SkyrimSE 1.6.1170: the main thread waits for its job list,
+every pool thread is idle but one, and that one waits for itself. The pool worker (0xd00e10) runs a path job
+(vtable 0x1a418a8, run 0x11d7cd0) with the job's lock word (+0x1c) set, and clears it only after the run (0xd00f01).
+At the end of the run the job drops its reference to itself (0x11d7fbf). When the collector has already dropped its
+own, that was the last one: the job deletes itself, and its base destructor (0xcff440) spins on the lock word that its
+own thread is to clear. Read in the process: count 0, lock 1, no other thread in the pool's code.
+
+It is Skyrim's own race, so a player's game can meet it too; test speed makes it likely, with hundreds of path jobs a
+second. Same stack as the "tasklet lock nobody releases" hangs of 2026-11-17 and 11-29, which were read as two threads
+in each other's way. The guard gives the job one more reference for the length of its run, and deletes it at a later
+job's start, once the lock word is 0.
 
 ### <a id="never-land-inside-an-actor"></a>Never land inside an actor
 
@@ -1473,6 +1559,14 @@ came up over his 9.82 s line.
   too, and a step the player takes (`ask`, `button`) puts the harness's own
   delay into it.
 
+### <a id="a-target-a-script-holds"></a>A target a script holds: `<ref>.<variable>.<command>`
+
+An actor a script creates has no EditorID, so a case could not name it. In a `run` step, `0020A7E3.kopie.kill` reads the script
+variable `kopie` of that reference (its `sv` listing) and runs the command on the reference it holds; an empty variable
+fails the step. Nehrim MQ33 needed it (2026-12-27): its `defend` step was to strike down the player's own copy, lasted to
+the end of the case and also killed the last Sarantha in the tick she appeared. The whole last fight was skipped, which
+no player can do, and in one chain (b231) the player ended 1,100 units below the arena.
+
 ### <a id="guarded-run-lines"></a>Guarded `run` lines: `when <condition>: <line>`
 
 A `run` line written `when <condition>: <console line>` runs only while the condition
@@ -1658,7 +1752,7 @@ timer came back 0 and the next stage cut it: the Emperor's "You ... I've seen yo
 Papyrus clock is unpaced (Wait and WaitMenuMode both advance by the paced frame clock, exe 0x9bfc49 /
 0x9bfc61), so the script tells the runtime instead: `TES4LineAsked` before the Say and
 `TES4LineSettled` after the wait. MorrowindRuntime (`HoldPaceForLine`, game_calls_query.cpp) sets the
-frame step to its minimum between the two, at most 0.5 s of real time, and puts the old step back; the
+frame step to 1/60 s between the two ([not less](#the-shortest-held-step)), at most 0.5 s of real time, and puts the old step back; the
 pace stays at 22-25x overall. In normal play the events do nothing. After: 9 of 9 section runs spoke
 the line.
 A plain `Say` (no SayLine, no hold) meets the same latency. Nehrim n52 (12-19): AUMerzulScript's
@@ -1686,6 +1780,57 @@ read, in real time: 0.05 to 0.1 s real, 1 to 2 s of game per response at 20x, ag
 three-part greeting at Zelara's grave (68.0 s) so ran past 71 s, where its INFO takes the End event for lost and runs the
 result itself; the next `Say` then cut his last sentence and was dropped. The harness now takes what a start cost beyond
 0.31 s off the response's countdown. The game's speed is not touched.
+
+<a id="the-audio-thread-on-the-test-clock"></a>**The audio thread on the test clock (2026-12-27).** `QuickenAudio`, test runs
+only. The engine's audio thread (1.6.1170 RVA `0xcb6eb0`) does one round of messages and then sleeps the milliseconds in its
+object at `+0x64`: 33, read in the running game, REAL time. A line needs two or three rounds to start, so 0.05 to 0.1 s,
+which is 1.2 to 2.5 s of game at 25x against 0.1 s for a player. Nehrim's last arena (b239, `mq33_edge`) lost Sarantha's
+greeting to it: the scene's next `Say` comes 1 s after `StartConversation` and cut the greeting while it was still
+starting. The harness sets the sleep to 1 ms, the engine's own first value for it.
+
+<a id="a-voice-ends-with-its-countdown"></a>**A voice ends with its countdown (2026-12-28).** `EndPlayedVoice`, test runs only. A
+response's countdown starts at its voice's length and 0.5 s (8.034 s: 8.53; 10.170 s: 10.67; 11.331 s: 11.83, read in the
+running game), and the actor speaks on, or takes the next `Say`, only once the sound has ended too. On the instance no
+voice ends by itself ([XAudio plays nothing](#a-sound-ends-on-game-time)); the sweep for overdue sounds ended it 2 s late
+or more, for it looks twice a REAL second. In `mq33_edge` each of Sarantha's responses so held on 2 to 2.7 s too long,
+and "Aaaah..." (10.2 s) for 20.7 s, which had the scene's next `Say` refused. The harness now stops the voice when
+0.5 s of the countdown are left.
+
+<a id="a-lost-audio-device"></a>**A lost audio device (2026-12-27).** `session_volume::DropSessionCallbacks`, the sandbox DLL.
+When an output device of the PC comes or goes, Windows disconnects the game's audio session. XAudio 2.7 then deadlocks:
+its session callback (`OnSessionDisconnected`, `StopGraph`) waits for the mixing thread, which waits for the lock that
+callback holds, and the game's audio thread waits for the same lock. Seen on the stacks of b250 (`mq15_out`): no sound
+after id 17450 was made while the ids had come to 19061, and Arantheal waited for good for a voice whose length stayed 0.
+In the sandbox nobody gets session events any more; the mixing thread learns of a lost device by itself, stops, and
+[sounds end on game time](#a-sound-ends-on-game-time).
+
+<a id="a-sound-ends-on-game-time"></a>**A sound ends on game time (2026-12-27).** `EndOverdueSounds`, test runs only. The
+engine lets a one-shot sound go when XAudio has played its buffer out (1.6.1170 RVA `0xcafe10`). On the instance XAudio played
+nothing: 0 samples for all 55 sounds asked, 0 in a game just launched, and `Start` and `StartEngine` changed nothing (why is
+open; Windows' default output itself plays). Footsteps, hits, doors and voice lines so pile up: 1 to 517 in three minutes of
+Nehrim, with the engine's own 33 ms rounds as well. In b249 (`mq12_star_map`) 559 were held when the dwarf king's voice did not
+start for 17 s real and his answer never came. A one-shot is now stopped 2 s after its own length has passed on the game
+clock; loops are left alone.
+
+<a id="a-line-over-before-its-voice-is-read"></a>**A line over before its voice is read (2026-12-27).** `AddLostLines`, test
+runs only. The engine adds a line's subtitle in the frame its voice sound is found playing (1.6.1170 RVA `0x67bcde` to
+`0x67c095`), and the file is read in real time. A 10 s line is over in 0.4 s real at 25x, so a slow read right after a cell
+load leaves no subtitle although the line began and its scene went on. `Spoken` now also reports a line that was set up on a
+speaker and replaced or ended with no subtitle, once, as it ends; the log names it.
+A line can also begin and end between two looks: `StartVoicesOnGameTime` takes a late start off its countdown, down to 0.1 s
+(2026-12-28, `mq33_edge` in b254: sentences 1 and 4 of the 7 of one greeting unheard, the rest heard). So the harness notes
+each line in the frame its text is set up on the speaker (`TakeBegunLines`) and reports the ones the next look finds
+neither shown nor on lips. (Noted as the countdown began, the first version still missed sentences 1, 5 and 6 of that
+greeting in full45.)
+
+<a id="the-listener-stays-with-the-player"></a>**The listener stays with the player (2026-12-26).** `KeepListenerAt`, test runs
+only. The engine refuses a line whose speaker is farther from the audio listener than the voice carries (1.6.1170 RVA
+`0x67a9d0`), and tries each `Say` once, at the call. It moves the listener by a message to the audio thread (`0xcb3020`),
+which works in real time: 0.05 to 0.2 s after a teleport in a short run, but at 25x its queue grows over a long one. In
+Nehrim's last arena (`mq33_edge`, after 14 cases) the listener was still 1,700 to 5,400 units off 10 s after the player had
+come, about 250 s of game, and every line of Sarantha's 110 s speech was refused; in play it is there within the frame. The
+harness puts the listener at the player when it is over 1,000 away. Ruled out: the lip files (`bBackgroundLoadLipFiles=0`
+changed nothing), her body loading late (it is there in 0.1 to 0.2 s).
 
 ## The gun range and the gun sweep
 <a id="gun-sweep"></a>
@@ -1773,6 +1918,21 @@ python -m tools.live.spell_sweep sheet temp/<task>/sweep [--flagged]
   [spellmaking](tes_runtime_spellmaking.md) writes one, with the numbers of the effect's strongest authored use.
 - A weapon's Contact effect is cast as a touch: it shows what the effect does to a target, not the blow.
 - The run takes the rows of the plugins the instance has loaded, so one plan covers every game.
+
+## <a id="filming"></a>Filming: a camera move at an even 60 fps
+
+**Code:** `tools/live/film.py`, the bridge's `film` command (`game_bridge/plugin/frame_capture.cpp`)
+
+The game runs as a player's does: its ordinary clock, capped at 60 by SSE Display Tweaks, the picture settings of the user's own
+INI files. The Present hook copies each frame on the graphics card, reads it two frames later and leaves the encoder to a thread, so
+the game never waits; after each frame it writes the camera's pose for the next. Two runs of one view file (the 1998 models and
+the remodels) match frame for frame, for wipes. `take` prints the longest time between two frames: over 25 ms, film it again.
+There is no sound.
+
+- **No fixed timestep.** The first version held the game at 1/60 s a frame (`iFPSClamp=60`), like a `--fast` test, and the flags
+  waved far too fast (user, 2026-12-28).
+- **Community Shaders needs `CrashLogger.dll`** beside it (1.4.11), or it logs the missing file and does nothing.
+- Its frame generation must be off: it presents frames the game never drew.
 
 ## Known limits
 

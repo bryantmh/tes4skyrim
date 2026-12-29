@@ -2,6 +2,7 @@
 
 See: docs/commentary/script_convert.md#setrestrained-is-restrained
 See: docs/commentary/script_convert.md#a-greeting-follows-its-stage
+See: docs/commentary/script_convert.md#the-others-arrive-with-the-player
 """
 import re
 
@@ -10,7 +11,11 @@ _RELEASE = re.compile(r'^(?P<pad>\s*)TES4Polyfill\.SetRestrained\((?P<ref>[^,]+)
 #: A converted AddScriptPackage call on a reference.
 _ADD = re.compile(r'^\s*TES4Polyfill\.AddScriptPackage\((?P<ref>[^,]+), (?P<rest>.*)\)\s*$')
 #: A converted `StartConversation Player`.
-_GREET = re.compile(r'\s*TES4Polyfill\.ForceGreet\(')
+_GREET = re.compile(r'\s*TES4Polyfill\.(?:Force|Polled)Greet\(')
+#: A converted MoveTo of anyone but the player: `TES4Polyfill.MoveTo(<ref>, <arguments>)`.
+_MOVE = re.compile(r'^(?P<pad>\s*)TES4Polyfill\.MoveTo\((?P<ref>[^,]+), (?P<rest>.*)\)\s*$')
+#: A converted MoveTo of the player.
+_PLAYER_MOVE = re.compile(r'\b(?:Game\.GetPlayer\(\)|Player|PlayerRef)\.MoveTo\(')
 #: A statement that ends a straight run of statements.
 _FLOW = re.compile(r'\s*(If|ElseIf|Else|EndIf|While|EndWhile|Return|EndEvent|EndFunction)\b', re.I)
 
@@ -32,6 +37,25 @@ def release_into_package(lines: list) -> list:
             continue
         out.append(lines[i])
         i += 1
+    return out
+
+
+def arrive_with_player(lines: list) -> list:
+    """`lines` with everyone moved in the straight run before a MoveTo of the player put back after it.
+
+    See: docs/commentary/script_convert.md#the-others-arrive-with-the-player
+    """
+    out, moved = [], {}
+    for line in lines:
+        out.append(line)
+        move = _MOVE.match(line)
+        if move:
+            moved[move.group('ref')] = f"{move.group('pad')}TES4Polyfill.PutBack({move.group('ref')}, {move.group('rest')})"
+        elif _PLAYER_MOVE.search(line):
+            out += moved.values()
+            moved = {}
+        elif _FLOW.match(line):
+            moved = {}
     return out
 
 

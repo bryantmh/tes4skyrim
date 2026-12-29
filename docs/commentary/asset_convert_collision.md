@@ -312,6 +312,19 @@ or have a body, so they never match.
 shipped; a first build has no meshes yet and leaves them to the meshes stage. `python -m
 asset_convert.nif.twin_meshes <plugin>` lists what is missing.
 
+### <a id="twins-ship-with-the-import"></a>An import builds the twins it names
+
+**Code:** `asset_convert/nif/twin_meshes.py`
+
+**What broke (12-25).** The importer names a twin, only the meshes stage writes it. Oblivion was imported with
+`--import-only` after the twins came in, so its plugin named 12 meshes no archive held (10 trigger and trap twins, 2
+`_moved`), Fallout 3's 5 and Nehrim's 1. A trigger box without its mesh has no phantom and never fires:
+`mq16_to_temple_district` stopped before stage 29, `se06_battle` at 30, `se08_passwall` at 10.
+
+**Now.** After every import `build_new_twins` converts the twins the plugin names whose original mesh is already
+shipped; a first build has no meshes yet and leaves them to the meshes stage. `python -m
+asset_convert.nif.twin_meshes <plugin>` lists what is missing.
+
 ## <a id="idle-trap-twin"></a>A trap volume without a trap script touches nothing (2026-12-23)
 
 **Code:** `asset_convert/nif/trigger_volume.py` (`write_idle_trap_twin`), `tes5_import/base/actor_triggers.py`

@@ -32,6 +32,7 @@ struct TestStep {
     Kind kind = Kind::kRun;
     std::string text;   // the script, condition, reference or topic
     int number = 0;     // the ticks, choice or button
+    std::string ref;    // the reference an until waits for, when the harness names it (`@<FormID>`)
 };
 
 // One line an actor began to speak: the speaker's runtime FormID in hex, the text, and
@@ -113,6 +114,8 @@ struct TestBackend {
     bool (*nudge)(float x, float y, float z, float zRot) = nullptr;
     // Frees a followed NPC who stands still because of a long step; false when nothing of the kind holds it.
     bool (*freeLeader)(const std::string& ref) = nullptr;
+    // Puts an NPC a long step has pressed under the terrain back onto it; false when it does not stand there.
+    bool (*raiseSunk)(const std::string& ref) = nullptr;
     // Whether the engine still counts `ref`, out of combat, as following a path (asked of a leader who stands still).
     bool (*onPath)(const std::string& ref) = nullptr;
     // `follow` fills in the followed NPC's trail between two looks. Off (the default) leaves

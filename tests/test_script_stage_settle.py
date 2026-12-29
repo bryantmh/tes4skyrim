@@ -62,6 +62,22 @@ def test_a_pass_skipped_for_the_fragment_rearms_at_the_poll_interval():
     assert lines[running + 1] == 'Return'
 
 
+def test_the_first_pass_of_a_slow_poll_comes_after_the_stage_that_started_the_quest():
+    """A SetStage that starts its quest arms the poll once the stage is in; a fast poll needs no such arm.
+
+    See: docs/commentary/script_convert.md#the-first-pass-sees-the-starting-stage
+    """
+    slow = ScriptConverter(_graph()).convert_standalone('MQXScript', QUEST_SCRIPT, 'Quest', 'MQXScript')
+    body = slow.split('Bool Function TES4SetStage(')[1].split('EndFunction')[0]
+    arm = '  If TES4_started\n    akQuest.RegisterForSingleUpdate(0.5)\n  EndIf\n  Return TES4_done'
+    assert body.index('akQuest.SetStage(aiStage)') < body.index(arm)
+    timed = QUEST_SCRIPT.replace('float fQuestDelayTime\n', '')
+    graph = _graph()
+    fast = ScriptConverter(graph)
+    fast.sc.quest_delay = 0.1
+    assert 'started' not in fast.convert_standalone('MQXScript', timed, 'Quest', 'MQXScript')
+
+
 def test_a_finished_fragment_restarts_the_polls_seconds():
     """A poll counting real seconds restarts its count when the stage fragment ends; one without a count does not.
 

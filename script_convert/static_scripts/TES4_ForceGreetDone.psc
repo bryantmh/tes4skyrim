@@ -9,11 +9,20 @@ See docs/commentary/tes5_import_dialogue.md#a-spent-greeting-gives-way}
 
 Int Property Slot Auto
 Bool spent = False
+Bool greeted = False
 Bool activating = False
 
 ; The conversation this package opened is over, though its actor still runs it.
 Bool Function IsSpent()
   Return spent
+EndFunction
+
+; Whether the line its actor begins now is this package's greeting: the first one.
+; See docs/commentary/tes5_import_dialogue.md#a-greeting-that-ends-the-talk-holds-the-scripts
+Bool Function TakesLine()
+  Bool first = !greeted && !spent
+  greeted = True
+  Return first
 EndFunction
 
 ; Take the package back from akActor, if it is still theirs.
@@ -26,6 +35,9 @@ EndFunction
 
 Function Fragment_0(Actor akActor)
   EmptySlot(akActor)
+  If akActor && !akActor.IsInDialogueWithPlayer() && TakesLine()
+    TES4Polyfill.GreetingEndedOnLine(akActor)
+  EndIf
 EndFunction
 
 ; OnEnd of a slot whose speaker's greeting leads on by itself: they have come to the player, and the talk opens as
@@ -48,10 +60,14 @@ Function Fragment_Activate(Actor akActor)
   EndWhile
   EmptySlot(akActor)
   activating = False
+  If !akActor.IsInDialogueWithPlayer() && TakesLine()
+    TES4Polyfill.GreetingEndedOnLine(akActor)
+  EndIf
 EndFunction
 
 Function Fragment_Hold(Actor akActor)
   spent = False
+  greeted = False
   TES4Polyfill.HoldExitUntilAnswered(akActor)
   Bool begun = False
   While !spent && (GetOwningQuest().GetAlias(Slot) as ReferenceAlias).GetReference() == akActor

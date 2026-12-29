@@ -16,6 +16,33 @@ using LogFunc = void (*)(const char* fmt, ...);
 
 inline LogFunc g_log = nullptr;
 
+// IAudioSessionControl's RegisterAudioSessionNotification and its Unregister, as slots of its virtual table.
+constexpr int kRegisterSlot = 10, kUnregisterSlot = 11;
+
+// Stands in for both: the caller is told yes and never called back.
+inline HRESULT STDMETHODCALLTYPE NoCallback(IAudioSessionControl*, IAudioSessionEvents*) {
+    g_log("audio session: a callback is kept off");
+    return S_OK;
+}
+
+// Keeps session events from everyone in this process. XAudio 2.7 deadlocks with its own mixing thread when its
+// callback hears that the session was disconnected (an output device came or went), and the game's audio with it.
+// See docs/commentary/headless_testing.md#a-lost-audio-device
+inline void DropSessionCallbacks(IAudioSessionManager* sessions) {
+    static bool done = false;
+    IAudioSessionControl* control = nullptr;
+    if (done || FAILED(sessions->GetAudioSessionControl(nullptr, FALSE, &control))) return;
+    void** slots = *reinterpret_cast<void***>(control);
+    DWORD old = 0;
+    if (VirtualProtect(slots + kRegisterSlot, 2 * sizeof(void*), PAGE_READWRITE, &old)) {
+        slots[kRegisterSlot] = slots[kUnregisterSlot] = reinterpret_cast<void*>(&NoCallback);
+        VirtualProtect(slots + kRegisterSlot, 2 * sizeof(void*), old, &old);
+        done = true;
+        g_log("audio session: callbacks are kept off from now on");
+    }
+    control->Release();
+}
+
 // Sets this process's audio session on the default output device: muted or
 // not, at `level` (0..1); the HRESULT.
 inline HRESULT MuteSession(BOOL mute, float level = 1.0f) {
@@ -28,6 +55,7 @@ inline HRESULT MuteSession(BOOL mute, float level = 1.0f) {
     if (SUCCEEDED(hr)) hr = devices->GetDefaultAudioEndpoint(eRender, eConsole, &device);
     if (SUCCEEDED(hr)) hr = device->Activate(__uuidof(IAudioSessionManager), CLSCTX_ALL, nullptr,
                                              reinterpret_cast<void**>(&sessions));
+    if (SUCCEEDED(hr)) DropSessionCallbacks(sessions);
     if (SUCCEEDED(hr)) hr = sessions->GetSimpleAudioVolume(nullptr, FALSE, &volume);
     if (SUCCEEDED(hr)) hr = volume->SetMute(mute, nullptr);
     if (SUCCEEDED(hr)) hr = volume->SetMasterVolume(level, nullptr);

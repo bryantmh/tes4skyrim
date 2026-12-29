@@ -18,7 +18,7 @@ See: docs/commentary/tes5_import_magic.md#runtime-effects-read-the-active-effect
 
 import struct
 
-from ..base.conditions import FUNC_GET_FACTION_RANK, build_ctda
+from ..base.conditions import FUNC_GET_FACTION_RANK, FUNC_IS_ACTOR, build_ctda
 from ..base.owned_records import (FACTION_HIDDEN, FALL_DAMAGE_ENTRY, adopt_or_write,
                                   hidden_perk, multiply_entry, owner_row)
 from ..base.text_reader import get_int
@@ -216,6 +216,9 @@ MW_EFFECT_ARCHETYPES.update(
 MW_EFFECT_ARCHETYPES.update(
     {index: (A_BOUND_WEAPON, AV_NONE)
      for index in MW_BOUND_WEAPONS + MW_BOUND_ARMOR})
+
+#: Limits an attribute effect to actors. See: docs/commentary/tes5_import_magic.md#attribute-effects-skip-scenery
+ACTORS_ONLY = pack_subrecord('CTDA', build_ctda(FUNC_IS_ACTOR))
 
 #: CTDA function GetRandomPercent.
 FUNC_GET_RANDOM_PERCENT = 77

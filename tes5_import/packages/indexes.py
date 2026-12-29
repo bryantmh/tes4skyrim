@@ -18,10 +18,10 @@ through to the default (see CLAUDE.md, master-export blindness).
 from ..base.master_export import values_of
 from ..base.text_reader import get_formid
 from .greet_after_check import goodbye_greetings, greetings_after_a_check
+from .riders import index_riders
 from .types_falloutnv import index_trigger_boxes
 
-# Every TES4 base signature a placed REFR/ACHR/ACRE (and so a package target)
-# can have.
+#: Every TES4 base signature a placed REFR/ACHR/ACRE (and so a package target) can have.
 PLACEABLE_BASE_SIGS = (
     'NPC_', 'CREA', 'ACTI', 'FURN', 'DOOR', 'CONT', 'STAT', 'MISC', 'LIGH',
     'WEAP', 'ARMO', 'CLOT', 'BOOK', 'INGR', 'ALCH', 'KEYM', 'SGST', 'SLGM',
@@ -206,6 +206,7 @@ def build_pack_indexes(by_type: dict, master_export: dict = None) -> dict:
     pack_runner_cells, pack_runner_refs = _build_pack_runners(
         _iter_bases, base_cell, base_refs)
     index_trigger_boxes((r for _sig, r in _iter_bases(('PACK',))), (r for _sig, r in _iter_bases(('REFR',))))
+    index_riders((r for _sig, r in _iter_bases(('ACHR',))), pack_runner_refs)
 
     return dict(ref_base_sig=ref_base_sig, base_sig=base_sig,
                 base_placements=base_placements,

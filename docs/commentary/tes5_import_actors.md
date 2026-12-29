@@ -43,6 +43,7 @@ them does.
 - [A creature race is a caster only for a castable spell](#caster-race-needs-a-castable-spell)
 - [Every race on a rig carries the same equipment flags](#one-attack-table-per-project)
 - [Attack reach is per creature: reach-variant races](#reach-variant-races)
+- [A creature writes no bounds of its own](#creature-bounds)
 - [A creature race allows PC dialogue only when a creature on it talks](#creature-talk-prompt)
 - [Voice type resolution](#voice-resolution)
 - [Morrowind vampirism is Skyrim's vampirism](#morrowind-vampirism)
@@ -1740,6 +1741,22 @@ The boar pair is the 5-unit rule itself. So a creature under scale 1 that carrie
 standing (a forward power attack is made from a run; it counts for a donkey, which has nothing else) stays within 5 scaled units, and whose scaled reach is under 36, gets
 the reach that scales to 48. Every other creature keeps its authored value: full-size ones with reach 32 attack normally, and so do Fallout's
 small ones (New Vegas's geckos at 20 and 28 scaled units: 4 of 4 fights with the authored reach and with a raised one).
+
+## <a id="creature-bounds"></a>A creature writes no bounds of its own
+
+**Code:** `tes5_import/record_types/creature.py` `convert_CREA` (`pack_obnd()`).
+
+An actor's body radius is its bounds' y times its scale (1.6.1170, `0x694fb0`). The bounds are the skeleton's `BBX` once
+the model is loaded, and the base record's OBND before that (`0x65f010`, `0x2e8a30`). The first nonzero answer is kept for as long
+as the actor stays in high process, so a made-up OBND that is asked for too early becomes the creature's body for the whole fight.
+
+We used to write `-12,-12,0,12,12,60` on every creature. Nehrim's black troll (MQ00, the one that kills Celebro) then had radius 41.33
+in most fights and 13.78 in the others, as chance had it. Combat adds the two radii and the attacker's reach and compares that with the
+distance it can close to: 84.4 against 78.1 with the right radius, 56.8 with the wrong one. An attacker that cannot reach and has
+been hurt within the last second goes to hide (`0x841ef0`), so the troll ran to a dead end of the mine and took the beating there.
+
+Vanilla writes the skeleton's box, or all zeros (its own TrollRace, 8 wolves, 18 horses, 3,030 NPC_ in all). A zero box is never kept:
+the engine uses a default until the model is loaded. TES4 authors no bounds, so ours are zeros.
 
 ## <a id="own-race-chain"></a>A plugin whose creatures need more than the master's race builds its own chain
 

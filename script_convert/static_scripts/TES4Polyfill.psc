@@ -138,6 +138,38 @@ Float Function HigherActorValue(Actor akActor, String asFirst, String asSecond) 
   Return second
 EndFunction
 
+; An actor's Health as Oblivion reads it: a dead actor has none left. A Skyrim
+; killmove kills without taking any Health.
+; See: docs/commentary/script_convert.md#a-killmove-takes-no-health
+Float Function HealthLeft(Actor akActor) Global
+  Float health = akActor.GetActorValue("Health")
+  If health >= 0.0 && akActor.IsDead()
+    Return -1.0
+  EndIf
+  Return health
+EndFunction
+
+; Whether the player is in third person; any other view (a menu, the death camera)
+; keeps the answer from before.
+; See: docs/commentary/script_convert.md#a-revived-player-leaves-the-death-camera
+Bool Function InThirdPerson(Bool abBefore) Global
+  Int view = Game.GetCameraState()
+  Return view == 9 || (view != 0 && abBefore)
+EndFunction
+
+; Revives the player and ends the death camera, which slows the world to 0.8 as
+; long as it lasts; the engine ends it only for one who bled out.
+; See: docs/commentary/script_convert.md#a-revived-player-leaves-the-death-camera
+Function RevivePlayer(Bool abThirdPerson) Global
+  Game.GetPlayer().Resurrect()
+  If Game.GetCameraState() == 11
+    Game.ForceFirstPerson()
+    If abThirdPerson
+      Game.ForceThirdPerson()
+    EndIf
+  EndIf
+EndFunction
+
 String Function MapActorValue(String avName) Global
   ; Skills (renamed and/or merged in TES5). "Speechcraft" and "Marksman" are
   ; the engine's internal AV names for the skills Skyrim's UI calls Speech and
@@ -298,11 +330,13 @@ EndFunction
 ; `akRef.GetDistance(akTarget) <= R` inside a converted poll that moves things.
 ; TES4 tested it every frame; a pass samples, so a ref gliding between passes
 ; can skip past a marker the source never missed.  This answers the distance
-; from akTarget to the straight path akRef covered since this site last ran,
-; from the two distances and the step (one GetDistance per site: each native
-; costs the pass a frame).  afMemo holds five floats per site: x, y, z, the
-; distance and the pass it ran in.  aiShare is the first site testing the same
-; ref; once it ran this pass, its position is reused.  Only a check made in the
+; from akTarget to the straight path akRef covered since this site last ran
+; (one GetDistance and one position per site: each native costs the pass a
+; frame, and a runner moves meanwhile, so a distance is never set against a
+; position to place the path).  afMemo holds eight floats per site: x, y, z,
+; the pass it ran in and where akTarget stands, which is read once and again
+; when the distance no longer fits it.  aiShare is the first site testing the
+; same ref; once it ran this pass, its position is reused.  Only a check made in the
 ; previous pass (aiPass - 1) starts a path; a ref that did not move answers its
 ; plain distance, and a jump longer than a cell (a MoveTo) is no path.
 ; See: docs/commentary/script_convert.md#a-moving-ref-is-tested-along-its-path
@@ -311,12 +345,12 @@ Float Function SweptDistance(ObjectReference akRef, ObjectReference akTarget, Fl
   If akRef == None || akTarget == None || !afMemo || d > 1000000000.0
     Return d
   EndIf
-  Int i = aiSite * 5
-  Int s = aiShare * 5
+  Int i = aiSite * 8
+  Int s = aiShare * 8
   Float x
   Float y
   Float z
-  If aiShare != aiSite && afMemo[s + 4] as Int == aiPass
+  If aiShare != aiSite && afMemo[s + 3] as Int == aiPass
     x = afMemo[s]
     y = afMemo[s + 1]
     z = afMemo[s + 2]
@@ -325,34 +359,39 @@ Float Function SweptDistance(ObjectReference akRef, ObjectReference akTarget, Fl
     y = akRef.GetPositionY()
     z = akRef.GetPositionZ()
   EndIf
-  Float now = d
-  If afMemo[i + 4] >= 1.0 && afMemo[i + 4] as Int == aiPass - 1
-    Float ux = x - afMemo[i]
-    Float uy = y - afMemo[i + 1]
-    Float uz = z - afMemo[i + 2]
-    Float len2 = ux * ux + uy * uy + uz * uz
-    If len2 > 1.0 && len2 < 16777216.0
-      Float len = Math.sqrt(len2)
-      Float was = afMemo[i + 3]
-      Float along = (was * was - now * now + len2) / (2.0 * len)
-      If along > 0.0 && along < len
-        Float h2 = was * was - along * along
-        Float swept = 0.0
-        If h2 > 0.0
-          swept = Math.sqrt(h2)
-        EndIf
-        If swept < d
-          d = swept
-        EndIf
+  Bool path = afMemo[i + 3] >= 1.0 && afMemo[i + 3] as Int == aiPass - 1
+  Float ux = x - afMemo[i]
+  Float uy = y - afMemo[i + 1]
+  Float uz = z - afMemo[i + 2]
+  Float len2 = ux * ux + uy * uy + uz * uz
+  Float off = _Span(x - afMemo[i + 4], y - afMemo[i + 5], z - afMemo[i + 6])
+  If !path || Math.abs(off - d) > Math.sqrt(len2) + 2.0
+    afMemo[i + 4] = akTarget.GetPositionX()
+    afMemo[i + 5] = akTarget.GetPositionY()
+    afMemo[i + 6] = akTarget.GetPositionZ()
+  EndIf
+  If path && len2 > 1.0 && len2 < 16777216.0
+    Float tx = afMemo[i + 4] - afMemo[i]
+    Float ty = afMemo[i + 5] - afMemo[i + 1]
+    Float tz = afMemo[i + 6] - afMemo[i + 2]
+    Float along = (tx * ux + ty * uy + tz * uz) / len2
+    If along > 0.0 && along < 1.0
+      Float swept = _Span(tx - along * ux, ty - along * uy, tz - along * uz)
+      If swept < d
+        d = swept
       EndIf
     EndIf
   EndIf
   afMemo[i] = x
   afMemo[i + 1] = y
   afMemo[i + 2] = z
-  afMemo[i + 3] = now
-  afMemo[i + 4] = aiPass
+  afMemo[i + 3] = aiPass
   Return d
+EndFunction
+
+; The length of a vector.
+Float Function _Span(Float x, Float y, Float z) Global
+  Return Math.sqrt(x * x + y * y + z * z)
 EndFunction
 
 ; Whether LegacyRuntime moves akRef on its own tick; an actor keeps the glides.
@@ -1254,6 +1293,9 @@ Function _Greet(Quest akPool, Int aiFirst, Int aiCount, Actor akActor, Bool abPo
         Utility.Wait(0.05)
         waited += 0.05
       EndWhile
+      If left > 2.0 && !akActor.IsInDialogueWithPlayer() && DialogueSpeaker() == akActor
+        Return   ; a script pass begun before the greeting it speaks to the player without a menu
+      EndIf
     EndIf
   EndIf
   ReplacePackage(akPool, aiFirst, aiCount, akActor, !talking)
@@ -1262,7 +1304,7 @@ EndFunction
 ; Give `akActor` a pool's package in place of whatever package it runs, as TES4's
 ; script commands do.  Skyrim keeps a Must Complete package, and a Continue If PC
 ; Near one while the player is in the actor's cell, past EvaluatePackage, so an
-; actor still on the package it had is reset onto the new one (SKSE ResetAI, the
+; actor not on a package of akPool a moment later is reset onto it (SKSE ResetAI, the
 ; console's resetai).  The actor itself is asked last: until a conversation's
 ; first line begins, PlayerIsInDialogue still asks the previous speaker.
 ; See docs/commentary/tes5_import_package.md#start-conversation-replaces-the-running-package
@@ -1271,13 +1313,39 @@ Function ReplacePackage(Quest akPool, Int aiFirst, Int aiCount, Actor akActor, B
   If akActor
     before = akActor.GetCurrentPackage()
   EndIf
-  If !_FillSlot(akPool, aiFirst, aiCount, akActor, abUnlessTalking) || !before || akActor.IsInCombat() || PlayerIsInDialogue()
+  If !_FillSlot(akPool, aiFirst, aiCount, akActor, abUnlessTalking)
     Return
   EndIf
-  Utility.Wait(0.1)
-  If akActor.GetCurrentPackage() == before && !PlayerIsInDialogue() && !akActor.IsInDialogueWithPlayer()
-    akActor.ResetAI()
-  EndIf
+  Int tries = 0
+  While tries < 10
+    If akActor.IsInCombat() || PlayerIsInDialogue()
+      Return
+    EndIf
+    Utility.Wait(0.1)
+    Package now = akActor.GetCurrentPackage()
+    If PlayerIsInDialogue() || akActor.IsInDialogueWithPlayer() || (now && now.GetOwningQuest() == akPool)
+      Return
+    EndIf
+    If now && (now == before || tries > 0)
+      If !HoldsPoolSlot(akPool, aiFirst, aiCount, akActor)
+        Return
+      EndIf
+      akActor.ResetAI()   ; now and then it leaves the old package running
+    EndIf
+    tries += 1
+  EndWhile
+EndFunction
+
+; Whether akActor holds one of those slots: its package empties the slot as it ends.
+Bool Function HoldsPoolSlot(Quest akPool, Int aiFirst, Int aiCount, Actor akActor) Global
+  Int i = 0
+  While i < aiCount
+    If (akPool.GetAlias(aiFirst + i) as ReferenceAlias).GetReference() == akActor
+      Return True
+    EndIf
+    i += 1
+  EndWhile
+  Return False
 EndFunction
 
 ; Hand `akActor` the package of one alias in aiFirst .. aiFirst+aiCount-1 of
@@ -1559,6 +1627,15 @@ Function MoveTo(ObjectReference akRef, ObjectReference akTarget, Float afX, Floa
   akRef.MoveTo(akTarget, afX, afY, afZ)
   If akRestrained && akRestrained.HasForm(akRef)
     (akRef as Actor).SetRestrained(True)
+  EndIf
+EndFunction
+
+; Repeats the MoveTo of an actor that is no longer there once the player has
+; arrived: Skyrim sets an actor far from the player down at its package's goal.
+; See docs/commentary/script_convert.md#the-others-arrive-with-the-player
+Function PutBack(ObjectReference akRef, ObjectReference akTarget, Float afX, Float afY, Float afZ, FormList akRestrained) Global
+  If akTarget && (akRef as Actor) && akRef.GetDistance(akTarget) > 128.0 + Math.Abs(afX) + Math.Abs(afY) + Math.Abs(afZ)
+    MoveTo(akRef, akTarget, afX, afY, afZ, akRestrained)
   EndIf
 EndFunction
 
@@ -2521,6 +2598,7 @@ Function LineBegan(ObjectReference akSpeakerRef, Float afLength, Int aiInfo = 0)
     EndIf
     Return
   EndIf
+  TES4_ForceGreetDone greeting = a.GetCurrentPackage() as TES4_ForceGreetDone   ; first: a Goodbye greeting ends it at once
   If (a as Form).GetFormID() == 0x14
     Return
   EndIf
@@ -2533,6 +2611,26 @@ Function LineBegan(ObjectReference akSpeakerRef, Float afLength, Int aiInfo = 0)
   EndIf
   _SayTrace("BEGIN", afLength)
   a.SetActorValue("Variable09", len)
+  ; Speaking deadline: VERY generous.  It only exists so a LOST End (actor
+  ; killed or unloaded mid-line) cannot strand the speaker as busy forever;
+  ; a late one must always hold a re-Say off.  Measured 2026-08-16 under a
+  ; starved VM (start of CharacterGen): End fragments of 1-2s lines ran
+  ; 11-17s late, a 10s margin expired first, and the speaker's own poll
+  ; re-Said the line ("Yessir" twice).
+  Float bound = afLength
+  If bound <= 0.0
+    bound = 10.0
+  EndIf
+  a.SetActorValue("Variable10", Utility.GetCurrentGameTime() + _GameDays(bound + 30.0))
+  ; A line spoken IN THE PLAYER'S DIALOGUE MENU: remember the speaker on the
+  ; player, so PlayerIsInDialogue() can ask that actor whether the menu is
+  ; still open (Skyrim has no direct "is the player in dialogue" query).  A
+  ; greeting that ends the talk opens no menu here: it holds the polls as well.
+  If akSpeakerRef.IsInDialogueWithPlayer()
+    _TalksToPlayer(a, 0.0)
+  ElseIf greeting && greeting.TakesLine()
+    _TalksToPlayer(a, NO_MENU())
+  EndIf
   a.SetActorValue("Variable03", 0.0)   ; a live line supersedes the End grace
   ; Game-wide "a line is in progress" record, kept on the PLAYER so any
   ; SayLine can consult it without knowing the other participants.  Skyrim
@@ -2546,27 +2644,42 @@ Function LineBegan(ObjectReference akSpeakerRef, Float afLength, Int aiInfo = 0)
   If until > gp.GetActorValue("Variable07")
     gp.SetActorValue("Variable07", until)
   EndIf
-  ; Speaking deadline: VERY generous.  It only exists so a LOST End (actor
-  ; killed or unloaded mid-line) cannot strand the speaker as busy forever;
-  ; a late one must always hold a re-Say off.  Measured 2026-08-16 under a
-  ; starved VM (start of CharacterGen): End fragments of 1-2s lines ran
-  ; 11-17s late, a 10s margin expired first, and the speaker's own poll
-  ; re-Said the line ("Yessir" twice).
-  Float bound = afLength
-  If bound <= 0.0
-    bound = 10.0
-  EndIf
-  a.SetActorValue("Variable10", Utility.GetCurrentGameTime() + _GameDays(bound + 30.0))
   a.SetActorValue("Variable06", Utility.GetCurrentRealTime())
-  ; A line spoken IN THE PLAYER'S DIALOGUE MENU: remember the speaker on the
-  ; player, so PlayerIsInDialogue() can ask that actor whether the menu is
-  ; still open (Skyrim has no direct "is the player in dialogue" query).
-  If akSpeakerRef.IsInDialogueWithPlayer()
-    Int fid = (akSpeakerRef as Form).GetFormID()
-    Actor p = Game.GetPlayer()
-    p.SetActorValue("Variable05", Math.Floor(fid / 65536) as Float)
-    p.SetActorValue("Variable06", (fid - Math.Floor(fid / 65536) * 65536) as Float)
-  EndIf
+EndFunction
+
+; Marks a greeting spoken without a menu, on the low half of the partner's FormID (readers take it as an Int).
+Float Function NO_MENU() Global
+  Return 0.5
+EndFunction
+
+; True in a held poll while TES4 would have stood still: the Dialogue Menu is open, or a greeting without one is spoken.
+; See docs/commentary/script_convert.md#a-slow-pass-keeps-its-time
+Bool Function DialogueStopsClock() Global
+  Float lo = Game.GetPlayer().GetActorValue("Variable06")
+  Return lo > Math.Floor(lo) as Float || UI.IsMenuOpen("Dialogue Menu")
+EndFunction
+
+; Remembers `a` as the player's dialogue partner, for PlayerIsInDialogue; `afMark` is 0 or NO_MENU.
+Function _TalksToPlayer(Actor a, Float afMark) Global
+  Int fid = (a as Form).GetFormID()
+  Actor p = Game.GetPlayer()
+  p.SetActorValue("Variable05", Math.Floor(fid / 65536) as Float)
+  p.SetActorValue("Variable06", (fid - Math.Floor(fid / 65536) * 65536) as Float + afMark)
+EndFunction
+
+; A forced greeting's package ended before LineBegan saw it on `a`: the line it ended on, if one begins now, is the greeting.
+; See docs/commentary/tes5_import_dialogue.md#a-greeting-that-ends-the-talk-holds-the-scripts
+Function GreetingEndedOnLine(Actor a) Global
+  Float ended = Utility.GetCurrentRealTime()
+  Int tries = 0
+  While tries < 10
+    If a.GetActorValue("Variable09") > 0.0 && a.GetActorValue("Variable06") > ended - 1.0
+      _TalksToPlayer(a, NO_MENU())
+      Return
+    EndIf
+    Utility.Wait(0.1)
+    tries += 1
+  EndWhile
 EndFunction
 
 ; OnEnd fragment hook: the line (all of its responses) has finished -- or was

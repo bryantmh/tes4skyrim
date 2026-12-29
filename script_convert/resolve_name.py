@@ -29,6 +29,7 @@ from script_convert.command_rows import (
     ACTOR_VALUE_MAP_LOW, BARE_NO_EQUIV_COMMANDS
 )
 from script_convert.resolve import digit_stripped_formid
+from script_convert.trigger_events import TRIGGER_SECONDS
 from tes5_import.generated.ctda_fnv_remap import FNV_FUNC_NAMES
 
 #: A raw FormID operand: TES4 scripts name a form by id as readily as by
@@ -129,18 +130,6 @@ def resolve(conv, expr: str, extends: str) -> str:
         return 'Game.GetPlayer()'
     if low in ('getself', 'this', 'self'):
         return conv._self_reference(extends)
-    if low in ('getsecondspassed', 'scripteffectelapsedseconds'):
-        # In a script with a GameMode/ScriptEffectUpdate poll this is
-        # TES4_SecondsPassed, a variable the OnUpdate prologue fills with the
-        # MEASURED elapsed time -- a fixed per-tick constant assumed every tick
-        # took exactly the registration interval, so under VM load every timer
-        # drained slower than real time.  Outside such a script no prologue
-        # exists, so the interval constant remains, and it MUST equal the
-        # interval the script actually runs at: a 0.5 literal at a 0.1s tick
-        # made every converted timer run 5x fast (Valen Dreth's 10s taunt
-        # pause became 2s).
-        return ('TES4_SecondsPassed' if sc.gsp_realtime
-                else str(conv._get_update_interval()))
     if low in KNOWN_GLOBALS:
         canonical = _canonical_global(expr)
         conv.sc.property_refs[canonical] = 'GlobalVariable'
@@ -160,87 +149,122 @@ def _unresolved(conv, expr: str, low: str) -> str:
     return conv.sc.var_renames.get(low, expr)
 
 
+def _elapsed_seconds(conv, _extends: str) -> str:
+    """Seconds since the running body last ran; without a clock, its interval.
+
+    See: docs/commentary/script_convert.md#a-trigger-body-has-its-own-clock
+    """
+    if (conv._current_event or '').startswith('Event OnTrigger('):
+        return TRIGGER_SECONDS
+    return 'TES4_SecondsPassed' if conv.sc.gsp_realtime else str(conv._get_update_interval())
+
+
+def _murderer(conv, _extends: str) -> str:
+    """Does the player's violent bounty reach the price of a murder?"""
+    conv.sc.property_refs[CRIME_REALMS[0]] = CRIME_REALMS[1]
+    return f'({CRIME_FACTION}.GetCrimeGoldViolent() >= {TES4_MURDER_BOUNTY})'
+
+
+def _crime_gold(conv, _extends: str) -> str:
+    """The player's bounty."""
+    conv.sc.property_refs[CRIME_REALMS[0]] = CRIME_REALMS[1]
+    return f'{CRIME_FACTION}.GetCrimeGold()'
+
+
+def _action_ref(conv, _extends: str) -> str:
+    """The actor the running event hands over."""
+    return conv._get_action_ref_param()
+
+
+def _game_hour(conv, _extends: str) -> str:
+    """The hour with its fraction, never `as Int`.
+
+    See: docs/commentary/script_convert.md#bare-state-reads
+    """
+    conv.sc.property_refs['GameHour'] = 'GlobalVariable'
+    return 'GameHour.GetValue()'
+
+
+def _sleep_state(conv, _extends: str) -> str:
+    """The script-managed flag inside a sleep MenuMode body, else the engine's state.
+
+    See: docs/commentary/script_convert.md#bare-state-reads
+    """
+    return 'TES4_PCSleeping' if conv.sc.in_sleep_menumode else 'Game.GetPlayer().GetSleepState()'
+
+
+def _in_interior(_conv, extends: str) -> str:
+    """Is this script's reference indoors?"""
+    return f'{_self_ref(extends)}.GetParentCell().IsInterior()'
+
+
+def _disabled(conv, extends: str) -> str:
+    """Disabled but not destroyed: Oblivion keeps two independent bits, and closing a gate only destroys it."""
+    return f'TES4Polyfill.GetDisabled({_self_ref(extends)}, {conv._destroyed_formlist()})'
+
+
+def _destroyed(conv, extends: str) -> str:
+    """The destroyed flag, through the polyfill: Skyrim has no reader for it.
+
+    See: docs/commentary/script_convert.md#bare-state-reads
+    """
+    return f'TES4Polyfill.GetDestroyed({_self_ref(extends)}, {conv._destroyed_formlist()})'
+
+
+def _reset(_conv, extends: str) -> str:
+    """Reset of this script's own reference."""
+    return f'{_self_ref(extends)}.Reset()'
+
+
+def _button_pressed(conv, _extends: str) -> str:
+    """The button clicked in a box this script shows, read once; -1 when some other script shows the box."""
+    if not conv.message_menus.get((conv.sc.edid or '').lower()):
+        return '-1'
+    conv.sc.uses_msg_buttons = True
+    return 'TES4_TakeMsgButton()'
+
+
+def _container(conv, _extends: str) -> str:
+    """The container this item is in: the actor of an equip event, else None.
+
+    See: docs/commentary/script_convert.md#bare-state-reads
+    """
+    return conv._current_event_actor_param() or conv.note('GetContainer has no Papyrus equivalent', value='None')
+
+
+#: Bare names read from the script's own state or context, each with its reader.
+_CONTEXT_READINGS = {
+    **dict.fromkeys(_MURDERER_NAMES, _murderer),
+    **dict.fromkeys(SLEEP_STATE_READS, _sleep_state),
+    'getcrimegold': _crime_gold,
+    'getsecondspassed': _elapsed_seconds,
+    'scripteffectelapsedseconds': _elapsed_seconds,
+    'getactionref': _action_ref,
+    'isactionref': _action_ref,
+    'getcurrenttime': _game_hour,
+    'gamehour': _game_hour,
+    'isininterior': _in_interior,
+    'getdisabled': _disabled,
+    'isdisabled': _disabled,
+    'getdestroyed': _destroyed,
+    'reset': _reset,
+    'getbuttonpressed': _button_pressed,
+    'getcontainer': _container,
+}
+
+
 def _fixed_reading(conv, low: str, extends: str):
     """A bare name with one fixed answer, or None."""
     if low in BARE_READINGS:
         return BARE_READINGS[low]
     if low in BARE_INERT:
         return '0'
-
     if low in FAME_GLOBALS:
         prop, text = FAME_GLOBALS[low]
         conv.sc.property_refs[prop] = 'GlobalVariable'
         return text
-    if low in _MURDERER_NAMES:
-        conv.sc.property_refs[CRIME_REALMS[0]] = CRIME_REALMS[1]
-        return (f'({CRIME_FACTION}.GetCrimeGoldViolent() '
-                f'>= {TES4_MURDER_BOUNTY})')
-    if low == 'getcrimegold':
-        conv.sc.property_refs[CRIME_REALMS[0]] = CRIME_REALMS[1]
-        return f'{CRIME_FACTION}.GetCrimeGold()'
-
-    if low in ('getactionref', 'isactionref'):
-        return conv._get_action_ref_param()
-    if low in ('getcurrenttime', 'gamehour'):
-        # NOT `as Int`.  GameHour is the engine's own global in both games and
-        # Skyrim declares it float, so GetValue() returns fractional hours.
-        # The bell/chime idiom brackets the top of each hour with a +-0.02
-        # window, and truncating collapses every such window into an
-        # always-true whole-hour test -- which made the Erodans-Kapelle bell
-        # (and Oblivion's BellTowerScript) ring on a continuous loop.
-        conv.sc.property_refs['GameHour'] = 'GlobalVariable'
-        return 'GameHour.GetValue()'
-    if low in SLEEP_STATE_READS:
-        # Inside a sleep-idiom MenuMode body the read means "is this a sleep
-        # frame" -- the script-managed flag.  Elsewhere Oblivion never ran
-        # while sleeping, so a raw GetSleepState() read keeps the same truth.
-        return ('TES4_PCSleeping' if conv.sc.in_sleep_menumode
-                else 'Game.GetPlayer().GetSleepState()')
-    if low == 'isininterior':
-        return f'{_self_ref(extends)}.GetParentCell().IsInterior()'
-    if low in ('getdisabled', 'isdisabled'):
-        # Through the polyfill, not the bare native: a DESTROYED reference must
-        # not report as disabled.  Oblivion keeps the two as independent bits
-        # and closing a gate sets only destroyed, so its poll preambles were
-        # never meant to fire for a closed gate.
-        return (f'TES4Polyfill.GetDisabled({_self_ref(extends)}, '
-                f'{conv._destroyed_formlist()})')
-    if low == 'getdestroyed':
-        # NOT IsDisabled() and NOT GetCurrentDestructionStage(): destroyed,
-        # disabled and destruction-STAGE are three different engine states.
-        # Skyrim exposes no reader for the destroyed flag, and this conversion
-        # writes no DEST subrecord, so GetCurrentDestructionStage() is 0 for
-        # every converted record -- a read that can never become true.  That
-        # broke every quest advancing off its own destruction: MS48's Kvatch
-        # gate has the ONLY setstage 50 in its chain, so it pinned at stage 10.
-        return (f'TES4Polyfill.GetDestroyed({_self_ref(extends)}, '
-                f'{conv._destroyed_formlist()})')
-    if low == 'reset':
-        return f'{_self_ref(extends)}.Reset()'
-    if low == 'getbuttonpressed':
-        # A script that shows a button MessageBox of its own reads the clicked
-        # index back through the consume-on-read helper (TES4 returns it once,
-        # then -1).  A script that never shows one is polling a box some OTHER
-        # script displayed -- cross-script GetButtonPressed was global in TES4
-        # -- and keeps the dead -1 rather than being miswired to its own
-        # (nonexistent) state.
-        if conv.message_menus.get((conv.sc.edid or '').lower()):
-            conv.sc.uses_msg_buttons = True
-            return 'TES4_TakeMsgButton()'
-        return '-1'
-    if low == 'getcontainer':
-        # Bare GetContainer means "the container I am in".  Inside an
-        # equip/unequip event the container IS the actor the event hands us.
-        # A COMPARISON against it is answered on the BinOp before this operand
-        # is emitted, so reaching here is a bare read.  Papyrus cannot walk
-        # from an item to its container at all, so the honest value is None;
-        # a placeholder only moved the failure to the compiler.
-        actor = conv._current_event_actor_param()
-        if actor:
-            return actor
-        return conv.note('GetContainer has no Papyrus equivalent',
-                         value='None')
-    return None
+    reader = _CONTEXT_READINGS.get(low)
+    return reader(conv, extends) if reader else None
 
 
 def names_self(sc, ref_name: str) -> bool:

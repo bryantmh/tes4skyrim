@@ -5524,7 +5524,7 @@ Oblivion, Nehrim and Morroblivion creatures are authored above it (up to
 
 ### <a id="chargen-menus"></a>Class and birthsign menus (2026-10-02, unconfirmed in game)
 
-**Code:** `legacy/chargen_menu.cpp`, `plugin/chargen_tables.cpp`;
+**Code:** `legacy/chargen_menu.cpp`, `legacy/chargen_tables.cpp`;
 `core/chargen_source.py`, `script_convert/chargen_plan.chargen_records`,
 `message_menus.build_chargen_menus`; `tes5_import/actors/attribute_tables.chargen_lines`;
 `tools/release/package_runtime_dll.chargen_table`; `core/gui/morrowind.menu_choices`;
@@ -5547,7 +5547,26 @@ the export's own format, without art or sounds, under the game's own ids; Morrow
 lines (`Display[i]`), which otherwise come from its binaries. A set whose game is exported is read from that export, so a
 translated game keeps its words. Every row, race and spell record of both copies equals what the real export gives.
 Before, the menus showed whichever converted game's was picked from a list, and Fallout or Redguard alone had neither.
+Nehrim alone has [signs of its own](#own-signs); no other converted game has signs or playable classes of its own.
 With no Oblivion or Morrowind install the sign menu shows its spells without effect icons.
+
+<a id="own-signs"></a>**A game with signs of its own (2026-12-28).** Nehrim's four BSGN records (Krieger, Magier, Paladin,
+Schurke) are not birthsigns but fighting styles, each with its own powers. Its one `ShowBirthsignMenu` is in
+`AUMerzulScript`: Merzul opens it in the observatory (MQ03), hours after character creation. So the two are apart:
+
+- A plugin none of whose signs has an EditorID of either set (`chargen_source.own_signs`) carries its whole rows in its own
+  `chargen.txt`, `own_sign.<i>=Owner.esm@FormID|<a shared row's fields>`. When its script asks, the menu shows those.
+- The pick grants that row's spells and takes back those of an earlier pick of the same menu. It is not the character's
+  birthsign: the sheet, the shared sign's spells and the once-per-character note stay as they are.
+- The MCM's switch for the menus does not skip it, since the story gives the powers there.
+- A translation that overrides the BSGN records shows its own words; the script is answered by the record, in the asking
+  plugin's order.
+- The shared signs are asked for after the race menu, with the class (TESGameSelect), as in Fallout and Redguard. The pick
+  leaves Nehrim's choice global alone.
+- Each row lists its powers by name, without their effects: with them a style takes up to 17 of the menu's 9 lines, most
+  of them reading "Skript-Effekt".
+
+On 2026-12-27 the shared list replaced these rows, and Merzul offered the thirteen signs of the shared set.
 
 Two windows of our own, built like the level-up dialog: a class menu
 (OpenMW's `PickClassDialog` and `CreateClassDialog` in one window, without

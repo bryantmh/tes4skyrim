@@ -518,13 +518,15 @@ Function PickRace(String raceName)
   EndIf
 EndFunction
 
-; Nehrim asks for a birthsign and never for a class. The wait ends once no menu
-; pauses the game: after the race menu, on a new game.
-; See: docs/plans/character_sheet.md#redesign
+; Nehrim never asks for a class or a birthsign: Merzul's menu offers its own four
+; fighting styles. The first wait ends once no menu pauses the game: after the
+; race menu, on a new game.
+; See: docs/commentary/morrowind_runtime.md#own-signs
 Function AskMissingMenus(Int game)
   If game == GAME_NEHRIM
     Utility.Wait(0.5)
     SendModEvent("LegacyRuntimeAskChargen", NehrimPlugin, 1.0)
+    SendModEvent("LegacyRuntimeAskChargen", NehrimPlugin, 2.0)
   EndIf
 EndFunction
 
