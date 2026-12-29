@@ -978,10 +978,10 @@ def _sandbox(loc, **flags) -> Inputs:
 
 
 def _seat_travelled_to(p: _Pick) -> int:
-    """The furniture reference a Travel names as its exact destination, or 0."""
+    """The furniture reference a Travel names as its exact destination (`Seat=1`: one of Skyrim's), or 0."""
     ref = get_formid(p.rec, 'PLDT.Location')
     exact = get_int(p.rec, 'PLDT.Type', -1) == 0 and not p.radius
-    return ref if exact and ref and p.ctx.base_sig_of(ref) in FURNITURE_SIGS else 0
+    return ref if exact and ref and (get_int(p.rec, 'Seat') or p.ctx.base_sig_of(ref) in FURNITURE_SIGS) else 0
 
 
 def _sit_in(p: _Pick, seat: int) -> Inputs:

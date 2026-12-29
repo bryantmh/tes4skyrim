@@ -23,6 +23,7 @@ from .redguard_fighters import combat_sections, fighter_level, stat_lines
 from .redguard_scene import to_skyrim_dir
 from .redguard_remains import Remains, carried
 from .redguard_soup import ACTOR_PREFIX, ACTOR_SIZE, tests_own
+from .redguard_groups import idle_frames
 from .redguard_items import export_items
 from .redguard_script import proper_nouns
 from .redguard_rig import RIGGED, rig_id, write_rig
@@ -105,6 +106,40 @@ def scene_actors(rgm: bytes, sections: dict) -> dict:
         extra = raex + i * EXTRA_BYTES + TAUNT_AT if (i + 1) * EXTRA_BYTES <= raex_len else None
         out.setdefault(name, Actor(body, attrs, struct.unpack_from('<h', rgm, extra)[0] if extra else 0))
     return out
+
+
+def animation_models(rgm: bytes, sections: dict, script: str) -> list:
+    """The names of every model file the actor `script` is drawn from, in the order its frames are numbered."""
+    rahd, (raan, raan_len) = sections['RAHD'][0], sections['RAAN']
+    records = [rahd + ACTOR_PREFIX + i * ACTOR_SIZE for i in range(struct.unpack_from('<i', rgm, rahd)[0])]
+    starts = [struct.unpack_from('<i', rgm, r + RAAN_OFFSET)[0] for r in records]
+    names = [rgm[r + NAME_AT:r + NAME_AT + 9].split(b'\0')[0].decode('latin1').strip().upper() for r in records]
+    start = starts[names.index(script)]
+    end = min((s for s in starts if s > start), default=raan_len)
+    out, at = [], raan + start
+    while at < raan + end:
+        path = rgm[at + RAAN_PATH:rgm.index(b'\0', at + RAAN_PATH)]
+        out.append(path.decode('latin1').replace('\\', '/').rsplit('/', 1)[-1].split('.')[0].upper())
+        at += RAAN_PATH + len(path) + 1
+    return out
+
+
+def animation_frames(library, scene: str, script: str) -> list:
+    """Every frame's vertices (Redguard's axes) as the actor's groups number them, over all its model files."""
+    models = [library.model(scene, name) for name in
+              animation_models(library.files.read(f'maps/{scene}.RGM'), library.scene(scene).sections, script)]
+    return [pose for model in models if model for pose in (model.vertices, *model.frames)]
+
+
+def _lowest(library, scene: str, script: str) -> float:
+    """How far over the actor's origin its lowest point is in the pose it idles in: it may kneel, or hang in the air.
+
+    See: docs/commentary/tes4_export_redguard.md#on-its-feet
+    """
+    poses = animation_frames(library, scene, script)
+    shown = idle_frames(library, scene, script)[:1]
+    pose = poses[shown[0]] if shown and shown[0] < len(poses) else poses[0] if poses else ()
+    return min((to_skyrim_dir(v)[2] for v in pose), default=0.0)
 
 
 class People:
@@ -295,7 +330,7 @@ def place_people(run, scene: str, site, people: People) -> None:
             run.out['NPC_'].append((people.made[key], npc_lines(people, key, scene, entry, own)))
             _dress(run, people.made[key], key, entry[1])
         people.made[script], people.voices[script] = people.made[key], people.voices.get(key)
-        _place_actor(run, site, (scene, index), people.made[script], item, actors[script])
+        _place_actor(run, site, (scene, index), people.made[script], item)
 
 
 def _dress(run, fid: str, script: str, kind) -> None:
@@ -353,13 +388,11 @@ def faction_lines(run, hostile: bool) -> list:
     return ['FactionCount=1', f'Faction[0].FormID={run.form_id(keys[hostile])}', 'Faction[0].Rank=0']
 
 
-def _place_actor(run, site, where: tuple, base: str, item, actor: Actor) -> None:
-    """An ACHR on its feet (Redguard places an actor by its body's origin), turned only about Z."""
+def _place_actor(run, site, where: tuple, base: str, item) -> None:
+    """An ACHR on its feet or knees (Redguard places an actor by its body's origin), turned only about Z."""
     scene, index = where
-    model = run.library.model(scene, actor.body)
-    drop = min(to_skyrim_dir(v)[2] for v in model.vertices) if model and model.vertices else 0.0
     x, y, z = item.position
-    lines = ref_lines(base, site, (x, y - drop, z), item.rotation)
+    lines = ref_lines(base, site, (x, y - _lowest(run.library, scene, item.script.upper()), z), item.rotation)
     run.out['ACHR'].append((run.form_id(f'{scene}:mpob-actor:{index}'), [ln for ln in lines if not ln.startswith(('RotX=', 'RotY='))]
                             + ['RotX=0.0', 'RotY=0.0']))
 

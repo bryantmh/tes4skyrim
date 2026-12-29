@@ -1,0 +1,10 @@
+[
+  {"person": "FAVIS", "cell": "RGBELLTOWR", "chair": "tv_seat"},
+  {"person": "THUGTV1", "cell": "RGTAVERN", "chair": "tv_seat", "back": 21},
+  {"person": "THUGTV2", "cell": "RGTAVERN", "chair": "tv_seat", "back": 10},
+  {"person": "THUGTV3", "cell": "RGTAVERN", "chair": "tv_seat"},
+  {"person": "KOTARO", "cell": "RGISLANDX1Y1", "chair": "tv_seat", "back": 5},
+  {"person": "PRNELL", "cell": "RGHARBTOWR", "form": "037A1E", "behind": 31, "up": 8.7},
+  {"person": "ROLLO", "cell": "RGROLLOS", "form": "037A1E", "behind": 36, "right": 21, "up": 4.5, "on": "rr_lidded.nif"},
+  {"person": "TOBIAS", "cell": "RGTAVERN", "form": "0F507A", "behind": 0}
+]

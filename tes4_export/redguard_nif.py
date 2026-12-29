@@ -16,6 +16,7 @@ import numpy as np
 from PIL import Image
 
 from asset_convert.nif.nifcore import NifFormat
+from asset_convert.nif.nif_converter_morrowind import ANIMATED_OBJECT_EXTRA
 from asset_convert.nif.trigger_volume import LIVING_ONLY_EXTRA
 from asset_convert.texture.image_transcode import encode_dds
 
@@ -312,6 +313,13 @@ def living_only():
     """The root extra of a model that stops the living and lets the dead hang through it."""
     note = NifFormat.NiStringExtraData()
     note.string_data = LIVING_ONLY_EXTRA.encode()
+    return note
+
+
+def animated_object(bone: str):
+    """The root extra of a model that is only in an animation, on `bone`."""
+    note = NifFormat.NiStringExtraData()
+    note.string_data = (ANIMATED_OBJECT_EXTRA + bone).encode()
     return note
 
 

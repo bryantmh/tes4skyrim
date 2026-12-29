@@ -60,12 +60,14 @@ def joints(model, rotation, marks: dict) -> dict:
 
 
 def limb(turns, rest, at, side: str, trunk) -> None:
-    """Add to `turns` how one side's arm and leg are turned from rest, from the joints `at`."""
+    """Add to `turns` how one side's arm and leg are turned from rest, from the joints `at`.
+
+    A leg faces where its knee points; the toes count only as far as it is straight (a kneeling foot points back)."""
     hip, ankle, toes = (at[side + name] for name in ('Hip', 'Ankle', 'Toes'))
     knee = at.get(side + 'Knee', (hip + ankle) / 2)
     was = {name: rest[side + name][4] for name in ('Thigh', 'Calf', 'Foot', 'Toe', 'UpperArm', 'Forearm', 'Hand', 'Finger')}
-    bent = unit(knee - hip) - unit(ankle - knee)
-    ahead = unit(toes - ankle) + 3 * bent
+    thigh, calf = unit(knee - hip), unit(ankle - knee)
+    ahead = max(thigh @ calf, 0.0) * unit(toes - ankle) + 3 * (thigh - calf)
     turns[side + 'Thigh'] = frame(knee - hip, ahead) @ frame(was['Calf'] - was['Thigh'], FORWARD).T
     turns[side + 'Calf'] = carried(turns[side + 'Thigh'], was['Foot'] - was['Calf'], ankle - knee)
     turns[side + 'Foot'] = carried(turns[side + 'Calf'], was['Toe'] - was['Foot'], toes - ankle)

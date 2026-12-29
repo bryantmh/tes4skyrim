@@ -118,6 +118,10 @@ def find_collision_node(root):
     return None
 
 
+#: Root text of a mesh held only in an animation, and after it the bone, which a 4.0.0.2 mesh cannot name otherwise.
+ANIMATED_OBJECT_EXTRA = 'rganimatedobject'
+
+
 def _text(value) -> str:
     """A pyffi string value as lower-case text."""
     if isinstance(value, bytes):
@@ -134,7 +138,7 @@ def _extra_strings(node) -> list:
 def root_flag_extras(root) -> list:
     """The Morrowind collision-flag texts on a root, lower-cased."""
     return [text for text in _extra_strings(root)
-            if text.startswith(_NO_COLLISION_PREFIX) or text in (_MARKER_EXTRA, LIVING_ONLY_EXTRA)]
+            if text.startswith((_NO_COLLISION_PREFIX, ANIMATED_OBJECT_EXTRA)) or text in (_MARKER_EXTRA, LIVING_ONLY_EXTRA)]
 
 
 _FLAG_LATCH: list = [[]]
@@ -148,6 +152,11 @@ def latch_root_flags(root) -> None:
 def source_root_flags() -> list:
     """The flags latched off the source root of the NIF being converted."""
     return _FLAG_LATCH[0]
+
+
+def animation_bone() -> str:
+    """The bone the NIF being converted hangs from in animations (AnimObjectA, B, L or R), '' for any other mesh."""
+    return next(('AnimObject' + flag[-1].upper() for flag in source_root_flags() if flag.startswith(ANIMATED_OBJECT_EXTRA)), '')
 
 
 def is_marker_shape(node, flags) -> bool:

@@ -47,7 +47,7 @@ from asset_convert.havok.npc_anim_morrowind import convert_npc_anims
 from asset_convert.havok.npc_graph_morrowind import (build_npc_graphs,
                                                      remove_npc_graphs)
 from asset_convert.havok.npc_graph_morrowind import vanilla_targets as npc_targets
-from asset_convert.havok.rope_graph_redguard import build_rope_graphs
+from asset_convert.havok.person_graph_redguard import build_person_graphs
 from asset_convert.nif.nif_converter import convert_nif
 from asset_convert.nif.shaders import master_texture_roots
 from asset_convert.paths import EXPORT
@@ -338,7 +338,7 @@ def humanoid_appends(export_dir: str, out_meshes_dir: str, workers: int = None,
                      log=print) -> dict:
     """The fragment appends of what a plugin adds to the humanoid project.
 
-    Redguard's rope swinging, else FO3/FNV guns, else a Morrowind plugin's thrown weapons, else (with
+    Redguard's rope swinging and what its people do, else FO3/FNV guns, else a Morrowind plugin's thrown weapons, else (with
     `NPC_ANIMS`) the animation files its NPCs name; {} for none of them.
     The plugin's behavior patches are rewritten from scratch. thrown_morrowind
     is imported here: it reaches gun_anim_falloutnv, which imports this module.
@@ -348,7 +348,7 @@ def humanoid_appends(export_dir: str, out_meshes_dir: str, workers: int = None,
 
     reset_patches(out_meshes_dir, gun_targets() + npc_targets())
     if is_redguard_export(export_dir):
-        return build_rope_graphs(out_meshes_dir, os.path.join(str(EXPORT), 'humanoid_graph'), log)
+        return build_person_graphs(export_dir, out_meshes_dir, os.path.join(str(EXPORT), 'humanoid_graph'), log)
     guns = convert_guns(export_dir, out_meshes_dir, workers, log)
     if guns:
         return guns

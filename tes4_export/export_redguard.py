@@ -29,6 +29,7 @@ from .redguard_nif import TextureWriter, living_only, model_nif, performing_nif,
 from .redguard_additions import export_additions
 from .redguard_armor import export_armor
 from .redguard_armory import export_armory
+from .redguard_act_clips import export_act_clips
 from .redguard_actors import ACTOR_KIND, export_people, listed, person_doubles, scene_actors
 from .redguard_remarks import remarks
 from .redguard_weapons import load_table
@@ -60,6 +61,7 @@ from .redguard_shelves import place_shelves
 from .redguard_shouts import export_shouts
 from .redguard_groups import PERFORMERS, clips
 from .redguard_hideout import export_hideout
+from .redguard_seats import export_seats
 from .redguard_stations import export_stations
 from .redguard_scripts import export_scripts, write_sources
 from .redguard_talkers import export_talkers
@@ -321,6 +323,8 @@ def _export_goods(run, people, dialogue, attach, voices: dict) -> None:
     export_trade(run, people, dialogue, shop_lines(), voices)
     export_hideout(run, people, greeting_lines(), voices)
     export_furniture(run)
+    export_seats(run, people)
+    export_act_clips(run)
     export_clutter(run, attach.replaced)
 
 

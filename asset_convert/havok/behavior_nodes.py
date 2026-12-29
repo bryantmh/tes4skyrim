@@ -78,7 +78,7 @@ BINDING_TMPL = '''<hkobject>
 
 _EVENT_PROP_TMPL = ('<hkobject>\n'
                     '\t<hkparam name="id">{eid}</hkparam>\n'
-                    '\t<hkparam name="payload">null</hkparam>\n'
+                    '\t<hkparam name="payload">{payload}</hkparam>\n'
                     '</hkobject>')
 
 _EXPRESSION_TMPL = ('<hkobject>\n'
@@ -290,13 +290,19 @@ class GraphBuilder:
             numelements=len(items))
         return arr
 
-    def events_array(self, names):
-        """hkbStateMachineEventPropertyArray naming `names`."""
+    def events_array(self, names, texts=('',)):
+        """hkbStateMachineEventPropertyArray naming `names`, once for each of `texts`, which they carry."""
+        payloads = []
+        for text in texts:
+            carried = self.pf.add('hkbStringEventPayload') if text else None
+            if carried:
+                carried.param('data', text)
+            payloads.append(carried.ref if carried else 'null')
         arr = self.pf.add('hkbStateMachineEventPropertyArray')
         arr.param_raw('events',
-                      '\n'.join(_EVENT_PROP_TMPL.format(eid=self.eid[n])
-                                for n in names),
-                      numelements=len(names))
+                      '\n'.join(_EVENT_PROP_TMPL.format(eid=self.eid[n], payload=payload)
+                                for payload in payloads for n in names),
+                      numelements=len(names) * len(payloads))
         return arr
 
     def expression_array(self, exprs):

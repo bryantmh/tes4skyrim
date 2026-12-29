@@ -320,9 +320,14 @@ def leaned(world: np.ndarray, skel: Skeleton, layout: Layout, lean: float) -> np
 def clip(skel: Skeleton, layout: Layout, name: str, seconds: float, frame, lean: float, loop: bool = True) -> DecodedClip:
     """A clip of `frame(skel, layout, phase)` leaned by `lean`, as bone tracks; a loop ends as it began."""
     count = int(round(seconds * FPS))
+    return world_clip(skel, name, seconds, [leaned(frame(skel, layout, (f % count if loop else f) / count), skel, layout, lean)
+                                            for f in range(count + 1)])
+
+
+def world_clip(skel: Skeleton, name: str, seconds: float, worlds: list) -> DecodedClip:
+    """A clip of the world poses `worlds`, evenly spaced over `seconds`, as bone tracks."""
     locals_ = []
-    for f in range(count + 1):
-        world = leaned(frame(skel, layout, (f % count if loop else f) / count), skel, layout, lean)
+    for world in worlds:
         locals_.append([w if p < 0 else w @ np.linalg.inv(world[p]) for w, p in zip(world, skel.parents)])
     local = np.array(locals_)
     tracks = []
@@ -332,7 +337,7 @@ def clip(skel: Skeleton, layout: Layout, name: str, seconds: float, frame, lean:
             if np.dot(quats[f], quats[f - 1]) < 0.0:
                 quats[f] = -quats[f]
         tracks.append(BoneTrack(bone, local[:, i, 3, :3], quats))
-    return DecodedClip(name, seconds, 0, 1.0, np.arange(count + 1) / FPS, tracks)
+    return DecodedClip(name, seconds, 0, 1.0, np.arange(len(worlds)) * seconds / (len(worlds) - 1), tracks)
 
 
 def rope_clips(skel: Skeleton, layout: Layout) -> list:

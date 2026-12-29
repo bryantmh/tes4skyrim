@@ -81,6 +81,13 @@ def held_by(library, scene: str, script: str) -> dict:
     return groups(library.files.read(f'maps/{scene}.RGM'), library.scene(scene).sections, script)
 
 
+def idle_frames(library, scene: str, script: str) -> tuple:
+    """The frames of the group one of the scene's actors idles in when the game starts, () if it has none."""
+    program = library.scripts(scene)[0].get(script)
+    group = program.attributes[IDLE] if program and len(program.attributes) > IDLE else 0
+    return played(held_by(library, scene, script).get(group, []))
+
+
 def pushed(steps: list, times: int) -> Clip:
     """What `PushAnimation(group, times)` plays of the group's `steps`."""
     return Clip(played(steps, 0 if times in STOP_KINDS else times), False)

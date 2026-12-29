@@ -10,7 +10,7 @@ Cases: `tes_runtime/tes/testdata/quests/redguard_main/`. Engine and conversion:
   quest, line-ups, flight and idles were made up and were removed 2026-12-16
   ([no acting](../commentary/tes4_export_redguard.md#no-acting)). A case asserts what Redguard's own scripts and
   UESP's walkthrough say happens.
-- **Nothing moves the player's view or plays an animation** (user, 2026-12-16). A case never waits on an
+- **Nothing moves the player's view, and only [a few people](../commentary/tes4_export_redguard.md#acts) play an animation** (user, 2026-12-16, 12-29). A case never waits on an
   animation or expects Cyrus to be turned or lined up.
 - **A script names objects by RANM name** (`shrine2`, `rope_05`), not script name
   ([object names](../commentary/tes4_export_redguard.md#object-names)). A script acting on nothing: check its
@@ -577,6 +577,14 @@ greeting at every opening; 14 more people heard once each, the four pirates' gen
 - `flask_dug` (12-29): fails 6 of 6 at `hear 00969128 What's this`. The chest's script ran the line (`v2 = 1`, block 24), its
   scene and INFO are bound, no script error, `RGCyrusSilent` not read; nothing is heard. Same with `TMRgSoup` of 45afc9b8, so not
   the [animation waits](../commentary/tes4_export_redguard.md#unseen-animations). Last passed 12-26 00:59. Cause not found.
+- The [people who sit and act](../commentary/tes4_export_redguard.md#acts) (12-29): ten cases pass on the way (`tobias_greeting`, `lakene_bargain`, `prnell_flag`, `wave_flag`,
+  `rollo_chest`, `lakene_password`, `basil_talk`, `vander_duel`, `basil_key`, `falicia_gremlin`). `hayle_avik`, `hayle_coyle`, `observatory_erasmo` and
+  `saban_soulgem` passed later that day, on new saves. The three talks were opened by hand on a new game.
+- **Nobody at rest clips** (12-29, USER: Avik's knee in the carpet, his pipe through him): all sixteen looked at close up in game, but Jaganvir, who
+  was not in the guild at that visit. [Seats](../commentary/tes4_export_redguard.md#seated), [clips](../commentary/tes4_export_redguard.md#act-skin).
+  Failed first: chairs moved back along the placed person's facing slid beside the table. Erasmo [rides his machine](../commentary/tes4_export_redguard.md#rides).
+  `rollo_chest` passes with the chest moved 21 units.
+- Prnell's telescope is bright green (12-29), not looked into.
 - `ngasta_back` (12-29) FIXED: Cyrus left at sea at x -17572, 4 of 6 runs. Traced: after `LoadWorld` the isle's boatman went on in the same
   run, read flag 234 and fastened Cyrus to himself; when he did so last, the island's boat sailed without him. A script that sent the
   player away now stops ([slaves](../commentary/tes4_export_redguard.md#slaves)). 6/6, `ngasta_boat` 3/3. Failed first: stopping only the next `OnUpdate` (1 of 2).

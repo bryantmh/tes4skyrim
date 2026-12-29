@@ -797,14 +797,92 @@ dirigible" among them, were lost. A line said by a person placed over 3,072 unit
 spoken as Cyrus's own are, in his head by a speak-as scene (`_far_lines`). `Say` with its in-head flag on an actor that far
 away does nothing (r233, 2026-12-24).
 
-<a id="no-acting"></a>**Nothing moves the player's view, and no person plays an animation** (the user's decision, 2026-12-16).
-Skyrim has no counterpart to Redguard's animation groups, so for people the engine has no `PushAnimation`, `PlayAnimation`,
+<a id="no-acting"></a>**Nothing moves the player's view, and few people play an animation** (the user's decisions, 2026-12-16 and 2026-12-29:
+those who [sit](#seated) and those at [something of their own](#acts)). Skyrim has no counterpart to Redguard's animation groups, so for other people the engine has no `PushAnimation`, `PlayAnimation`,
 `HandItem` or idle lists: those calls translate to `S_None()`, and a frame wait (`WaitAnimFrame`) keeps only its time
 (frame / 12.14 s). The player is never turned or placed for an action: `PlayerFaceObj`, `PlayerLineUp`,
 `PlayerPickupLineUp` and `PlayerParallelLineUp` do nothing, a teleport (`MovePlayerAboveMe`) keeps
 the player's heading, and Redguard's `SetPos` of Cyrus moves him at once, as Redguard did (TamrielMerge flew him
 there in third person: the wind shrines' "flight"). NPCs still turn (`FacePlayer`). One person is excepted since 2026-12-24:
 [N'Gasta](assets_redguard_visual_overhaul.md#ngasta-motion) has bones of his own, casts and gestures.
+
+<a id="on-its-feet"></a>**How high a person is placed** (`redguard_actors._lowest`, 2026-12-29). Redguard places an actor by its body's origin, so its feet are the
+lowest point of its body below that. The body measured is the first frame of the group it idles in, not the file's rest pose: Avik kneels, 48 units
+shorter below the origin than he stands. Placed by the standing pose he was 51 under his rug, and Skyrim put him out at the nearest free spot, between
+his two carpets, his leg in the rolled one. The rule moved one person by more than 15 units (Avik) and 9 out of 10 by less than 2.
+
+<a id="seated"></a>**Who sits** (`redguard_seats.py`, `redguard_seats.json`, 2026-12-29). Nine people are drawn seated in Redguard and stood
+before their chairs here (31 to 45 units off). Each now has a TES4 Travel package to a seat (`Seat=1`), which the import makes a
+sit package. Favis, Kotaro and the three tavern thugs have a chair in the scene; Prnell and Rollo sit on Skyrim's invisible seat over the
+lookout chair and the chest, Tobias leans on the bar at Skyrim's marker, and Erasmo [rides a machine of his own](#rides).
+
+- **Skyrim's sitter needs 30 units from the chair's middle to the table.** Redguard's thinner ones sat at 10 (Thug 1), 21 (Thug 2) and 26 (Kotaro), and
+  our arms and legs ran through the table. `back` moves those chairs away from it by 21, 10 and 5, against the way the chair
+  faces its sitter (a tavern chair, 90 degrees from its own turn; along the placed person's facing they slid beside the table); `right` moves Rollo and
+  the trunk under him (`on`) 21 from the table beside him: moved alone, he sat with his rapier in the trunk, which hangs beside it in Redguard.
+  Thug 3 has 29 and Tobias 30, and are clear.
+- **Skyrim's invisible seat is as high as a tavern chair** (30.2). `up` lifts it onto the lookout chair (38.9, whose planks came through
+  Prnell's thighs; his feet hang in Redguard too) and the trunk's lid (34.3 to 35.6).
+
+- **Person and seat must both be persistent.** With temporary seats all nine stood by them; with temporary people Favis and Erasmo
+  never took the package, since the condition that names the placed person (`GetIsReference`) did not hold.
+- `TMRgSoup.Seated`: the script neither walks nor turns one who has a seat (Erasmo's rolled him away from his chair before he reached it),
+  and one who sits counts as back at their place, which the thugs wait for after a brawl (`AtNodeLocation` within 16 units; the chair is 31 off).
+
+<a id="acts"></a>**What people are seen to do** (`redguard_acts.py`, `redguard_acts.json`, 2026-12-29). `holds` gives the pose of an idle group
+(attribute 44), `plays` what a pushed group shows, both as events of Skyrim's character graph: Vandar and Basil cross their arms, Crendal wipes his
+brow and kneels, Jaganvir and Vandar raise an arm. `S_Pose` sends a pose again when the 3D is new, `S_Act` waits the group's time and ends the
+pose, `S_Gesture` waits for nothing; none is sent to one who sits or fights. Hands on hips (Vandar, Basil) has no idle in Skyrim.
+Group 152 is none of these people's: scripts set it on the player.
+
+- **The raised arm is `IdleWave`,** one arm held up. `IdleGetAttention` waves both arms overhead, which no one does in Redguard. Jaganvir
+  raises his when Cyrus speaks to him ("Leave me, please"); the guild's door lets him in on about one visit in three.
+- **A new body drops events** until its graph runs, and nothing tells, so `Idles` sends a lasting pose twice more, 3 s apart. The graph
+  refuses the event of the state it is already in, so sending it again changes nothing.
+- **The pose is set up in `Begin`, not `Setup`:** a save older than the poses is past `Setup`, and Saban stood on one.
+- **`meets` is the pose of a talk.** The block that opens a conversation (`S_Converse`) names the speaker's group: Avik rests (0), Saban
+  rises to her feet (11). Skyrim's dialogue is open before the script gets there and then holds it, so Avik played his pipe all through the
+  talk and Saban stayed on the ground; `OnUpdate` now sends that pose. Saban sits again by the next visit.
+- **One who sits makes no gesture.** Skyrim's seated graph refuses `IdleLookFar` and `IdleSalute`, so Favis and Prnell do not raise a hand
+  to their brow as lookouts.
+
+<a id="act-clips"></a>**Clips from Redguard's frames** (`tes4_export/redguard_act_clips.py`, `asset_convert/havok/act_clips_redguard.py`,
+`person_graph_redguard.py`, 2026-12-29). Skyrim has nothing like Avik kneeling with his pipe, Saban sitting on the ground and rising on her staff, or
+Lakene squatting at work. `redguard_act_clips.json` names the vertices round each joint and the frames of each clip; the export writes
+every frame's joints over the floor, and the asset stage turns Skyrim's bones the same way, stands the body over Redguard's ankles and puts its
+lowest part on the floor. Saban's skirt hides her knees: they are bent toward its hem, for a leg as long as her frames stretch it.
+
+- Frames number across an actor's model files (RAAN), and each file's rest pose counts as one.
+- The pipe (vertices 191-203 of `AVIKA001`) and the staff (207-218 of `SABAA001`) become meshes and ANIO records of ours, shown by `AnimObjLoad`
+  and `AnimObjDraw` with the EditorID as payload, and hang from the bone `AnimObjectR`. A prop within 24 units of a palm goes with our hand, past 34 it lies where Redguard's did.
+- Each person has a root state of `0_master`, entered by `RGAct<Person><Clip>` and left by `RGActStop`.
+
+<a id="act-skin"></a>**The poses are cleared on Skyrim's own skin** (`act_skin_redguard.py`, 2026-12-29). Redguard's joints lie in a thinner body. Copied as they are,
+Avik's feet were 4.9 units in the ground and his pipe ran through his thighs. Three constants for the thickness of flesh did not mend that; the pose is
+now measured on the body mesh, frame by frame:
+
+- **A knee folds no further than 38 degrees.** Redguard folds it to 12 to 24, which puts Skyrim's calf inside the thigh. The hips come up a little.
+- **A leg faces where its knee points** (`redguard_poses.limb`): toes count only as far as the leg is straight. A kneeling foot points back, and turned
+  Saban's left thigh half round, which tore her skirt open. Corpses share the rule; none of their poses changed.
+- **Kneeling feet lie flat, the lowest skin is on the floor, and a hand that Redguard has on the floor is put there.**
+- **Hands and props are moved off the legs along one way for a whole clip, eased over five frames.** Moved frame by frame they jumped up to 23 units.
+  Underwear has an inner lining, which reads as "inside the body" and is left out.
+- What is left was measured on every frame: floor 0.00, props at least 1.5 clear. Lakene's left hand moves 13 units a frame at his blow; Redguard's 11.
+
+<a id="rides"></a>**Erasmo's machine** (`redguard_act_clips.json`, `TMRgSoup.Drive`, 2026-12-29). His body in Redguard is an upper body in a one-wheeled Dwemer
+machine, all one model. The machine is cut from it as two props, the body (vertices 40 to 133) and the wheel (0 to 39), on the bones `AnimObjectA` and
+`AnimObjectB`: those hang from the root, while `AnimObjectR` and `L` follow a hand.
+
+- **He has no legs in Redguard.** `within` gives their joints as places in the machine's body, folded flat in its hollow nose, out of sight.
+- **The cockpit is 6.5 units longer** (`widened`): Skyrim's body in his coat is 27 deep and the source's opening 25.
+- **It drives.** With Cyrus farther than 296 units off his script rolls him 48 units ahead, has him throw up his hands (group 156), rolls on, and turns
+  him half round in 3.6 s while he rolls again. `Rolls` makes his script's walks and turns slides (`TranslateTo`) that share one turn. The clip `roll`
+  is Redguard's frames 13 to 24: the wheel goes round once a second and the body leans 7 degrees ahead.
+- **A turn ends where the script asked** (`turnTo`), never at the heading read as the next slide begins: that one was up to 0.3 s behind, and
+  turned him 16 degrees back after each half turn, so every lap set off another way. The path is level: his pitch is where he looks, and along it he
+  sank up to 23 units into the floor. Each lap ends at the scene's markers 1 and 2 (`MoveMarker`): he turns to each and drives there (`RollTo`);
+  as a walk it spun him about.
+- The remodel is `assets/redguard/visual_overhaul/erasmo_machine`.
 
 <a id="unseen-animations"></a>**A script still waits for them** (2026-12-29). `PushAnimation` as a task holds its script until the animation
 has played, and until then it took no time here. Avik, the snake charmer, plays ten rounds of a 3.7 s group (37 s), stops his song

@@ -33,6 +33,14 @@ Sound Property DoorSound Auto
 {That door's own sound, where Redguard's wooden one (effect 35) is wrong for it or its script plays none.}
 Bool Property Performs = False Auto
 {A prop drawn with Redguard's animation groups: it plays its idle one, and those its script pushes.}
+String[] Property Rest Auto
+{The pose of one who idles in it from the start: the events that begin and end it.}
+String[] Property Meets Auto
+{The pose its script takes as it opens a talk with Cyrus: here the dialogue is open before the script gets there.}
+String[] Property Rolls Auto
+{One who rides a machine: the event of the clip in which it rolls. Its script's moves and turns are slides, not walks.}
+Bool Property Seated Auto
+{One with a seat, where a package puts them: the script moves them nowhere.}
 Bool Property Breaks Auto
 {A prop with health: one blow and its script finds it dead.}
 Actor Property Striker Auto
@@ -358,6 +366,14 @@ Function Begin()
   EndIf
   watching = False
   idling = -1
+  posing = ""
+  unsure = 2
+  ; Here, not in Setup: a save older than the poses is past that.
+  ; One who rose to talk (Saban) sits again by the next visit, as Redguard's scenes start anew.
+  If Rest && (poseEnd == "" || (Meets && pose == Meets[0]))
+    pose = Rest[0]
+    poseEnd = Rest[1]
+  EndIf
   RegisterForModEvent("RGAhead", "OnAhead")
   Talkable()
   If !loaded && !killed
@@ -488,8 +504,16 @@ Event OnUpdate()
   EndIf
   If Talks && IsInDialogueWithPlayer()
     talked = True
+    If Meets && (act != "" || pose != Meets[0])
+      EndAct()
+      pose = Meets[0]
+      poseEnd = Meets[1]
+      posing = ""
+      Idles()
+    EndIf
     If acting
       due0 = Now()
+      EndAct()
     EndIf
     opening = 0.0
     RegisterForSingleUpdate(0.25)
@@ -598,6 +622,7 @@ Function Tick()
     thread = 0
     _pc = pc0
     acting = False
+    EndAct()
     RunThread()
     If !acting && _yield > 0.02
       actEnds = 0.0
@@ -1624,7 +1649,10 @@ Float Function TurnRight(Float degrees, Float seconds)
   If !a
     Return Motion(Who, TURN_BY, seconds, 1, -degrees, 0.0)
   EndIf
-  If !a.IsInDialogueWithPlayer()
+  ; One who sits turns only the head, as Skyrim has them do.
+  If Rides(a)
+    Steer(a, degrees, seconds)
+  ElseIf !a.IsInDialogueWithPlayer() && !HasSeat(a)
     a.SetAngle(a.GetAngleX(), a.GetAngleY(), a.GetAngleZ() + degrees)
   EndIf
   Return seconds
@@ -1640,6 +1668,12 @@ Float Function Wrap(Float deg)
   Return deg
 EndFunction
 
+; Whether one sits, or has a seat to be in.
+Bool Function HasSeat(Actor a)
+  TMRgSoup carrier = (a as ObjectReference) as TMRgSoup
+  Return a.GetSitState() != 0 || (carrier && carrier.Seated)
+EndFunction
+
 ; Moves Who to a point over a time (seconds), returning the time; actors walk there.
 Float Function MoveTo3(Float tx, Float ty, Float tz, Float seconds)
   Actor a = Who as Actor
@@ -1649,6 +1683,10 @@ Float Function MoveTo3(Float tx, Float ty, Float tz, Float seconds)
     ; hidden (N'Gasta between two shots) is put there: a disabled actor's walk never ends.
     If a != Game.GetPlayer() && a.IsDisabled()
       a.SetPosition(tx, ty, tz)
+    ElseIf a != Game.GetPlayer() && HasSeat(a)
+      Return seconds
+    ElseIf Rides(a)
+      Roll(a, tx, ty, seconds)
     ElseIf a != Game.GetPlayer()
       Int k = WalkSlot()
       If k >= 0
@@ -1973,7 +2011,9 @@ EndFunction
 
 Float Function GoTo(Float tx, Float ty, Float tz, Float pace, ObjectReference m)
   Actor a = Who as Actor
-  If a
+  If a && Rides(a)
+    Return RollTo(a, tx, ty)
+  ElseIf a
     Int k = WalkSlot()
     If k >= 6 && m
       StartWalk(k, a, m, pace)
@@ -2011,7 +2051,12 @@ Int Function S_AtNodeMarker(Int n, Int dist)
   Return B(Who.GetDistance(m) * 256.0 <= dist)
 EndFunction
 
+; Back in their seat is back at their place: it stands a step from where the script has them.
 Int Function S_AtNodeLocation(Int i, Int dist)
+  Actor a = Who as Actor
+  If a && a.GetSitState() != 0
+    Return 1
+  EndIf
   Return B(S_DistanceToLocation(i) <= dist)
 EndFunction
 
@@ -2023,7 +2068,7 @@ Int Function S_ResetRotation(Int ox, Int oy, Int oz)
     Return 0
   ElseIf !(Who as Actor)
     Motion(Who, TURN_BACK, 0.0, ox, oy, oz)
-  ElseIf oy != 0
+  ElseIf oy != 0 && !HasSeat(Who as Actor)
     Who.SetAngle(Who.GetAngleX(), Who.GetAngleY(), carrier.StartHeading())
   EndIf
   Return 0
@@ -2117,12 +2162,110 @@ Float Function Slide(Actor a, Float tx, Float ty, Float tz, Float az, Float spee
   Return t
 EndFunction
 
-; The slid actor let go once its trip is over (or now, when forced).
+; The slid actor let go once its trip is over (or now, when forced). One who rides goes on with a turn not yet done.
 Function Release(Bool now)
   If slid && (now || Now() >= slidUntil)
     slid.StopTranslation()
     slid = None
+    Actor a = (Self as ObjectReference) as Actor
+    If !now && turnEnds - Now() > 0.1
+      Turn(a)
+    ElseIf !now && goalSeconds > 0.0 && Rides(a)
+      Roll(a, goalX, goalY, goalSeconds)
+    EndIf
   EndIf
+EndFunction
+
+; One who rides a machine (Erasmo): it drives on while it turns, so that he goes round in a bow.
+; See: docs/commentary/tes4_export_redguard.md#rides
+Float turnTo = 0.0
+Float turnEnds = 0.0
+; Where he drives once he has turned to it, and for how long (0: nowhere).
+Float goalX = 0.0
+Float goalY = 0.0
+Float goalSeconds = 0.0
+
+; Whether `a` is this script's own rider, free to move.
+Bool Function Rides(Actor a)
+  Return Rolls && (a as ObjectReference) == (Self as ObjectReference) && !a.IsInCombat() && !a.IsInDialogueWithPlayer()
+EndFunction
+
+; Drives to a point in `seconds`, turning meanwhile by its share of the turn under way.
+Function Roll(Actor a, Float tx, Float ty, Float seconds)
+  goalSeconds = 0.0
+  act = Rolls[0]
+  actEnd = pose
+  posing = ""
+  Idles()
+  Drive(a, tx, ty, seconds)
+EndFunction
+
+; Turns to a point at the pace of his script's turns (50 degrees a second), then drives there at that of its walks (80
+; units a second); the time both take, with the ticks that part them.
+Float Function RollTo(Actor a, Float tx, Float ty)
+  Float dx = tx - a.GetPositionX()
+  Float dy = ty - a.GetPositionY()
+  Float seconds = Math.sqrt(dx * dx + dy * dy) / 80.0
+  If seconds < 0.1
+    Return 0.0
+  EndIf
+  Float degrees = 0.0
+  If dy != 0.0
+    degrees = Math.atan(dx / dy)
+  ElseIf dx != 0.0
+    degrees = 90.0
+  EndIf
+  If dy < 0.0 || dy == 0.0 && dx < 0.0
+    degrees += 180.0
+  EndIf
+  degrees = Wrap(degrees - a.GetAngleZ())
+  If Math.abs(degrees) <= 2.0
+    Roll(a, tx, ty, seconds)
+    Return seconds
+  EndIf
+  Steer(a, degrees, Math.abs(degrees) / 50.0)
+  goalX = tx
+  goalY = ty
+  goalSeconds = seconds
+  Return seconds + Math.abs(degrees) / 50.0 + 0.8
+EndFunction
+
+Function Steer(Actor a, Float degrees, Float seconds)
+  If Math.abs(degrees) > 2.0
+    turnTo = a.GetAngleZ() + degrees
+    turnEnds = Now() + seconds
+    goalSeconds = 0.0
+    Turn(a)
+  EndIf
+EndFunction
+
+; The rest of a turn on the spot: a translation turns no one who has nowhere to go, so it goes half a unit.
+Function Turn(Actor a)
+  Drive(a, a.GetPositionX() + 0.5, a.GetPositionY(), turnEnds - Now())
+EndFunction
+
+; The path stays level: his own pitch is where he looks. A turn's end is what the script asked for, never what he faces at
+; the moment: read while he turns, that is behind by the time the slide begins, and turned him back.
+Function Drive(Actor a, Float tx, Float ty, Float seconds)
+  Float dx = tx - a.GetPositionX()
+  Float dy = ty - a.GetPositionY()
+  Float az = a.GetAngleZ()
+  Float turn = 0.0
+  If seconds < 0.1
+    seconds = 0.1
+  EndIf
+  If turnEnds > 0.0
+    Float off = Math.abs(Wrap(turnTo - az))
+    Float left = turnEnds - Now()
+    If left < off / 100.0
+      left = off / 100.0
+    EndIf
+    If left > 0.0
+      turn = off / left
+    EndIf
+    az = turnTo
+  EndIf
+  Slide(a, tx, ty, a.GetPositionZ(), az, Math.sqrt(dx * dx + dy * dy) / seconds, turn)
 EndFunction
 
 ; A teleporter: Cyrus put at an offset from this object (256ths: x east, y down, z north), his facing his own.
@@ -2402,6 +2545,75 @@ Function Idles()
     idling = attrs[44]
     PlayAnimation("Idle" + idling)
   EndIf
+  String wanted = pose
+  If act != ""
+    wanted = act
+  EndIf
+  ; A body just made drops events until its graph runs, and nothing tells: one that lasts is sent twice more.
+  If posing == wanted && wanted != "" && unsure > 0 && Now() >= sureAt && (act == "" || due0 - Now() > 5.0)
+    unsure -= 1
+    posing = ""
+  EndIf
+  If posing != wanted && Is3DLoaded()
+    sureAt = Now() + 3.0
+    If wanted != ""
+      S_Gesture(wanted)
+    Else
+      Debug.SendAnimationEvent(Self, poseEnd)
+    EndIf
+    posing = wanted
+  EndIf
+EndFunction
+
+; What people are seen to do (redguard_acts.json), by the events of Skyrim's character graph: the pose of the group they
+; idle in, and what a pushed group shows for its time, each sent again when their 3D is new (Lakene's work began before
+; he was in sight); and a gesture nothing waits for.
+; See: docs/commentary/tes4_export_redguard.md#acts
+String pose = ""
+String poseEnd = ""
+String posing = ""
+String act = ""
+String actEnd = ""
+Int unsure = 0
+Float sureAt = 0.0
+
+Int Function S_Pose(Int group, String begin, String end)
+  pose = begin
+  If end != ""
+    poseEnd = end
+  EndIf
+  Return S_SetAttribute(44, group)
+EndFunction
+
+Float Function S_Act(Float seconds, String begin, String end)
+  Float left = S_ActAnimation(seconds)
+  If left > 0.0
+    act = begin
+    actEnd = end
+    posing = ""
+    Idles()
+  EndIf
+  Return left
+EndFunction
+
+Function EndAct()
+  If act == ""
+    Return
+  EndIf
+  posing = pose
+  If actEnd != ""
+    Debug.SendAnimationEvent(Self, actEnd)
+    posing = ""
+  EndIf
+  act = ""
+EndFunction
+
+Int Function S_Gesture(String begin)
+  Actor a = (Self as ObjectReference) as Actor
+  If a && a.GetSitState() == 0 && !a.IsInCombat()
+    Debug.SendAnimationEvent(a, begin)
+  EndIf
+  Return 0
 EndFunction
 
 Int Function S_SetAttribute(Int attr, Int v)

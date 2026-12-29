@@ -64,9 +64,20 @@ def burst(bridge: Bridge, stem: str, count: int, every: float) -> list:
     return paths
 
 
+def in_view(bridge: Bridge, subject: tuple, may_leave: bool) -> bool:
+    """Aims the camera at `subject`; False once it `may_leave` and is gone (a scene took the player elsewhere)."""
+    try:
+        look.aim(bridge, *subject)
+    except look.NotInView:
+        if not may_leave:
+            raise
+        return False
+    return True
+
+
 def clip(bridge: Bridge, path: str, seconds: float, fps: float, subject: tuple = None) -> dict:
     """Records about `seconds` of frames at up to `fps` into animated GIF `path`, the camera re-aimed at `subject`
-    (ref, view, dist) before each frame when given (the world runs); frame count and achieved fps."""
+    (ref, view, dist) before each frame when given (the world runs), over when it is gone; frame count and achieved fps."""
     folder = path + '.frames'
     os.makedirs(folder, exist_ok=True)
     started, stamps, frames = time.time(), [], []
@@ -75,8 +86,8 @@ def clip(bridge: Bridge, path: str, seconds: float, fps: float, subject: tuple =
         look.free_camera(bridge, freeze=False)
     while time.time() - started < seconds:
         tick = time.time()
-        if subject:
-            look.aim(bridge, *subject)
+        if subject and not in_view(bridge, subject, bool(frames)):
+            break
         frames.append(frame(bridge, os.path.join(folder, '%04d.png' % len(frames))))
         stamps.append(tick - started)
         time.sleep(max(0.0, 1.0 / fps - (time.time() - tick)))

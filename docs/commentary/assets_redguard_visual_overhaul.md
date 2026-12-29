@@ -168,6 +168,7 @@ rebuild after a conversion change leaves no orphaned override behind. Build agai
 | `docks` | `gangway`, `ncdockb1`, `pebridge` | in the overhaul, [joinery](#joinery) |
 | `dwarven_halls` | `dr_expad`, `dr_hall1`, `dr_int00`-`dr_int15`, `dr_int17`-`dr_int21`, `dr_step2` | in the overhaul, [rooms](#rooms) |
 | `dwarven_works` | `dr_cart`, `dr_catw1`, `dr_chn01`, `dr_exgr1`, `dr_exma`, `dr_flr1`, `dr_flr3`-`dr_flr5`, `dr_load1`-`dr_load3`, `dr_mask2`, `dr_rail1`, `dr_rail2`, `dr_sign`, `dr_sign2`, `dr_sign3`, `dr_trak1`-`dr_trak3` | in the overhaul, [plated machines](#plated-machines) |
+| `erasmo_machine` | `rganimerasmoseat`, `rganimerasmowheel` | The one-wheeled machine Erasmo rides: brass shell with steel panels, windows, gauges, red cables and a leather back ([README](../../assets/redguard/visual_overhaul/erasmo_machine/README.md)) |
 | `goblin_bridge` | `cv_brdg1`, `cv_brdg2` | in the overhaul, [joinery](#joinery) |
 | `goblin_engine` | `cv_gear1`, `cv_hook1`-`cv_hook3` | in the overhaul, [plated machines](#plated-machines) |
 | `goblin_gates` | `cv_dor01`-`cv_dor04`, `cv_dor06`, `cv_pass`, `cv_spdr1`, `cv_spdr2` | in the overhaul, [plated machines](#plated-machines) |

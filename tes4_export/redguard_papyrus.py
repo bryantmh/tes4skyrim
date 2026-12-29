@@ -19,6 +19,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from .redguard_events import own_events
+from .redguard_groups import IDLE
 from .redguard_routes import talk_starts
 from .redguard_script import tag_string
 from .redguard_soup import TASK, AssignStmt, CallStmt, Flag, FnValue, IfStmt, JumpStmt, Local, Num, Other, OtherStmt
@@ -603,7 +604,7 @@ def of_opening(blocks: list) -> list:
 def _returns_seconds(expr: str, name: str, lib: dict) -> bool:
     """The call's value is how long it takes: a line, or a library function returning Float."""
     entry = lib.get(name.lower())
-    return expr.startswith(('Line(', 'AmbientLine(', 'S_ActAnimation(')) or bool(entry and entry[1] and expr.startswith(f'S_{entry[0]}('))
+    return expr.startswith(('Line(', 'AmbientLine(', 'S_ActAnimation(', 'S_Act(')) or bool(entry and entry[1] and expr.startswith(f'S_{entry[0]}('))
 
 
 def _keeps_shot(shot: bool, name: str, expr: str) -> bool:
@@ -706,6 +707,9 @@ def _line(tr: Translator, st: State, name: str, args: tuple, pre: list) -> tuple
         return 'Line(-1, "", 0.0, False)', APPROXIMATE
     silent = st.in_dialogue or not (cyrus or st.on_object) and st.ctx.greeting(tag)
     index, text, seconds = (-1, '', 0.0) if silent else st.ctx.line(tag, cyrus, st.on_object)
+    shown = name == 'rtxAnim' and not (silent or st.on_object) and st.ctx.shown(a.const(1))
+    if shown:
+        pre.append(f'  S_Gesture("{shown[0]}")')
     if cyrus and index >= 0:
         st.cyrus_lines.add(index)
     elif st.on_object and index >= 0:
@@ -783,6 +787,9 @@ def _set_attribute(tr: Translator, st: State, name: str, args: tuple, pre: list)
     """SetAttribute / SetMyAttr: acting in Skyrim for some attributes."""
     a = _Args(tr, st, args, pre)
     acting = a.const(0) in TABLE['acting_attributes']
+    pose = a.const(0) == IDLE and not (st.on_player or st.on_object) and st.ctx.held(a.const(1))
+    if pose:
+        return f'S_Pose({a.of(1)}, "{pose[0]}", "{pose[1]}")', NATIVE
     return f'S_{name}({a.of(0)}, {a.of(1)})', NATIVE if acting else APPROXIMATE
 
 
@@ -885,7 +892,17 @@ def _push_animation(tr: Translator, st: State, _name: str, args: tuple, pre: lis
     if clip:
         return f'S_PushAnimation("{clip[0]}", {clip[1]:.2f})', NATIVE
     seconds = st.ctx.acted(a.const(0), a.const(1)) if own and st.waits and not st.in_dialogue else 0.0
+    shown = own and not st.in_dialogue and st.ctx.shown(a.const(0))
+    if shown:
+        return (f'S_Act({number(seconds)}, "{shown[0]}", "{shown[1]}")' if seconds else f'S_Gesture("{shown[0]}")'), NATIVE
     return (f'S_ActAnimation({number(seconds)})', APPROXIMATE) if seconds else ('S_None() ; PushAnimation', NO_EFFECT)
+
+
+def _play_animation(tr: Translator, st: State, _name: str, args: tuple, pre: list):
+    """PlayAnimation, which no script waits for: what a person is seen to do with that group, if anything."""
+    a = _Args(tr, st, args, pre)
+    shown = not (st.on_player or st.on_object or st.in_dialogue) and st.ctx.shown(a.const(0))
+    return (f'S_Gesture("{shown[0]}")', NATIVE) if shown else None
 
 
 def _flat_animate(tr: Translator, st: State, _name: str, args: tuple, pre: list):
@@ -909,7 +926,7 @@ _SPECIAL = {
     'AmbientSound': _ambient_sound, 'ShowItem': _show_item, 'ShowItemNoRtx': _show_item, 'OpenShell': _open_shell,
     'shootPlayer': _open_shell, 'PlayerLineUp': _line_up,
     'AddLog': _add_log, 'LoadWorld': _load_world, 'SetAttribute': _set_attribute, 'SetMyAttr': _set_attribute,
-    'PushAnimation': _push_animation, 'FlatAnimate': _flat_animate, 'ViewGXA': _view_gxa, 'InRectangle': _in_rectangle,
+    'PushAnimation': _push_animation, 'PlayAnimation': _play_animation, 'FlatAnimate': _flat_animate, 'ViewGXA': _view_gxa, 'InRectangle': _in_rectangle,
     'ACTIVATE': _activate, 'TorchActivate': _activate, 'menuNew': _menu_new, 'menuAddItem': _menu_add,
     'menuProc': _menu_proc, 'menuSelection': _plain('S_menuSelection()'), 'ActiveItem': _plain('S_ActiveItem()'),
 }

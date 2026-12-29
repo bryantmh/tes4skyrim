@@ -426,11 +426,11 @@ class GunGraphBuilder(GraphBuilder):
         arr.param_raw('transitions', '\n'.join(rows), numelements=len(rows))
         return arr.ref
 
-    def state_c(self, state_id, name, gen_ref, items=(), instant=False, effect=None):
-        """A stateInfo with conditioned transitions (see trans_c)."""
+    def state_c(self, state_id, name, gen_ref, items=(), instant=False, effect=None, enter_ref='null'):
+        """A stateInfo with conditioned transitions (see trans_c), raising the events of `enter_ref` as it is entered."""
         return self._state_info(state_id, name, gen_ref,
                                 self.trans_c(items, instant, effect) if items
-                                else 'null', 'null', 'null')
+                                else 'null', enter_ref, 'null')
 
     def sm(self, name, states, start=0, bind_var=None):
         """A state machine, optionally with startStateId bound to a variable."""

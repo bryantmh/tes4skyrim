@@ -159,17 +159,18 @@ def test_a_shot_runs_its_projectile_program():
 def _pushes(actor: str, group: int, kind: int = 0) -> str:
     """The source of `actor`'s program that only pushes `group`: a task it waits on, or a multitask (`kind` 1)."""
     context = SceneContext(SimpleNamespace(use_scripts=(), dialogue=SimpleNamespace(log=SimpleNamespace(script_mark=lambda *_: None)),
-                                          people=SimpleNamespace(made={'AVIK': 1}), run=SimpleNamespace(library=None)), 'SCENE', actor, None)
+                                          people=SimpleNamespace(made={'AVIK': 1, 'KRISAND': 2}), run=SimpleNamespace(library=None)), 'SCENE', actor, None)
     tr = Translator(['NullFunction', 'PushAnimation'], {'pushanimation'}, [], load_library(''))
     return tr.translate(f'TMRgSCENE_{actor}', 'test', Program('P', [CallStmt(0, 1, (Num(group), Num(3)), kind)], [], [], 0),
                         context, False, ()).source
 
 
 def test_a_script_waits_for_a_persons_unseen_animation(monkeypatch):
-    """A group goes round 3 times (6 frames); a multitask, a group he has not, and a thing's do not wait."""
+    """A group goes round 3 times (6 frames), Avik's shown; a multitask, a group he has not, and a thing's do not wait."""
     monkeypatch.setattr(redguard_scripts, 'held_by', lambda *_: {1: [(0, 35), (0, 36), (3, 17), (2, 0), (1, 0)]})
-    assert 'Task(S_ActAnimation(0.49), ' in _pushes('AVIK', 1)
-    for source in (_pushes('AVIK', 1, 1), _pushes('AVIK', 7), _pushes('FLAG', 1)):
+    assert 'Task(S_ActAnimation(0.49), ' in _pushes('KRISAND', 1)
+    assert 'Task(S_Act(0.49, "RGActAvikPlay", ""), ' in _pushes('AVIK', 1)
+    for source in (_pushes('KRISAND', 1, 1), _pushes('AVIK', 7), _pushes('FLAG', 1)):
         assert 'S_ActAnimation' not in source and 'S_None() ; PushAnimation' in source
 
 

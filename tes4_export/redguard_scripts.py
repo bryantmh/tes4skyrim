@@ -17,6 +17,7 @@ from pathlib import Path
 from script_convert.context_setup import EXPORT_PAPYRUS
 
 from .redguard_actors import CYRUS
+from .redguard_acts import held, shown
 from .redguard_ambience import sounding
 from .redguard_casts import cast_of
 from .redguard_chests import REPLACED
@@ -158,6 +159,14 @@ class SceneContext:
     def groups(self) -> dict:
         """The animation groups of the program's object."""
         return held_by(self.scripts.run.library, self.scene, self.actor)
+
+    def held(self, group):
+        """redguard_acts.held of the program's object."""
+        return held(self.actor, group)
+
+    def shown(self, group):
+        """redguard_acts.shown of the program's object."""
+        return shown(self.actor, group)
 
     def acted(self, group, times) -> float:
         """How long a person's or creature's pushed `group` takes in Redguard; 0 for a thing, or a group it has not."""

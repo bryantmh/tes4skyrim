@@ -155,6 +155,7 @@ hkx_xml.SIGNATURES.update({
     'BSBoneSwitchGeneratorBoneData': '0xc1215be6',
     'BSIsActiveModifier': '0xb0fde45a',
     'hkbStateMachineEventPropertyArray': '0xb07b4388',
+    'hkbStringEventPayload': '0xed04256a',
 })
 
 

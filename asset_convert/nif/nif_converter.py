@@ -42,7 +42,7 @@ from asset_convert.sources.skyrim_assets import has_asset
 from asset_convert.nif.geometry_sanitize import sanitize_geometry_data
 from asset_convert.nif.nif_materials_morrowind import carry_havok_material
 from asset_convert.nif.nif_converter_morrowind import (
-    animate_doors, attach_morrowind_collision, build_skin_partitions,
+    animate_doors, animation_bone, attach_morrowind_collision, build_skin_partitions,
     disable_specular, is_marker_shape, is_morrowind, keyframe_moved, latch_root_flags,
     write_moved_twin,
     opaque_unblended_shapes,
@@ -113,6 +113,7 @@ from asset_convert.character.equipment_rig import (add_bow_bend_rig,
                                                    convert_root_collision,
                                                    destripify_skin_partitions,
                                                    finalise_inv_markers,
+                                                   hang_in_animations,
                                                    prepare_armor_root,
                                                    prepare_creature_rig,
                                                    prepare_worn_armor,
@@ -1153,8 +1154,7 @@ def _convert_nif(data, fix_textures=True, src_path='', weight=0,
         stats['skin_bones_capped'] = cap_skin_bones(
             data.roots, os.path.join(os.path.dirname(src_path), 'skeleton.nif'))
     _finish_partitions(data, stats)
-    if not creature:
-        finalise_inv_markers(data, stats, _has_skin)
+    _finish_item(data, stats, creature)
 
     stats['tangents_injected'] = stats['properties_converted']
 
@@ -1238,6 +1238,14 @@ def _authored_wear(src_path, src_meshes_dir, wearable_plan, creature, hair):
         return bool(hair), 0x02 if hair else 0
     return (wp.is_worn(plan, src_path, src_meshes_dir),
             wp.biped_flags_for(plan, src_path, src_meshes_dir))
+
+
+def _finish_item(data, stats, creature: bool) -> None:
+    """What the mesh is shown by when nobody wears it: its bone in animations, else its turn in the inventory."""
+    if animation_bone():
+        hang_in_animations(data, animation_bone())
+    elif not creature:
+        finalise_inv_markers(data, stats, _has_skin)
 
 
 def _write_twins(data, blob: bytes, dst_path, is_arrow: bool) -> None:

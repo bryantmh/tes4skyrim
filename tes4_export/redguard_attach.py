@@ -21,6 +21,7 @@ from tes5_import.base.text_reader import GENERATED_PREFIX
 from .record_types.common import escape_value
 from .record_types.morrowind_bark_conditions import ctda
 from .redguard_actors import CYRUS
+from .redguard_acts import ACTS, held, met
 from .redguard_ambience import Ambience, sounding
 from .redguard_arrivals import arrival_point
 from .redguard_casts import SUMMONS, write_casts
@@ -32,7 +33,7 @@ from .redguard_door_faces import door_sound, find_spot
 from .redguard_doors import MODEL_DIR, slab_nif
 from .redguard_footprint import floors, footprint, heights, lies_over, seen_from_above
 from .redguard_gremlin import write_gremlin
-from .redguard_groups import PERFORMING
+from .redguard_groups import IDLE, PERFORMING
 from .redguard_lighting import TORCH_SCRIPT
 from .redguard_menus import Menus
 from .redguard_movement import MOVEMENT_QUEST
@@ -44,7 +45,8 @@ from .redguard_slaves import slave_properties, slave_scripts
 from .redguard_script import TELLS_BLOWS, activate_labels, papyrus_lines, tag_string, thing_named
 from .redguard_sounds import SoundWriter
 from .redguard_soup import AssignStmt, CallStmt
-from .redguard_world import PERSISTENT, place_point, ref_lines
+from .redguard_seats import SEATED
+from .redguard_world import PERSISTENT, make_persistent, place_point, ref_lines
 
 SCRIPTS_QUEST, STATE_SCRIPT = 'RGScripts', 'TMRgState'
 #: The quest a new game starts and the marker it starts at (TESGameSelect names both by FormID).
@@ -125,9 +127,7 @@ class Attach:
 
     def persistent(self, fid: str) -> str:
         """Make a reference persistent (scripts point at it); its FormID."""
-        lines = self.refs[fid]
-        if f'RecordFlags={PERSISTENT}' not in lines:
-            lines[:] = [ln for ln in lines if not ln.startswith('RecordFlags=')] + [f'RecordFlags={PERSISTENT}']
+        make_persistent(self.refs[fid])
         return fid
 
     def new_ref(self, key: str, base: str, cell: str, at: tuple, angle: float = 0.0) -> str:
@@ -555,6 +555,11 @@ def entry_props(att: Attach, scene: str, actor: str, output, program) -> list:
     props = [('RG', 'object', att.quest), ('EntryPoint', 'int', str(output.entry_block))]
     props += [('Interrupt', 'bool', '1')] if output.interrupt else []
     props += [('Performs', 'bool', '1')] if actor in PERFORMING else []
+    rest = held(actor, program.attributes[IDLE] if len(program.attributes) > IDLE else 0)
+    props += [('Seated', 'bool', '1')] if (actor, scene) in SEATED else []
+    props += [('Rest', 'strings', '|'.join(rest))] if rest and rest[0] else []
+    props += [('Rolls', 'strings', ACTS['rolls'][actor])] if actor in ACTS['rolls'] else []
+    props += [('Meets', 'strings', '|'.join(met(actor)))] if met(actor) else []
     props += [('ActsOnPlayer', 'bool', '1')] if actor in PLAYER_SCRIPTS or actor in att.s.use_scripts else []
     for v in sorted(output.global_locals):
         edid = att.s.dialogue.global_for(f'L:{actor}:{v}', program.locals)

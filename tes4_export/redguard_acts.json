@@ -1,0 +1,19 @@
+{
+  "rolls": {"ERASMO": "RGActErasmoRoll"},
+  "holds": {
+    "ERASMO": {"0": ["RGActErasmoRest", "RGActStop"]},
+    "VANDAR": {"3": ["OffsetArmsCrossedStart", "OffsetStop"]},
+    "BASIL": {"3": ["OffsetArmsCrossedStart", "OffsetStop"], "167": ["OffsetArmsCrossedStart", "OffsetStop"]},
+    "AVIK": {"0": ["RGActAvikRest", "RGActStop"], "158": ["RGActAvikHold", "RGActStop"], "10": ["RGActAvikLeant", "RGActStop"]},
+    "SABAN": {"0": ["RGActSabanSit", "RGActStop"], "11": ["RGActSabanRise", "RGActStop"]}
+  },
+  "meets": {"AVIK": 0, "ERASMO": 0, "SABAN": 11},
+  "plays": {
+    "ERASMO": {"156": ["RGActErasmoLook", ""]},
+    "VANDAR": {"161": ["IdleWave", ""]},
+    "JAGANVIR": {"10": ["IdleWave", ""]},
+    "CRENDAL": {"1": ["IdleKneelingEnter", "IdleChairExitStart"], "2": ["IdleWipeBrow", ""]},
+    "AVIK": {"1": ["RGActAvikPlay", ""], "11": ["RGActAvikLean", ""], "12": ["RGActAvikUnlean", ""], "156": ["RGActAvikTake", ""], "157": ["RGActAvikLay", ""]},
+    "LAKENE": {"13": ["RGActLakeneSquat", "RGActStop"]}
+  }
+}

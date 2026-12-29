@@ -91,6 +91,12 @@ def site_point(point: tuple, site: Site) -> tuple:
     return tuple(p)
 
 
+def make_persistent(lines: list) -> None:
+    """Make a reference persistent: a script or a package names it."""
+    if f'RecordFlags={PERSISTENT}' not in lines:
+        lines[:] = [ln for ln in lines if not ln.startswith('RecordFlags=')] + [f'RecordFlags={PERSISTENT}']
+
+
 def ref_lines(base: str, site: Site, position: tuple, rotation=None) -> list:
     """A placed reference's keys in its site's cell, at a scene position and (row-vector) rotation."""
     pos = place_point(position, site)

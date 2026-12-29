@@ -330,6 +330,13 @@ def _add_prn(fade, value: str):
     fade.extra_data_list[fade.num_extra_data_list - 1] = new_prn
 
 
+def hang_in_animations(data, bone: str) -> None:
+    """Make every root an animated object, which Skyrim hangs from the `bone` its idles move for one."""
+    for root in data.roots:
+        if root is not None:
+            _add_prn(root, bone)
+
+
 def name_morrowind_shield(data) -> None:
     """Name the Prn a 4.0.0.2 shield cannot carry, before the version upgrade."""
     for root in data.roots:
