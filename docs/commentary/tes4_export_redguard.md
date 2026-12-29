@@ -806,6 +806,16 @@ the player's heading, and Redguard's `SetPos` of Cyrus moves him at once, as Red
 there in third person: the wind shrines' "flight"). NPCs still turn (`FacePlayer`). One person is excepted since 2026-12-24:
 [N'Gasta](assets_redguard_visual_overhaul.md#ngasta-motion) has bones of his own, casts and gestures.
 
+<a id="unseen-animations"></a>**A script still waits for them** (2026-12-29). `PushAnimation` as a task holds its script until the animation
+has played, and until then it took no time here. Avik, the snake charmer, plays ten rounds of a 3.7 s group (37 s), stops his song
+and rests: his song was over after about 11 s of every 24 (measured at test speed). The script of a person or creature now waits its own group's length
+(`S_ActAnimation`, from the group's steps at 12.14 frames a second; step kind 4 plays a sound and takes no frame).
+One that follows another counts from that one's end: the calls between them take a frame each and a loop polls, and with
+each wait counted from its own start the song lasted 56 s.
+It does not wait while it holds the player (`lockoutPlayer`), and a wait ends when the person is used or talked with: nothing is seen of
+the animation, and Lakene's is 336 s long. Without that he agreed to meet Cyrus at the cliff and stood on (`lakene_bargain` failed). Cyrus's own
+animations, those a script plays on another object, things' and multitasks (`@`) still take no time.
+
 <a id="animation-groups"></a>**Five props do act** (the user's request, 2026-12-24): the skeleton boatman and the sea
 serpent are no people of Skyrim's, so their models carry Redguard's frames, as do three props (2026-12-28): the
 lighthouse's beam, the observatory's laser and the well's rope. An actor's groups lie in RAGR at the

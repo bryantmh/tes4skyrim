@@ -163,6 +163,7 @@ class State:
     temp: int = 0
     call_address: int = -1
     on_player: bool = False
+    waits: bool = False
     on_object: str = ''
     cyrus_lines: set = field(default_factory=set)
     others_lines: dict = field(default_factory=dict)
@@ -520,7 +521,7 @@ class Translator:
             out += [f'  Task(0.0, {nxt})'] if self.is_wait(call) else []
             return self.is_wait(call)
         pre = []
-        st.on_player, st.call_address = call.target == 'Player', call.address
+        st.on_player, st.call_address, st.waits = call.target == 'Player', call.address, self.is_wait(call)
         st.on_object = self.target_name(st, call.target)
         if st.in_dialogue and _responded(name, call):
             expr, category = f'S_None() ; {name}: its response does it', DIALOGUE
@@ -602,7 +603,7 @@ def of_opening(blocks: list) -> list:
 def _returns_seconds(expr: str, name: str, lib: dict) -> bool:
     """The call's value is how long it takes: a line, or a library function returning Float."""
     entry = lib.get(name.lower())
-    return expr.startswith(('Line(', 'AmbientLine(')) or bool(entry and entry[1] and expr.startswith(f'S_{entry[0]}('))
+    return expr.startswith(('Line(', 'AmbientLine(', 'S_ActAnimation(')) or bool(entry and entry[1] and expr.startswith(f'S_{entry[0]}('))
 
 
 def _keeps_shot(shot: bool, name: str, expr: str) -> bool:
@@ -612,7 +613,7 @@ def _keeps_shot(shot: bool, name: str, expr: str) -> bool:
     """
     if _is_camera(name):
         return name not in CAMERA_NAMES and not name.startswith('showPlayer')
-    return shot and (name in ('Hold', 'lockoutPlayer') or expr.startswith('S_None()'))
+    return shot and (name in ('Hold', 'lockoutPlayer') or expr.startswith(('S_None()', 'S_ActAnimation(')))
 
 
 def _is_camera(name: str) -> bool:
@@ -870,7 +871,8 @@ def _told_apart(source: str) -> str:
 
 
 def _push_animation(tr: Translator, st: State, _name: str, args: tuple, pre: list) -> tuple:
-    """PushAnimation: a prop drawn with its groups plays the clip, for its time, and who casts with it casts.
+    """PushAnimation: a prop drawn with its groups plays the clip, for its time, and who casts with it casts. A person
+    plays nothing, but a script that waits on it still does.
 
     See: docs/commentary/tes4_export_redguard.md#animation-groups
     """
@@ -880,7 +882,10 @@ def _push_animation(tr: Translator, st: State, _name: str, args: tuple, pre: lis
     if spell is not None:
         return f'S_PushCast({spell})', NATIVE
     clip = own and st.ctx.pushed(a.const(0), a.const(1))
-    return (f'S_PushAnimation("{clip[0]}", {clip[1]:.2f})', NATIVE) if clip else ('S_None() ; PushAnimation', NO_EFFECT)
+    if clip:
+        return f'S_PushAnimation("{clip[0]}", {clip[1]:.2f})', NATIVE
+    seconds = st.ctx.acted(a.const(0), a.const(1)) if own and st.waits and not st.in_dialogue else 0.0
+    return (f'S_ActAnimation({number(seconds)})', APPROXIMATE) if seconds else ('S_None() ; PushAnimation', NO_EFFECT)
 
 
 def _flat_animate(tr: Translator, st: State, _name: str, args: tuple, pre: list):

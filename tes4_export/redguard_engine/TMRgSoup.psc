@@ -488,6 +488,9 @@ Event OnUpdate()
   EndIf
   If Talks && IsInDialogueWithPlayer()
     talked = True
+    If acting
+      due0 = Now()
+    EndIf
     opening = 0.0
     RegisterForSingleUpdate(0.25)
     Return
@@ -586,12 +589,19 @@ Function Tick()
     RunThread()
     pc1 = _pc
   EndIf
+  If acting && (activated || myLocks > 0)
+    due0 = now
+  EndIf
   If pc0 >= 0 && now >= due0 - Lead() && !killed && OnTheWay(0)
     due0 = now + 0.25
   ElseIf pc0 >= 0 && now >= due0 - Lead() && !killed
     thread = 0
     _pc = pc0
+    acting = False
     RunThread()
+    If !acting && _yield > 0.02
+      actEnds = 0.0
+    EndIf
     pc0 = _pc
     activatedRuns += 1
   EndIf
@@ -2318,6 +2328,33 @@ Float Function S_PushAnimation(String clip, Float seconds)
   idling = -1
   PlayAnimation(clip)
   Return seconds
+EndFunction
+
+; PushAnimation of a person, who shows none of it: the script still waits the time it took, unless it holds the player, or
+; until the person is used (Tick) or talked with (OnUpdate). See: docs/commentary/tes4_export_redguard.md#unseen-animations
+; One that follows another counts from that one's end (`actEnds`, 0 after any other wait): the code between them, a frame
+; a call, took no time in Redguard.
+Bool acting = False
+Float actEnds = 0.0
+
+Float Function S_ActAnimation(Float seconds)
+  _waits = True
+  If myLocks > 0
+    Return 0.0
+  ElseIf thread != 0
+    Return seconds
+  EndIf
+  Float now = Now()
+  Float left = seconds
+  If actEnds > 0.0 && now > actEnds
+    left = actEnds + seconds - now
+    If left < 0.0
+      left = 0.0
+    EndIf
+  EndIf
+  acting = True
+  actEnds = now + left
+  Return left
 EndFunction
 
 ; PushAnimation of the group a person casts with: he casts RG's spell `kind` as Skyrim's people do, and what the script

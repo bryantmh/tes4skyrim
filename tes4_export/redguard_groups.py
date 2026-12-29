@@ -76,6 +76,16 @@ def played(steps: list, times: int = 0) -> tuple:
     return tuple(out)
 
 
+def held_by(library, scene: str, script: str) -> dict:
+    """`groups` of one of the scene's actors, by its script."""
+    return groups(library.files.read(f'maps/{scene}.RGM'), library.scene(scene).sections, script)
+
+
+def pushed(steps: list, times: int) -> Clip:
+    """What `PushAnimation(group, times)` plays of the group's `steps`."""
+    return Clip(played(steps, 0 if times in STOP_KINDS else times), False)
+
+
 def push_name(group: int, times: int) -> str:
     """The clip of a pushed group."""
     return f'Push{group}' + (f'x{times}' if times not in STOP_KINDS else '')
@@ -88,16 +98,16 @@ def idle_name(group: int) -> str:
 
 def clips(library, scene: str, script: str) -> dict:
     """{name: Clip} of every group the script of a performer pushes or idles in."""
-    program, held = library.scripts(scene)[0][script], groups(library.files.read(f'maps/{scene}.RGM'), library.scene(scene).sections, script)
-    pushed, idles = set(), {program.attributes[IDLE] if len(program.attributes) > IDLE else 0}
+    program, held = library.scripts(scene)[0][script], held_by(library, scene, script)
+    pushes, idles = set(), {program.attributes[IDLE] if len(program.attributes) > IDLE else 0}
     push, setting = library.function_id('PushAnimation'), library.function_id('SetAttribute')
     for call in calls(program.body):
         values = [arg.v if isinstance(arg, Num) else None for arg in call.args]
         if call.function == push and call.target in (None, 'Me'):
-            pushed.add(tuple(values))
+            pushes.add(tuple(values))
         elif call.function == setting and values[0] == IDLE:
             idles.add(values[1])
-    out = {push_name(*key): Clip(played(held[key[0]], 0 if key[1] in STOP_KINDS else key[1]), False) for key in sorted(pushed)}
+    out = {push_name(*key): pushed(held[key[0]], key[1]) for key in sorted(pushes)}
     return out | {idle_name(group): Clip(played(held[group]), True) for group in sorted(idles) if group in held}
 
 

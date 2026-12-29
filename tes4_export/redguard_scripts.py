@@ -11,6 +11,7 @@ See: docs/commentary/tes4_export_redguard.md#scripts
 
 import shutil
 from collections import Counter
+from functools import cached_property
 from pathlib import Path
 
 from script_convert.context_setup import EXPORT_PAPYRUS
@@ -23,7 +24,7 @@ from .redguard_clutter import TAKEN
 from .redguard_creatures import speaks
 from .redguard_doors import PEOPLE, door_actors
 from .redguard_events import ENGINE
-from .redguard_groups import PERFORMING, clips, push_name
+from .redguard_groups import PERFORMING, clips, held_by, push_name, pushed
 from .redguard_greetings import is_greeting, only_greeters
 from .redguard_items import description_tags
 from .redguard_lighting import TORCH_SCRIPT
@@ -152,6 +153,17 @@ class SceneContext:
             return None
         name = push_name(group, times)
         return name, clips(self.scripts.run.library, self.scene, self.actor)[name].seconds
+
+    @cached_property
+    def groups(self) -> dict:
+        """The animation groups of the program's object."""
+        return held_by(self.scripts.run.library, self.scene, self.actor)
+
+    def acted(self, group, times) -> float:
+        """How long a person's or creature's pushed `group` takes in Redguard; 0 for a thing, or a group it has not."""
+        if not self.person() or None in (group, times) or group not in self.groups:
+            return 0.0
+        return pushed(self.groups[group], times).seconds
 
     def item_text(self, item: int) -> str:
         """An item's description."""

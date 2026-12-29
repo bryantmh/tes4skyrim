@@ -156,19 +156,27 @@ def test_a_shot_runs_its_projectile_program():
     assert 'S_OpenShell(3)' in source and 'S_shootPlayer(' in source
 
 
-def _pushes(actor: str, group: int) -> str:
-    """The source of `actor`'s program that only pushes `group`."""
+def _pushes(actor: str, group: int, kind: int = 0) -> str:
+    """The source of `actor`'s program that only pushes `group`: a task it waits on, or a multitask (`kind` 1)."""
     context = SceneContext(SimpleNamespace(use_scripts=(), dialogue=SimpleNamespace(log=SimpleNamespace(script_mark=lambda *_: None)),
-                                          run=SimpleNamespace(library=None)), 'SCENE', actor, None)
-    tr = Translator(['NullFunction', 'PushAnimation'], set(), [], load_library(''))
-    return tr.translate(f'TMRgSCENE_{actor}', 'test', Program('P', [CallStmt(0, 1, (Num(group), Num(1)))], [], [], 0),
+                                          people=SimpleNamespace(made={'AVIK': 1}), run=SimpleNamespace(library=None)), 'SCENE', actor, None)
+    tr = Translator(['NullFunction', 'PushAnimation'], {'pushanimation'}, [], load_library(''))
+    return tr.translate(f'TMRgSCENE_{actor}', 'test', Program('P', [CallStmt(0, 1, (Num(group), Num(3)), kind)], [], [], 0),
                         context, False, ()).source
+
+
+def test_a_script_waits_for_a_persons_unseen_animation(monkeypatch):
+    """A group goes round 3 times (6 frames); a multitask, a group he has not, and a thing's do not wait."""
+    monkeypatch.setattr(redguard_scripts, 'held_by', lambda *_: {1: [(0, 35), (0, 36), (3, 17), (2, 0), (1, 0)]})
+    assert 'Task(S_ActAnimation(0.49), ' in _pushes('AVIK', 1)
+    for source in (_pushes('AVIK', 1, 1), _pushes('AVIK', 7), _pushes('FLAG', 1)):
+        assert 'S_ActAnimation' not in source and 'S_None() ; PushAnimation' in source
 
 
 def test_only_those_with_motions_of_their_own_play_a_pushed_group(monkeypatch):
     """The boatman plays the clip, N'Gasta casts with his casting group alone, and nobody else acts."""
-    monkeypatch.setattr(redguard_scripts, 'clips', lambda *_: {'Push157': SimpleNamespace(seconds=2.5)})
-    assert 'S_PushAnimation("Push157", 2.50)' in _pushes('BOATMAN', 157)
+    monkeypatch.setattr(redguard_scripts, 'clips', lambda *_: {'Push157x3': SimpleNamespace(seconds=2.5)})
+    assert 'S_PushAnimation("Push157x3", 2.50)' in _pushes('BOATMAN', 157)
     assert 'S_PushCast(-1)' in _pushes('NGASTATW', 102)
     assert 'S_None() ; PushAnimation' in _pushes('NGASTATW', 5) and 'S_None() ; PushAnimation' in _pushes('DRAM', 102)
 

@@ -571,6 +571,9 @@ greeting at every opening; 14 more people heard once each, the four pirates' gen
 
 ## Open
 - Checkpoints crash the test game (12-29). `rune_two_lines`, `isle_head`, `ruins_bridge` and `caverns_chasm`, each loaded from the main menu by `questtest --fast` on instance 5, end in 0xC0000005 at `SkyrimSE+0x1425cc7` (1.6.1170, a worker thread, `lock inc [1]`), just after the co-save loads. `rune_two_lines` does it with the runtime of 00:36 too, and all four with the installed Redguard. Ruled out: the jump fix, Redguard's rebuild of 02:56, files left on the instance, graphics memory (2.8 of 16 GB). A running game took `load mwtest_tower_top` without a crash, though that it loaded was not checked. Also `catacomb_exit`, `joto` and the case before each, on instance 3: `+0x1422ec0` and `+0x9a882c` (called from `+0x1425ac6`), each time the value 1 used as a pointer; the same with `TMRgSoup` and `TMRgState` of before the camera holds. Reached by playing on from `palace_audience` and `prnell_flag`, whose saves load.
+- `flask_dug` (12-29): fails 6 of 6 at `hear 00969128 What's this`. The chest's script ran the line (`v2 = 1`, block 24), its
+  scene and INFO are bound, no script error, `RGCyrusSilent` not read; nothing is heard. Same with `TMRgSoup` of 45afc9b8, so not
+  the [animation waits](../commentary/tes4_export_redguard.md#unseen-animations). Last passed 12-26 00:59. Cause not found.
 - `ngasta_back` (12-29) FIXED: Cyrus left at sea at x -17572, 4 of 6 runs. Traced: after `LoadWorld` the isle's boatman went on in the same
   run, read flag 234 and fastened Cyrus to himself; when he did so last, the island's boat sailed without him. A script that sent the
   player away now stops ([slaves](../commentary/tes4_export_redguard.md#slaves)). 6/6, `ngasta_boat` 3/3. Failed first: stopping only the next `OnUpdate` (1 of 2).

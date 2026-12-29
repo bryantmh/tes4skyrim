@@ -1317,7 +1317,7 @@ def answer_selector(bridge: Bridge, game: int) -> None:
 def save_to_load(args, cases: str) -> str:
     """The sandbox save a run starts from: `--load`, else the checkpoint before `--from`, else '' (a new game)."""
     names = case_names(cases)
-    first = not args.from_case or names.index(args.from_case) == 0
+    first = args.load or not args.from_case or names.index(args.from_case) == 0
     return (args.load or '') if first else checkpoint_name(names[names.index(args.from_case) - 1])
 
 
