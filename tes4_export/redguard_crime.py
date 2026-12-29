@@ -165,9 +165,9 @@ def _prison_markers(run, cell: str, placed: dict) -> None:
     keys = run.form_id('jail:outside'), run.form_id('jail:inside')
     persistent = f'RecordFlags={PERSISTENT}'
     place(run, 'jail:outside', PRISON_MARKER, street, outside, facing, persistent,
-           *xtel_lines(keys[1], PRISONER_AT, 0, to_door))
+           *xtel_lines(keys[1], PRISONER_AT, to_door))
     place(run, 'jail:inside', PRISON_MARKER, cell, PRISONER_AT, to_door, persistent,
-           *xtel_lines(keys[0], outside, 0, facing))
+           *xtel_lines(keys[0], outside, facing))
 
 
 def guard_talk(run, dialogue, voices: dict) -> Talk:

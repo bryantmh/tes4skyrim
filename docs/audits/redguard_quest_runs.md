@@ -207,6 +207,9 @@ its far edge and a second leap.
   controller's fall start follows him down (logged each step), so no fall was ever counted. The runtime counts the fall
   itself (`TrackFall`) and holds him until TMRgMove has named the place's ropes. Failed first: a wait measured from the
   controller's fall start.
+- Way out (12-28, USER): up the rope he hung with his head in the hole's ceiling, under water for good. FIXED: a door under a low
+  ceiling sets him on the floor ([arrival height](../commentary/tes4_export_redguard.md#arrival-height)). `caverns_out` 3/3; it had
+  let go of Forward only far across the island, as its height is never reached, and now stops outside the hole and checks for swimming.
 - `caverns_mushroom`: the mushroom throws him (166 up) onto the lower ledge.
 - Goblins' door ("Ubula"): it rose, its collision stayed. FIXED: a scripted prop with a name is an activator, and only
   nameless ones were marked `ScriptMoved`, so its mesh kept a fixed body. 38 models (palace doors, weight pads, levers).

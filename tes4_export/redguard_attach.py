@@ -21,6 +21,7 @@ from tes5_import.base.text_reader import GENERATED_PREFIX
 from .record_types.common import escape_value
 from .record_types.morrowind_bark_conditions import ctda
 from .redguard_actors import CYRUS
+from .redguard_arrivals import arrival_point
 from .redguard_casts import SUMMONS, write_casts
 from .redguard_chests import CHESTS, KEY_LOCK, REPLACED
 from .redguard_creatures import manners, speaks
@@ -667,9 +668,9 @@ def _place(att: Attach, the_map, marker, facing) -> str:
     key = (the_map, marker)
     if key not in att.places:
         site = att.s.sites[entry.scene]
-        at = place_point(markers[marker], site)
-        att.places[key] = att.new_ref(f'place:{the_map}:{marker}', XMARKER_HEADING, site.cell_at(at),
-                                      (at[0], at[1], at[2] + 8), (facing or 0) * math.tau / TURN)
+        at = arrival_point(library, entry.scene, marker, site)
+        att.places[key] = att.new_ref(f'place:{the_map}:{marker}', XMARKER_HEADING, site.cell_at(at), at,
+                                      (facing or 0) * math.tau / TURN)
         att.refs[att.places[key]].append(f'EditorID={place_name(the_map, marker)}')
     return att.places[key]
 

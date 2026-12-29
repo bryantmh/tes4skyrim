@@ -3,16 +3,19 @@ import math
 import sys
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import Mock
 
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from tes4_export import redguard_attach, redguard_door_faces, redguard_slaves
+from tes4_export.redguard_arrivals import arrival_point
 from tes4_export.redguard_bounce import throw_of
 from tes4_export.redguard_footprint import hull, lies_over
 from tes4_export.redguard_shelves import SHELVES
 from tes4_export.redguard_slaves import slave_pairs
+from tes4_export.redguard_world import Site
 
 
 def _library(objects: list):
@@ -112,3 +115,21 @@ def test_a_named_object_without_a_program_keeps_its_own_locations(monkeypatch):
     assert lines.count('Papyrus.Script=RGPlaces') == 1
     places = [float(v) for v in next(ln for ln in lines if '.Value=' in ln).split('=')[1].split(',')]
     assert places[2] - places[5] == 260.0 and places[:2] == places[3:5]
+
+
+def test_a_low_ceiling_sets_the_player_on_the_floor():
+    """Under a ceiling 126 over the marker he arrives on the floor; under one 400 over it, at the marker."""
+    def plate(up):
+        """A level square of a room, `up` over the scene's origin."""
+        return [(x, -up, z) for x, z in ((-50, -50), (50, -50), (50, 50), (-50, 50))]
+
+    def arrival(ceiling):
+        """The height he arrives at, 62 over a floor at 0."""
+        model = SimpleNamespace(vertices=plate(0) + plate(ceiling),
+                                faces=[SimpleNamespace(vertices=(0, 1, 2, 3)), SimpleNamespace(vertices=(4, 5, 6, 7))])
+        room = SimpleNamespace(model='ROOM', position=(100, 0, 100), rotation=np.eye(3))
+        scene = SimpleNamespace(statics=[room], markers=[(90, -62, 95)])
+        library = Mock(**{'scene.return_value': scene, 'model.return_value': model})
+        return arrival_point(library, 'CAVE', 0, Site(cell_at=None))[2]
+
+    assert (round(arrival(188), 3), round(arrival(462), 3)) == (8, 70)

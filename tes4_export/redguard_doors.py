@@ -20,6 +20,7 @@ from asset_convert.nif.nif_flags import NIF_FLAGS
 from asset_convert.nif.nifcore import NifFormat
 
 from .record_types.common import escape_value
+from .redguard_arrivals import arrival_point
 from .redguard_door_faces import DOOR_FACES, DOOR_SOUNDS, find_door
 from .redguard_script import activate_labels, thing_named, title_case
 from .redguard_world import PERSISTENT, place_point, ref_lines, site_point
@@ -44,9 +45,8 @@ OB_VERSION, OB_USER = 0x14000005, 11
 MODEL_DIR = 'redguard'
 #: Redguard's facing units in a turn.
 TURN = 2048
-#: The arrival is lifted this far over its marker; a one-way door's hidden partner sinks this far under it.
-ARRIVAL_LIFT = 8
-ONE_WAY_DEPTH = 64
+#: A one-way door's hidden partner sinks this far under the arrival.
+ONE_WAY_DEPTH = 72
 #: An arrival this close to the door it comes out of keeps Redguard's facing.
 FACE_MIN = 32
 #: TES4 DOOR flags of the one-way partner: hidden, minimal use.
@@ -181,8 +181,7 @@ class DoorExport:
             form_id, lines = self._new_ref(t, label)
         lines.append(f'RecordFlags={PERSISTENT}')
         self.run.load_doors[(t.scene, t.actor.upper())] = (form_id, bool(label))
-        arrival = place_point(self.library.scene(to).markers[t.marker], self.sites[to])
-        return Door(t, form_id, lines, to, arrival)
+        return Door(t, form_id, lines, to, arrival_point(self.library, to, t.marker, self.sites[to]))
 
     def _new_ref(self, t: Trigger, label) -> tuple:
         """A model-less trigger's door: a pick slab on its door's faces with a label, else a hidden one its script opens.
@@ -252,7 +251,7 @@ class DoorExport:
         back = min((o for o in doors if o.to == d.trigger.scene and o.trigger.scene == d.to),
                    key=lambda o: math.dist(o.arrival, here), default=None)
         partner = back.form_id if back else self._one_way_partner(d, here)
-        d.lines += xtel_lines(partner, d.arrival, ARRIVAL_LIFT, arrival_facing(d, back, self.sites))
+        d.lines += xtel_lines(partner, d.arrival, arrival_facing(d, back, self.sites))
         return back is not None
 
     def hidden_door(self) -> str:
@@ -269,7 +268,7 @@ class DoorExport:
         form_id = self.run.form_id(f'door-back:{d.form_id}')
         lines = [f'NAME={self.hidden_door()}', f'ParentCELL={site.cell_at(d.arrival)}', f'PosX={x}', f'PosY={y}',
                  f'PosZ={z - ONE_WAY_DEPTH}', 'RotX=0.0', 'RotY=0.0', 'RotZ=0.0', f'RecordFlags={PERSISTENT}',
-                 *xtel_lines(d.form_id, here, 0, 0.0)]
+                 *xtel_lines(d.form_id, here, 0.0)]
         self.run.out['REFR'].append((form_id, lines))
         return form_id
 
@@ -288,9 +287,9 @@ def arrival_facing(d: Door, back, sites: dict) -> float:
     return d.trigger.facing * 2 * math.pi / TURN
 
 
-def xtel_lines(door: str, at: tuple, lift: float, facing: float) -> list:
-    """XTEL keys: the partner door, arrival point (lifted) and facing."""
-    return [f'XTEL.Door={door}', f'XTEL.PosX={at[0]}', f'XTEL.PosY={at[1]}', f'XTEL.PosZ={at[2] + lift}',
+def xtel_lines(door: str, at: tuple, facing: float) -> list:
+    """XTEL keys: the partner door, arrival point and facing."""
+    return [f'XTEL.Door={door}', f'XTEL.PosX={at[0]}', f'XTEL.PosY={at[1]}', f'XTEL.PosZ={at[2]}',
             'XTEL.RotX=0.0', 'XTEL.RotY=0.0', f'XTEL.RotZ={facing}']
 
 

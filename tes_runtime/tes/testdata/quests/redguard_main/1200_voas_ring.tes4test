@@ -667,10 +667,20 @@ place -50 -860 1088
 wait 2
 press 3 Jump
 until 300 player.GetPos z > 1050
-press 400 Forward!z>2260
+# He looks up the rope he climbs, and still holds Forward as the door takes him: on, out of the hole (x 2680).
+run
+player.setangle x -70
+wait 1
+press 400 Forward!x>2680
 until 900 player.GetInCell RGCAVERNS == 0
 wait 60
-shot outside -- behind Hallin Falls again
+# He stands on the floor of the hole (566). Its ceiling is 754, and the falls' pool over that: nobody swims up into it.
+expect player.GetPos z < 600
+expect player.IsSwimming == 0
+run
+player.setangle x 0
+wait 5
+shot outside -- Cyrus stands in the hole behind Hallin Falls, his head under its ceiling and out of the water
 end
 
 # "Return to Nidal at the Temple of Arkay and inform him of Kithral's fate. Give him Kithral's journal": the Prince lies

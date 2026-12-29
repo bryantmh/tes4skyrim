@@ -1632,6 +1632,28 @@ they stood on Skyrim's AutoLoadDoorMinUse01 (`000180D8`), which loads at its own
 The way into the Goblin Caverns is a hole in the floor (its lip at z 566, its bottom at 294, the trigger at 390) with a
 rope down it, and that door took the player 325 units short of it. A flag-gated trigger was already opened this way.
 
+### <a id="arrival-height"></a>How high a door sets the player down
+
+**Code:** `tes4_export/redguard_arrivals.py` (`arrival_point`), for load doors and for the markers scripts' `LoadWorld` uses
+
+Redguard's arrival markers hang anywhere from 20 to 168 over the floor (43 load doors measured, median 95; the caverns' hangs
+715 up, at its rope) and Cyrus drops the rest. Skyrim's player drops too, but he is 128 tall: where the ceiling is less than 140 over
+the marker his head starts in it, so there he is set on the floor below, found on the scene's statics and land. That is six doors:
+
+| Door into | Arrival was | Now | Ceiling |
+|---|---|---|---|
+| the hole behind Hallin Falls, up the caverns' rope | 636 | 574 | 754 |
+| the catacombs (`ENTCATA1`) | 84 | 7 | 169 |
+| the tavern (its `coc` marker too) | 156 | 8 | 256 |
+| the palace's `ENTPAL2` | 2,312 | 2,200 | 2,448 |
+| outside the palace, `EXTPAL3` | 3,722 | 3,606 | 3,848 |
+| out of the silversmith's | 709 | 688 | 846 |
+
+The hole showed it (2026-12-28): its ceiling is 20 thick and the falls' pool lies on it, its water from 774 to 806. Set down with his
+head in the ceiling the player touched that water and swam (`IsSwimming` 1). Without a key held he dropped out of it at once; with
+Forward still held from the climb he swam against the ceiling and stayed there, at z 646, under water for good (2 of 6 passes
+through the door, 0 of 14 from the floor). `caverns_out` climbs with the view up and Forward held through the door.
+
 ### <a id="door-sounds"></a>What a door sounds like
 
 **Code:** `tes4_export/redguard_door_faces.py` (`DOOR_SOUNDS`), `TMRgSoup.DoorSound`
@@ -1833,7 +1855,7 @@ the player (`S_LoadWorld`). As a door, START's left Cyrus at sea as the boats
 went away, and he drowned; the door the player
 sees is a separate static of the scene. Each such call becomes a load door
 where the object stands, persistent, with an XTEL to the destination
-scene's marker (8 over it). The player arrives facing away from the door they
+scene's marker (8 over it, or [on the floor](#arrival-height)). The player arrives facing away from the door they
 come out of (from that door's object to the marker). Redguard's `facing`
 argument agrees with that only for 0 and 1024: measured over the 2026-12-14
 export's linked doors, 512 (the Draggin Tale, which faced the player into a
@@ -1842,7 +1864,7 @@ within 32 units of that door or there is no way back. A call whose map
 is a script variable (interiors leading back out) goes to the scene with most
 triggers into this one; a named character's own scripted-map change is not a
 door. The XTEL names the trigger in the destination leading back whose arrival
-lies nearest; a way in with none gets a hidden, key-locked partner 64 under its
+lies nearest; a way in with none gets a hidden partner 72 under its
 arrival. Each world has a persistent cell for the doors to live in.
 
 A trigger whose script waits for the use key (`ACTIVATE("$tag")`, its ENGLISH.RTX
