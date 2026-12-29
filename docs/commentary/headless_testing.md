@@ -924,7 +924,9 @@ rose 67 of his 76 without it and missed the Jail's window.
 test tick: a tick at test speed is up to several hundred units of running, so the player circled a point
 he had already passed. Arrival is kept once it happens, for the same reason. He stops 30 to 48 short of the point, so
 where a leap needs a line, aim the `steer` that much past it. A `steer` that makes no headway jumps once, as a player at
-a step does; still stuck, he goes round, first to one side, then the other (`WayRound`).
+a step does; still stuck, he goes round, first to one side, then the other (`WayRound`). A door he runs into ends the step (`TakenByDoor`: he is
+a cell farther from the point than where he set out). Until 12-29 it ran on at the old place's coordinates: `ruins_door` failed with
+Cyrus already in the ruins.
 
 ### <a id="a-walk-dropped-on-a-slope"></a>A walk the engine drops is asked for again
 

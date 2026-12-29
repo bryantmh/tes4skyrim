@@ -400,6 +400,32 @@ void AStoppedLeaderIsLeftAlone(const std::string& dir) {
     Check(std::hypot(g_playerAt[0], g_playerAt[1]) < 120.0f, "and comes back to him");
 }
 
+int g_steers = 0;
+
+// A door on the way to the point: the player is far off the next tick, and never arrives.
+void ADoorEndsASteer(const std::string& dir) {
+    const std::string cases = dir + "\\door.testcase";
+    const std::string results = dir + "\\door.jsonl";
+    Write(cases, "case door\nsteer 600 0 0\nend\n");
+    Fresh(results);
+    SetEnvironmentVariableA("TES_TEST_CASES", cases.c_str());
+    SetEnvironmentVariableA("TES_TEST_RESULTS", results.c_str());
+    TestBackend game;
+    game.inWorld = InWorld;
+    game.position = [](const std::string&, int axis) { return axis < 2 ? g_playerAt[axis] : 0.0f; };
+    game.steer = [](float, float, float, bool) { ++g_steers; };
+    game.walkDone = []() { return false; };
+    game.walkStop = []() {};
+    g_playerAt[0] = 0.0f;
+    SetTestBackend(game);
+    ResetTestRunner();
+    for (int i = 0; i < 200; ++i) TickTestRunner();
+    Check(g_steers == 1 && ReadLines(results).empty(), "a steer on its way goes on");
+    g_playerAt[0] = 14500.0f;
+    const std::vector<std::string> lines = TickUntil(results, 1);
+    Check(!lines.empty() && lines[0].find("\"ok\":true") != std::string::npos, "a door the player ran into ends the steer");
+}
+
 float g_walkerAt = 0.0f;
 float g_widestGap = 0.0f;
 
@@ -514,6 +540,7 @@ int main() {
     CutConversationIsOpenedAgain(dir);
     CapturesForProof(dir);
     AStoppedLeaderIsLeftAlone(dir);
+    ADoorEndsASteer(dir);
     ACloseFollowerKeepsUpAfterAStepAside(dir);
     RestClosesTheMenuItOpened(dir);
     TriesAreCountedByStep(dir);

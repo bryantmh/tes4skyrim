@@ -6,7 +6,7 @@
 case gem_entry
 player.moveto 00606F7B
 wait 60
-steer 8063 7420 266
+place 8063 7420 276
 activate 00606F7B
 until 900 player.GetInCell RGCATACOMB == 1
 wait 60
@@ -509,9 +509,14 @@ end
 case gem_first_ring
 place 12404 1109 -257
 wait 2
-board 00CE2F8C -1034 601 30 380
-until 60 player.GetPos z < -600
-wait 6
+# Still blades stand round this ring at 206 and 114 degrees, the first just past the edge of the ledge he waits on (a drop from
+# there ended in it, 12-29), and on the floor below at 174 and 136. He waits till the hole is coming to 155 (1495 from here) and drops there.
+board 00CE2F8C -1034 601 1540 1495
+place 12105 2524 -290
+ride 60 00CE2F8C -1034 601 player.GetPos z < -500
+# Through it: back up at once, as the floor below turns under him, and on to the tunnel.
+place 12404 1109 -257
+wait 3
 place 11696 1794 -952
 wait 2
 expect player.GetPos z < -900

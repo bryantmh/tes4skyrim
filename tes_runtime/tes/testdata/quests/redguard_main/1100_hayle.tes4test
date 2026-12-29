@@ -189,26 +189,17 @@ until 900 player.GetItemCount RGItem58Starstone >= 1
 steer 6746 24400 575
 activate 0068D74F
 until 900 player.GetItemCount RGItem58Starstone >= 2
-# The script takes them 90 to 120 degrees round the map, about 205 and 245 out from its center.
-steer 6940 24400 570
-steer 6870 24335 570
-sneak
-run
-player.setangle z 116
-wait 2
-press 6 Forward!x>7050
+# The script takes them 90 to 120 degrees round the map, the first 213 to 284 out from its center (x and y added up, 23 off),
+# the second further. He stands in the middle of each spot: run there, he coasted past the first once (12-29).
+place 7068 24285 572 105
 wait 10
 activate 00334E5F
 until 300 GetGlobalValue RGFlagrock1down == 1
 expect GetGlobalValue RGFlagrock1atlocation1 == 1
-run
-player.setangle z 151
-wait 2
-press 6 Forward!y<24232
+place 7088 24239 572 114
 wait 10
 activate 00334E5F
 until 600 GetGlobalValue RGFlagGypsySolve == 1
-sneak
 wait 200
 shot placed -- both starstones lie on the map
 end

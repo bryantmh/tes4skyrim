@@ -62,18 +62,17 @@ end
 # north tunnel to reach C": the ledge, the lava pit of the tunnel and the mine's track, each one leap.
 case ruins_mine
 defend
+attempt
 console player.additem RGJumpPotion 1
 equip RGJumpPotion
-steer 1165 -7930 -15
-steer 1094 -7980 -15
-# A run-up over the rock: from standing he picks up speed in the air and comes 25 short.
+# A run-up over the rock: from standing he picks up speed in the air and comes 25 short. He is stood at its start: a step
+# back by key is 60 long at a long step, and took him off the rock (12-29).
 # With it he meets the wall over the mouth, and steers into the opening as he sinks past it.
-run
-player.setangle z 60
-wait 1
-press 2 Back!x<1112
-wait 1
+place 1100 -7975 5 60
+wait 2
 press 6 Forward!x>1670+Jump@x>1140+Strafe Left@x>1670!y>-7600
+wait 3
+again 4 player.GetPos z > 180
 expect player.GetPos z > 180
 shot ledge -- he stands in the mouth of the mine tunnel, over the brass ledge
 steer 1665 -7560 192
@@ -329,11 +328,13 @@ until 900 player.GetPos z > 1960
 wait 40
 # The legs end in two feet, 54 over the walk, with the chain between them: a jump onto the east one.
 steer 6698 8420 1988
-steer 6822 8392 1988
-run
-player.setangle z 180
-wait 1
+# In line with the foot (x 6760, top z 2022): from x 6811 he landed on its side and slid off (12-29). A miss is jumped again.
+attempt
+place 6765 8398 1995 180
+wait 2
 press 3 Jump+Forward!y<8345
+wait 20
+again 6 GetGlobalValue RGFlagscblegs == 0
 until 900 GetGlobalValue RGFlagscblegs == 0
 wait 100
 # Down to the floor, not over the folded legs: they fold out again under him.
@@ -399,8 +400,9 @@ expect player.GetPos y > 6300
 run
 player.setangle z 0
 wait 1
-# The door out takes him up to the wall, 3176: there he stops.
-press 6 Forward!z>3000
+# The door out takes him up to the wall, z 3176, once its script sees him within 300 of (6688, 6938, 2240). He stops
+# there: at a run he was through it in a second, unseen, and stood at the wall behind, 332 off (12-29).
+press 6 Forward!y>6880
 until 900 player.GetInWorldspace RGISLAND == 1
 wait 100
 shot outside -- the wall over the dwarven steam works
@@ -464,8 +466,8 @@ wait 20
 expect player.GetPos z > 3020
 place -13640 -1900 3044
 wait 2
-approach 017F1595
-activate 017F1595
+# Walked into: 300 short of it the doorway's script opens the hidden door (there is none to use, 12-26).
+steer -13640 -2200 3044
 until 900 player.GetInCell RGDRINT == 1
 wait 60
 # By the time he has walked here the potion is over and the room's ropes are known.

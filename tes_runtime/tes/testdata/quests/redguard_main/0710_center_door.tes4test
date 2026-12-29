@@ -7,16 +7,22 @@
 # he stands on it; pad 04's clear lands when its sinking task ends, so pad 01 waits for pad 04 to rise again.
 case great_hall_door_b
 defend
+# Pad 04 clears the others once it has sunk, which may come late: he stands on 01 till that is over, and goes round again
+# if one of the two came up after all. With both down the door must open.
+attempt
 run
 player.moveto 00947882
 until 300 GetGlobalValue RGFlagctpad01 == 0 && GetGlobalValue RGFlagctpad03 == 0
 run
 player.moveto 0080FEC5
 until 600 GetGlobalValue RGFlagctpad04 == 0
+wait 15
 until 300 GetGlobalValue RGFlagctpad01 == 1
 run
 player.moveto 008048B2
 until 300 GetGlobalValue RGFlagctpad02 == 1
+wait 5
+again 4 GetGlobalValue RGFlagctpad01 == 1 && GetGlobalValue RGFlagctpad02 == 1
 until 600 00267927.GetAngle z < 100
 until 600 00E7EED4.GetAngle z > 400
 # Through it as a player walks: the doorway's center is (-7938, -1404), the way on west at bearing 250; Forward stops

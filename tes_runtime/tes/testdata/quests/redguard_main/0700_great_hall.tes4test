@@ -15,12 +15,13 @@ wait 30
 expect player.GetPos z > 380
 # Pad 04 clears the others when its sinking task ends, seconds after it is stepped on: a walk crossing it cleared pad
 # 01 after it was set (rg-86). He is placed east of the plates, off pad 04 (-6922, -924).
-place -6500 -1300 -480
+# From z -480, 16 over the floor (-496), the engine set him under it, at -612, where he could die (12-29).
+place -6500 -1300 -440
 wait 2
 until 300 GetGlobalValue RGFlagctpad04 == 0
-place -6914 -1160 -480
+place -6914 -1160 -440
 until 300 GetGlobalValue RGFlagctpad01 == 1
-place -6694 -908 -480
+place -6694 -908 -440
 until 300 GetGlobalValue RGFlagctpad03 == 1
 expect GetGlobalValue RGFlagctpad01 == 1
 # Pads 01+03 swing doors AR (RotZ 119 -> 29) and AL (299 -> 389: GetAngle does not wrap) a quarter turn (rg-85,

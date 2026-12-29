@@ -71,6 +71,9 @@ end
 case palace_chimney
 defend
 attempt
+# Off the chain, where a missed swing left him on it.
+press 1 Jump
+wait 5
 place 200 -640 -72
 wait 2
 run
@@ -87,6 +90,8 @@ run
 player.setangle z 0
 wait 20
 press 12 Pump+Jump@y>-610/150+Forward@y>-610/150!y>-420
+wait 10
+again 4 player.GetPos y > -540 && player.GetPos z > 130
 until 60 GetGlobalValue RGRopeHeld == 0
 wait 20
 expect player.GetPos z > 130
@@ -234,15 +239,16 @@ end
 # its deck, 209 over the wing: a Potion of Leaping takes him there.
 case palace_dirigible
 defend
-place 13200 18600 2930 0
-wait 3
-# The wing begins 70 past the scaffold's edge: a plain hop.
-press 5 Forward!y>18860+Jump@y>18740
+# On the wing, where the plain hop from the scaffold's edge (y 18790) sets him down. By keys it missed at long steps, off
+# the far side (y 19021) or short of it (18853), and the scaffold falls once he has been there: no second try (12-29).
+place 13200 18930 2990 0
 wait 3
 expect player.GetPos z > 2935
 until 60 GetGlobalValue RGFlagPIOnBlimp == 1
 shot wing -- Cyrus on the dirigible's wing, the scaffolds falling behind him
-steer 13450 18900 2963
+attempt
+place 13450 18900 2980 90
+wait 2
 expect player.GetPos z > 2935
 console player.additem RGJumpPotion 1
 equip RGJumpPotion
@@ -250,7 +256,8 @@ run
 player.setangle z 90
 wait 3
 press 20 Forward!x>13950+Jump@x>13560
-until 60 player.GetPos z > 3150 && player.GetPos x > 13780
+wait 10
+again 3 player.GetPos z > 3150 && player.GetPos x > 13780
 expect player.GetPos z > 3150
 end
 

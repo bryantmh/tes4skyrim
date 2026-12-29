@@ -30,8 +30,8 @@ Cases: `tes_runtime/tes/testdata/quests/redguard_main/`. Engine and conversion:
   activation counts from the answer (fixed 2026-12-16; it used to lapse after 1 s).
 - **Shoot a new room in third person before choosing its route** (rg-117..127): floor samples and ledge markers
   alone sent three engine builds after a ceiling slab; one picture showed the corridor.
-- **Instance build order**: `build --mod Redguard.esm` (TESGameSelect is added) or `--mod TESGameSelect --mod
-  Redguard.esm`; both work since the load-order fix.
+- **Instance build order**: `build --mod Oblivion.esm --mod Redguard.esm` (TESGameSelect is added), always both: Oblivion.esm is its
+  master, and without it the build says "built" but Redguard is not loaded (12-29).
 
 - **A checkpoint keeps the script properties and variables of every cell entered before it.** After a script or property
   change, start before the cell was first entered; the soul gem's dragon could not die on an old save (his `AttrInit` was
@@ -54,7 +54,7 @@ Cases: `tes_runtime/tes/testdata/quests/redguard_main/`. Engine and conversion:
 ## Launch
 - Build: `convert.py -f Redguard.esm` (export, import, scripts stages); install with
   `python -m tools.release.vortex_install Redguard.esm`.
-- Instance: `test_instance build --mod Redguard.esm`, then `questtest --cases
+- Instance: `test_instance build --mod Oblivion.esm --mod Redguard.esm`, then `questtest --cases
   tes_runtime/tes/testdata/quests/redguard_main --new-game 7 --sweep --fast --checkpoints --stop-on-fail` (button 7 =
   Redguard in TESGameSelect). One case: `--from X --to X` loads the checkpoint of the case before X.
 
@@ -125,6 +125,10 @@ Cases: `tes_runtime/tes/testdata/quests/redguard_main/`. Engine and conversion:
 | fighter balance (12-28) | opening_start..catacomb_block, tower_top, vander_duel, palace_dram, palace_richton, drawn_weapon, assault_bounty | 14 in a row, then each | USER: the opening pirates are too strong. Fighters now take their level from health x blow and their stats from Skyrim's bandits ([fighters](../commentary/tes4_export_redguard.md#fighters)). Two pirates on a player who stands still: 12.7 damage a game second before, 9.1 after (3 readings of 300 s each). **Every checkpoint of 12-23 to 12-26 crashes the game as it loads** (0xC0000005 at 1.6.1170 0x1469bf8, Papyrus array access): it holds a running `TMRgSoup.RunThread` of an older script (`Failed to find variable glideRefs`); the old plugin crashes the same, new saves do not. `--from` beats `--load`. `drawn_weapon`'s punch landed (CASE: `press 5 Ready Weapon`), 3/3. OPEN: `catacomb_rope_climb` missed its leap once, while the ropes' motion was being changed by another session; nobody fights there, and `catacomb_equipment` behind it was not reached |
 | class and birthsign (12-29) | opening_character, with Morrowind.esm loaded | 4 in a row | USER: a new Redguard game showed neither menu. `Morrowind.esm` (built 12-26, loaded after Oblivion.esm) shipped a `TES4_Chargen.pex` without `AskOnce` and an old `TES4Polyfill.pex` (no `GetItemCount`, `InThirdPerson`, `DialogueStopsClock`), and the last loaded copy wins. Rebuilt its scripts and `MA_RoK_Eng v0001.esm`'s. An instance with `--mod Redguard.esm` alone cannot show this: build it with the other masterless plugins (proof `redguard_chargen_menus`) |
 | camera holds (12-29) | opening_start..opening_pirates 3/3; opening_character, nidal_iszara_kithral, prnell_flag, caverns_arrive, palace_dirigible, saban_soulgem, vile_riddle; yaeli_proof..joto; catacomb_prisoner..catacomb_exit | all passed | USER: long waits where a camera shot used to be, cut on one clock for every script of the scene ([camera holds](../commentary/tes4_export_redguard.md#camera-holds)). First build cut nothing: the opening's 15 sharks counted as something to see. "Look! Over there!" to Brennan's next line: 63.9 s before, 54.3 to 56.6 after, at test speed |
+| repair (12-29) | tall_room_lever..palace_richton; redguard_crime, redguard_inn, redguard_merchants | 141; 5, 4, 6 | USER: some saves were corrupted, a test or two failing. New saves from `tall_room_lever` on; the goblins' door fixed, five cases corrected (Open) |
+| full run (12-29) | new game to the ending, 5 stops, each carried on from the save before it | 173 of 173 | USER: one more full run; NOT a clean one. GAME HUNG entering `ngasta_amulet` (cause found in the next run: the case). `great_hall_door_b`: both plates' flags were seen at 1, the door never swung; passed on the replay, cause not proven (plate 04's late clear suspected). `gem_first_ring` died in the drop, `palace_chimney` missed the swing. `gem_entry`: teleported into the door and wedged -> CASE: placed before it. No checkpoint after `caverns_out` either |
+| hardened full run (12-29) | new game to the ending, 5 stops, each carried on from the save before it | 173 of 173 (14, 3, 58, 10, 86, 2) | USER: harden the five stops, then run again; NOT a clean one. The five held. New stops, each a CASE hardened and replayed: `catacomb_rope_climb` 5/5, `great_hall_plates` 8/8 placements, `ruins_mine` 5/5, `ruins_way_out` 5/5, `palace_dirigible` 5/5 (Open) |
+| third full run (12-29) | new game to the ending, 3 stops, each carried on from the save before it | 173 of 173 (23, 50, 10, 90) | USER: one more full run; NOT a clean one. The ten cases hardened before all held. New stops: `lava_ropes_back` 7/7, `ruins_door` 5/5 (HARNESS), `ruins_scarab_door` 6/6 (Open) |
 
 ## Starting Out -- 🟢 COMPLETE (`0000_opening`, `0050_siona`, `0100_tobias`, `0200_nidal`)
 Brennan's boat, the two pirates, Brennan's scene, docks; Siona's directions; Tobias's reunion, Iszara and the temple
@@ -574,10 +578,6 @@ greeting at every opening; 14 more people heard once each, the four pirates' gen
 - Potion of Leaping cut from 60 to 30 s (12-29, the user). Cases with several leaps, or a wait before one, drink right before each. `catacomb_rope_climb` to
   `tall_room_rope` pass and left fresh checkpoints; `caverns_ledges`, `gem_lava_pits`, `gem_lava_back`, `ruins_mine` and `observatory_gear` pass 1 of 1 each,
   played from `mwtest_tall_room_rope` with a `coc` to their cell. `great_hall_door_a` walked on past the door into the traps once: it now stops there.
-- Checkpoints crash the test game (12-29). `rune_two_lines`, `isle_head`, `ruins_bridge` and `caverns_chasm`, each loaded from the main menu by `questtest --fast` on instance 5, end in 0xC0000005 at `SkyrimSE+0x1425cc7` (1.6.1170, a worker thread, `lock inc [1]`), just after the co-save loads. `rune_two_lines` does it with the runtime of 00:36 too, and all four with the installed Redguard. Ruled out: the jump fix, Redguard's rebuild of 02:56, files left on the instance, graphics memory (2.8 of 16 GB). A running game took `load mwtest_tower_top` without a crash, though that it loaded was not checked. Also `catacomb_exit`, `joto` and the case before each, on instance 3: `+0x1422ec0` and `+0x9a882c` (called from `+0x1425ac6`), each time the value 1 used as a pointer; the same with `TMRgSoup` and `TMRgState` of before the camera holds. Reached by playing on from `palace_audience` and `prnell_flag`, whose saves load.
-- `flask_dug` (12-29): fails 6 of 6 at `hear 00969128 What's this`. The chest's script ran the line (`v2 = 1`, block 24), its
-  scene and INFO are bound, no script error, `RGCyrusSilent` not read; nothing is heard. Same with `TMRgSoup` of 45afc9b8, so not
-  the [animation waits](../commentary/tes4_export_redguard.md#unseen-animations). Last passed 12-26 00:59. Cause not found.
 - The [people who sit and act](../commentary/tes4_export_redguard.md#acts) (12-29): ten cases pass on the way (`tobias_greeting`, `lakene_bargain`, `prnell_flag`, `wave_flag`,
   `rollo_chest`, `lakene_password`, `basil_talk`, `vander_duel`, `basil_key`, `falicia_gremlin`). `hayle_avik`, `hayle_coyle`, `observatory_erasmo` and
   `saban_soulgem` passed later that day, on new saves. The three talks were opened by hand on a new game.
@@ -586,6 +586,44 @@ greeting at every opening; 14 more people heard once each, the four pirates' gen
   Failed first: chairs moved back along the placed person's facing slid beside the table. Erasmo [rides his machine](../commentary/tes4_export_redguard.md#rides).
   `rollo_chest` passes with the chest moved 21 units.
 - Prnell's telescope is bright green (12-29), not looked into.
+- Checkpoints that crashed the test game (12-29, `SkyrimSE+0x1425cc7`, `+0x1422ec0`, `+0x9a882c`, the value 1 used as a pointer) REPLACED. They were the
+  saves of 12-26, which hold scripts removed on 12-28 at 23:06 ([why](../commentary/tes4_export_redguard.md#own-events)). Every case from
+  `tall_room_lever` to the ending was played again from the save of `tall_room_rope`, 141 of 141, and no load crashed.
+- PLAYER BLOCKER (12-29) FIXED: the goblins' door (`caverns_kithral`) stayed shut after "Ubula", 2 of 2. A use that came while the door's script was
+  in its poll was left to the next update, which a talk already open stopped; the use lapsed, and the answer had set `RGVarCVPASS2` to 0, so
+  it could never open again. `TMRgSoup.OnUpdate` now takes the use first. 3/3, `gerrick_parrot` 1/1, proof `redguard_goblin_door`. Seen there, not
+  looked into: the rising door carried Cyrus, who stood against it, 250 up, and he stayed there until he was moved.
+- `flask_dug` (12-29) FIXED, the CASE: it waited to `hear` Cyrus say "What's this?", and since eef4aa8a (12-26 12:21, after its last pass) a test
+  instance [silences Cyrus](../commentary/headless_testing.md#cyrus-is-silent), his scripts' lines too: they are shown as a message. The case now
+  waits for the lid (70 degrees). It was the only Redguard case that hears a scripted line of his. 3/3.
+- `ruins_back` (12-29) FIXED, the CASE: it used the scarab's outer door 017F1595, which 9c6e23cc (12-26 15:27, after its last pass) made a
+  [hidden door](../commentary/tes4_export_redguard.md#walk-in-doors) its trigger opens. Cyrus now walks up to it, as `ruins_door` does. 3/3.
+- `arrest_jail` (12-28, 12-29) FIXED, the CASE: `redguard_crime` left the opening by `coc`, so the docks' race menu could come up over the arrest.
+  `redguard_crime`, `redguard_inn` and `redguard_merchants` now start with `--load mwtest_opening_character`: all 5, 4 and 6 pass, `arrest_jail` 3/3.
+- `starstones` and `caverns_arrive` (12-29), chance, hardened: Cyrus ran a step past the first stone's spot (now placed, 3/3); the bridge's goblin
+  knocked him off while the game saved (now fought first).
+- `ngasta_amulet` GAME HUNG (12-29) FIXED, the CASE: 4 real runs and 11 of 16 replays. `ngasta_boat` ended as Cyrus came to the isle, where the boatman sails
+  him in with his controls locked (blocks 80-96, flag 232), and the next case's `cow` took him off the moving boat. In the dump the player
+  has no parent cell and no 3D: the main loop then skips the world's draw, and the job at 1.6.1170 0x6d2800 waits for good on the event only
+  that draw sets (0x14cbcd4). The case rides to `RGFlagatisle` like the other two trips: 10/10. A player's own trip ends the ride (`KillMyTasks`)
+  before `LoadWorld`. Ruled out: the frames of the arrival (`wait 30` still froze); `SetPosition` on a player with no 3D (left out in
+  `redguard_motion.cpp`, froze 2 of 4, taken back out); the allocator (Engine Fixes is on, no allocator frame).
+- Long steps (12-29): at 60 to 90 ms a held key moves Cyrus 50 to 110 units a step, so a hop to a small place misses. Hardened: `catacomb_rope_climb`
+  (jumped over the block, 5 tries of 5), `ruins_mine` (a step back took him off the rock), `ruins_way_out` (ran through the exit's 300
+  units unseen), `palace_dirigible` (off the wing; the hop from the scaffold is no longer played, he is placed on the wing), `palace_chimney`
+  (tried again, 4/4), `great_hall_door_b` (both plates tried again, 5/5), `gem_first_ring` (back up at once, 5/5), `gem_entry` (2/2).
+- `lava_ropes_back` (12-29) FIXED, the CASE: the ledge at the gate (CTPADRP, CTLEDG02) slides into the wall once Cyrus stands on it, as in Redguard, and the case
+  left him standing: it passed only when a long leap reached the sill (z -48). He runs on now, and a missed rope is crossed again from the start.
+- `ruins_door` (12-29) FIXED, the HARNESS: the door took him in before `steer` had ended, and it ran on at the outdoor point.
+  [`steer` ends at a door](../commentary/headless_testing.md#steering-aims-every-frame) now.
+- `ruins_scarab_door` (12-29) FIXED, the CASE: the foot he jumps onto is at x 6760 (top z 2022); from x 6811 he landed on its side. In line with it, and tried again.
+- OPEN (12-29): Cyrus dies with no killer at two places. Under the great hall's floor (z -612; `great_hall_plates` placed him 16 over the floor and the
+  engine set him below it; from z -440 he stands on it). And on the floor under the gem cave's first ring, about (12100, 2500, -635): he
+  lands with full health and dies 1 or 2 ticks later, 5 of 5, no blade near. A player can fall there: not yet seen at normal speed. A fall's
+  damage is not ruled out: under the hall he lay still a moment first, and whether the runtime's fall hook is on in Redguard was not checked.
+  A replay of `ngasta_boat` also died once on the tick of its first `cow`.
+- No checkpoint after `bell_tower_eyepiece` and `caverns_arrive` (12-29): both pass, the game refuses the save, each time, also after
+  `wait 60`. Cause not looked for. Start `prnell_flag` and `caverns_mushroom` one case earlier (`--from bell_tower_eyepiece`, `--from caverns_arrive`).
 - `ngasta_back` (12-29) FIXED: Cyrus left at sea at x -17572, 4 of 6 runs. Traced: after `LoadWorld` the isle's boatman went on in the same
   run, read flag 234 and fastened Cyrus to himself; when he did so last, the island's boat sailed without him. A script that sent the
   player away now stops ([slaves](../commentary/tes4_export_redguard.md#slaves)). 6/6, `ngasta_boat` 3/3. Failed first: stopping only the next `OnUpdate` (1 of 2).

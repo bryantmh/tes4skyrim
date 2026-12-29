@@ -147,7 +147,8 @@ wait 60
 shot chest -- the chest has come up out of the ground
 # One use lifts the lid, the next takes the flask.
 activate 00E905FE
-hear 600 00969128 What's this
+# The lid turns up 70 degrees, then he says "What's this?": a test instance silences Cyrus, so the lid is what tells.
+until 600 00E905FE.GetAngle x > 60
 wait 60
 activate 00E905FE
 until 900 player.GetItemCount RGItem51FlaskofLillandril >= 1

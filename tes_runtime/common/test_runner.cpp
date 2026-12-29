@@ -1204,6 +1204,15 @@ bool GoingRound(bool stuck) {
     return true;
 }
 
+// Whether a door has taken the steered player: he is a cell farther from `to` than where he set out.
+// See: docs/commentary/headless_testing.md#steering-aims-every-frame
+bool TakenByDoor(const Spot& to) {
+    constexpr float kCell = 4096.0f;
+    if (!g_game.position) return false;
+    const float left = std::hypot(to.x - g_game.position("player", 0), to.y - g_game.position("player", 1));
+    return left > std::hypot(to.x - g_case.walkFrom.x, to.y - g_case.walkFrom.y) + kCell;
+}
+
 // `walk x y z` (or, where the backend walks to references, `walk <ref>`): the
 // player walks there, as a player would, so what follows or watches the player
 // sees a walk and not a jump. A greeting that opens on the way ends it there,
@@ -1232,6 +1241,7 @@ bool Walked(const TestStep& step) {
         g_game.press("Jump", false);
     }
     if (g_case.sprintTap && g_game.press) g_game.press("Sprint", --g_case.sprintTap == 1);
+    if (steer && TakenByDoor(to)) return WalkEnded(false);
     const bool stuck = g_game.walkStuck && g_game.walkStuck();
     if (GoingRound(stuck)) return false;
     if (g_game.walkDone()) return WalkEnded(true);

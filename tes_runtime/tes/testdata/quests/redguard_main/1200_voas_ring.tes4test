@@ -20,6 +20,10 @@ wait 10
 expect player.GetPos z > 1000
 expect player.GetActorValue Health > 95
 shot rope -- Cyrus at the rope over the bridge
+# The goblin of the bridge comes at him: fought here, for his mace knocked Cyrus off it while the game saved (12-29).
+defend
+until 900 009F036F.GetDead == 1
+expect player.GetPos z > 1000
 end
 
 # "Stand roughly in the middle where the bridge dips down lowest ... walk forward and the mushroom will save your fall,

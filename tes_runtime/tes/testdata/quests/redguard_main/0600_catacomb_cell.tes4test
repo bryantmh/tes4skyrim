@@ -65,18 +65,13 @@ case catacomb_rope_climb
 # The cell's rats only wander, as in Redguard (their script never begins a fight); one that is stirred up is killed by
 # `defend`, and a leap one spoils is made again.
 defend
-# Onto the block's top (63 up) with a jump from where he pushed it. Put there by console he fell inside its shell.
-# From beside it: a leap from 120 away sometimes carried him over it, to the floor behind (x -5414).
-steer -5292 2187 -527
-run
-player.setangle z 270
-wait 3
-press 4 Jump+Forward@z>-475!x<-5325
-wait 2
-again 5 player.GetPos z > -475
-run
-player.setangle z 295
+# Onto the block's top (z -464, 63 up), as a jump puts a player there. A leap by keys carried him over it: at steps of
+# 90 ms the one after Forward is let go is still 60 long, the whole block (5 of 5 tries, 12-29). `moveto` the block put
+# him inside its shell; from just above he lands on it.
+attempt
+place -5355 2175 -445 295
 wait 5
+again 4 player.GetPos z > -475
 expect player.GetPos z > -475
 press 4 Jump
 # Caught, the hold lifts him to hang from the rope's end (feet -464 on the block -> -400). Forward only then: a

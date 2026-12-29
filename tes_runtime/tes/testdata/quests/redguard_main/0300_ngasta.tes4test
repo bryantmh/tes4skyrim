@@ -15,6 +15,11 @@ wait 30
 approach 0061455D
 activate 0061455D
 until 1800 player.GetInWorldspace RGNECRISLE == 1
+# The boat sails him in to the pier, his controls locked, and lets him go there. The next case once teleported him off
+# it under way, as no player can: he was left in no cell, and the game froze (11 of 16 replays, 12-29).
+until 1800 GetGlobalValue RGFlagatisle == 1
+wait 60
+expect player.GetPos x < -1800
 end
 
 # Cyrus crosses the isle to the tower gate (cow: N'Gasta's cell). Coming within 256 units of the gate's trigger

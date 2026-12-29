@@ -59,28 +59,30 @@ end
 # rope"), and off rope 6 onto the ledge by the door.
 case lava_ropes_back
 defend
+# A missed rope drops him in the lava: he crosses again from the start, as a player does.
+attempt
 place -11900 -1984 -100
 run
 player.setangle z 90
 wait 60
 press 5 Forward+Jump@x>-11590
-until 300 player.GetPos x > -11300
-wait 10
-expect player.GetPos z > -480
+wait 12
+again 4 player.GetPos z > -480 && player.GetPos x > -11300
 press 10 Back
 press 4 Pump+Jump@x>-11100/450
-until 300 player.GetPos x > -10700
-wait 10
-expect player.GetPos z > -480
+wait 12
+again 4 player.GetPos z > -480 && player.GetPos x > -10700
 press 10 Back
 press 4 Pump+Jump@x>-10400/340
-until 300 player.GetPos x > -10200
-wait 10
-expect player.GetPos z > -480
+wait 12
+again 4 player.GetPos z > -480 && player.GetPos x > -10200
 press 10 Back
 press 12 Forward!z>-140
-press 4 Pump+Jump@x>-9950/370
-until 300 player.GetPos x > -9850
+# The ledge he lands on (CTPADRP) slides into the wall under the gate as he stands on it: he runs on at once, up onto
+# the gate's sill (z -48). Left standing he went down with it into the lava (12-29).
+press 6 Pump+Jump@x>-9950/370+Forward@x>-9850
+wait 3
+again 4 player.GetPos z > -150 && player.GetPos x > -9850
 wait 60
 expect player.GetPos z > -150
 end
