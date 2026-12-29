@@ -1354,5 +1354,14 @@ constexpr std::uint64_t kFadeOutGame = 52847;
 // BSShaderProperty::SetMaterial(material, own): the engine shares equal materials, so a shader needs its own before it
 // alone is lit (0x147bff0; legacy/perk_tiles.cpp).
 constexpr std::uint64_t kSetShaderMaterial = 105544;
+// void PlayerCharacter::(TESNPC* preset): the player's tint layers made anew from his race and colored as the preset's
+// (0x74a160), which only the race menu's preset slider calls (0x9564d5; legacy/redguard_look.cpp).
+constexpr std::uint64_t kPlayerWearTints = 40697;
+// void PlayerCharacter::(bool firstPersonToo) (0x726f10): both his bodies made anew, which the menu calls after a
+// preset (0x954996). SKSE's QueueNiNodeUpdate and RegenerateHead leave out a beard he had none of before.
+constexpr std::uint64_t kPlayerRebuild = 40255;
+// The race the player is without a change upon him (vampire, werewolf): under any other, his default head parts are
+// drawn. TESNPC's SetRace (0x3b7426) and HasOverlays (0x3c1bd5) read it. A 1.6.x offset: read it through PlayerField.
+constexpr std::size_t kOffPlayerOwnRace = 0xb40;
 
 }  // namespace tesruntime::mw::ids

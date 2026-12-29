@@ -1910,7 +1910,8 @@ name, not bound as a property, which [older saves](#new-script-properties) would
 ### <a id="new-character"></a>The new character
 
 **Code:** `redguard_actors.py` (`write_preset`, table `preset` in
-`redguard_actors.json`), `tes5_import/record_types/race_presets.py`, `TMRgStart`
+`redguard_actors.json`), `tes5_import/record_types/race_presets.py`, `TMRgStart`,
+`tes_runtime/legacy/redguard_look.cpp`
 
 A new game begun from TESGameSelect (GLOB `RGNewCharacter` = 1) shows the race
 menu once the docks' BOATSTAR has let Cyrus go (flag 338, `boatarrived`). Until
@@ -1918,6 +1919,22 @@ then the player cannot leave first person, as in Skyrim's own opening.
 TESGameSelect puts the menu on Redguard ([default race](tesgameselect.md#default-race)),
 then on its last preset: Cyrus. Any race, sex or face may be
 chosen, and the character wears Cyrus's clothes.
+
+**He is Cyrus from the start** (2026-12-29). First person hides the player on the boat, but a kill move or a mod's camera
+does not: until then it showed Skyrim's default Nord. `BecomeCyrus` gives him the preset's race and face as `RGStart`
+begins. What each step rests on:
+
+- `SetRace` returns before the change is made, and the change resets the face: `ChangeRace` waits for `GetRace`.
+- The player's record of his own race (`+0xb40`; VR `0x1230`) stays Nord through a `SetRace`, and under any other race the
+  engine draws that race's default head parts, whatever his own are. The race menu writes it first; so does `RGOwnRace`.
+- The player has no tint layers (`GetNumTintMasks` 0) until the race menu makes them, so SKSE has none to color and his
+  skin stays a Nord's. `RGWearTints` calls the function the menu's preset slider does (id 40697).
+- `QueueNiNodeUpdate` and `RegenerateHead` left out the beard and showed a seam at the neck. `RGRebuild` calls what the
+  menu calls after a preset (id 40255).
+- The menu gives a race's skills only as it changes the race. Opened on a Redguard made by `SetRace` it left him a Nord's
+  (Two-handed 25, One-handed 20), so the first race is put back, and waited for, just before the menu opens.
+
+With an older LegacyRuntime the three events do nothing: he is a Redguard with the race's default head until the menu.
 
 **Tobias's letter waits.** BOATSTAR reads the letter aloud (`ShowText`, 19 s) right after it sets flag 338, the flag
 that opens the race menu, so until 2026-12-28 the race, class and birthsign menus opened over the voice. `RGStart` now holds

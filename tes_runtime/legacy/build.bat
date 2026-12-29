@@ -147,7 +147,7 @@ cl %MWFLAGS% %MWINCLUDES% /I"%MWP%" /I"%RT%\legacy" ^
    radiation_water.cpp radiation_burst.cpp ^
    leveling.cpp custom_skills.cpp chargen_menu.cpp ^
    game_calls_attributes.cpp attribute_screen.cpp settings.cpp menu_style.cpp redguard_rope.cpp redguard_bounce.cpp redguard_rope_anim.cpp redguard_rope_prompt.cpp ^
-   redguard_motion.cpp redguard_motion_math.cpp traps.cpp ^
+   redguard_motion.cpp redguard_motion_math.cpp redguard_look.cpp traps.cpp ^
    cell_refs.cpp game_calls_detect.cpp game_calls_wear.cpp used_items.cpp ^
    /Fo:obj\morrowind\
 if errorlevel 1 (

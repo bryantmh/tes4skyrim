@@ -187,7 +187,7 @@ What those checks found:
 | IMenu `ProcessMessage` / `NextFrame` / `Render` offsets (UIMessage, movie view slots) | — | same | same |
 | `PlayerCharacter::AdvanceSkill` slot, and PlayerSkills | 247, `+0x9b8` | 247, `+0x9b0` | **249**, `+0x10b0` (the hook finds the slot and reads the load) |
 | `PlayerCharacter` ServeTime, PayCrimeGold slots (`PlayerSlot`) | 186, 187 | same | **188, 189** (Game.ServeTime calls `[vt+0x5e0]`) |
-| Player objective array, count; jail faction; serve flags, bit `0x10` (`PlayerField`) | `0x588`, `0x598`; `0x720`; `0xbe5` | `0x580`, `0x590`; `0x718`; `0xbdd` | `0xb70`, `0xb80`; `0xd10`; `0x12d5` (the objective builder's array helpers, ServeTime, PayCrimeGold) |
+| Player objective array, count; jail faction; serve flags, bit `0x10` (`PlayerField`; his own race too: `0xb40`, SE `0xb38`, VR `0x1230`) | `0x588`, `0x598`; `0x720`; `0xbe5` | `0x580`, `0x590`; `0x718`; `0xbdd` | `0xb70`, `0xb80`; `0xd10`; `0x12d5` (the objective builder's array helpers, ServeTime, PayCrimeGold) |
 | TESFaction jail, wait, stolen-goods, inventory markers | `+0x60..+0x78` | same | same (TESFaction::InitItem) |
 | Actor state (sit state), scale; quest current stage | `+0xc8`, `+0x98`; `+0x228` | `-8` (`ActorField`); same | `-8`; same (GetSitState, GetScale, GetCurrentStageID) |
 | GetWeaponDamage's weapon skill, and its call of the skill value getter (owner, av) | `+0x190` | same | same |

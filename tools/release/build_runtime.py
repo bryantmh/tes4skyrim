@@ -12,6 +12,7 @@ import glob
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor
@@ -106,16 +107,25 @@ def _jobs(obj_root: Path, env: dict) -> tuple:
     return objects, jobs
 
 
+def _library_line() -> str:
+    """build.bat's line of system libraries."""
+    lines = (LEGACY / 'build.bat').read_text(encoding='utf-8').splitlines()
+    return next(line for line in lines if 'kernel32.lib' in line)
+
+
 def _link(objects: list, obj_root: Path, out: Path, env: dict) -> int:
-    """Link `objects` into `out`, printing what the linker says; its exit code."""
+    """Link `objects` into `out`, printing what the linker says; its exit code. A failed link leaves `out` as it was."""
     response = obj_root / 'link.rsp'
-    libs = ['kernel32.lib', 'user32.lib', 'shell32.lib', 'ole32.lib', 'advapi32.lib']
-    options = ['/nologo', '/DLL', f'/OUT:"{out}"', f'/IMPLIB:"{obj_root / "LegacyRuntime.lib"}"',
+    libs = _library_line().split()
+    made = obj_root / out.name
+    options = ['/nologo', '/DLL', f'/OUT:"{made}"', f'/IMPLIB:"{obj_root / "LegacyRuntime.lib"}"',
                f'/MAP:"{obj_root / "LegacyRuntime.map"}"']
     response.write_text('\n'.join([*options, *(f'"{o}"' for o in objects), *libs]))
     run = subprocess.run(f'link @"{response}"', env=env, shell=True, capture_output=True, text=True,
                          errors='replace', **POPEN_FLAGS)
     print(run.stdout + run.stderr, end='')
+    if not run.returncode:
+        shutil.copyfile(made, out)
     return run.returncode
 
 

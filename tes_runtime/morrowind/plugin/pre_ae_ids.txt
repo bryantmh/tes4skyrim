@@ -454,3 +454,7 @@ kPerksTurn
 kPerksTurnSlowness
 kPerksInFront
 kPerksAngle
+
+# The player's tint layers from a face preset, and his bodies made anew (tes_runtime/legacy/redguard_look.cpp).
+kPlayerWearTints
+kPlayerRebuild

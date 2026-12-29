@@ -101,11 +101,13 @@ constexpr IdRva kBuild1597[] = {
     {40076, 0x686db0},  // kAlarmReaction
     {40252, 0x692eb0},  // kActorHandsDamage
     {40253, 0x693050},  // kActorEntryDamage
+    {40255, 0x693110},  // kPlayerRebuild
     {40291, 0x694350},  // kActorDamage
     {40443, 0x69d2c0},  // kPlayerCanSleepHere
     {40488, 0x6a2540},  // kPlayerAdvanceSkill
     {40501, 0x6a2fc0},  // kIsGodMode
     {40621, 0x6b0570},  // kUpdateCrosshairs
+    {40697, 0x6b51a0},  // kPlayerWearTints
     {41559, 0x6e6130},  // kSkillProgress
     {41564, 0x6e6620},  // kCountLegendary
     {42892, 0x723320},  // kJumpAnimEvent
@@ -419,11 +421,13 @@ constexpr IdRva kBuildVR[] = {
     {40076, 0x690220},  // kAlarmReaction
     {40252, 0x69c4b0},  // kActorHandsDamage
     {40253, 0x69c650},  // kActorEntryDamage
+    {40255, 0x69c710},  // kPlayerRebuild
     {40291, 0x69d950},  // kActorDamage
     {40443, 0x6bd770},  // kPlayerCanSleepHere
     {40488, 0x6c30b0},  // kPlayerAdvanceSkill
     {40501, 0x6c38a0},  // kIsGodMode
     {40621, 0x6d31c0},  // kUpdateCrosshairs
+    {40697, 0x6d8480},  // kPlayerWearTints
     {41559, 0x70d020},  // kSkillProgress
     {41564, 0x70d510},  // kCountLegendary
     {42892, 0x74dd30},  // kJumpAnimEvent

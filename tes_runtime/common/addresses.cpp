@@ -19,7 +19,7 @@ std::size_t PlayerField(std::size_t offset16) {
     constexpr std::size_t kShift = 8;
     // VR's PlayerCharacter has no single shift: each field the runtimes read, as VR's own code reads it.
     constexpr std::pair<std::size_t, std::size_t> kVrFields[] = {
-        {0x588, 0xb70}, {0x598, 0xb80}, {0x720, 0xd10}, {0xbe5, 0x12d5}};
+        {0x588, 0xb70}, {0x598, 0xb80}, {0x720, 0xd10}, {0xb40, 0x1230}, {0xbe5, 0x12d5}};
     const std::uint32_t runtime = g_versionDb.runtime();
     if (runtime >= kRuntime17) return offset16 + kShift;
     if (runtime >= kRuntimeAe) return offset16;

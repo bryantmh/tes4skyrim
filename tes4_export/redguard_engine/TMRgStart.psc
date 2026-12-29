@@ -22,8 +22,16 @@ GlobalVariable Property ChargenRequest Auto
 {TES4_Chargen's request for the class and birthsign menus.}
 Bool Property Making = False Auto Hidden
 {Whether a new character has not yet been through the race, class and birthsign menus: Tobias's letter waits.}
+ActorBase Property Cyrus Auto
+{The race menu's preset with his face.}
+ColorForm Property CyrusSkin Auto
+{That preset's skin tone.}
+TextureSet Property CyrusHead Auto
+{His race's usual head texture.}
 
 Bool given = False
+; The race the game gave the player, under Cyrus's.
+Race covered
 
 Event OnInit()
   If !IsRunning() || given || !RG || !StartItems
@@ -34,6 +42,7 @@ Event OnInit()
   Bool fresh = NewCharacter.GetValueInt() == 1
   Making = fresh
   If fresh
+    BecomeCyrus(p)
     ; Skyrim's own opening shows nobody his body before he has made it.
     RG.FirstPersonOnly = True
     Game.ForceFirstPerson()
@@ -64,11 +73,61 @@ Event OnInit()
   EndIf
 EndEvent
 
+; The player is Cyrus until the race menu asks who he is: a kill move or a mod's camera shows him before that.
+; See: docs/commentary/tes4_export_redguard.md#new-character
+Function BecomeCyrus(Actor p)
+  covered = p.GetRace()
+  ChangeRace(p, Cyrus.GetRace())
+  ; The player has no tint layers before the race menu, and only the runtime can make them.
+  Cyrus.SendModEvent("RGWearTints")
+  Int tries = 0
+  While Game.GetNumTintMasks() == 0 && tries < 20
+    Utility.Wait(0.05)
+    tries += 1
+  EndWhile
+  ActorBase own = p.GetActorBase()
+  own.SetWeight(Cyrus.GetWeight())
+  own.SetFaceTextureSet(CyrusHead)   ; first: it makes the place the hair color is kept in
+  own.SetHairColor(Cyrus.GetHairColor())
+  Int i = 0
+  While i < 19
+    own.SetFaceMorph(Cyrus.GetFaceMorph(i), i)
+    i += 1
+  EndWhile
+  i = 0
+  While i < 4
+    own.SetFacePreset(Cyrus.GetFacePreset(i), i)
+    i += 1
+  EndWhile
+  i = 0
+  While i < Cyrus.GetNumHeadParts()
+    p.ChangeHeadPart(Cyrus.GetNthHeadPart(i))
+    i += 1
+  EndWhile
+  Game.SetTintMaskColor(ColorComponent.SetAlpha(CyrusSkin.GetColor(), 255), 6, 0)
+  Cyrus.SendModEvent("RGRebuild")
+EndFunction
+
+; As the race menu does, the race is made the player's own first: one he is only changed into shows its default head.
+; SetRace returns before the change is made, and the change takes the face with it.
+Function ChangeRace(Actor p, Race to)
+  to.SendModEvent("RGOwnRace")
+  p.SetRace(to)
+  Int tries = 0
+  While p.GetRace() != to && tries < 100
+    Utility.Wait(0.05)
+    tries += 1
+  EndWhile
+EndFunction
+
 Event OnUpdate()
   If Landed.GetValueInt() != 1
     RegisterForSingleUpdate(0.1)
     Return
   EndIf
+  ; The menu gives a race's skills only as it changes the race: opened on the one SetRace put over the player's, it
+  ; leaves him those of the race beneath.
+  ChangeRace(Game.GetPlayer(), covered)
   Game.ShowRaceMenu()
   Utility.Wait(0.5)   ; over once the menu closes
   RG.FirstPersonOnly = False

@@ -11,7 +11,10 @@ case opening_start
 until 600 player.GetItemCount #0000000F >= 52
 until 300 player.GetEquipped RGWeapon01Sabre == 1
 shot redguard_start -- the first view on Brennan's boat: the way Cyrus faces
+shot boat_body look 00000014 front 0 -- the player's body on the boat, as a kill move shows it
+shot boat_face look 00000014 face 0 -- the player's face on the boat
 expect player.GetItemCount RGItem18Letter == 1
+expect player.GetIsRace RedguardRace == 1
 end
 
 # The two boarders (START_SPIRATE1, START_SPIRATE2) attack; defend stands in for Cyrus's sword. Brennan's scene then
@@ -28,14 +31,15 @@ shot redguard_look -- some ten seconds after Brennan's "Look! Over there!": Vand
 until 1800 008435E7.GetPos y <= -700
 hear 1800 00A1257E Let us move on, before more show up.
 until 3600 player.GetInWorldspace RGISLAND == 1
-# still nobody: he is made at the docks, and the opening is seen in first person
-expect player.GetIsRace RedguardRace == 0
+# the menu that asks who the player is opens at the docks: until then he is Cyrus
+expect player.GetIsRace RedguardRace == 1
 end
 
 # The docks: BOATSTAR's arrival gives the controls back and sets flag 338 (boatarrived), and the race menu opens there, on Cyrus
 # (a new character's only: RGStart). Redguard had no such menu; the class and birthsign menus follow it.
 case opening_character
 until 3600 GetGlobalValue RGFlagboatarrived == 1
+clip menu_opens 4 -- the race menu opens at the docks, on Cyrus
 until 600 player.GetIsRace RedguardRace == 1
 wait 180
 shot redguard_race_menu -- the race menu at the docks, on Cyrus
@@ -47,7 +51,11 @@ wait 90
 shot redguard_birthsign_menu -- the birthsign menu after it
 pick The Lady
 wait 60
+shot docks_face look 00000014 face 0 -- the player's face after the menus: Cyrus, as on the boat
 shot redguard_letter -- after the last menu: Tobias's letter, its text on the screen as Cyrus reads it aloud
 expect player.GetIsRace RedguardRace == 1
 expect player.GetEquipped RGWeapon01Sabre == 1
+# a Redguard's skills, not those of the Nord the game starts as
+expect player.GetBaseActorValue OneHanded == 25
+expect player.GetBaseActorValue TwoHanded == 15
 end

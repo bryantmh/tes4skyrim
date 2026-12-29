@@ -31,6 +31,7 @@
 #include "perk_powers.h"
 #include "past_follower.h"
 #include "player_strike.h"
+#include "redguard_look.h"
 #include "redguard_motion.h"
 #include "redguard_rope.h"
 #include "script_tables.h"
@@ -75,6 +76,7 @@ void OnDataLoaded() {
     InstallGameCalls();
     Log("rope: Redguard ropes %s", redguard::InstallRopes(g_messaging) ? "listening" : "NOT listening");
     Log("redguard motion: %s", redguard::InstallMotion(g_messaging) ? "listening" : "NOT listening");
+    Log("redguard look: %s", redguard::InstallLook(g_messaging) ? "listening" : "NOT listening");
     Log("movies: hold to skip %s", InstallMovieSkip() ? "ready" : "MISSING; a movie plays to its end");
     LoadOpeners();
     InstallActivation();

@@ -859,7 +859,10 @@ def write_start(att: Attach) -> None:
              ('Clothes', 'object', att.form_list(START_CLOTHES, [skyrim(name) for name in CYRUS_WEARS]))]
     props += [('NewCharacter', 'object', att.glob(NEW_CHARACTER)),
               ('Landed', 'object', att.run.form_id(f'glob:{att.s.dialogue.global_for(f"F{LANDED}", [])}')),
-              ('ChargenRequest', 'object', f'{GENERATED_PREFIX}{CHARGEN_REQUEST_GLOBAL}')]
+              ('ChargenRequest', 'object', f'{GENERATED_PREFIX}{CHARGEN_REQUEST_GLOBAL}'),
+              ('Cyrus', 'object', att.run.form_id(f'npc_:{CYRUS}:preset')),
+              ('CyrusSkin', 'object', f'Skyrim:{att.run.table["preset"]["skin"]}'),
+              ('CyrusHead', 'object', f'Skyrim:{att.run.table["preset"]["head"]}')]
     att.run.overhaul.lists[att.run.form_id(f'flst:{START_CLOTHES}')] = att.run.clothes[CYRUS]
     att.run.out['QUST'].append((att.run.form_id(f'qust:{START_QUEST}'), [f'EditorID={START_QUEST}', 'FULL=Redguard Start',
                                                                         'DATA.Flags=0', 'DATA.Priority=10']
