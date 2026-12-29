@@ -1280,6 +1280,15 @@ wide at x 4600 and 36 wide under an arch at x 4910. Callisto got partial paths o
 alternating with the engine's MovementBlocked package, until the engine warped him 500 units on, after about 20 seconds
 or never. With 80 wide under the arch he got the whole path from every spot on the way. `plan` now names each pinch.
 
+The two corners need not share an edge. Nehrim MQ16 (2026-12-28, `MQ16Tempel03`): at the foot of the lower stair the
+strip crossed edges 75 and 86 wide, but the right end of the first (4356, 3930) and the left end of the second (4338,
+3895) are 39 apart, both on the mesh border. Every request across the spot failed all its searches, since the engine
+makes only crossed edges under 54 dear. Arantheal stood on the walkway above, as near to the goal as he could come,
+until the engine warped him past the stair; in `full44` the warp came before the walkway, he missed `MQ16Marker15`, and
+the scene stood still. With the foot cut as one strip from wall to wall he walks the source's whole route. `pinches`
+therefore measures every border corner on one side of the strip against the other side's. A pinch with an end that is
+not on the border is left out: the same route has two (47 and 49 wide) that the engine passes.
+
 #### <a id="child-worldspaces-walk-the-parents-land"></a>A child worldspace walks on its PARENT's land
 
 **Code:** `navmesh/pool.py::navmesh_land_at`. A job's land used to be
@@ -4818,6 +4827,10 @@ through ended in two pieces 88 units apart at the bend near (3950, -415, 230), w
 only 17 to 30 units wide at x 2032 to 2145 and x 3415 to 3907. The only route from the entrance to the gate left the
 cell, so Dratis and the player never got there (stage 60). Three `pin_region.py` patches join and widen it over
 measured floor (wall clearance 26 or more); `mesh_clean.py` 0/0/0/0; `mq13_sewer` passes in 285 ticks.
+Three corners of the same route joined the pin on 2026-12-27, where Dratis caught in 2 of about 25 walks and stayed: the
+tunnel mouth at (218, 1299), 14 from the wall; the bend at (1180..1240, 2183..2310), whose mesh rose to z 850 over a floor
+at 733 to 750 and joined its halves by a strip 66 wide; and (2014, 2428), which only the offline predictor had found.
+Vertices moved 25 to 40 off the walls and onto the floor, two triangles added; 12 of 12 walks since.
 
 ## <a id="a-removed-obstacle-is-bridged"></a>The pathgrid is bridged across a removed obstacle
 

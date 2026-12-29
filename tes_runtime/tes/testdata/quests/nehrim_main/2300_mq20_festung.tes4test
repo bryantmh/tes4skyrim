@@ -14,6 +14,8 @@ end
 # hole. An undead paladin rises again 4.5 s after his death unless the spell Arantheal taught the player (001DB97F) frees his
 # soul, so Kim may stay behind fighting them; she comes after the player by herself. The fights throw the player about (into
 # the well of the second hall, into alcoves), so the player is placed at each point.
+# One followed through both doors and fought Tealor, who then never spoke (te2); struck down, all eight rose and came (b253).
+# So each is freed: rank 2 is what the spell gives a fallen one (it does in game, aimed at the body), and he stays dead.
 case mq20_halls
 console player.moveto MQ20FestungDoor
 wait 30
@@ -23,10 +25,32 @@ console player.moveto MQ20FestungDoor
 wait 30
 activate 001D47FF
 until 300 player.GetInCell PaladinFestungPart01 == 1
+run
+001DBB8D.addtofaction MQ20Paladine 2
+001DBB8E.addtofaction MQ20Paladine 2
+wait 15
+run
+001DBB8D.kill
+001DBB8E.kill
 until 3000 KimFermaleRef.GetInCell PaladinFestungPart01 == 1
 console player.moveto 001D46F5
 activate 001D46F5
 until 300 player.GetInCell PaladinFestungPart02 == 1
+run
+001DD48E.addtofaction MQ20Paladine 2
+001DD48D.addtofaction MQ20Paladine 2
+001DD48B.addtofaction MQ20Paladine 2
+001DB991.addtofaction MQ20Paladine 2
+001DB992.addtofaction MQ20Paladine 2
+001DD48C.addtofaction MQ20Paladine 2
+wait 15
+run
+001DD48E.kill
+001DD48D.kill
+001DD48B.kill
+001DB991.kill
+001DB992.kill
+001DD48C.kill
 until 600 KimFermaleRef.GetInCell PaladinFestungPart02 == 1
 console player.moveto 001DD495
 until 600 GetStageDone MQ20 80
@@ -45,19 +69,16 @@ until 300 player.GetInCell PaladinfestungPart03 == 1
 until 600 GetStageDone MQ20 120
 end
 
-# The floor behind them falls in and the way opens (130). Tealor Arantheal himself guards the prophecy (140 to 170).
+# The floor behind them falls in and the way opens (130). Tealor Arantheal himself guards the prophecy (140 to 170); he starts
+# the talk himself, with the player within 250, and his script lets no click through.
 case mq20_tealor
 console player.moveto 001DD461
 until 900 GetStageDone MQ20 130
 wait 60
-console player.setpos x 1885
-console player.setpos y 12700
-console player.setpos z 8290
+place 1885 12775 8285 0
 until 900 GetStageDone MQ20 140
 until 3000 GetStageDone MQ20 150
-talk TealorRef
-bye if open
-until 300 GetStageDone MQ20 160
+until 900 GetStageDone MQ20 160
 until 900 GetStageDone MQ20 180
 end
 

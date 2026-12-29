@@ -1,0 +1,1 @@
+{"run": true, "from": "mbq_offer", "to": null, "finished": true, "cases": [["mbq_offer", true, "c7967b3fb42e"], ["mbq_questions_1_to_5", true, "20e06e843ce3"], ["mbq_questions_6_to_10", true, "83f726770fee"], ["mbq_class", true, "1756369fc327"]], "build": "d8ac1cc7c54592f6b9b48d504200693bcd305149", "at": "2026-12-28T19:43:11"}

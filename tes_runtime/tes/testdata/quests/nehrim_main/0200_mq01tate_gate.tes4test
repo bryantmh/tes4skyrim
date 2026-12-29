@@ -24,7 +24,7 @@ hear 1800 MQ01PorimRef Ihr da
 hear 1800 MQ01PorimRef Seid Ihr
 ask "Zeigt mir den Weg."
 hear 300 MQ01PorimRef folgt mir
-bye
+bye if open
 until 600 GetStageDone MQ01Porim 5
 end
 

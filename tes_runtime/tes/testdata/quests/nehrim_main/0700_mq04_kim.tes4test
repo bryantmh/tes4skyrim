@@ -25,7 +25,7 @@ talk KimFermaleRef
 hear 300 KimFermaleRef Wer... seid Ihr
 ask "Auf Brief ansprechen"
 hear 300 KimFermaleRef Wir k
-bye
+bye if open
 until 600 GetStageDone MQ04 15
 defend KimFermaleRef
 walk MQ04KimMarkerRef
@@ -41,7 +41,7 @@ talk KimFermaleRef
 hear 300 KimFermaleRef Also, der Brief
 ask "Ich bringe Euch ins Sanktum."
 hear 300 KimFermaleRef Ins Sanktum
-bye
+bye if open
 until 600 GetStageDone MQ04 20
 end
 
@@ -105,7 +105,8 @@ end
 # holds (tes5_import_package.md#an-actor-keeps-its-package). The long road from the fortress to the Sanktum is fast travel for a
 # player, which brings a follower along: moveto of the player and then of Kim stands in for it, as Oblivion's
 # mq04_cloud_ruler does. The player then takes the house door 00004533 with Kim behind.
-# Both move at once: left behind for a while Kim sets out on foot, and a moveto then can be undone (full10).
+# Both move at once. On the way she unloads and must still run her follow package at the door (full10, full27:
+# tes5_import_package.md#a-kept-package-survives-an-unload).
 case kim_to_sanktum
 console player.moveto 00004533
 console KimFermaleRef.moveto 00004533
@@ -114,7 +115,6 @@ wait 120
 activate 00004533
 until 600 player.GetInCell AUHausDerTempler
 until 1800 GetStageDone MQ04 65
-hear 1800 KimFermaleRef Von hier finde ich
+until 1800 GetStageDone MQ04 70
 bye if open
-until 900 GetStageDone MQ04 70
 end

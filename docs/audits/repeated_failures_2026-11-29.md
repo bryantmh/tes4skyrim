@@ -72,6 +72,8 @@ path-manager deadlock shape is not fixed.
 tasklet lock nobody releases (535). Not in our DLLs. **Attempts:** none beyond diagnosis. **Reading,
 not proven:** at test pace a freshly loaded creature casts before its spell assets finish loading.
 
+**The tasklet-lock shape: cause found 2026-12-27, one thread waiting for itself** ([a path job that deletes itself](../commentary/headless_testing.md#a-path-job-deletes-itself)); test runs guard against it. The reading below was wrong.
+
 **The tasklet-lock shape (row 535) is a deadlock in the background path manager:** the
 per-frame collector destroys finished jobs while holding the results lock, and the workers need that
 lock to finish ([tes5_import_package.md](../commentary/tes5_import_package.md#the-pathing-queue-cap)). Caught again on 2026-11-29 right after
@@ -124,6 +126,10 @@ REVERTED as main-quest regressions. Needs a fix scoped to the scripts that chang
 package's condition.
 
 ## 5. SE05 Herdir / Anya torture race (FIXED 12-22: a script lock never released; script_convert.md#a-call-reads-its-callee-twice)
+
+**A second cause, 2026-12-28** (with both victims questioned in one session): the quest's own poll cleared `TargetRef` that
+Herdir's result had just set. A poll now stands aside for its quest's results
+([doc](../commentary/script_convert.md#a-quest-poll-stands-aside-for-its-results)).
 
 **Seen:** full23 (874). SE05QuestScript clears Herdir's TargetRef from a stale HerdirTarget when its poll
 lands between the dialogue fragment's write and Herdir's own poll. **Attempts:** the generic "wake the

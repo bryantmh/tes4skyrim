@@ -75,6 +75,7 @@ activate 001D8DAC
 wait 60
 walk -1690 -2590 -55317
 hear 1800 NarathzulAranthealGefRef seit eintausend Jahren
+hear 1800 NarathzulAranthealGefRef Durchaus, ich bin erfreut
 ask "Barateon hat Merzul getötet."
 until 1800 GetStageDone MQ15 35
 until 60 player.GetItemCount GefAranthealBuch01 >= 1

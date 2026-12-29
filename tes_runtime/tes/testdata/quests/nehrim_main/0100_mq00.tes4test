@@ -26,7 +26,7 @@ case mq00_celebro_talk
 talk CelebroRef
 ask "Ihr habt auch einen Brief bekommen?"
 hear 300 CelebroRef Ja, habe ich
-bye
+bye if open
 until 300 GetStage MQ00 >= 15
 end
 
@@ -60,10 +60,10 @@ end
 
 # Step 3: player and Celebro both inside StartCelleAufzugTriggerZone01 and within 100 of each other sets Storyvar 7 and
 # the lift rises 940 units over 15 s. The player stands in the zone; Celebro is already on the platform. The zone is
-# TrigZone01 at scale 0.36 (bhkBoxShape 2.97 x 70: 75 from its center, x 1682..1832), smaller than a walk's 128 arrival:
-# aimed at its center the walk stopped at x 1855, outside (run n37). The walk aims at a floor point west past it.
+# TrigZone01 at scale 0.36 (bhkBoxShape 2.97 x 70: 75 from its center, x 1682..1832). Celebro stands there already, so the
+# player is placed beside him: a walk ran on after the lift had risen, for a floor it could no longer reach (full42).
 case mq00_lift_rides
-walk 1650 -100 5925
+place 1757 -150 5930
 until 600 GetGlobalValue Storyvar >= 7
 wait 600
 end

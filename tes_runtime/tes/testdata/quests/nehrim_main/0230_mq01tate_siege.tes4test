@@ -20,7 +20,7 @@ until 600 player.GetInCell SchattenrufMinePart07 == 0
 talk WachsoldatTateRef
 ask "Aufgaben"
 hear 300 WachsoldatTate Verst
-bye
+bye if open
 until 300 GetStageDone MQ01Tate 15
 until 60 player.GetItemCount MQ01TateKey01 >= 1
 end

@@ -1,41 +1,53 @@
-# MQ33, the end: from the rim of the world a gate leads into the arena, where Kim lies dead and Sarantha waits (20).
+# MQ33, the end: from the rim of the world a gate leads into the arena, where Kim lies dead and Sarantha waits (20). She
+# speaks to the player for almost two minutes, then Arkt comes (25) and the fight begins (30).
 case mq33_edge
 place 6547 -5457 7423
 until 1800 GetStageDone MQ33 20
+hear 3000 MQ33SarRef Was schaut Ihr
+shot main look MQ33SarRef front 420 -- Sarantha speaks to the player; nobody has drawn a weapon and no other enemy is there
+expect GetStageDone MQ33 40 == 0
+until 1800 GetStageDone MQ33 30
 end
 
-# Sarantha speaks to the player (20), then talks and fights with Arkt (25, 30); the player's own copy falls (40).
+# The fight (30) with Arkt at the player's side; the player's own copy falls (40). No `defend` here: it would also
+# strike down the last Sarantha in the tick she appears. 0020A7E3 carries the script MQ33SaranthaScript.
 case mq33_sarantha
-hear 3000 MQ33SarRef Was schaut Ihr
-expect GetStageDone MQ33 40 == 0
-talk MQ33SarRef
-bye if open
-until 1800 GetStageDone MQ33 30
 wait 30
 console MQ33SarRef.damageactorvalue health 2700
-defend
+until 900 0020A7E3.leben >= 3
+run
+    0020A7E3.kopie.kill
 until 900 GetStageDone MQ33 40
 until 900 GetStageDone MQ33 50
 end
 
-# The last fight (50 to 80); the shockwave throws the player back before Sarantha can die.
+# The last fight (50 to 80), Sarantha at 3900 health: below 3000, 1500 and 200 a shockwave throws the player back, who then
+# goes up to her again. Her death starts the farewell at once, so nothing may move the player after it.
 case mq33_last_fight
 console MQ33SarEndkampf.damageactorvalue health 1500
 wait 30
+approach MQ33SarEndkampf
 console MQ33SarEndkampf.damageactorvalue health 1500
 wait 30
-console MQ33SarEndkampf.damageactorvalue health 1000
+approach MQ33SarEndkampf
+console MQ33SarEndkampf.damageactorvalue health 750
 wait 30
+approach MQ33SarEndkampf
+shot main look MQ33SarEndkampf side 420 -- all three shockwaves are past and the player still stands in the arena before Sarantha
 console MQ33SarEndkampf.kill
 until 3000 GetStageDone MQ33 80
 end
 
-# Arkt's farewell at the grave (80 to 120): the main quest is complete.
+# Arkt's farewell at the grave (80 to 120): the main quest is complete. At 100 he may have sat down on the bench and
+# talks once the player comes within 150 of him.
 case mq33_farewell
 until 900 GetStageDone MQ33 85
 bye if open
 until 3000 GetStageDone MQ33 95
+shot main look MQ33Arkt front 420 -- Arkt has walked past the grave and talks to the player there
 bye if open
+until 3000 GetStageDone MQ33 100
+approach MQ33Arkt
 until 3000 GetStageDone MQ33 105
 bye if open
 until 6000 GetStageDone MQ33 120

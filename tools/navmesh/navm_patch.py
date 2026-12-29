@@ -287,15 +287,18 @@ def piece_of(found, verts, tris):
 
 
 def records_of(comp, ncomp, piece):
-    """`(record index per component, records each component covers)` by majority vote.
+    """`(record index per component, records each component replaces)` by majority vote.
 
-    None when two components claim one record: that split needs a new record.
+    None when two components claim one record: that split needs a new record. A record another component
+    claims is not replaced, however many new triangles lie nearest it.
     """
     votes = [Counter() for _ in range(ncomp)]
     for ti, c in enumerate(comp):
         votes[c][piece[ti]] += 1
     out = [v.most_common(1)[0][0] for v in votes]
-    return (out, [set(v) for v in votes]) if len(set(out)) == ncomp else None
+    if len(set(out)) != ncomp:
+        return None
+    return out, [set(v) - (set(out) - {own}) for v, own in zip(votes, out)]
 
 
 def same_neighbours(recs, door_refs, link_fids, merged):

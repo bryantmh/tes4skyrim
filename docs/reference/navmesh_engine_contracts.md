@@ -85,6 +85,13 @@ straight-line walk across triangles, the triangle A* search, then
 Smoothing failed and returned %d bad nodes", "End of smoothed path is NOT within
 goal radius, and incomplete paths are not allowed".
 
+The build runs in up to two passes: first only the navmeshes on the coarse navmesh-level path (plus the neighbors of its
+ends when that is one mesh), then every loaded navmesh. The triangle search (1.6.1170 loop 0x11E333B, exit 0x11E3381; CK
+0x28A2C30) asks a filter about each edge and drops the refused ones; Water is refused to an actor that may not swim
+([a leader crosses water](../commentary/tes5_import_package.md#a-leader-crosses-water)). A failed search returns the path
+to the LAST triangle it expanded, not to the one nearest the goal, so where a partial path ends says nothing about where
+the route is blocked. The search sleeps 1 ms every 50 steps, so a long one takes seconds whatever the CPU load.
+
 ## Clearance is for objects, not walls
 
 The smoother adds circular obstacles of radius **actor radius (request +0xC4)
@@ -96,6 +103,27 @@ collision is walked into indefinitely, and there is no wall check to stop it.
 
 A path around an obstacle circle must stay on the mesh, so a corridor that
 stops short of its walls leaves no room to detour and smoothing fails.
+
+<a id="narrow-crossings"></a>
+## A crossing under twice the body plus 10 stops a route
+
+A route is the strip of triangles the A* chose, and the smoother must fit the body through every edge the strip crosses.
+The A* never looks at width, so a short cut through a squeeze wins and is then refused. On failure (1.6.1170 0x121E230)
+the smoother blames every crossed edge shorter than **2 x radius + 10** (54 for a person: radius 22), and every edge
+whose two ends one obstacle covers; the builder searches once more with those triangles made dear. If the second strip
+fails too the actor gets a stub near its feet and asks again, for good. An edge a little over the limit is worse: it is
+as impassable but never blamed, so the second search returns the same strip (Nehrim MQ21, a pin of 55: jammed in 5 of 5).
+
+- A squeeze nobody can walk is closed (drop its triangles). A real one is widened well past the limit, 70 or more.
+- Small triangles in open ground count too: the strip can cross a corner. The second search usually avoids those.
+- The edge a node crosses is the one it shares with the next triangle, not its index `e`.
+
+<a id="static-avoid-marks"></a>
+## Actors leave avoid marks
+
+An actor whose intended movement goes over 90% unrealized for `fTotalTimeThreshold:Pathfinding` (1.0 s) leaves a circle
+of radius 32 on its navmesh (`StaticAvoidNodeManager`, 1.6.1170 rva 0x3187790; test at 0x11FFF50). The smoother
+treats it as an obstacle, and it goes only when the cell detaches. Vanilla animals leave them all the time.
 
 ## What the checker tests
 

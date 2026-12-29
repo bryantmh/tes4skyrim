@@ -10,6 +10,7 @@ end
 
 # The last three soldiers stand on the bridge; the player helps, Arantheal speaks (15, 16), the bridge comes down, and
 # he meets Akarus and Callisto (17 to 20).
+# The player stays with Arantheal through his fight; he speaks to them himself once it is over (16).
 case mq17_akarus
 console player.moveto 001E287F
 wait 10
@@ -17,30 +18,26 @@ console BergklosterSoldat08.kill
 console BergklosterSoldat09.kill
 console BergklosterSoldat11.kill
 until 900 GetStageDone MQ17 15
-talk NarathzulAranthealGefRef
-bye if open
-until 300 GetStageDone MQ17 16
+follow NarathzulAranthealGefRef
+until 1800 GetStageDone MQ17 16
+follow
+place -132600 23860 16380
 until 900 GetStageDone MQ17 18
 until 900 GetStageDone MQ17 19
 until 1800 GetStageDone MQ17 20
 end
 
-# Arantheal rides to Cahbaet and waits for the player at each marker (25 to 32).
+# Arantheal leads the player to Cahbaet on horseback and waits for them at each marker (25 to 32).
 case mq17_ride
 console player.moveto 001E2881
 until 1200 GetStageDone MQ17 25
-console player.moveto 001E2882
-until 1200 GetStageDone MQ17 26
-console player.moveto 001E2886
-until 1200 GetStageDone MQ17 27
-console player.moveto 001E2887
-until 1200 GetStageDone MQ17 28
-console player.moveto 001E2888
-until 1200 GetStageDone MQ17 29
-console player.moveto MQ18AraNachMortramMarker01
-until 1200 GetStageDone MQ17 30
-console player.moveto MQ17CahbaetMarker01
-until 1200 GetStageDone MQ17 31
-console player.moveto MQ17CahbaetMarker02
-until 1200 GetStageDone MQ17 32
+follow NarathzulAranthealGefRef 300 setpos
+until 1800 GetStageDone MQ17 26
+until 1800 GetStageDone MQ17 27
+until 1800 GetStageDone MQ17 28
+until 2400 GetStageDone MQ17 29
+until 2400 GetStageDone MQ17 30
+until 1800 GetStageDone MQ17 31
+until 1800 GetStageDone MQ17 32
+follow
 end

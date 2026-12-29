@@ -41,14 +41,11 @@ end
 
 # Martin leaves the Chapel (MartinScript OnPackageDone MQ13MartinChapelSteps: 31) and Bruma (MQ13MartinBrumaTo-
 # Exterior: 32). MQ13Script sets 40 once the player is within 2800 of MQ13GreatGateBossMarker and Martin within
-# 300 of MQ13MartinBattleMarker. The player goes ahead to the field and waits for him.
+# 300 of MQ13MartinBattleMarker. The player goes there in the next case, already at his side: his speech and the first
+# Gate follow at once, and between two cases nobody defends him (obf1: dead before mq13_battle began).
 case mq13_to_the_field
 until 7200 GetStageDone MQ13 31
 until 7200 GetStageDone MQ13 32
-run
-player.moveto MQ13MartinBattleMarker
-wait 120
-until 7200 GetStage MQ13 >= 40
 end
 
 # The battle: Martin's speech (41, its last line sets 44), Gate 1's script sets 45, MQ13Script opens the second
@@ -59,6 +56,10 @@ end
 # on into the Great Gate (MQ13Gate4; MQ13OblivionGate4Script sets MQ14.inGreatGate).
 case mq13_battle
 defend MartinRef
+run
+player.moveto MQ13MartinBattleMarker
+wait 120
+until 7200 GetStage MQ13 >= 40
 until 3600 GetStage MQ13 >= 44
 until 7200 GetStage MQ13 >= 45
 until 7200 GetStage MQ13 >= 46

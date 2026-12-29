@@ -68,6 +68,16 @@ def test_a_step_after_end_fails_before_launch(tmp_path):
         tes4_cases.prepare(str(cases), names(), str(tmp_path / 'out.tes4test'))
 
 
+def test_until_names_the_actor_it_waits_for():
+    """A condition that begins with a placed actor carries that actor; any other stays as written."""
+    index = names()
+    prepared = tes4_cases.prepared_line
+    assert prepared('until 90 BaurusRef.GetDistance player <= 90\n', index) == (
+        'until 90 @05000303 BaurusRef.GetDistance player <= 90\n')
+    for line in ('until 90 player.GetPos z < 5\n', 'until 90 GetStageDone MQ16 20\n', 'until 90 Cell_Door.GetLocked == 1\n'):
+        assert prepared(line, index) == line
+
+
 def test_walk_and_hear_name_references_too():
     """A walk to a reference and a hear's speaker become hex; a point and `any` stay."""
     index = names()
@@ -130,6 +140,14 @@ def test_judge_reads_a_quest_variable_through_sqv():
     assert tes4_cases.judge(bridge, 'Tutorial.DoorOpen', names()) == '1 1'
     assert tes4_cases.judge(bridge, 'Tutorial.Count == 3', names()) == '1 3'
     assert tes4_cases.judge(bridge, 'Tutorial.Missing == 3', names()) == '-1 null'
+
+
+def test_a_line_reaches_the_actor_a_script_variable_holds():
+    """`<ref>.<variable>.<command>` runs on the reference the variable holds; an empty one is refused."""
+    bridge = FakeBridge({'sv': '::Copy_var =  (FF0020FF)\n::Gone_var = None\n', 'kill': ''})
+    assert tes4_cases.held_target(bridge, 'BaurusRef.copy.kill', names()) == ('FF0020FF', 'kill')
+    assert tes4_cases.held_target(bridge, 'BaurusRef.kill', names()) is None
+    assert not tes4_cases.console(bridge, 'BaurusRef.Gone.kill', names())[0]
 
 
 def test_run_body_stops_at_the_first_rejected_line():

@@ -15,8 +15,7 @@ end
 
 # Merzul's greeting at MQ03 5 ("Sehr gut, da seid Ihr ja", INFO 001A6F79 for MQ02 15; Goodbye + Say Once, so no
 # topic list: the player clicks him and listens) sets MQ03 10. AUMerzulScript then
-# disables the controls and opens the birthsign menu while he asks for the player's sign (MorrowindRuntime's
-# chargen menu: `pick` names a BSGN FULL), says MQ03Merzul01, sets 11, casts the
+# disables the controls and opens the menu of Nehrim's own four signs, its fighting styles (`pick` names a BSGN FULL), says MQ03Merzul01, sets 11, casts the
 # weather spell (SpellMQ03Wetteraenderung sets 15) and starts a conversation with the player.
 case observatory_merzul_greets
 approach MerzulSanktumRef

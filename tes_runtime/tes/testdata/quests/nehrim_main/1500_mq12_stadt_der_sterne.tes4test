@@ -81,8 +81,9 @@ follow
 approach MQ12TuerBahnhof
 activate MQ12TuerBahnhof
 until 900 player.GetInCell ZwergenMinenLuftschiff
-walk 8000 1900 6070
+follow Haimon2Ref
 until 1800 GetStageDone MQ12 56
+follow
 approach MQ12StuhlLore01
 activate MQ12StuhlLore01
 until 5400 GetStageDone MQ12 57

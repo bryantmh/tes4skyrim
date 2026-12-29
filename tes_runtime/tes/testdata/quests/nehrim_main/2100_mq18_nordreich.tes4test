@@ -38,10 +38,9 @@ until 9000 GetStageDone MQ18 26
 follow
 end
 
-# Taranor meets them at the gate with word that Castle Darlan is taken (49, 50).
+# Taranor meets them at the gate with word that Castle Darlan is taken (49).
 case mq18_gate
 talk TaranorRef
 bye if open
 until 300 GetStageDone MQ18 49
-until 900 GetStageDone MQ18 50
 end

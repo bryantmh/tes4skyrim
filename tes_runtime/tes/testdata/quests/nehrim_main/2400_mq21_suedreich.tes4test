@@ -1,8 +1,9 @@
 # MQ21 "Die Reise ins Südreich": Arantheal takes the prophecy and sends the player south with Callisto and Kim (10 to 30).
+# His greeting is a single line of 137 s that ends the talk itself: he is clicked and heard out.
 case mq21_departure
-talk NarathzulAranthealGefRef
-bye if open
-until 300 GetStageDone MQ21 10
+approach NarathzulAranthealGefRef
+activate NarathzulAranthealGefRef
+until 1800 GetStageDone MQ21 10
 talk CalistoRef
 ask Ja, gehen wir.
 until 300 GetStageDone MQ21 30
@@ -39,7 +40,7 @@ console 00211BD6.kill
 follow
 end
 
-# Through Ostian to the hiding place (87 to 89).
+# Through Ostian to the hiding place (87 to 89). With the player close behind him his scene there starts at once (90).
 case mq21_hideout
 follow CalistoRef
 until 9000 GetStageDone MQ21 87
@@ -53,14 +54,19 @@ console player.moveto MQ22CalistoTravelVErsteck05Marker
 wait 20
 approach CalistoRef
 follow CalistoRef
-until 9000 CalistoRef.GetDistance MQ22VersteckMarker <= 60
+until 9000 CalistoRef.GetDistance MQ22VersteckMarker <= 60 || GetStageDone MQ21 90
 follow
 end
 
 # MQ22 "Das Versteck": Nicci comes out of the hiding place, an officer's patrol catches them (20 to 40), and after the fight
 # (50), with the player come over to him, Callisto loses his temper (60, 65). The player sends Kim after him into the house (90).
 case mq22_patrol
-approach CalistoRef
+# The scene wants Callisto within 50 of the marker and the player within 100 of him. At test speed his run can end past
+# the marker, his escort done: the player leaves his map cell and comes back, then stands beside the marker, not on it.
+wait 60
+when GetStageDone MQ21 90 == 0 && CalistoRef.GetDistance MQ22VersteckMarker > 50: player.moveto MQ22CalistoTravelVErsteck06Marker
+wait 20
+place -54352 -110440 170
 until 900 GetStageDone MQ22 20
 # He walks on to Nicci, and the scene wants the player within 250 of him.
 follow CalistoRef
@@ -78,6 +84,14 @@ until 900 GetStageDone MQ22 50
 wait 20
 approach CalistoRef
 until 3000 GetStageDone MQ22 65
+# Four wild creatures live where Kim waits, and a fight ends the talk: the player goes to her and kills them first.
+approach KimFermaleRef
+wait 30
+console 002245AD.kill
+console 0022459B.kill
+console 0022277E.kill
+console 00224641.kill
+wait 30
 talk KimFermaleRef
 ask Geh zu Callisto ins Haus.
 until 300 GetStageDone MQ22 90

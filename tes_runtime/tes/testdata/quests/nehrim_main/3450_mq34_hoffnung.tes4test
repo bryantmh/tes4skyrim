@@ -94,12 +94,14 @@ place 2496 2106 6140
 until 300 GetStageDone MQ34 105
 press 2 Right Attack/Block
 wait 90
+attempt
 console player.setpos x 2515
 console player.setpos y 2170
-console player.setangle z 18.2
-console player.setangle x 15
+console player.setangle z 17.6
+console player.setangle x 17.3
 press 60 Right Attack/Block
-until 600 GetStageDone MQ34 110
+wait 60
+again 5 GetStageDone MQ34 110
 until 6000 player.GetInCell HerzDerWeltSchacht == 1
 wait 600
 end
@@ -122,15 +124,17 @@ activate 00220678
 until 300 player.GetInCell HerzDerWeltPart02 == 1
 end
 
-# Arantheal stops the player before the Eliath (120), whose body must be hit 20 times with the soul blade (130); then
-# it brings the player down, who wakes in the soul keeper's sphere.
+# Arantheal stops the player and speaks for some 100 seconds (120). Then the Eliath's body must be hit 20 times with the
+# soul blade (130; a blow can miss, so it goes on until then), and it brings the player down, who wakes in the soul keeper's sphere.
 case mq34_eliath
 equip SeelenbewahrerKlinge
 place 6350 80 6330
-until 6000 GetStageDone MQ34 120
+until 400 GetStageDone MQ34 120
 until 600 MQ34EliathKoeperRef.GetDisabled == 0
 wait 120
+attempt
 strike 22 MQ34EliathKoeperRef
+again 3 GetStageDone MQ34 130 == 1
 until 300 GetStageDone MQ34 130
 dies
 console tgm
@@ -156,11 +160,17 @@ end
 
 # The flask fills (180) only at z 12 or lower: in the channel along the pool's near edge, as the pool itself has a
 # solid cover. It is picked up again (190) and Arantheal takes it (200).
+# The flask fills once it lies in the channel at z 12 or lower; one that stays on the paving or on a rock, which a player
+# would drag down, is dropped again.
 case mq34_soul_well
-place 9130 -14185 45 180
+place 9130 -14150 45 180
+attempt
+run
+    when player.GetItemCount Seelenwasserflasche == 0: player.additem Seelenwasserflasche 1
 console player.drop Seelenwasserflasche 1
 until 300 player.GetItemCount Seelenwasserflasche == 0
-until 1200 GetStageDone MQ34 180
+wait 15
+again 6 GetStageDone MQ34 180
 take Seelenwasserflasche
 until 300 GetStageDone MQ34 190
 talk AranthealSeelenschinderRef

@@ -15,7 +15,7 @@ hear 300 AUAcoriasRef Glanzleistung
 ask "Noch jemand?"
 hear 300 AUAcoriasRef verzwickter
 until 600 GetStageDone MQ04 75
-bye
+bye if open
 until 600 GetStageDone MQ05 6
 until 60 player.HasSpell MQ05SpellPlayer
 end
@@ -71,7 +71,8 @@ end
 # door 00195241, the gate 0020D78E into the walled district ErothinHinterhof, and 0020DDF0 into the sewer
 # ErothinKanalisationAusgangSueden with MQ05NarelMarker07. (The other sewer door, MQ19Kanal01 001BF828, lands 4,409
 # from that marker: past 3,500, a rightful escape.) His talk ends by itself and he bolts (25): no `bye`, whose beat
-# costs game seconds he runs in. The gate ignores a click while it closes behind him. The player steps in from
+# costs game seconds he runs in. A door ignores a click while it closes behind him, so
+# the player clicks again (full38: he stood before the gate). The player steps in from
 # the door at once (a person walks in): left on the door's arrival spot he blocks Narel's only way out, and the engine
 # warps him down his route after three failed paths, 6,100 ahead (n62). The player goes out after him, never first: a
 # house left with him inside unloads, and he stands at its door for good. Only his greeting leads to 25 (its result
@@ -101,13 +102,17 @@ until 9000 NarelRef.GetInWorldspace ErothinHinterhof == 1 || NarelRef.GetInCell 
 follow
 wait 30
 shot gate_street -- the street by the city gate, just after Narel ran through it
+attempt
 activate 0020D78E
-until 600 player.GetInWorldspace ErothinHinterhof == 1
+wait 30
+again 5 player.GetInWorldspace ErothinHinterhof == 1
 follow NarelRef
 until 9000 NarelRef.GetInCell ErothinKanalisationAusgangSueden == 1
 follow
+attempt
 activate 0020DDF0
-until 600 player.GetInCell ErothinKanalisationAusgangSueden == 1
+wait 30
+again 5 player.GetInCell ErothinKanalisationAusgangSueden == 1
 follow NarelRef
 until 9000 GetStageDone MQ05 65
 follow

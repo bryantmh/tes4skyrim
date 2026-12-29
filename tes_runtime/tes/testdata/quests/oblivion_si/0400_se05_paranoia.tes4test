@@ -89,12 +89,15 @@ end
 # 00080D79, AnyaTorture >= 1), which offers "What are you talking about?" (INFO 00080D7A): SE05 50. She sleeps 0-6
 # indoors: at 3.73 she went through her door as the player was put beside her (run s6), so she is met on the palace
 # grounds, where SE05AnyaWandersPalaceGrounds keeps her 8-14. Unloaded, she stands at the palace door for good, so the player
-# waits at her marker for her.
+# waits at her marker for her. Her package lets her wander 2000 around it, so the player then goes to where she is
+# (she stood 504 away in the garden all day, rcj2).
 case se05_anya
 run
 set gamehour to 9.2
 player.moveto SENSPalaceNorthMarker
-until 3600 SEAnyaHerrickRef.GetDistance SENSPalaceNorthMarker < 500
+until 3600 SEAnyaHerrickRef.GetDistance SENSPalaceNorthMarker < 2000
+run
+player.moveto SEAnyaHerrickRef
 until 3600 SEHerdirRef.GetDistance SEAnyaHerrickRef < 400
 approach SEAnyaHerrickRef
 talk SEAnyaHerrickRef
@@ -191,10 +194,10 @@ end
 # 00081188) -> "Very well. Bring me names." (INFO 0008118A) = 80; "Meet me in my house tomorrow at midnight."
 case se05_mazaddha_confront
 # After the night meeting he goes home; walking into his house is trespass (Oblivion's own Trespass topic, guards):
-# confront him in public, at morning worship.
+# confront him in public: on the street (every interior lies within 20000 of 0) on his way to worship, or in the chapel.
 run
 set gamehour to 10.2
-until 7200 SEMazaddhaRef.GetDistance SEPewLeft1Ref < 300
+until 7200 SEMazaddhaRef.GetPos x > 20000 || SEMazaddhaRef.GetDistance SEPewLeft1Ref < 300
 run
 player.moveto SEMazaddhaRef
 wait 60

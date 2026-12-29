@@ -31,15 +31,20 @@ end
 # Inodan (35 to 40): Tyr waits in his hall, talks (50) and falls to the player who steps right up to him (55); MQ33 begins (10).
 case mq32_tyr
 until 1800 GetStageDone MQ32 40
-console player.moveto MQ32TyrRef
+place -5635 7315 30722 0
 hear 600 MQ32TyrRef Irlanda
 wait 30
 talk MQ32TyrRef
 ask Es wird eine gerechte Demokratie geben.
 until 300 GetStageDone MQ32 50
+shot main look MQ32TyrRef side 420 -- Tyr and the player as his talk ends: how far apart they stand
 bye if open
-steer -5629 7621 30720
-until 60 GetStageDone MQ32 55
+attempt
+console player.moveto MQ32TyrRef 0 -45 0
+wait 8
+when GetStageDone MQ32 55 == 0: player.moveto MQ32TyrRef 45 0 0
+wait 8
+again 6 GetStageDone MQ32 55
 console MQ32TyrRef.kill
 until 1800 GetStageDone MQ33 10
 end

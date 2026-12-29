@@ -59,14 +59,9 @@ until 300 TreomarTempelStein04StaticRef.GetDisabled == 0
 until 300 TreomarTempelMagieweg01Ref.GetDisabled == 0
 end
 
-# Down the way of light on foot; within 400 the archseraph Aspheron comes to the player and forbids the documents (20).
+# At the foot of the way of light; within 400 the archseraph Aspheron comes to the player and forbids the documents (20).
 case mq11_aspheron
-run
-player.setpos x -206
-player.setpos y 5481
-player.setpos z 4190
-wait 30
-walk 2250 5480 3075
+place 2250 5480 3085 90
 wait 60
 hear 1800 AspheronRef Der heilige Streiter der Lichtgeborenen
 ask "Wer seid Ihr?"
@@ -77,10 +72,10 @@ end
 # The player goes for the report all the same: Aspheron warns within 550 of it and fights within
 # 200 (MQ11AspheronSCN), and dies.
 case mq11_report
-walk 2700 5600 3075
+place 2700 5600 3085 90
 wait 60
 hear 900 AspheronRef Habe ich Euch nicht gewarnt
-walk 3257 5414 3075
+place 3257 5414 3085 90
 wait 60
 hear 900 AspheronRef Das reicht nun
 defend

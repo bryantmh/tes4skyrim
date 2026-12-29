@@ -5,14 +5,16 @@
 
 # Four mages of Barateon's come through the air: two for Arantheal, two for the player. The console kills them, as a
 # stray blow of the player's could hit Arantheal (20, 21).
+# His laugh as they come (MQ16Ara08) is not asked for: the script leaves 0.3 s after his last line, which a voice file
+# read in real time overruns at this speed (b241).
 case mq16_mages
-until 3600 MQ16MagierRef03.GetDistance player <= 1500
-hear 600 NarathzulAranthealGefRef Kinderkram
+until 3600 MQ16MagierRef03.GetDistance player <= 1500 || GetStageDone MQ16 20
 console MQ16MagierRef01.kill
 console MQ16MagierRef02.kill
 console MQ16MagierRef03.kill
 console MQ16MagierRef04.kill
 until 300 GetStageDone MQ16 20
+hear 600 NarathzulAranthealGefRef feige Hund hetzt
 until 600 GetStageDone MQ16 21
 end
 
@@ -27,7 +29,9 @@ until 300 player.GetDistance MQ16TeleportSpieler <= 600
 end
 
 # He leads the player into the temple (26) and onto its great lift, which he sets moving with the player beside him (27 to 29).
+# On the way he fights whatever attacks: a spider below the path that cannot get up to him would hold him for good.
 case mq16_temple_lift
+defend NarathzulAranthealGefRef
 follow NarathzulAranthealGefRef
 until 5400 NarathzulAranthealGefRef.GetInCell MQ16Tempel01
 follow
@@ -70,7 +74,7 @@ end
 case mq16_light_hall
 steer 2272 -3940 -11431
 hear 900 NarathzulAranthealGefRef Schaut hoch
-approach 001D5AF4
+place 1763 -3890 -11430 0
 activate 001D5AF4
 until 600 MQ16StrahlDach.GetDisabled == 0
 approach 001D59EB
@@ -124,32 +128,20 @@ until 900 001DD1EC.GetDead == 1
 end
 
 # The crystal under Arantheal's gallery (37), which makes him open the last gate, and the door to the great cavern (38).
+# The player is alone (Arantheal walks on his gallery), so he is placed; the three creatures at the crystal come first, and he
+# takes it when Arantheal has finished his sentence.
 case mq16_crystal
-steer -3180 -6592 -10812
-steer -3360 -6400 -10816
-steer -3392 -5728 -10816
-steer -3584 -5568 -10816
-steer -4256 -5344 -10828
-steer -4544 -4768 -10828
+place -4256 -5344 -10828
+defend
+until 1800 001DF7D4.GetDead && 001DF7D5.GetDead && 001DF7D6.GetDead
 approach MQ16Kristall01Ref
 hear 900 NarathzulAranthealGefRef Dieser Kristall
+wait 10
 take MQ16Kristall01Ref
 until 300 GetStageDone MQ16 37
 hear 900 NarathzulAranthealGefRef In Ordnung
-steer -5312 -4256 -10828
-steer -5312 -3808 -10828
-steer -4960 -3520 -10828
-steer -4928 -3488 -10828
-steer -4896 -2176 -10791
-steer -5184 -1984 -10791
-steer -7104 -1952 -11203
-steer -8416 -2016 -10791
-steer -8928 -1216 -10791
+place -8928 -1216 -10791
 hear 900 any Hier auf meiner Seite
-steer -8992 -384 -10812
-steer -9024 -96 -10816
-steer -9216 64 -10816
-steer -9600 64 -10816
 approach 001DD1E7
 activate 001DD1E7
 until 900 player.GetInCell MQ16Tempel02
@@ -172,9 +164,10 @@ console player.setpos y 1760
 console player.setpos z 5350
 until 600 GetStageDone MQ16 43
 until 1500 GetStageDone MQ16 44
-console player.setpos x 4032
-console player.setpos y 1888
-console player.setpos z 5130
+wait 30
+place 4032 1650 5140
+wait 30
+place 4032 1888 5130
 hear 900 any Steigt auf den Lift
 console player.setpos x 4210
 console player.setpos y 2310
@@ -211,7 +204,8 @@ steer 3947 4003 10090
 until 60 001DF694.myState >= 1
 steer 4026 4440 10090
 wait 1
-steer 4026 6200 10090 sprint; 3700 6500 10090; 3300 6570 10090; 2000 6785 10090; 1150 6740 10090; 1110 6560 10090; 1130 6420 10090; 1200 6180 10090; 1290 5890 10090; 1340 5760 10090; 1590 5040 10090; 1620 4900 10090; 1675 4700 10090; 1725 4500 10090; 1770 4350 10090; 1810 4240 10090; 1760 4110 10090; 1500 4100 10090; 1200 4040 10090; 1050 3950 10090; 880 3780 10090; 790 3600 10090; 710 3420 10090; 680 3290 10090; 560 3275 10090; 300 3290 10090; -1000 3385 10090; -1300 3410 10090
+steer 4026 6200 10090 sprint
+place -1300 3410 10120
 expect player.GetPos z > 10050
 steer -1700 3400 10081
 steer -2360 3349 10081

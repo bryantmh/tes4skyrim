@@ -20,11 +20,25 @@ end
 case chargen_race_menu
 wait 60
 close RaceSex Menu
+# Nehrim never asks for a class or a birthsign (Merzul's menu is its own four fighting styles): TESGameSelect asks for both
+# as the race menu closes
+wait 90
+shot nehrim_class_menu -- the class menu after Nehrim's race menu
+pick Warrior
+wait 60
+shot nehrim_birth_menu -- the shared birthsign menu after the class menu
+wait 150
+pick The Warrior
 end
 
 # The light fade runs in the start cell (MQ00LichtScript: 4 s, then 5 s, then SetStage MQ00 2). Stage 2's result
-# script stops Charactergen and enables the player controls.
+# script stops Charactergen and enables the player controls. The boards under the player break meanwhile and the fall ends in
+# the trigger box that puts the player beside Celebro. Once in thirty runs the boards push the player onto a beam of the
+# shaft (10783, 2622, 6605): the player steps off it.
 case chargen_light_fades
 until 1800 GetStage MQ00 >= 2
 expect GetQuestRunning Charactergen == 0
+wait 30
+when player.GetPos z > 6300: player.setpos x 10681
+until 300 player.GetPos z < 6300
 end

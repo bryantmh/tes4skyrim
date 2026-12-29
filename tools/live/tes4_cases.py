@@ -39,6 +39,8 @@ PRESS_REF = re.compile(r'(?<=[@!])([0-9A-Fa-f]{8})(?=\.[xyz][<>])')
 COMPARE = re.compile(r'^(.*?)\s*(==|!=|>=|<=|>|<)\s*(-?\d+(?:\.\d+)?)\s*$')
 QUEST_VAR = re.compile(r'^([A-Za-z_]\w*|[0-9A-Fa-f]{8})\.([A-Za-z_]\w*)$')
 TARGETED = re.compile(r'^([A-Za-z_]\w*|[0-9A-Fa-f]{8})\.(.+)$')
+#: A console line on the reference a script variable holds: `<ref>.<variable>.<command>`.
+HELD = re.compile(r'^([A-Za-z_]\w*|[0-9A-Fa-f]{8})\.([A-Za-z_]\w*)\.(.+)$')
 #: A `run` line that runs only while its condition holds: `when <condition>: <console line>`.
 GUARDED = re.compile(r'^when\s+(.+?):\s+(.+)$', re.I)
 #: Seconds a console line refused as E_LOADING (a loading screen or a game-freezing PlayBink) is offered again.
@@ -244,6 +246,18 @@ def look_line(word: str, rest: str, names: Names) -> str:
     return '%s %s%s%s\n' % (word, ' '.join(words), sep, shows)
 
 
+def until_line(rest: str, names: Names) -> str:
+    """An `until` step with the placed actor its condition begins with put before it as `@<runtime FormID>`.
+
+    See: docs/commentary/headless_testing.md#an-npc-under-the-terrain
+    """
+    ticks, _, condition = rest.partition(' ')
+    waited = TARGETED.match(condition.strip())
+    fid = names.runtime(waited.group(1)) if waited and not HEX_ID.match(waited.group(1)) else 0
+    at = '@%08X ' % fid if fid in names.actors() else ''
+    return 'until %s %s%s\n' % (ticks, at, condition.strip())
+
+
 def prepared_line(line: str, names: Names) -> str:
     """One case-file line with the reference it names as a runtime FormID: a
     `talk`/`activate`/`take` target, a `walk` target that is not `x y z`, a
@@ -255,14 +269,14 @@ def prepared_line(line: str, names: Names) -> str:
         return 'follow %s %s\n' % (names.target(target.strip('"')), gap)
     if word in ('shot', 'clip') and 'look' in rest.partition(' -- ')[0].split()[:-1]:
         return look_line(word, rest, names)
-    if word in TARGET_STEPS and rest:
+    if rest and (word in TARGET_STEPS or word == 'walk' and not POINT.match(rest)):
         return '%s %s\n' % (word, names.target(rest.strip('"')))
     if word == 'bye' and rest.lower().startswith('if not '):
         return 'bye if not %s\n' % names.target(rest[7:].strip().strip('"'))
+    if word == 'until':
+        return until_line(rest, names)
     if word == 'press':
         return 'press %s\n' % PRESS_REF.sub(lambda ref: names.target(ref.group(1)), rest)
-    if word == 'walk' and rest and not POINT.match(rest):
-        return 'walk %s\n' % names.target(rest.strip('"'))
     parts = rest.split(None, 2)
     if word in REF_ARGUMENTS and len(parts) > 1:
         return '%s %s\n' % (word, ' '.join(names.target(part.strip('"')) if at in REF_ARGUMENTS[word] else part
@@ -370,6 +384,21 @@ def past_loading(ask):
             time.sleep(1.0)
 
 
+def held_target(bridge: Bridge, text: str, names: Names) -> tuple:
+    """(ref hex, command) of a `<ref>.<variable>.<command>` line, a script variable naming the target; else None.
+
+    See: docs/commentary/headless_testing.md#a-target-a-script-holds
+    """
+    held = HELD.match(text.strip())
+    if not held or held.group(1).lower() == 'player':
+        return None
+    listing = bridge.console('sv', ref=int(names.target(held.group(1)), 16))
+    found = re.search(r'::%s_var = .*\(([0-9A-F]{8})\)' % re.escape(held.group(2)), listing, re.I)
+    if not found:
+        raise SystemExit('%s.%s holds no reference' % held.group(1, 2))
+    return found.group(1), resolved(held.group(3), names)[1]
+
+
 def console(bridge: Bridge, text: str, names: Names) -> tuple:
     """(ok, output) of one console line, names resolved; not ok when the
     engine rejected the command or the bridge failed. A line the game could not
@@ -379,7 +408,7 @@ def console(bridge: Bridge, text: str, names: Names) -> tuple:
     """
     def send():
         """The engine's output for the resolved line."""
-        ref, command = resolved(text, names)
+        ref, command = held_target(bridge, text, names) or resolved(text, names)
         sighted = SIGHT_AT.match(command)
         if sighted:
             return sight(bridge, int(sighted.group(1), 16), float(sighted.group(2) or 0))

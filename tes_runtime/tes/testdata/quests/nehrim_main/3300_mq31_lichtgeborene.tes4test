@@ -4,7 +4,9 @@ follow NarathzulAranthealGefRef
 until 9000 GetStageDone MQ31 20
 until 9000 GetStageDone MQ31 38
 follow
-until 3600 GetStageDone MQ31 40
+until 3600 GetStageDone MQ31b 40
+until 600 MQ31SeraphimEsara04.GetDisabled == 0
+wait 20
 console MQ31SeraphimEsara01.kill
 console MQ31SeraphimEsara02.kill
 console MQ31SeraphimEsara03.kill

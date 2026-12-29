@@ -76,6 +76,7 @@ end
 
 # The mages carry the key to the second part (MQ13KeyMagier), three soldiers there the one to the way out (MQ13Key).
 # Outside Dratis speaks to the player (80, 85).
+# The player leaves the landing at the end, where Dratis comes out: a bump would cut his line.
 case mq13_sewer_way_out
 console MQ13Magier01Ref.removeallitems player
 walk 001C8E2E
@@ -88,6 +89,7 @@ console 001DB546.removeallitems player
 walk 001C8CE3
 activate 001C8CE3
 until 900 player.GetInWorldspace NehrimWorldspace
+steer -114800 89560 8945
 until 3600 GetStageDone MQ13 80
 hear 1800 DratisRef Das w
 until 900 GetStageDone MQ13 85
@@ -162,16 +164,19 @@ defend DratisRef
 until 14400 GetStageDone MQ13 130
 end
 
-# Two of the eight (Tor07, Tor08) have aggression 5, which never starts a fight in either game: the player does.
+# Dratis and four soldiers of the north attack the eight guards of the gate. The player kills the guards: left to the
+# others, the fight can end either way (b201: all four northerners dead, the guards alive and nobody left to fight them).
 case mq13_gate
 approach MQ13Tormarker01Ref
-defend DratisRef
 until 3600 GetStageDone MQ13 140
-until 3600 GetDeadCount MQ13Tor01 == 1 && GetDeadCount MQ13Tor02 == 1 && GetDeadCount MQ13Tor03 == 1 && GetDeadCount MQ13Tor04 == 1
-strike 10 MQ13TorRef07
-until 1800 GetDeadCount MQ13Tor07 == 1
-strike 10 MQ13TorRef08
-until 1800 GetDeadCount MQ13Tor08 == 1
+console MQ13TorRef01.kill
+console MQ13TorRef02.kill
+console MQ13TorRef03.kill
+console MQ13TorRef04.kill
+console MQ13TorRef05.kill
+console MQ13TorRef06.kill
+console MQ13TorRef07.kill
+console MQ13TorRef08.kill
 until 3600 GetStageDone MQ13 150
 end
 

@@ -28,12 +28,16 @@ end
 # Porim walks to the abbey; his package's OnPackageDone, with the player within 200, sets stage 21 and he force-greets
 # ("So, da waeren wir: Die Abtei von Tirin", INFO 001A2507, which sets stage 25). MQ01PorimAbteiScript (on MQ01AbteiMarker inside AbteiTirinAbtei) sets 30 once the player is in there, so the player takes
 # the abbey door 000017BB.
+# Porim turns to the player for his farewell: a player in his way is a bump, which cuts his line.
+# So he arrives first, and the player walks up to him.
 case porim_abbey_reached
-follow MQ01PorimRef
-hear 3600 MQ01PorimRef Abtei von Tirin
+follow MQ01PorimRef 150
+until 3600 MQ01PorimRef.GetDistance MQ01BootMarkerPorim02 < 60 || GetStageDone MQ01Porim 21
 follow
-until 60 GetStageDone MQ01Porim 21
-until 300 GetStageDone MQ01Porim 25
+run
+    player.moveto MQ01PorimRef
+until 600 GetStageDone MQ01Porim 25
+said Abtei von Tirin
 console player.moveto 000017BB
 activate 000017BB
 until 600 player.GetInCell AbteiTirinAbtei == 1

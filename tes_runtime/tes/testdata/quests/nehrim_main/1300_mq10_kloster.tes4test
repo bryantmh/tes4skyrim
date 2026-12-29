@@ -36,6 +36,7 @@ until 1800 GetStageDone MQ10 100
 end
 
 # The soldiers have followed the player: outside, all six must die; then Callisto speaks (120).
+# Stage 105 comes only when Akarus gets near them before the fight is over, so nothing waits for it.
 case mq10_soldiers
 approach 001A5E89
 activate 001A5E89
@@ -44,7 +45,6 @@ run
 player.setpos x -136800
 player.setpos y 23910
 player.setpos z 16540
-until 3600 GetStageDone MQ10 105
 defend
 until 7200 GetStageDone MQ10 110
 hear 3600 CalistoRef Das waren alle

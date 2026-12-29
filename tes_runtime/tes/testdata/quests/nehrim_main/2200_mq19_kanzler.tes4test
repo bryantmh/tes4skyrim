@@ -1,15 +1,17 @@
-# MQ19 "Der Sturz des Kanzlers": Arantheal and Callisto go to Erothin on their own packages (10 to 14), so the player is
-# placed at each stop; at the burning farm Arantheal sends the player to Kim (15, 20).
+# MQ19 "Der Sturz des Kanzlers": Arantheal and Callisto go to Erothin on their own packages (10 to 14), and the player rides
+# along; at the burning farm Callisto speaks on with the player beside them (15), and Arantheal sends the player to Kim (20).
+# The riders set off at once (50), before the quest reaches 10, so the player follows from the start.
 case mq19_farm
+follow NarathzulAranthealGefRef 300 setpos
+until 900 GetStageDone MQ18 50
 until 900 GetStageDone MQ19 10
-console player.moveto 001EAC54
 until 6000 GetStageDone MQ19 11
 until 3000 GetStageDone MQ19 12
-console player.moveto 001EAC55
 until 6000 GetStageDone MQ19 13
-console player.moveto 001EAC53
 until 3000 GetStageDone MQ19 14
+follow CalistoRef
 until 900 GetStageDone MQ19 15
+follow
 talk NarathzulAranthealGefRef
 bye if open
 until 300 GetStageDone MQ19 20
@@ -96,7 +98,7 @@ console MQ19SoldatRef06.removeallitems player
 wait 5
 activate 001EAC9A
 until 300 GetStageDone MQ19 43
-walk 001E2264
+approach 001E2264
 attempt
 activate 001E2264
 wait 30
@@ -106,13 +108,20 @@ until 600 GetStageDone MQ19 44
 console MQ19MagierRef01.kill
 end
 
-# Arantheal waits before the palace (45, 46) and leads the player in; Barateon's mages attack and Barateon flees (47, 48).
+# Arantheal waits before the palace (45, 46) and leads the player through the hall (he waits past its door) into the throne hall; Barateon's mages attack and Barateon flees (47, 48).
 case mq19_palace
 console player.moveto MQ19MarkerAraRef
 until 300 GetStageDone MQ19 45
 talk NarathzulAranthealGefRef
 bye if open
 until 300 GetStageDone MQ19 46
+follow NarathzulAranthealGefRef
+until 3000 NarathzulAranthealGefRef.GetInCell ErothinPalastHaupthalle == 1 || NarathzulAranthealGefRef.GetInCell ErothinThronhalle == 1
+follow
+attempt
+activate 00213784
+wait 30
+again 5 player.GetInCell ErothinPalastHaupthalle == 1
 follow NarathzulAranthealGefRef
 until 3000 NarathzulAranthealGefRef.GetInCell ErothinThronhalle == 1
 follow
@@ -148,11 +157,16 @@ end
 
 # On the roof Arantheal drives Barateon to the edge and pushes him off (56 to 70); then he takes the player back to the
 # throne hall (75, MQ20 5).
+# Narel still follows and comes up the stair behind the player: left below, he stands where Arantheal then appears.
 case mq19_roof
 activate 001EC0A8
 wait 20
 console player.moveto 001EC2ED
 wait 10
+place -37488 101695 7150
+until 300 NarelRef.GetDistance player < 200
+place -37190 101640 7345
+until 300 NarelRef.GetDistance player < 200
 console player.moveto MQ19Dachmarker02
 until 300 GetStageDone MQ19 56
 until 1800 GetStageDone MQ19 58

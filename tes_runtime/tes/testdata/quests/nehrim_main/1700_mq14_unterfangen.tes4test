@@ -45,7 +45,9 @@ until 3600 GetStageDone MQ14 23
 end
 
 # Through the gate tower to the roofs. A beam by its door leads up to the attic (the player is placed there), where
-# the lever stands that opens the grate; in the attic the bell falls to a shot (24).
+# the lever stands that opens the grate; in the attic the bell falls to a shot (24). About one bell in 16 comes to rest
+# farther than 900 from the author's three impact marks; the player's spells throw it, in Oblivion too, so a stray one is
+# put back at a mark, which counts once it has lain there 6 seconds.
 case mq14_bell_tower
 approach 002137E5
 activate 002137E5
@@ -67,6 +69,9 @@ activate 00212D7D
 until 900 player.GetInWorldspace ErothinFeste
 until 300 ErothinFesteGittertuer01Ref.GetOpenState == 1
 walk -35057 99924 4682
+until 3600 MQ14TurmEventTrigBoxRef.myNext >= 9
+wait 300
+when GetStageDone MQ14 24 == 0: ErothinFesteGlocke01HavokRef.moveto MQ14ErothinGlockeAufschlag02MarkerRef
 until 3600 GetStageDone MQ14 24
 end
 

@@ -33,6 +33,8 @@ LINK_PASSABLE = 2
 COST_FLAGS = ((0x0040, 0.01, 1.0, 1.0), (0x0200, 4.0, 1.0, 5.0))
 #: Edges this wide or wider halve a crossing's cost (CK const 0x393e898).
 WIDE_EDGE = 512.0
+#: A corner on one side of the strip is measured against the other side's corners this many crossed edges on.
+PINCH_REACH = 8
 #: Weight of the 3D distance-to-goal heuristic (CK 0x28a2c16).
 HEURISTIC_WEIGHT = 0.01
 #: Actor radius of the CK's default path request (CK 0x286e450); the game's per-actor value is not decoded.
@@ -239,22 +241,34 @@ def clearance(radius):
     return (radius + 5.0) / 1.01
 
 
-def pinches(world, chain, radius):
-    """`[(point, width)]` of each crossed edge walled at both ends and too narrow for the body.
-
-    The game answers a request across one with a partial path, or none, and warps the actor past in the end.
-    See: docs/commentary/tes5_import_navmesh.md#a-pinch-gives-no-path
-    """
+def sides(world, chain):
+    """`[(left, right, left is border, right is border)]` of each edge the strip crosses on foot."""
     out = []
     for (fid, ti), slot in chain:
         if slot == DOOR:
             continue
         tri, border = world.navs[fid].t[ti], border_verts(world, fid)
         a, b = edge(world, fid, ti, slot)
-        width = float(np.linalg.norm((b - a)[:2]))
-        if width < 2 * clearance(radius) and {int(tri[slot]), int(tri[(slot + 1) % 3])} <= set(border):
-            out.append(((a + b) / 2.0, width))
+        at_a, at_b = int(tri[slot]) in border, int(tri[(slot + 1) % 3]) in border
+        flip = cross2(center(world, (fid, ti)), a, b) > 0
+        out.append((b, a, at_b, at_a) if flip else (a, b, at_a, at_b))
     return out
+
+
+def pinches(world, chain, radius):
+    """`[(point, width)]` of border corners on the strip's two sides that leave too little room for the body.
+
+    The game answers a request across one with a partial path, or none, and warps the actor past in the end.
+    See: docs/commentary/tes5_import_navmesh.md#a-pinch-gives-no-path
+    """
+    crossed, out = sides(world, chain), {}
+    for i, (left, _right, at_left, _at) in enumerate(crossed):
+        for _left, right, _at, at_right in crossed[max(0, i - PINCH_REACH):i + PINCH_REACH + 1]:
+            width = float(np.linalg.norm((left - right)[:2]))
+            if at_left and at_right and 0.01 < width < 2 * clearance(radius):
+                middle = (left + right) / 2.0
+                out[tuple(np.round(middle))] = (middle, width)
+    return list(out.values())
 
 
 def portals(world, chain, start, goal, radius):

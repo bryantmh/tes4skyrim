@@ -177,6 +177,11 @@ def test_a_merge_keeps_the_record_it_mostly_covers():
     assert records_of([0, 0, 0, 0, 0], 1, [0, 0, 1, 1, 1]) == ([1], [{0, 1}])
 
 
+def test_new_floor_nearer_a_sibling_does_not_merge_it():
+    """Triangles added beside the record of another piece leave that record to its own piece."""
+    assert records_of([0, 0, 0, 1, 1], 2, [0, 0, 1, 1, 1]) == ([0, 1], [{0}, {1}])
+
+
 def test_one_record_cut_in_two_is_refused():
     """Two components over one record would need a new FormID."""
     assert records_of([0, 0, 1, 1], 2, [0, 0, 0, 0]) is None

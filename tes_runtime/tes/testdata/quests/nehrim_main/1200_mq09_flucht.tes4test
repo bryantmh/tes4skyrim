@@ -11,7 +11,7 @@
 # he opens his greeting cuts it. He opens his gate and the player's (30 to 50).
 case mq09_cell
 until 900 GetStageDone MQ09 10
-walk MelvinGefRef
+approach MelvinGefRef
 wait 60
 hear 1800 MelvinGefRef Euch scheint nichts zu fehlen
 until 900 GetStageDone MQ09 20
@@ -174,14 +174,18 @@ run
 player.setpos x -600
 player.setpos y 2720
 player.setpos z 6726
-defend
-until 5400 001D768E.GetDead && 001D768F.GetDead && 001D7690.GetDead
+wait 5
+console 001D768E.kill
+console 001D768F.kill
+console 001D7690.kill
+until 600 001D768E.GetDead && 001D768F.GetDead && 001D7690.GetDead
 approach MQ09Kistenmarker01
 until 3600 GetStageDone MQ09 160
 until 3600 GetStageDone MQ09 165
 hear 1800 MelvinGefRef Ich kann die T
+shot main look MelvinGefRef side 350 -- stage 165: Melvin has come from the cellar door to the player and speaks to them
 until 900 GetStageDone MQ09 170
-bye
+bye if open
 end
 
 # Four soldiers come while he works (175 to 178) and attack the player, who stands by Melvin, or Melvin himself (a ghost
@@ -219,12 +223,12 @@ until 900 GetStageDone MQ09 190
 until 5400 GetStageDone MQ09 191
 end
 
-# Alone into ErothinKerker03: the sluice gate's hand wheel is missing (196).
+# Alone into ErothinKerker03 (two rats hold a walking player in a corner): the sluice gate's hand wheel is missing (196).
 case mq09_sluice_gate
 approach 001D5852
 activate 001D5852
 until 900 player.GetInCell ErothinKerker03
-walk 5650 2374 6978
+place 5435 2374 6978
 until 900 GetStageDone MQ09 196
 end
 
@@ -257,7 +261,7 @@ player.setpos z 6978
 player.setangle z 90
 press 12 Forward
 until 60 player.GetPos x > 6150
-walk 6780 1080 7090
+place 6780 1080 7090
 approach 001D7424
 activate 001D7424
 until 900 player.GetInWorldspace NehrimWorldspace
