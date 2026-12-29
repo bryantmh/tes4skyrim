@@ -161,11 +161,19 @@ constexpr std::size_t kNodeFlagsSe = 0xf4, kNodeFlagsVr = 0x10c;
 constexpr std::size_t kNodeChildren = 0x118, kNodeChildCount = 0x122;
 constexpr std::size_t kChildrenVr = 0x140, kChildCountVr = 0x14a;
 constexpr std::uint32_t kNodeHiddenBit = 1;
+constexpr std::uint32_t kNodeFadedInBit = 0x4000;
+// NiObject::AsFadeNode, and the frame a BSFadeNode was last drawn in (0x147a309 on 1.6.1170, 0x12c8b48 on VR).
+constexpr std::size_t kVtAsFadeNode = 5;
+constexpr std::size_t kFadeLastDrawnSe = 0x13c, kFadeLastDrawnVr = 0x164;
 // The perks menu's read of its cImage shapes: 0x9652cc on 1.6.1170, and in the function of 0x8f1fd3 on VR.
 constexpr std::size_t kGeometryEffectSe = 0x128, kGeometryEffectVr = 0x168;
 
 std::uint32_t& NodeFlags(void* node) {
     return At<std::uint32_t>(node, IsVr() ? kNodeFlagsVr : kNodeFlagsSe);
+}
+
+void* AsFadeNode(void* node) {
+    return node ? VCall<void* (*)(void*)>(node, kVtAsFadeNode)(node) : nullptr;
 }
 
 }  // namespace
@@ -196,6 +204,16 @@ bool NodeHidden(void* node) {
 void SetNodeHidden(void* node, bool hidden) {
     std::uint32_t& flags = NodeFlags(node);
     flags = hidden ? (flags | kNodeHiddenBit) : (flags & ~kNodeHiddenBit);
+}
+
+bool NodeFadedIn(void* node) {
+    void* fade = AsFadeNode(node);
+    return fade && (NodeFlags(fade) & kNodeFadedInBit) != 0;
+}
+
+void SkipFadeIn(void* node) {
+    // The engine skips the fade-in of a node it did not draw the frame before.
+    if (void* fade = AsFadeNode(node)) At<std::int32_t>(fade, IsVr() ? kFadeLastDrawnVr : kFadeLastDrawnSe) -= 2;
 }
 
 void* GeometryEffect(void* geometry) {

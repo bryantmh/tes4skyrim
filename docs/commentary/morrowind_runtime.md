@@ -2731,6 +2731,31 @@ after it loaded). Arktwend's harbor gate pole still settles where its rise
 ends, and the player walks through it. The settle log line is
 `move: <id> glide settled` under `TESRUNTIME_VERBOSE`.
 
+### <a id="a-cell-border-resets-the-fade"></a>A cell border resets the fade
+
+**Code:** `common/glide.cpp` (`GlideTo`, `KeepShown`), `common/engine.cpp` (`SkipFadeIn`)
+
+A glided object that crosses an exterior cell border (every 4,096 units) blinked out and faded back in. Skyrim hands its
+3D to the next cell's node and treats it as newly loaded: `BSFadeNode.currentFade` (+0x130) goes to 0 and the faded-in
+flag (0x4000) is cleared, then it fades in over 1.2 s. Measured 2026-12-29 on Redguard's opening: both boats cross x = 0
+once, and each blinked once there. The 3D is the same object before and after; nothing is reloaded.
+
+A node Skyrim did not draw the frame before gets no fade-in: `BSFadeNode::OnVisible` sets its fade to 1 at once when the
+frame counter is more than 1 past the node's last drawn frame (+0x13C; 0x147a309 on 1.6.1170). `TranslateTo` only queues a
+move: the engine makes it before the next tick and draws after that. So `GlideTo` remembers a fully shown object whose goal
+lies in another cell, and its next glide sets that frame 2 back (`SkipFadeIn`) before anything is drawn. One still fading
+in after a real load goes on fading. VR's node is larger: fade +0x158, last drawn frame +0x164, flags +0x10C.
+
+Filmed at 60 frames a second from the deck, before and after: the largest change between two frames fell from 42.0 to 1.3
+at Brennan's boat's crossing, and from 3.9 to 0.6 at Vandar's.
+
+- **Failed first:** setting the frame back in the glide that sets out. That frame is drawn before the move is made, which
+  sets it forward again.
+- **A test instance may not show it.** The boats' shapes there read the fade of another node (shader property +0x60) than
+  their root, so only their shadows went; the films were taken with that pointer set to the root.
+- **A 30-a-second tick** (`spin.cpp`, MWScript moves) can cross in a frame between two ticks, and then shows one or two
+  faint frames instead of 1.2 s.
+
 ### <a id="ai-packages-are-real-packages"></a>The AI commands are real Skyrim packages
 
 **Code:** `tes5_import/dialogue/ai_packages_morrowind.py`,

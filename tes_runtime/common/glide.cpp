@@ -2,8 +2,10 @@
 
 #include <cmath>
 #include <cstdint>
+#include <unordered_set>
 
 #include "addresses.h"
+#include "engine.h"
 #include "engine_ids.h"
 
 namespace tesruntime {
@@ -30,8 +32,29 @@ constexpr std::size_t kRotOffset[kPoseAxes] = {
 // before the position does.
 constexpr float kNudge = 0.01f;
 
+// The side of an exterior cell.
+constexpr float kCellSide = 4096.0f;
+
 int SafeAxis(int axis) {
     return axis < 0 || axis >= kPoseAxes ? 0 : axis;
+}
+
+// References fully shown as their last glide set out across a cell border. Game thread only.
+std::unordered_set<std::uint32_t> g_leaving;
+
+bool OtherCell(float from, float to) {
+    return std::floor(from / kCellSide) != std::floor(to / kCellSide);
+}
+
+// The engine makes a glide's move before the next one is asked for, and draws after that: a border the last glide
+// crossed has reset the fade by now, unseen.
+// See: docs/commentary/morrowind_runtime.md#a-cell-border-resets-the-fade
+void KeepShown(void* ref, bool leavesCell) {
+    const auto id = At<std::uint32_t>(ref, kFormID);
+    if (!leavesCell && g_leaving.empty()) return;
+    void* node = VCall<void* (*)(void*)>(ref, kVtGet3D)(ref);
+    if (g_leaving.erase(id)) SkipFadeIn(node);
+    if (leavesCell && NodeFadedIn(node)) g_leaving.insert(id);
 }
 
 template <typename Fn>
@@ -87,18 +110,22 @@ void GlideTo(void* vm, void* ref, const Pose& goal, float seconds) {
     float to[kPoseAxes];
     float angle[kPoseAxes];
     float distance = 0.0f;
+    bool leavesCell = false;
     for (int i = 0; i < kPoseAxes; ++i) {
         to[i] = goal.at[i];
         const float from = RefAngleDegrees(ref, i);
         angle[i] = from + std::remainder(goal.angle[i] - from, 360.0f);
-        const float step = to[i] - RefPositionAxis(vm, ref, i);
+        const float at = RefPositionAxis(vm, ref, i);
+        const float step = to[i] - at;
         distance += step * step;
+        leavesCell = leavesCell || (i < 2 && OtherCell(at, to[i]));
     }
     distance = std::sqrt(distance);
     if (distance < kNudge * 0.5f) {
         to[2] += kNudge;
         distance = kNudge;
     }
+    KeepShown(ref, leavesCell);
     g_translateTo(vm, 0, ref, to[0], to[1], to[2], angle[0], angle[1],
                   angle[2], distance / seconds, 0.0f);
 }

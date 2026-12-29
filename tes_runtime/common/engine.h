@@ -136,6 +136,11 @@ float SecondsSince(long long* last, float cap);
 bool NodeHidden(void* node);
 void SetNodeHidden(void* node, bool hidden);
 
+// Whether a 3D has faded in fully, and drawing one whole from the next frame on with no fade-in.
+// See: docs/commentary/morrowind_runtime.md#a-cell-border-resets-the-fade
+bool NodeFadedIn(void* node);
+void SkipFadeIn(void* node);
+
 // A BSGeometry's shader property, and where that keeps its material.
 void* GeometryEffect(void* geometry);
 constexpr std::size_t kShaderMaterial = 0x78;
