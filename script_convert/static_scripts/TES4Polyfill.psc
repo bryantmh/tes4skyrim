@@ -1271,7 +1271,7 @@ Function ReplacePackage(Quest akPool, Int aiFirst, Int aiCount, Actor akActor, B
   If akActor
     before = akActor.GetCurrentPackage()
   EndIf
-  If !_FillSlot(akPool, aiFirst, aiCount, akActor, abUnlessTalking)
+  If !_FillSlot(akPool, aiFirst, aiCount, akActor, abUnlessTalking) || !before || akActor.IsInCombat() || PlayerIsInDialogue()
     Return
   EndIf
   Utility.Wait(0.1)
