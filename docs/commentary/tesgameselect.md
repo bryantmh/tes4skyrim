@@ -133,12 +133,32 @@ because Oblivion and Nehrim both call theirs `OblivionIntro.bik`. Each
 `Begin...` function plays it, skippable, before anything else of that game
 happens, so the travel scroll's "Begin" shows it too.
 
-<a id="skipping"></a>**The skip key is Activate** (E, or A on a controller), not Escape. `PlayBink`'s
-`abInterruptible` lets the movie player's own input handler (`BGSMoviePlayer`, RVA `0x631ec0` on 1.6.1170) end
-the movie on a fresh press of the user event at `UserEvents` + 0x38, "Activate". Every intro and every Redguard
-movie is skippable; a converted `playbink` keeps the source script's own flag
-([flags](script_convert.md#playbink-flags)). Setting the handler's flag 15 s into Redguard's opening ended it and
-play began (2026-12-25).
+### <a id="skipping"></a>Hold to skip
+
+**Code:** `tes_runtime/legacy/movie_skip.cpp`, `skip_prompt.cpp`.
+
+**Skyrim cannot skip a movie a script plays, with any key.** `PlayBink`'s `abInterruptible` only lets the loop
+(slot 13 of `BGSMoviePlayer`, `0x631e50` on 1.6.1170) look at a flag that the player's input sink (`0x631ec0`) sets
+on a fresh press of Activate. That sink is fed by the main thread's input poll, and the main thread waits for as
+long as the movie plays. Measured on 2026-12-28 by marking the keyboard device's state from outside: 0 of 32 marks
+were polled during Redguard's opening, 16 of 16 after it. (New Vegas polled the controls inside the loop,
+`BGSMoviePlayer::UpdateMoviePlayback`.) This page used to say "Activate skips"; that rested on setting the flag from
+outside, which no key press does.
+
+So LegacyRuntime reads the key on the movie's thread, inside slot 13, and draws "Hold [E] to skip" on the movie's
+frame after its picture (the one call to `0x1197050` in the loop's turn, `0x1195ca0`): menus stand still during a
+movie. One second of holding ends it.
+
+- The key is the player's own Activate binding, on the keyboard, the mouse or the controller, whichever was used
+  last. In VR it is either hand's trigger: Activate is a different button on each kind of controller, and on the
+  Vive's shared with teleporting.
+- Nothing shows until a key or button is pressed (user, 2026-12-28); 2 seconds after every key is let go the prompt
+  fades again. A key still down from the menu before the movie counts for nothing until it is let go: held on from
+  the New Game choice, it skipped the opening unseen.
+- It applies to every movie played with `abInterruptible`: the intros here, Redguard's movies, Morrowind's
+  `PlayBink` with its skip flag, and a converted `playbink` whose script allows it
+  ([flags](script_convert.md#playbink-flags)). Without LegacyRuntime a movie plays to its end.
+- VR draws the movie on a 1024x1024 texture for the headset; the desktop mirror stands still meanwhile.
 
 ### <a id="letterbox"></a>Letterbox is off for every movie
 

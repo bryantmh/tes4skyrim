@@ -165,9 +165,10 @@ if errorlevel 1 (
     exit /b 1
 )
 
-echo [build] compiling More Perks...
+echo [build] compiling More Perks and the movies' skip prompt...
 cl %MWFLAGS% %MWINCLUDES% /I"%MWP%" /I"%RT%\legacy" ^
-   more_perks.cpp perk_tiles.cpp perk_trees.cpp perk_powers.cpp living_anatomy.cpp game_calls_perks.cpp perk_menu.cpp perk_ring.cpp vr_perk_hints.cpp held_screen.cpp own_level_tree.cpp /Fo:obj\morrowind\
+   more_perks.cpp perk_tiles.cpp perk_trees.cpp perk_powers.cpp living_anatomy.cpp game_calls_perks.cpp perk_menu.cpp perk_ring.cpp vr_perk_hints.cpp held_screen.cpp own_level_tree.cpp ^
+   key_names.cpp movie_skip.cpp skip_prompt.cpp /Fo:obj\morrowind\
 if errorlevel 1 (
     echo [build] ERROR: More Perks failed to compile
     exit /b 1
@@ -186,7 +187,7 @@ echo [build] linking...
 REM The map (obj\LegacyRuntime.map) names every symbol's address, for a debugger or a test probe.
 link /nologo /DLL /OUT:"%RT%\dist\LegacyRuntime.dll" /IMPLIB:obj\LegacyRuntime.lib /MAP:obj\LegacyRuntime.map ^
      obj\legacy\*.obj obj\common\*.obj obj\tes\*.obj obj\fallout\*.obj obj\morrowind\*.obj obj\mw\*.obj ^
-     kernel32.lib user32.lib shell32.lib ole32.lib advapi32.lib
+     kernel32.lib user32.lib shell32.lib ole32.lib advapi32.lib gdi32.lib gdiplus.lib
 if errorlevel 1 (
     echo [build] ERROR: link failed
     exit /b 1

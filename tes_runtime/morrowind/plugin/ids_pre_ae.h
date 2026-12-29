@@ -272,6 +272,9 @@ constexpr IdRva kBuild1597[] = {
     {82256, 0xeca860},  // kGfxObjectInvoke
     {82270, 0xecb0e0},  // kGfxReleaseManaged
     {82325, 0xece790},  // kGFxLoaderLoadMovie
+    {90259, 0x10a1210},  // kMovieTurn
+    {90279, 0x10a2370},  // kMovieDraw
+    {90291, 0x10a2c40},  // kMoviePlay
     {105544, 0x1291d40},  // kSetShaderMaterial
     {186204, 0x151f318},  // AlchemyItem vtable
     {186407, 0x1521f40},  // IngredientItem vtable
@@ -584,6 +587,9 @@ constexpr IdRva kBuildVR[] = {
     {82256, 0xf273b0},  // kGfxObjectInvoke
     {82270, 0xf27c30},  // kGfxReleaseManaged
     {82325, 0xf2b480},  // kGFxLoaderLoadMovie
+    {90259, 0x10fdec0},  // kMovieTurn
+    {90279, 0x10fefa0},  // kMovieDraw
+    {90291, 0x10ff870},  // kMoviePlay
     {105544, 0x12ca650},  // kSetShaderMaterial
     {186204, 0x1596668},  // AlchemyItem vtable
     {186407, 0x1599290},  // IngredientItem vtable

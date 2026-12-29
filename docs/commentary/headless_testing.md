@@ -1650,8 +1650,8 @@ bridge error before the cases start, leaves a `nostart_*` dump in
 **Code:** `tools/live/movie_skip.py`.
 
 `questtest` and `mwtest` end each skippable movie as it starts (user, 2026-12-25): four Redguard cases alone held
-20 minutes of film. The player's way out is the Activate key ([skipping](tesgameselect.md#skipping)), whose handler
-sets one byte of the movie player; the runner writes that byte from outside, because a movie freezes the bridge. A
+20 minutes of film. The flag of the movie player that Skyrim's own (dead) skip would set is written from outside,
+because a movie freezes the bridge; a player holds Activate instead ([hold to skip](tesgameselect.md#skipping)). A
 movie the script made unskippable still plays whole, as it does for a player. Pass `--movies` when the movie itself
 is what is tested.
 

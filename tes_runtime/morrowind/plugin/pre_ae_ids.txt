@@ -35,6 +35,9 @@ kGetFormFromFile
 kBSFixedStringCtor
 kDebugNotification
 kGamePlayBink
+kMoviePlay
+kMovieTurn
+kMovieDraw
 
 # The skill cap: AdvanceSkill in the player's vtable, and the trainer's train step.
 kPlayerAdvanceSkill

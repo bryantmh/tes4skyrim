@@ -3,13 +3,12 @@
 #include <windows.h>
 
 #include <d3d11.h>
-#include <d3dcompiler.h>
 
 #include <algorithm>
 #include <atomic>
-#include <cstring>
 
 #include "addresses.h"
+#include "d3d_draw.h"
 #include "engine.h"
 #include "ids.h"
 #include "log.h"
@@ -21,7 +20,6 @@ namespace {
 // How long one menu melts into the next, VR's fade, and the longest a menu that never comes is waited for.
 constexpr float kDissolveSeconds = 0.4f, kFadeSeconds = 0.2f, kLongestWait = 2.0f;
 constexpr float kLongestStep = 0.05f;
-constexpr const char* kCompiler = "d3dcompiler_47.dll";
 
 // A triangle over the whole screen, and the kept picture point for point; the blend factor is how much of it shows.
 constexpr const char* kShader =
@@ -31,12 +29,6 @@ constexpr const char* kShader =
 
 // VR's: whether it fades out or in, whether to black, for how long, and what its own callers pass as the rest.
 using FadeFn = void (*)(int out, int black, float seconds, int, float after, bool, void*);
-
-template <class T>
-void Drop(T*& object) {
-    if (object) object->Release();
-    object = nullptr;
-}
 
 enum class State { Off, Asked, Held, Dissolving, Black };
 std::atomic<State> g_state{State::Off};
@@ -58,47 +50,16 @@ ID3D11RasterizerState* g_raster = nullptr;
 
 // ------------------------------------------------------------- the pieces
 
-ID3DBlob* Compiled(const char* entry, const char* profile) {
-    static const HMODULE compiler = LoadLibraryA(kCompiler);
-    static const auto compile =
-        compiler ? reinterpret_cast<pD3DCompile>(GetProcAddress(compiler, "D3DCompile")) : nullptr;
-    ID3DBlob* code = nullptr;
-    if (compile) compile(kShader, std::strlen(kShader), nullptr, nullptr, nullptr, entry, profile, 0, 0, &code, nullptr);
-    return code;
-}
-
-bool MakeStates(ID3D11Device* device) {
-    D3D11_BLEND_DESC blend{};
-    auto& target = blend.RenderTarget[0];
-    target.BlendEnable = TRUE;
-    target.SrcBlend = D3D11_BLEND_BLEND_FACTOR;
-    target.DestBlend = D3D11_BLEND_INV_BLEND_FACTOR;
-    target.SrcBlendAlpha = D3D11_BLEND_ZERO;
-    target.DestBlendAlpha = D3D11_BLEND_ONE;
-    target.BlendOp = target.BlendOpAlpha = D3D11_BLEND_OP_ADD;
-    target.RenderTargetWriteMask = D3D11_COLOR_WRITE_ENABLE_ALL;
-    D3D11_RASTERIZER_DESC raster{};
-    raster.FillMode = D3D11_FILL_SOLID;
-    raster.CullMode = D3D11_CULL_NONE;
-    const D3D11_DEPTH_STENCIL_DESC depth{
-        FALSE, D3D11_DEPTH_WRITE_MASK_ZERO, D3D11_COMPARISON_ALWAYS, FALSE, 0, 0,
-        {D3D11_STENCIL_OP_KEEP, D3D11_STENCIL_OP_KEEP, D3D11_STENCIL_OP_KEEP, D3D11_COMPARISON_ALWAYS},
-        {D3D11_STENCIL_OP_KEEP, D3D11_STENCIL_OP_KEEP, D3D11_STENCIL_OP_KEEP, D3D11_COMPARISON_ALWAYS}};
-    return SUCCEEDED(device->CreateBlendState(&blend, &g_blend)) &&
-           SUCCEEDED(device->CreateRasterizerState(&raster, &g_raster)) &&
-           SUCCEEDED(device->CreateDepthStencilState(&depth, &g_depth));
-}
-
 // The shaders and states, made once.
 bool Ready(ID3D11Device* device) {
     if (g_depth) return true;
-    ID3DBlob* vertex = Compiled("vs", "vs_5_0");
-    ID3DBlob* pixel = Compiled("ps", "ps_5_0");
+    ID3DBlob* vertex = CompileShader(kShader, "vs", "vs_5_0");
+    ID3DBlob* pixel = CompileShader(kShader, "ps", "ps_5_0");
     const bool made =
         vertex && pixel &&
         SUCCEEDED(device->CreateVertexShader(vertex->GetBufferPointer(), vertex->GetBufferSize(), nullptr, &g_vertex)) &&
         SUCCEEDED(device->CreatePixelShader(pixel->GetBufferPointer(), pixel->GetBufferSize(), nullptr, &g_pixel)) &&
-        MakeStates(device);
+        MakeDrawStates(device, D3D11_BLEND_BLEND_FACTOR, D3D11_BLEND_INV_BLEND_FACTOR, &g_blend, &g_raster, &g_depth);
     Drop(vertex);
     Drop(pixel);
     return made;
@@ -151,67 +112,9 @@ bool Keep(ID3D11Device* device, ID3D11DeviceContext* context) {
     return kept;
 }
 
-// What the drawing changes, put back as the menus' own renderer left it.
-struct Saved {
-    ID3D11DeviceContext* context;
-    ID3D11InputLayout* layout = nullptr;
-    D3D11_PRIMITIVE_TOPOLOGY topology{};
-    ID3D11VertexShader* vertex = nullptr;
-    ID3D11GeometryShader* geometry = nullptr;
-    ID3D11HullShader* hull = nullptr;
-    ID3D11DomainShader* domain = nullptr;
-    ID3D11PixelShader* pixel = nullptr;
-    ID3D11ShaderResourceView* view = nullptr;
-    ID3D11BlendState* blend = nullptr;
-    float factor[4] = {};
-    UINT mask = 0, stencil = 0;
-    ID3D11DepthStencilState* depth = nullptr;
-    ID3D11RasterizerState* raster = nullptr;
-
-    explicit Saved(ID3D11DeviceContext* from) : context(from) {
-        context->IAGetInputLayout(&layout);
-        context->IAGetPrimitiveTopology(&topology);
-        context->VSGetShader(&vertex, nullptr, nullptr);
-        context->GSGetShader(&geometry, nullptr, nullptr);
-        context->HSGetShader(&hull, nullptr, nullptr);
-        context->DSGetShader(&domain, nullptr, nullptr);
-        context->PSGetShader(&pixel, nullptr, nullptr);
-        context->PSGetShaderResources(0, 1, &view);
-        context->OMGetBlendState(&blend, factor, &mask);
-        context->OMGetDepthStencilState(&depth, &stencil);
-        context->RSGetState(&raster);
-    }
-    Saved(const Saved&) = delete;
-    Saved& operator=(const Saved&) = delete;
-
-    ~Saved() {
-        context->IASetInputLayout(layout);
-        context->IASetPrimitiveTopology(topology);
-        context->VSSetShader(vertex, nullptr, 0);
-        context->GSSetShader(geometry, nullptr, 0);
-        context->HSSetShader(hull, nullptr, 0);
-        context->DSSetShader(domain, nullptr, 0);
-        context->PSSetShader(pixel, nullptr, 0);
-        context->PSSetShaderResources(0, 1, &view);
-        context->OMSetBlendState(blend, factor, mask);
-        context->OMSetDepthStencilState(depth, stencil);
-        context->RSSetState(raster);
-        Drop(layout);
-        Drop(vertex);
-        Drop(geometry);
-        Drop(hull);
-        Drop(domain);
-        Drop(pixel);
-        Drop(view);
-        Drop(blend);
-        Drop(depth);
-        Drop(raster);
-    }
-};
-
 // Lays the kept screen over what is there, `share` of it.
 void Lay(ID3D11DeviceContext* context, float share) {
-    const Saved saved(context);
+    const SavedD3dState saved(context);
     const float factor[4] = {share, share, share, share};
     context->IASetInputLayout(nullptr);
     context->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);

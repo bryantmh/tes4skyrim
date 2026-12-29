@@ -226,6 +226,9 @@ row was read out of the disassembly:
 
 | Id | SE 1.5.97 | VR 1.4.15 | Proof |
 |---|---|---|---|
+| `kMoviePlay` (90291) | (mapped) | `0x10ff870` | The one call `Game.PlayBink` makes between its two VM calls, in all three builds |
+| `kMovieTurn` (90259) | `0x10a1210` | `0x10fdec0` | The call `kMoviePlay`'s loop repeats (AE `0x1195830`, SE `0x10a0e40`, VR `0x10fdb40`): it asks the player's slot 13 first, then advances the Bink frame |
+| `kMovieDraw` (90279) | `0x10a2370` | `0x10fefa0` | In `kMovieTurn`, the call on the player's `+8` after slot 11 is asked and before the frame is ended unless `+0x24` is 2, in all three; the same first instructions |
 | `kPerksAngle` (52533) | `0x8c5920` | not used | The first call, at `+0x17`, of the matched function that finds the tree in front (AE `0x9683a0`, SE `0x8c7e50`), with the menu in `rcx`; also called by the matched turn (AE `+0x2a1`, SE `+0x263`) |
 | `kPlayMenuSound` (52939) | `0x8da860` | `0x90b1d0` | SE: the call after `lea rcx, "UIMenuFocus"` in the function that finds the tree in front of the perks menu (AE `+0x171`, SE `+0x170`). VR: the one function in the menu code with the same 27 instructions: the descriptor by EditorID, else the form of that name when its type is `0x6d` (SOUN), played through the audio manager |
 | `kPerksTurnSlowness` (377230) | `0x1de7420` | not used | The float 0.5 that the matched turn (AE `0x965ff0`, SE `0x8c5b60`) divides 1.0 by, as `divss` at AE `+0x7d`, SE `+0x85` |

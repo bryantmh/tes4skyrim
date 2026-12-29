@@ -1,8 +1,9 @@
-"""End every skippable movie of a test run at once, as the player's Activate key does.
+"""End every skippable movie of a test run at once.
 
 Skyrim's `Game.PlayBink` freezes the main thread and with it the bridge, so the
-flag the movie player's own Activate handler sets is written from outside, twice
-a second. A movie played without `abInterruptible` ignores it, as it ignores the
+flag the movie player looks at is written from outside, twice a second (a player
+holds a key: LegacyRuntime's movie_skip.cpp). A movie played without
+`abInterruptible` ignores it, as it ignores the
 player. `questtest --movies` leaves the movies alone.
 See: docs/commentary/headless_testing.md#movies-are-skipped
 """

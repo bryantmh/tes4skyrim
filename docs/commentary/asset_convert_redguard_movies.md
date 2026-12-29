@@ -24,7 +24,7 @@ prints a warning and the game runs without movies: `PlayBink` on a missing file 
 | 4 | `WIN` | 3:45 | `S_WonGame` |
 | 5 to 10 | `C_`, `A_`, `B_RUINS1` and `2` | 2.7 to 7.4 s | the dwarven ruins (`DR_ST`) |
 
-All but the intro ship as `Redguard.esm Movie <n>.bik`. All are skippable with Activate
+All but the intro ship as `Redguard.esm Movie <n>.bik`. All can be skipped by holding Activate
 ([the skip key](tesgameselect.md#skipping)).
 
 **A movie queued in a talk** is played by the response (`PlayBink` in its result script, after its other effects), not

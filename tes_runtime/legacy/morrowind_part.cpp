@@ -37,6 +37,7 @@
 #include "stats_sheet.h"
 #include "store.h"
 #include "topic_events.h"
+#include "movie_skip.h"
 #include "traps.h"
 
 namespace tesruntime::mw {
@@ -73,6 +74,7 @@ void OnDataLoaded() {
     InstallGameCalls();
     Log("rope: Redguard ropes %s", redguard::InstallRopes(g_messaging) ? "listening" : "NOT listening");
     Log("redguard motion: %s", redguard::InstallMotion(g_messaging) ? "listening" : "NOT listening");
+    Log("movies: hold to skip %s", InstallMovieSkip() ? "ready" : "MISSING; a movie plays to its end");
     InstallActivation();
     InstallTraps(g_messaging);
     // Only a converted game with attributes -- one whose sidecar staged its

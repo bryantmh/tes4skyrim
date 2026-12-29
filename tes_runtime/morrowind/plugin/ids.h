@@ -855,6 +855,11 @@ constexpr std::uint64_t kDebugNotification = 55377;
 // registration: it reads the file through [r9] and the four flags from
 // [rsp+0x28..0x40] at entry, and plays Bink 1 ("BIK") and Bink 2 ("KB2").
 constexpr std::uint64_t kGamePlayBink = 55488;
+// What it plays a movie with (0x11977a0; its one call there), one turn of the loop inside (0x1195ca0), and the draw
+// of the movie's picture in that turn (0x1197050). See: docs/commentary/tesgameselect.md#skipping
+constexpr std::uint64_t kMoviePlay = 90291;
+constexpr std::uint64_t kMovieTurn = 90259;
+constexpr std::uint64_t kMovieDraw = 90279;
 
 // Crime natives, each found at its registration in 1.6.1170 (the callback's
 // lea beside the name's): Actor.GetCrimeFaction, Faction.GetCrimeGold /
