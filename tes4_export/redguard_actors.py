@@ -16,9 +16,11 @@ from statistics import median
 
 from .record_types.common import escape_value
 from .record_types.morrowind_actors import RACE_FORMIDS
+from .redguard_containers import leveled
 from .redguard_creatures import own_lines, place_corpses, wear_lines
 from .redguard_crime import TOWN_GUARDS, guard_lines
 from .redguard_scene import to_skyrim_dir
+from .redguard_remains import Remains, carried
 from .redguard_soup import ACTOR_PREFIX, ACTOR_SIZE, tests_own
 from .redguard_items import export_items
 from .redguard_script import proper_nouns
@@ -119,6 +121,8 @@ class People:
         self.items, self.nouns = {}, set()
         #: The people whose script, or a double's, tests its own death (Vandar's yields after it), in any scene.
         self.mortal = set()
+        #: {person or creature: the program that has Cyrus search the body}, from the first scene that has one.
+        self.searched = {}
         #: {scene: {script: Actor}}, and each script's Actor in the first scene that lists it.
         self.scenes, self.own = {}, {}
 
@@ -126,6 +130,11 @@ class People:
         """An attribute's starting value (0 when the actor has none)."""
         index = self.attr[name]
         return actor.attrs[index] if index < len(actor.attrs) else 0
+
+    def remains(self, script: str) -> list:
+        """[(FormID, count)] the body of `script` holds for the search its script had."""
+        program = self.searched.get(script)
+        return carried(self.run, Remains(self.run.library), program, self.items, f'RGRemains{script}') if program else []
 
     def voice_of(self, script: str) -> tuple:
         """(race, whether a woman's) of a script's recordings: a creature has no race of ours."""
@@ -222,8 +231,14 @@ def npc_lines(people: People, script: str, scene: str, entry: tuple, actor: Acto
     if health:
         lines.append(f'DATA.Health={health}')
     weapon = people.weapons.get(people.value(actor, 'attr_weapon'))
-    lines += ['ItemCount=1', f'Item[0].FormID={weapon}', 'Item[0].Count=1'] if weapon else []
+    lines += item_lines([(weapon, 1)] * bool(weapon) + people.remains(script))
     return lines + face_lines(people, script, scene, data, actor)
+
+
+def item_lines(held: list) -> list:
+    """The inventory keys of an actor holding the [(FormID, count)] of `held`."""
+    return [f'ItemCount={len(held)}'] * bool(held) + [
+        line for i, (fid, n) in enumerate(held) for line in (f'Item[{i}].FormID={fid}', f'Item[{i}].Count={n}')]
 
 
 def face_lines(people: People, script: str, scene: str, data: dict, actor: Actor) -> list:
@@ -274,7 +289,7 @@ def place_people(run, scene: str, site, people: People) -> None:
             continue
         key = people.table['doubles'].get(script, script)
         if key not in people.made and 'template' in entry[0]:
-            people.made[key] = _creature(run, entry[0])
+            people.made[key] = _creature(run, entry[0], _carried_over(run, entry[0]) + people.remains(key) if 'carries' in entry[0] else ())
         elif key not in people.made:
             own = people.own.get(key, actors[script])
             people.made[key] = run.form_id(f'npc_:{key}')
@@ -292,10 +307,24 @@ def _dress(run, fid: str, script: str, kind) -> None:
         run.overhaul.outfits[fid] = clothes
 
 
-def _creature(run, kind: dict) -> str:
+def _carried_over(run, kind: dict) -> list:
+    """[(FormID, count)] a kind's template holds (`carries`), which a list of its own would replace.
+
+    Skyrim's weapon lists (`one_of`: one of them each) and its other `skyrim` items, and Oblivion's by EditorID.
+    See: docs/commentary/tes4_export_redguard.md#remains
+    """
+    own = kind['carries']
+    arms = [(f'Skyrim:{fid}', 1) for fid in own.get('one_of', ())]
+    return ([(leveled(run, f'RGArms{kind["prefix"]}', 0, 0, arms), 1)] * bool(arms)
+            + [(f'Skyrim:{fid}', 1) for fid in own.get('skyrim', ())]
+            + [(run.oblivion[edid], 1) for edid in own.get('oblivion', ()) if run.oblivion])
+
+
+def _creature(run, kind: dict, held=()) -> str:
     """A creature kind's NPC_ (made once), standing on Oblivion's creature or leveled list, else on a Skyrim.esm actor.
 
-    A stand-in takes the kind's name; Oblivion's variants keep their own unless the kind is `named`.
+    A stand-in takes the kind's name; Oblivion's variants keep their own unless the kind is `named`. `held`: the
+    [(FormID, count)] it has in place of its template's inventory.
 
     See: docs/commentary/tes4_export_redguard.md#creatures
     """
@@ -305,7 +334,7 @@ def _creature(run, kind: dict) -> str:
         lines = [f'EditorID=RG{kind["prefix"].replace("_", "")}Kind',
                  *([] if borrowed and not kind.get('named') else [f'FULL={escape_value(kind["name"])}']),
                  f'Template={run.oblivion[kind["oblivion"]] if borrowed else "Skyrim:" + kind["template"]}'] + ([] if kind['hostile'] else ['TemplatePeaceful=1'])
-        run.out['NPC_'].append((run.form_id(key), lines + own_lines(kind) + faction_lines(run, kind['hostile'])))
+        run.out['NPC_'].append((run.form_id(key), lines + own_lines(kind) + item_lines(held) + faction_lines(run, kind['hostile'])))
         _dress(run, run.form_id(key), kind['prefix'], None)
     return run.form_id(key)
 
@@ -365,6 +394,11 @@ def export_people(run, sites: dict) -> People:
     dead = run.library.function_id('isDead')
     people.mortal = {people.table['doubles'].get(name, name) for scene in order for name, program in run.library.scripts(scene)[0].items()
                      if tests_own(program.body, dead)}
+    remains = Remains(run.library)
+    for scene in order:
+        for name, program in run.library.scripts(scene)[0].items():
+            if remains.search(program.body):
+                people.searched.setdefault(people.table['doubles'].get(name, name), program)
     people.scenes = {scene: scene_actors(run.library.files.read(f'maps/{scene}.RGM'), run.library.scene(scene).sections)
                      for scene in order}
     for actors in people.scenes.values():

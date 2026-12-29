@@ -9,9 +9,12 @@ expect 00D4F9FE.GetCombatState == 0
 expect player.GetCrimeGold TES4CrimeFaction_Redguard == 0
 end
 
-# A blow at a town guard in the street is a crime: it puts a bounty on Cyrus.
+# A blow at a town guard in the street is a crime: it puts a bounty on Cyrus. He strolls, and may stand facing a house:
+# Cyrus strikes from the street side (west), where no wall is between them.
 case assault_bounty
 approach 00D4F9FE
+console player.moveto 00D4F9FE -60 0 0
+wait 10
 punch 5 00D4F9FE
 until 300 player.GetCrimeGold TES4CrimeFaction_Redguard >= 40
 end

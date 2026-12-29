@@ -369,9 +369,8 @@ def convert_DOOR(rec: dict) -> bytes:
 
 def convert_FLOR(rec: dict) -> bytes:
     extra = b''
-    pfig = get_formid(rec, 'PFIG')
-    if pfig:
-        extra += pack_formid_subrecord('PFIG', pfig)
+    for key in ('PFIG', 'SNAM'):
+        extra += pack_formid_subrecord(key, get_formid(rec, key)) if get_formid(rec, key) else b''
     return _simple_object(rec, 'FLOR', extra_subs=extra)
 
 

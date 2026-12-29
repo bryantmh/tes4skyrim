@@ -27,6 +27,8 @@ def converted(tmp_path):
             (records / 'LVLC.txt').write_text(text)
             (records / 'CREA.txt').write_text('---RECORD_BEGIN---\nFormID=0000C20D\nEditorID=CreatureOgre\n')
             (records / 'ARMO.txt').write_text('---RECORD_BEGIN---\nFormID=0001C6D1\nEditorID=IronCuirass\n')
+            for name in ('INGR.txt', 'LVLI.txt'):
+                (records / name).write_text('')
             write_header(str(records), [], 1, '', 1, '')
         if built:
             (out / oblivion.OBLIVION).write_bytes(b'TES4')

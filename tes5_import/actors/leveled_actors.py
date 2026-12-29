@@ -159,7 +159,7 @@ def _shell_race(lvlc_rec: dict, crea_by_fid: dict, npc_by_fid: dict,
 
 
 def _build_shell(shell_fid: int, lvln_fid: int, race_fid: int,
-                 edid: str, own_script: bool = False, own: tuple = ('', _TEMPLATE_FLAGS, (), 0, 0)) -> bytes:
+                 edid: str, own_script: bool = False, own: tuple = ('', _TEMPLATE_FLAGS, (), 0, 0), held: bytes = b'') -> bytes:
     """Pack one shell NPC_.
 
     Subrecord order follows the TES5 NPC_ definition (EDID OBND ACBS ... TPLT
@@ -178,7 +178,7 @@ def _build_shell(shell_fid: int, lvln_fid: int, race_fid: int,
     subs += pack_subrecord('ACBS', _shell_acbs(own_script, own[1]))
     subs += b''.join(pack_snam(fid) for fid in own[2])
     subs += pack_formid_subrecord('TPLT', lvln_fid)
-    subs += pack_formid_subrecord('RNAM', race_fid)
+    subs += pack_formid_subrecord('RNAM', race_fid) + held
     subs += pack_subrecord('AIDT', _SHELL_AIDT)
     subs += pack_formid_subrecord('CNAM', _CLAS_DEFAULT)
     subs += pack_string_subrecord('FULL', own[0]) if own[0] else b''
@@ -195,7 +195,7 @@ def _build_shell(shell_fid: int, lvln_fid: int, race_fid: int,
 
 def template_npc(rec: dict, writer=None) -> bytes:
     """An exported NPC_ standing on another actor (`Template`): a shell inheriting all but its name and flags (Base
-    Data; inherited too when it has no name), its own factions and outfit when it lists any, the
+    Data; inherited too when it has no name), its own factions, outfit and inventory when it lists any, the
     packages that stand it still with `StandsStill=1`, and, with
     `TemplatePeaceful=1`, its AI data (the shell's own is unaggressive) and no packages: the template's are the day of
     somebody in Skyrim.
@@ -206,12 +206,14 @@ def template_npc(rec: dict, writer=None) -> bytes:
     name = get_str(rec, 'FULL')
     peaceful = _USE_AI_DATA | _USE_AI_PACKAGES if get_int(rec, 'TemplatePeaceful') else 0
     outfit = outfit_of(rec, writer)
+    from ..record_types.actor_common import inventory_subs, read_items
+    held = inventory_subs(read_items(rec), 0)
     standing = stand_still_list() if get_int(rec, 'StandsStill') else 0
     flags = _TEMPLATE_FLAGS & ~(peaceful | (_USE_BASE_DATA if name else 0) | (_USE_FACTIONS if factions else 0)
-                                | (_USE_INVENTORY if outfit else 0) | (_USE_DEFAULT_PACKAGES if standing else 0))
+                                | (_USE_INVENTORY if outfit or held else 0) | (_USE_DEFAULT_PACKAGES if standing else 0))
     from ..base.constants import DEFAULT_RACE
     return _build_shell(get_formid(rec, 'FormID'), get_formid(rec, 'Template'), DEFAULT_RACE,
-                        get_str(rec, 'EditorID'), own=(name, flags, factions, outfit, standing))
+                        get_str(rec, 'EditorID'), own=(name, flags, factions, outfit, standing), held=held)
 
 
 def pack_voice_npc(fid: int, edid: str, name: str, vtyp_fid: int, race_fid: int) -> bytes:

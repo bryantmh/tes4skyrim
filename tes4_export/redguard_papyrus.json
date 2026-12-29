@@ -173,7 +173,7 @@
       "tasks"
     ],
     "LightFlicker": [
-      "native",
+      "noeffect",
       "light record"
     ],
     "LightFlickerOff": [

@@ -512,6 +512,8 @@ the floor under it (off by more than 28 units), and the outdoor worlds the same 
 `RGDialogue`); the crime talk is now its own quest `RGCrime`, priority 100, for the town guards' class.
 Failed attempts: `SetCrimeGold` as the crime (no guard comes, nor in Whiterun); fists left up (guards fight on, as in
 Whiterun), so `press 5 Ready Weapon` lowers them; Siona as the victim (the brawl knocks Cyrus off the pier), so it is Avik.
+`assault_bounty` failed once on 12-28: the guard had strolled to a house corner and faced its wall, so `approach` put Cyrus in the
+wall and no punch landed. The case now strikes from the street side: 3/3.
 
 ## Shops -- 🟢 Gerrick, Falicia and J'ffer trade through the barter menu (`redguard_merchants/`)
 - USER 12-22: every merchant Skyrim-style. Was: their buying menus as dialogue, no barter menu, nothing could be

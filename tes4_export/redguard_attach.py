@@ -24,6 +24,7 @@ from .redguard_actors import CYRUS
 from .redguard_arrivals import arrival_point
 from .redguard_casts import SUMMONS, write_casts
 from .redguard_chests import CHESTS, KEY_LOCK, REPLACED
+from .redguard_clutter import TAKEN
 from .redguard_creatures import manners, speaks
 from .redguard_dialogue import GET_IS_ID, pick_global, place_name, sanitize
 from .redguard_door_faces import door_sound, find_spot
@@ -31,6 +32,7 @@ from .redguard_doors import MODEL_DIR, slab_nif
 from .redguard_footprint import floors, footprint, heights, lies_over, seen_from_above
 from .redguard_gremlin import write_gremlin
 from .redguard_groups import PERFORMING
+from .redguard_lighting import TORCH_SCRIPT
 from .redguard_menus import Menus
 from .redguard_movement import MOVEMENT_QUEST
 from .redguard_papyrus import LANDED, TABLE
@@ -155,11 +157,12 @@ def attach_scripts(scripts) -> Attach:
     for scene in sorted(scripts.sites):
         objects = library.scene(scene).objects
         programs = library.scripts(scene)[0]
-        scripted = [(i, o) for i, o in enumerate(objects) if o.script and does_something(programs.get(o.script.upper()))]
+        scripted = [(i, o) for i, o in enumerate(objects) if o.script and o.script.upper() != TORCH_SCRIPT
+                    and does_something(programs.get(o.script.upper()))]
         for index, obj in scripted:
             att.carriers[(scene, index)] = _carrier(att, scene, index, obj)
         att.replaced.update((att.carriers[(scene, i)][0], o.script.upper()) for i, o in scripted
-                            if o.script.upper() in REPLACED or o.script.upper() in CHESTS)
+                            if o.script.upper() in REPLACED | TAKEN.keys() | CHESTS.keys())
         attached = [(i, o) for i, o in scripted if att.carriers[(scene, i)][1] != 'sealed'
                     and attached_output(scripts, scene, o.script.upper())]
         att.counts['idle'] += len(scripted) - len(attached)

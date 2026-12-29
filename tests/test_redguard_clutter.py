@@ -84,7 +84,7 @@ def _exported(monkeypatch) -> dict:
                         *([f'Papyrus.Script={script}'] if script else [])]) for n, (base, script) in placed.items()]
     monkeypatch.setattr(clutter, 'owner_lines', lambda *_a: [])
     monkeypatch.setattr(clutter, 'drop_unused', lambda *_a: None)
-    clutter.export_clutter(SimpleNamespace(out=out, form_id=lambda key: key))
+    clutter.export_clutter(SimpleNamespace(out=out, form_id=lambda key: key), {})
     return dict(out['REFR'])
 
 
@@ -111,7 +111,7 @@ def test_only_the_guilds_amber_is_an_ingredient(monkeypatch, cell, taken):
     placed = ['NAME=acti:amber', 'ParentCELL=c', 'PosX=1.0', 'PosY=2.0', 'PosZ=3.0', 'Papyrus.Script=TMRgMGUILD_XAMBER']
     out['REFR'] = [('amber', list(placed))]
     monkeypatch.setattr(clutter, 'drop_unused', lambda *_a: None)
-    clutter.export_clutter(SimpleNamespace(out=out, form_id=lambda key: key))
+    clutter.export_clutter(SimpleNamespace(out=out, form_id=lambda key: key), {})
     assert dict(out['REFR'])['amber'] == (['NAME=ingr:amber', *placed[1:-1]] if taken else placed)
 
 

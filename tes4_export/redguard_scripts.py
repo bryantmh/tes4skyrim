@@ -18,12 +18,15 @@ from script_convert.context_setup import EXPORT_PAPYRUS
 from .redguard_actors import CYRUS
 from .redguard_casts import cast_of
 from .redguard_chests import REPLACED
+from .redguard_clutter import TAKEN
 from .redguard_creatures import speaks
 from .redguard_doors import PEOPLE, door_actors
 from .redguard_groups import PERFORMING, clips, push_name
 from .redguard_greetings import is_greeting
 from .redguard_items import description_tags
+from .redguard_lighting import TORCH_SCRIPT
 from .redguard_papyrus import Translator, def_info, load_library
+from .redguard_remains import Remains
 from .redguard_routes import talk_starts
 from .redguard_script import function_names, sentence_case, tag_string
 from .redguard_weapons import item_ini_list, load_item_ini
@@ -194,10 +197,11 @@ def export_scripts(run, people, dialogue, sites: dict) -> Scripts:
     """Translate every scene's programs; the sources are written by `write_sources`."""
     scripts = Scripts(run, people, dialogue, sites)
     order = sorted(sites, key=lambda s: (s != 'ISLAND', s))
+    remains = Remains(run.library)
     for scene in order:
         for actor, program in sorted(run.library.scripts(scene)[0].items()):
-            if actor.upper() not in REPLACED:
-                _translate(scripts, scene, actor, program)
+            if actor.upper() not in REPLACED | TAKEN.keys() | {TORCH_SCRIPT}:
+                _translate(scripts, scene, actor, remains.without(program))
     counts = Counter()
     for output in scripts.by_source.values():
         counts.update(output.counts)

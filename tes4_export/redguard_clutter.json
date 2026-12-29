@@ -36,6 +36,14 @@
   "gr_comp": {"is": "RGItem00Compass", "scripts": ["TMRgGERRICKS_XCOMPASS"]},
   "gr_shov": {"is": "RGItem43Shovel", "scripts": ["TMRgGERRICKS_XSHOVEL"]}
  },
+ "taken": {
+  "XHEALTH": {"is": "RGItem04HealthPotion"},
+  "XIRONSK": {"is": "RGItem03PotionofIronskin"},
+  "XSTRENTH": {"is": "RGItem67StrengthPotion"},
+  "XTORCHP": {"is": "Torch01", "laid": [-11.3, -0.5]},
+  "XGOLD05": {"purse": [2, 4, 6, 8, 10, 12, 14, 16], "up": -3.3},
+  "XMONEY": {"purse": [2, 4, 6, 8, 10, 12, 14, 16], "up": -3.3}
+ },
  "piles": {"script": "TMRgCATACOMB_CT_GOLD", "gold": 1000},
  "moved": [
   {"cell": "RGSILVER1", "from": [142, 83], "height": 124, "by": [0, -4]},

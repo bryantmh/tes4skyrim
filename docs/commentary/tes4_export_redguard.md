@@ -1126,6 +1126,44 @@ candlestick 25, jars 10 (its silver jug), and 1 for a basket, an empty wine bott
   and the halberds dropped once the player stood within about 80 units, untouched. So each also has `TES4_HoldOnLoad`, as
   Morrowind's [lanterns](asset_convert_armor.md#morrowind-held-lights) do: it stays until hit, grabbed or taken.
 
+### <a id="taken"></a>Loose potions, gold and torches
+
+**Code:** `_take` in `tes4_export/redguard_clutter.py`, `taken` in `redguard_clutter.json`
+
+Six scripts did nothing but hand Cyrus the thing they stood on and hide it. Their 235 references are items of the engine's now,
+with no script (the user, 2026-12-28); the scripts are not translated.
+
+| Script | Placed | Now |
+|---|---|---|
+| `XHEALTH`, `XSTRENTH`, `XIRONSK` | 116, 18, 9 | the potion itself (`RGItem04`, `67`, `03`) |
+| `XTORCHP` | 14 | Skyrim's `Torch01`. Redguard's upright model lay on its side; Skyrim's lies along its Y axis, so it is turned about Z alone (`laid`: how far it moves along itself and up) |
+| `XGOLD05`, `XMONEY` | 45, 33 | one FLOR, `RGCoinPurse`: Skyrim's medium purse, whose list gives 2, 4 ... 16 gold as the scripts' `(QuickRnd(7) + 1) * 2` did |
+
+Gold is no `Gold001` reference: that shows one coin whatever its count, and cannot roll. The purse's mesh must be Skyrim's:
+taking it is the engine's harvest, which switches a `NiSwitchNode` in the mesh to its empty side. Nobody owns these, as Redguard
+hands them to Cyrus. The potions and torches are held as what is [hung](#clutter) is, by Don't Havok Settle and `TES4_HoldOnLoad`: with the flag alone a
+torch in the goblin caverns (`0189221B`) rolled 405 units down a slope as the cell loaded, all AI off (2026-12-28).
+`HEADGOLD` (appears on a flag, writes the log) and `RNDGOLD5` (appears by chance) keep their scripts.
+
+### <a id="remains"></a>What the dead carry
+
+**Code:** `tes4_export/redguard_remains.py`
+
+Redguard has no looting. 31 fighters' scripts wait, once their actor is dead, for Cyrus to use the body, and hand him gold or a potion by a
+roll of 0 to 15. Skyrim opens the body, so until 2026-12-28 the player got both: the body, and then gold from nowhere. The search is
+cut out of the script before it is translated, and what it gave is in the actor's inventory (`carried`): a leveled list with one entry
+for each number of the roll, `RGRemains<script>`.
+
+- **Found by its shape:** in a script that asks `isDead`, an `if` around nothing but an `ACTIVATE` with an `AddItem` in it. Vandar and
+  Urik ask it too and give things, but alive, in talk.
+- **The six island thugs** gave the map of Stros M'Kai to a Cyrus without one, and the roll only to one who had it. Each carries both.
+- **The ogre and the skeletons** (`carries`) hold Redguard's loot beside their template's: a list of their own replaces the
+  template's, so its items are named again, Oblivion's ogre's teeth and treasure roll, and Skyrim's skeletons' weapon lists and
+  draugr loot. The skeletons had been unarmed since 2026-12-25: an outfit of their own (their bones) drops the template's items too. Goblins do
+  not: their weapons are in the inventory of Oblivion's goblins, which a list of their own would replace.
+- **A skeleton rises again only once searched**, so of its search the use stays, setting that variable and giving nothing.
+- **Town guards** (`GUARD01`, `GUARD02`) never reached theirs since Redguard's law went: it follows a fight their script no longer starts.
+
 ### <a id="carry-limits"></a>No limit to what he carries
 
 **Code:** `Translator._carry_limit` in `tes4_export/redguard_papyrus.py`; `_fill_piles` in `tes4_export/redguard_clutter.py`,
@@ -1135,8 +1173,8 @@ Redguard's purse holds 500 gold and its belt 100 of a potion. Whatever gives one
 I don't think I can carry anymore gold." In Skyrim's economy that made most loose gold unusable early on (the user, 2026-12-26).
 
 - The limit is told from a price by what follows it: a side of the `if` that says one of `REFUSALS` before it branches. The count then
-  always goes the other way. 23 scripts, 386 references: gold and potions lying about, the gold in guards, goblins and skeletons, and the
-  ogre's and `HEADGOLD`'s 300 (refused from 201 up).
+  always goes the other way: the ogre's (until [he carried it](#remains)) and `HEADGOLD`'s 300, refused from 201 up. The loose gold and
+  potions, and what guards, goblins and skeletons hold, are the engine's since 2026-12-28 ([loose](#taken), [carried](#remains)).
 - The six heaps in the catacombs (`CT_GOLD`) filled the purse up to 500, again and again, so without the limit they would take
   gold away or never run out. Each gives 1000 once and is scenery from then on.
 

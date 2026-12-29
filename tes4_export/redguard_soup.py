@@ -125,6 +125,14 @@ class Program:
     label: str = ''
 
 
+def statements(body: list):
+    """Every statement of `body`, those inside its ifs too."""
+    for st in body:
+        yield st
+        if isinstance(st, IfStmt):
+            yield from statements(st.body)
+
+
 def tests_own(body: list, function: int) -> bool:
     """Whether an if in `body` tests `function` of the script's own actor."""
     for st in body:

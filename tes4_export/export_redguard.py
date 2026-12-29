@@ -321,7 +321,7 @@ def _export_goods(run, people, dialogue, attach, voices: dict) -> None:
     export_trade(run, people, dialogue, shop_lines(), voices)
     export_hideout(run, people, greeting_lines(), voices)
     export_furniture(run)
-    export_clutter(run)
+    export_clutter(run, attach.replaced)
 
 
 def _export_speakers(run, sites: dict):

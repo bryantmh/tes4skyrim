@@ -11,7 +11,7 @@ from output_layout import configured_output, paths, record_dir
 CREATURES_KEY = 'redguardOblivionCreatures'
 OBLIVION = 'Oblivion.esm'
 #: The export files an `oblivion` name is looked up in.
-RECORD_FILES = ('LVLC.txt', 'CREA.txt', 'ARMO.txt')
+RECORD_FILES = ('LVLC.txt', 'CREA.txt', 'ARMO.txt', 'INGR.txt', 'LVLI.txt')
 
 
 def oblivion_ready(config: dict, export_dir) -> bool:
@@ -26,7 +26,7 @@ def redguard_masters(config: dict, export_dir) -> list:
 
 
 def open_oblivion(config: dict, export_dir) -> tuple:
-    """(the run's masters, {EditorID: FormID} of Oblivion's creatures, leveled lists and armor), both empty when not used."""
+    """(the run's masters, {EditorID: FormID} of Oblivion's creatures, leveled lists, armor and ingredients), both empty when not used."""
     masters = redguard_masters(config, export_dir)
     if not masters:
         print("  Creatures: Skyrim's (Oblivion is not converted, or its creatures are turned off)")

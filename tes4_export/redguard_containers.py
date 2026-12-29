@@ -84,16 +84,16 @@ def goods_list(run, place: str, kind: str) -> str:
         for amounts in zip(*goods['items'].values()):
             held = [(form_named(run, item), n) for item, n in zip(goods['items'], amounts)]
             entries.append(held[0] if len(held) == 1 else (_set_list(run, held), 1))
-    return _leveled(run, f'RGLoot{place.title()}{kind.title()}', TABLE['loot'][place]['none'], 0, entries)
+    return leveled(run, f'RGLoot{place.title()}{kind.title()}', TABLE['loot'][place]['none'], 0, entries)
 
 
 def _set_list(run, held: list) -> str:
     """The LVLI that gives all of `held`."""
     name = 'RGLootSet' + ''.join(f'{fid.split(":")[-1]}x{n}' for fid, n in held)
-    return _leveled(run, name, 0, USE_ALL, held)
+    return leveled(run, name, 0, USE_ALL, held)
 
 
-def _leveled(run, name: str, none: int, flags: int, held: list) -> str:
+def leveled(run, name: str, none: int, flags: int, held: list) -> str:
     """An LVLI of (FormID, count) entries, all at level 1, made once for each name; its FormID."""
     fid = run.form_id(f'lvli:{name}')
     if any(made == fid for made, _ in run.out['LVLI']):

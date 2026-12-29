@@ -535,6 +535,7 @@
     },
     {
       "prefix": "OGRE",
+      "carries": {"oblivion": ["OgresTeeth", "LL0LootMicroTreasure15"]},
       "name": "Ogre",
       "template": "030529",
       "oblivion": "CreatureOgre",
@@ -548,6 +549,7 @@
     },
     {
       "prefix": "SKEL",
+      "carries": {"one_of": ["0559F8", "02D290", "024300"], "skyrim": ["10FAC4"]},
       "name": "Skeleton",
       "template": "02D2D4",
       "wear": {

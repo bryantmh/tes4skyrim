@@ -3703,11 +3703,6 @@ Int Function S_LightOff()
   Return 0
 EndFunction
 
-; LightFlicker(a, b): the light's flicker is in its record (set by the build for the lights whose scripts call it).
-Int Function S_LightFlicker(Int a, Int b)
-  Return 0
-EndFunction
-
 ; LightIntensity(v): Skyrim can't change a placed light's brightness: the light is on above 0 (OB_CON01 ramps its light
 ; up in 9s to 100 and down again before LightOff), off at 0 and below.
 Int Function S_LightIntensity(Int v)
