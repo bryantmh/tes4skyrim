@@ -43,6 +43,7 @@ What a format or contract IS. Stable; no dates, no status.
 | [package_ai_contracts.md](reference/package_ai_contracts.md) | PACK / AI Package & CTDA Engine Contracts |
 | [pipeline.md](reference/pipeline.md) | Pipeline Reference — orchestration, caching, layout, export format |
 | [prior_art_php_scriptconverter.md](reference/prior_art_php_scriptconverter.md) | PHP ScriptConverter (Skyblivion) — Comprehensive Analysis |
+| [daily_triage.md](reference/daily_triage.md) | The daily job that hands new GitHub and Discord reports to an Opus session: what counts as new, skipped days, its files |
 | [python_tools.md](reference/python_tools.md) | Python Tools Reference |
 | [record_mapping.md](reference/record_mapping.md) | TES4 → TES5 Record Mapping Reference |
 | [script_convert_architecture.md](reference/script_convert_architecture.md) | `script_convert/` architecture — read this BEFORE writing any code here |
