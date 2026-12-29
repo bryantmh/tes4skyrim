@@ -26,6 +26,8 @@ TABLE = json.loads(Path(__file__).with_name('redguard_papyrus.json').read_text(e
 #: What a statement became: Skyrim's own behavior, approximated, no Skyrim counterpart, or held by the dialogue.
 NATIVE, APPROXIMATE, NO_EFFECT, DIALOGUE = 'native', 'approximate', 'noeffect', 'dialogue'
 CATEGORIES = (NATIVE, APPROXIMATE, NO_EFFECT, DIALOGUE)
+#: The flag the docks' BOATSTAR sets as it lets Cyrus go (boatarrived): the opening's end.
+LANDED = 338
 #: Tasks that may run again until done: a block of their own (TMRgSoup.Retry).
 RETRIED = ('SyncWithGroup', 'SyncWithUser', 'WaitOnTasks', 'WaitNonMulti', 'menuProc')
 #: Calls a conversation's responses already do (redguard_routes' give, attack, load and movie events).
@@ -228,7 +230,7 @@ class Translator:
         talk = self._conversation(st, ins, addresses, entry, program) if talks else set()
         blocks = self._blocks(st, ins, starts, addresses, talk)
         head = [f'ScriptName {name} extends TMRgSoup', '{' + description.replace('{', '(').replace('}', ')') + '}', '']
-        head += self._variables(st, program.locals) + ['', *steady(blocks), 'Function Dispatch(Int b)']
+        head += self._variables(st, program.locals) + ['', *steady(blocks), *of_opening(blocks), 'Function Dispatch(Int b)']
         _dispatch(head, starts, 0, len(starts) - 1, '  ')
         source = _told_apart('\n'.join(head + ['EndFunction', ''] + blocks) + '\n')
         return Output(name, source, sum(st.counts.values()), st.counts, st.by_function, st.objects, st.places, [],
@@ -580,6 +582,16 @@ class Translator:
                 walk(s.body)
         walk(body)
         return [k for k, _ in sorted(counts.items(), key=lambda kv: (-kv[1][0], kv[1][1]))]
+
+
+def of_opening(blocks: list) -> list:
+    """The `OfOpening` override of the script that ends the opening: the one that sets the flag LANDED.
+
+    See: docs/commentary/tes4_export_redguard.md#visitors
+    """
+    if f'  SetFlag({LANDED}, 1)' not in blocks:
+        return []
+    return ['Bool Function OfOpening()', '  Return True', 'EndFunction', '']
 
 
 def steady(blocks: list) -> list:

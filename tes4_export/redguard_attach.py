@@ -31,7 +31,7 @@ from .redguard_gremlin import write_gremlin
 from .redguard_groups import PERFORMERS
 from .redguard_menus import Menus
 from .redguard_movement import MOVEMENT_QUEST
-from .redguard_papyrus import TABLE
+from .redguard_papyrus import LANDED, TABLE
 from .redguard_pictures import write_pictures
 from .redguard_scene import to_skyrim_point
 from .redguard_sealed import never_opens
@@ -46,8 +46,8 @@ SCRIPTS_QUEST, STATE_SCRIPT = 'RGScripts', 'TMRgState'
 START_QUEST, START_MARKER = 'RGStart', 'RGStartMarker'
 #: The list of what Cyrus starts in, and what of Skyrim's that is without the visual overhaul.
 START_CLOTHES, CYRUS_WEARS = 'RGStartClothes', ('ClothesBarKeeper', 'ClothesBarKeeperShoes')
-#: The global TESGameSelect sets for a new character, and the flag the docks' BOATSTAR sets as it lets Cyrus go.
-NEW_CHARACTER, LANDED = 'RGNewCharacter', 338
+#: The global TESGameSelect sets for a new character.
+NEW_CHARACTER = 'RGNewCharacter'
 #: ITEM.INI indexes the player can't drop or sell: Orc's Blood, plain and mixed, which has no second source.
 KEPT_ITEMS = (19, 20)
 #: TES4 QUST DATA.Flags: start game enabled.

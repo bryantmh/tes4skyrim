@@ -1648,6 +1648,16 @@ boat, his talk, Vandar's boat, `LoadWorld(1, 1, 256)` to the docks).
 TamrielMerge's scripted opening (`TMRgOpening`) rests on its own ship model in
 place of Redguard's boats and is not ported.
 
+### <a id="visitors"></a>Visitors
+
+**Code:** `of_opening` in `redguard_papyrus.py`; `Uninvited` in `TMRgSoup.psc`
+
+The docks' arrival (ISLAND's `BOATSTAR`) has no condition: Redguard's island loads first from the opening. `cow RGISLAND`
+with no game of Redguard begun played it too: controls off for 37 s, three journal entries, `boatarrived` set
+(2026-12-28). The script that sets flag 338 now waits while the quest `RGStart` exists and is not running. New Game and
+the travel scroll both start `RGStart` on the boat, before the docks, and nothing stops it. The quest is looked up by
+name, not bound as a property, which [older saves](#new-script-properties) would lack.
+
 ### <a id="new-character"></a>The new character
 
 **Code:** `redguard_actors.py` (`write_preset`, table `preset` in

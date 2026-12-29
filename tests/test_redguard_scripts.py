@@ -16,7 +16,7 @@ from tes4_export.redguard_movement import rope_model
 from tes4_export.redguard_pictures import read_gxa
 from tes4_export.redguard_scene import Placed
 from tes4_export.redguard_script import papyrus_lines
-from tes4_export.redguard_papyrus import Translator, load_library, steady
+from tes4_export.redguard_papyrus import Translator, load_library, of_opening, steady
 from tes4_export.redguard_scripts import SceneContext
 from tes4_export.redguard_sealed import ASKS, never_opens
 from tes4_export.redguard_soup import TASK, AssignStmt, CallStmt, Flag, FnValue, IfStmt, JumpStmt, Num, Other, Program
@@ -180,6 +180,12 @@ def test_a_talker_opens_its_own_conversation_and_follows_the_picks():
     out = tr.translate('TMRgTest_T', 'test', Program('T', body, [], [], 0), _Context(), True, ())
     assert 'S_Converse()' in out.source and 'S_TalkMenu(0)' in out.source and out.talk_menus == [4]
     assert 'AddItem: its response does it' in out.source
+
+
+def test_only_the_landing_belongs_to_the_opening():
+    """The script that sets boatarrived waits for the opening; one that reads it, or sets another flag, does not."""
+    assert 'Bool Function OfOpening()' in of_opening(['Function B22()', '  SetFlag(338, 1)', 'EndFunction'])
+    assert not of_opening(['  If (Flag(338) == 1)', '  SetFlag(330, 1)', '  SetFlag(338, 0)'])
 
 
 def test_a_menu_is_never_a_message_box():

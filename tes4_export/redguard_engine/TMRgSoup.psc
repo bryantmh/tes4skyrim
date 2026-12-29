@@ -326,8 +326,26 @@ Function ComeDown(Actor me)
   Slide(me, tx, ty, p.GetPositionZ(), GetAngleZ() + GetHeadingAngle(p), Math.sqrt((out * out + drop * drop) * 343.0 / drop), 0.0)
 EndFunction
 
+; Whether this script belongs to Redguard's opening (the translator's override says so).
+Bool Function OfOpening()
+  Return False
+EndFunction
+
+; Whether the player came to the island with no game of Redguard begun (the console): its opening is not his.
+; See: docs/commentary/tes4_export_redguard.md#visitors
+Bool Function Uninvited()
+  If !OfOpening()
+    Return False
+  EndIf
+  Quest begun = Quest.GetQuest("RGStart")
+  Return begun && !begun.IsRunning()
+EndFunction
+
 Function Begin()
   Setup()
+  If Uninvited()
+    Return
+  EndIf
   watching = False
   idling = -1
   Talkable()
@@ -361,7 +379,7 @@ Event OnActivate(ObjectReference akActionRef)
     Return
   EndIf
   Actor me = (Self as ObjectReference) as Actor
-  If Talks && me && !me.IsDead()
+  If (Talks && me && !me.IsDead()) || Uninvited()
     Return
   EndIf
   ; Something to hang from, above the player: grabbing it (again: letting go).
