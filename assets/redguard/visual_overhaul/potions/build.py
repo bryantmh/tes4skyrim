@@ -61,7 +61,7 @@ def belted(model, skin, profile, low, high, thick, bead):
 
 
 def harnessed(shell):
-    """The health flask: green glass laced into a leather cup and straps, two square stones and a bronze sigil on each face."""
+    """The health flask: green glass in a leather cup, a belt and straps between them."""
     model = Joiner(seed=2, vary=.05)
     model.add("green", flask(SQUARE))
     belted(model, "leather", SQUARE, -10.0, -6.9, .22, .16)
@@ -69,19 +69,8 @@ def harnessed(shell):
     model.add("leather", lathe((0, 0, 0), (0, 0, 1), ((5.6, 2.1), (6.0, 2.3), (6.4, 2.2), (6.9, 1.95), (8.1, 1.95), (8.5, 2.2), (8.8, 2.1), (8.9, 1.4)), 16, (.5, 18.0)))
     stopper(model, "leather", 10.2)
     for side in (-1, 1):
-        face = side * 2.75
         for x in (-6.2, 6.2):
-            line = [(x, side * 1.55, -7), (x, side * 1.62, 2.4), (.62 * x, side * 2.0, 4.6), (.30 * x, side * 1.7, 6.2)]
-            model.add("leather", sweep(np.array(line), .26, 6, (.3, 18.0)))
-        for x in (-3.3, 3.3):
-            model.box("bronze", (x - 1.35, face - .3, -3.9), (x + 1.35, face + .3, -.9), 2, bevel=.14)
-            model.box("stone", (x - 1.0, face - .5, -3.5), (x + 1.0, face + .5, -1.3), 2, bevel=.42)
-        for height, size in ((-5.4, .5), (.6, .9), (-2.4, .75)):
-            model.rivets("bronze", [(0, face, height)], (0, side, 0), size)
-        model.add("bronze", sweep(np.array(((0, face, -6.4), (0, face + .1 * side, -2), (0, face, 1.8))), .2, 6, (.2, 16.0)))
-        for bend in (-1, 1):
-            curl = [(bend * .3, face, -5.0), (bend * 1.5, face + .08 * side, -4.6), (bend * 1.55, face + .08 * side, -.6), (bend * .5, face, .5)]
-            model.add("bronze", sweep(np.array(curl), (.12, .2, .2, .12), 6, (.2, 16.0)))
+            model.add("leather", sweep(np.array([(x, side * 1.55, -7), (x, side * 1.62, 2.4)]), .26, 6, (.3, 18.0)))
     return model
 
 
@@ -105,8 +94,6 @@ def amber(shell):
     model.add("wax", lathe((0, 0, 0), (0, 0, 1), ((5.2, 2.6), (5.5, 2.75), (5.9, 2.5), (6.3, 2.3), (6.5, 1.7)), 16, (.4, 16.0)))
     model.add("silver", lathe((0, 0, 0), (0, 0, 1), ((6.2, 1.9), (6.5, 2.05), (6.8, 1.9), (8.0, 1.85), (8.3, 2.15), (8.6, 2.1), (8.7, 1.3)), 16, (.5, 16.0)))
     stopper(model, "silver", 10.2)
-    for side in (-1, 1):
-        model.add("silver", lathe((0, side * 2.6, -3.4), (0, side, 0), ((-.1, 1.7), (.3, 1.65), (.35, 1.35), (.2, 1.2), (.28, .5), (.5, .02)), 16, (.4, 10.0)))
     return model
 
 
@@ -145,13 +132,11 @@ def painted(size=1024):
 SKINS = {"green": partial(glass, (.13, .30, .05), (.045, .15, .025)), "amber": partial(glass, (.80, .58, .10), (.86, .60, .05), seed=5), "glaze": painted,
          "white": partial(material, Stuff("Concrete034", .4, relief=.3, contrast=.25, gloss=.8, hue=.1), (190, 190, 186), 1, 256, .05),
          "leather": partial(material, Stuff("Leather026", .35, relief=1.2, contrast=.8, gloss=.3), (104, 56, 38), 2, 512),
-         "bronze": partial(material, Stuff("Metal007", .4, relief=1.0, contrast=1.0, gloss=.6), (126, 88, 40), 3, 512),
          "silver": partial(material, Stuff("Metal009", .4, relief=.8, contrast=.8, gloss=.75, hue=.2), (152, 152, 148), 4, 512),
-         "wax": partial(material, Stuff("Concrete034", .4, relief=.8, contrast=.5, gloss=.4), (46, 92, 58), 5, 256),
-         "stone": partial(glass, (.08, .40, .06), (.05, .34, .05), 256, 7)}
+         "wax": partial(material, Stuff("Concrete034", .4, relief=.8, contrast=.5, gloss=.4), (46, 92, 58), 5, 256)}
 GLASS = Look(glossiness=140, specular=1.6, mirror=.8, cube=CUBES + "shinyglass_e.dds")
-LOOKS = {"green": GLASS, "amber": GLASS, "glaze": Look(glossiness=110, specular=1.2, mirror=.35, cube=CUBES + "shinyglass_e.dds"), "stone": GLASS,
-         "white": Look(glossiness=100, specular=1.0), "leather": Look(glossiness=25, specular=.4), "bronze": Look(glossiness=60, specular=1.0, mirror=.7),
+LOOKS = {"green": GLASS, "amber": GLASS, "glaze": Look(glossiness=110, specular=1.2, mirror=.35, cube=CUBES + "shinyglass_e.dds"),
+         "white": Look(glossiness=100, specular=1.0), "leather": Look(glossiness=25, specular=.4),
          "silver": Look(glossiness=80, specular=1.2, mirror=1.1, cube=CUBES + "ore_silver_e.dds"), "wax": Look(glossiness=40, specular=.6)}
 FAMILY = Family("potions", {"xhealth": harnessed, "xironsk": porcelain, "xstrenth": amber}, SKINS, LOOKS, reach=6.0, shade=.55, thin=(.2, 1.0, 2.0, 2.0))
 
