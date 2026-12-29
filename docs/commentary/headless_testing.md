@@ -473,7 +473,7 @@ in the user's log (`ActionRightAttack`, then `ActionRightRelease`).
 
 `--dispatch` hands the event to every sink of the engine's input event source (id 402776: console
 hotkeys, MenuControls, PlayerControls, SKSE's, the movie player) instead of one handler, as a real key
-press reaches them, so Papyrus `OnKeyDown` fires too. `--event Jump --dispatch` makes the player jump
+press reaches them, so Papyrus `OnKeyDown` fires too. `proof shot`/`sample --press <control>` taps one as the capture starts. `--event Jump --dispatch` makes the player jump
 (JumpHandler) and Redguard's rope leap (`TMRgMove`'s `OnKeyDown`). Measured on RGCATACOMB's walkway: a
 76-unit rise.
 

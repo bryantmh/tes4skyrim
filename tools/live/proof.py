@@ -31,12 +31,15 @@ import sys
 from PIL import Image
 
 from core.subprocess_flags import POPEN_FLAGS
-from tools.live import (case_ledger, instance_lock, look, prior_work, proof_capture, proof_cases, proof_check,
-                        proof_store, tes4_cases, test_instance)
+from tools.live import (attack_button, case_ledger, instance_lock, look, prior_work, proof_capture, proof_cases,
+                        proof_check, proof_store, tes4_cases, test_instance)
 from tools.live.game_bridge import Bridge
 
 #: Where a task's bug can be seen: in game, in the converter's window, or in a render of the mesh.
 WHERE = ('game',) + proof_check.NOT_GAME
+
+#: How long `--press` holds its control down.
+PRESS_SECONDS = 0.15
 
 
 def connect(slot: int, token: str) -> Bridge:
@@ -132,11 +135,13 @@ def run(args) -> int:
                           **POPEN_FLAGS).returncode
 
 
-def set_off(bridge, lines: list) -> None:
-    """Sends each console line, or `<line> on <FormID>`, that starts what is captured."""
-    for line in lines or []:
+def set_off(bridge, args) -> None:
+    """Starts a capture: each `--do` console line, or `<line> on <FormID>`, then a tap of the `--press` control."""
+    for line in args.do or []:
         command, _, ref = line.partition(' on ')
         bridge.console(command, ref=int(ref, 16) if ref else None)
+    if args.press:
+        attack_button.Button(bridge, args.press, dispatch=True).tap(PRESS_SECONDS)
 
 
 def shot(args) -> int:
@@ -144,7 +149,7 @@ def shot(args) -> int:
     path = proof_store.item_path(args.task, args.phase, args.name)
     bridge = connect(args.instance, args.token)
     fingerprint = build_fingerprint(args.instance)
-    set_off(bridge, args.do)
+    set_off(bridge, args)
     if args.burst > 1:
         stem = os.path.splitext(path)[0] + '_burst'
         paths = proof_capture.burst(bridge, stem, args.burst, args.every)
@@ -186,7 +191,7 @@ def sample(args) -> int:
     """Samples console values from the game over time and charts them."""
     path = proof_store.item_path(args.task, args.phase, args.name)
     bridge = connect(args.instance, args.token)
-    set_off(bridge, args.do)
+    set_off(bridge, args)
     rows = proof_capture.sample(bridge, args.ref, args.read, args.seconds, args.every,
                                 test_instance.press_message_button if args.answer else None)
     with open(os.path.splitext(path)[0] + '.json', 'w', encoding='utf-8') as f:
@@ -353,6 +358,8 @@ def parse_args():
     for each in (t, m):
         each.add_argument('--do', action='append', metavar='LINE',
                           help='a console line, or `<line> on <FormID>`, sent as the capture starts (what sets it off)')
+        each.add_argument('--press', choices=sorted(attack_button.EVENT_HANDLERS),
+                          help='a control tapped as the capture starts, after any --do')
     file_parsers(sub)
     sub.add_parser('exempt', help='nothing to see in game (a refactor, a speed-up, wording, converter-only); needs no `start`').add_argument('--why', required=True)
     sub.add_parser('check', help='verify every pair and print the report links')

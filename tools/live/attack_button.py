@@ -91,11 +91,12 @@ def control_handler(bridge: Bridge, base: int, cls: str) -> tuple:
 
 
 def input_sinks(bridge: Bridge) -> list:
-    """[(input event source, sink)] for every sink registered on the engine's input event source."""
+    """[(input event source, sink, its ProcessEvent)] for every sink on the engine's input event source."""
     source = read_u64(bridge, bridge.resolve(id=INPUT_SOURCE_ID)['address'])
     data = read_u64(bridge, source)
     count = struct.unpack('<I', bytes.fromhex(bridge.readmem(address=source + 0x10, length=4)['hex']))[0]
-    return [(source, read_u64(bridge, data + 8 * k)) for k in range(count)]
+    sinks = [read_u64(bridge, data + 8 * k) for k in range(count)]
+    return [(source, sink, read_u64(bridge, read_u64(bridge, sink) + 8 * PROCESS_EVENT_SLOT)) for sink in sinks]
 
 
 class Button:
@@ -125,8 +126,7 @@ class Button:
         self.bridge.writemem(self.event + 0x28, struct.pack('<ff', value, held))
         if not self.sinks:
             self.bridge.call(address=self.process, args_=[self.handler, self.event, self.data])
-        for source, sink in self.sinks:
-            process = read_u64(self.bridge, read_u64(self.bridge, sink) + 8 * PROCESS_EVENT_SLOT)
+        for source, sink, process in self.sinks:
             self.bridge.call(address=process, args_=[sink, self.cell, source])
 
     def tap(self, hold: float) -> None:

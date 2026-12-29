@@ -187,8 +187,18 @@ void Steer(void* controller, bool grounded) {
     if (!grounded && slowFall > 0.0f) DampFall(controller, slowFall);
 }
 
+// The engine lands a body a second into the air and still at the top of its flight, as one that is stuck. A jump raised
+// 5 times rises that long and was left hanging there: the clock waits while a body rises. Skyrim's jump rises 0.46 s.
+void HoldAirClock(void* controller) {
+    constexpr float kLongestWait = 0.5f;
+    if (At<float>(controller, ids::kOffControllerVelocity + 2 * sizeof(float)) <= 0.0f) return;
+    float& seconds = At<float>(controller, ids::kOffControllerAirSeconds);
+    seconds = std::min(seconds, kLongestWait);
+}
+
 std::uintptr_t InAirHook(void* state, void* controller) {
     const std::uintptr_t result = g_inAir(state, controller);
+    HoldAirClock(controller);
     Steer(controller, false);
     HoldStill(controller, controller == g_playerController.load());
     return result;

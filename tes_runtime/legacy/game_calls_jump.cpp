@@ -18,10 +18,12 @@
 
 #include "activation.h"
 #include "actor_stats.h"
+#include "addresses.h"
 #include "hook.h"
 #include "ids.h"
 #include "log.h"
 #include "redguard_rope.h"
+#include "version_db.h"
 
 namespace tesruntime::mw {
 namespace gamecalls {
@@ -53,7 +55,9 @@ using GetScaleFn = float (*)(void* ref);
 
 GetValueFn g_getValue = nullptr;
 GetValueFn g_getValuePercent = nullptr;
-GetScaleFn g_getScale = nullptr;
+// What each scale read called before our hook: the engine's GetScale, or another plugin's hook on it.
+GetScaleFn g_keyScale = nullptr;
+GetScaleFn g_eventScale = nullptr;
 
 // `read`, a Papyrus actor value getter, on `actor`; `missing` when it cannot be asked.
 float Value(GetValueFn read, void* actor, const char* valueName, float missing) {
@@ -117,17 +121,25 @@ float Tes3HeightScale(void* actor, const JumpEffects& on) {
 }
 
 // The scale the engine multiplies fJumpHeightMin by, for this jumper only.
+template <GetScaleFn* Before>
 float JumpScaleHook(void* actor) {
     if (actor == PlayerRef()) redguard::PlayerJumped();
-    return g_getScale(actor) * JumpHeightScale(actor);
+    return (*Before)(actor) * JumpHeightScale(actor);
 }
 
-// Hook the one scale read within `scan` bytes of the engine function `id`.
-bool HookScaleRead(const char* name, std::uint64_t id, std::size_t scan) {
+// Hook the scale read `offset` into the engine function `id`. The call may already lead out of the game's code,
+// to another plugin's hook: that one is kept, and called for the scale.
+template <GetScaleFn* Before>
+bool HookScaleRead(const char* name, std::uint64_t id, std::size_t offset, std::uintptr_t getScale) {
     const std::uintptr_t fn = Resolve(name, id, nullptr);
-    const std::uintptr_t site = fn && g_getScale
-        ? FindCallTo(fn, scan, reinterpret_cast<std::uintptr_t>(g_getScale)) : 0;
-    return site && PatchCall(site, reinterpret_cast<void*>(&JumpScaleHook), name);
+    const std::uintptr_t callee = fn ? CallTargetAt(fn + offset) : 0;
+    std::uintptr_t begin = 0, end = 0;
+    if (!callee || !getScale || !TextRange(begin, end)) return false;
+    const bool foreign = callee < begin || callee >= end;
+    if (callee != getScale && !foreign) return false;
+    if (foreign) Log("jump: %s already hooked by another plugin, which is kept", name);
+    *Before = reinterpret_cast<GetScaleFn>(callee);
+    return PatchCall(fn + offset, reinterpret_cast<void*>(&JumpScaleHook<Before>), name);
 }
 
 }  // namespace
@@ -145,9 +157,11 @@ float JumpHeightScale(void* actor) {
 void InstallJump() {
     g_getValue = Native<GetValueFn>("Actor.GetActorValue", ids::kActorGetValue);
     g_getValuePercent = Native<GetValueFn>("Actor.GetActorValuePercentage", ids::kActorGetValuePercent);
-    g_getScale = reinterpret_cast<GetScaleFn>(Resolve("TESObjectREFR::GetScale", ids::kRefScaleFloat, nullptr));
-    const bool key = HookScaleRead("Actor jump", ids::kActorJump, ids::kActorJumpScan);
-    const bool event = HookScaleRead("JumpAnimEventHandler", ids::kJumpAnimEvent, ids::kJumpAnimEventScan);
+    const std::uintptr_t scale = Resolve("TESObjectREFR::GetScale", ids::kRefScaleFloat, nullptr);
+    const std::size_t keyCall = IsPreAe() ? ids::kActorJumpScaleCallPreAe : ids::kActorJumpScaleCall;
+    const bool key = HookScaleRead<&g_keyScale>("Actor jump", ids::kActorJump, keyCall, scale);
+    const bool event = HookScaleRead<&g_eventScale>("JumpAnimEventHandler", ids::kJumpAnimEvent,
+                                                    ids::kJumpAnimEventScaleCall, scale);
     Log("jump: per-actor height, Jump key %s, graph event %s", key ? "hooked" : "NOT hooked",
         event ? "hooked" : "NOT hooked");
 }

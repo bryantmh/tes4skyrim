@@ -34,7 +34,7 @@ def movie_player(bridge: Bridge) -> int:
     """
     from tools.live import attack_button as buttons
     base = bridge.resolve(id=buttons.PLAYER_CONTROLS_ID)['module_base']
-    for _source, sink in buttons.input_sinks(bridge):
+    for _source, sink, _process in buttons.input_sinks(bridge):
         if buttons.rtti_name(bridge, base, buttons.read_u64(bridge, sink)) == PLAYER_CLASS:
             return sink
     return 0

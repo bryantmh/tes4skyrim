@@ -109,7 +109,6 @@ constexpr int kReleaseSteps = 8;
 constexpr std::size_t kOffControllerState = 0x200;
 constexpr std::size_t kOffControllerWantState = 0x21c;
 constexpr std::size_t kOffControllerLandingHold = 0x31e;
-constexpr std::size_t kOffControllerAirSeconds = 0x244;
 constexpr std::uint32_t kStateInAir = 2;
 constexpr std::size_t kVec4Bytes = 16;
 
@@ -387,7 +386,7 @@ bool Release(void* controller) {
     const bool inAir = At<std::uint32_t>(controller, kOffControllerState) == kStateInAir;
     float* v = Velocity(controller);
     // The seconds on the rope and in the rise are no time spent failing to fall: counted, a leap landed mid-air.
-    if (g_flight == Flight::kLeaving || v[2] > 0.0f) At<float>(controller, kOffControllerAirSeconds) = 0.0f;
+    if (g_flight == Flight::kLeaving || v[2] > 0.0f) At<float>(controller, mwids::kOffControllerAirSeconds) = 0.0f;
     if (g_flight == Flight::kLeaving) {
         std::memcpy(v, g_release, sizeof g_release);
         v[3] = 0.0f;
@@ -547,7 +546,7 @@ bool WaitForRope(void* controller, float dt) {
         return false;
     }
     // Seconds spent on the rope outside or held here are no time spent failing to fall: counted, he lands mid-air.
-    At<float>(controller, kOffControllerAirSeconds) = 0.0f;
+    At<float>(controller, mwids::kOffControllerAirSeconds) = 0.0f;
     if (Fallen() < kLeastFall) return false;
     std::memset(Velocity(controller), 0, 4 * sizeof(float));
     return true;

@@ -988,9 +988,10 @@ constexpr std::size_t kOffRefScale = 0x98;
 //   TESObjectREFR::GetScale       0x2e09c0
 // See: docs/commentary/morrowind_runtime.md#jump-and-acrobatics
 constexpr std::uint64_t kJumpAnimEvent = 42892;
-constexpr std::size_t kJumpAnimEventScan = 0xA0;
+constexpr std::size_t kJumpAnimEventScaleCall = 0x4D;
 constexpr std::uint64_t kActorJump = 37257;
-constexpr std::size_t kActorJumpScan = 0x1F0;
+constexpr std::size_t kActorJumpScaleCall = 0x17F;
+constexpr std::size_t kActorJumpScaleCallPreAe = 0x190;
 constexpr std::uint64_t kRefScaleFloat = 19664;
 
 // SwiftSwim, Levitate and SlowFall steer the character controller. Each id
@@ -1031,6 +1032,8 @@ constexpr std::size_t kOffControllerStepSeconds = 0x88;
 constexpr std::size_t kOffControllerVelocity = 0x90;
 constexpr std::size_t kOffControllerWanted = 0xb0;
 constexpr std::size_t kOffControllerFallStart = 0x240;
+// Seconds in the air: past 1.0, InAir lands a body less than 0.1 m below the top of its flight (0xf01f94).
+constexpr std::size_t kOffControllerAirSeconds = 0x244;
 constexpr std::size_t kControllerGetPositionSlot = 2;
 
 // A still actor is never pushed out of what it stands in (game_calls_still.cpp).

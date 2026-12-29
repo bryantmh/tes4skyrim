@@ -4253,7 +4253,7 @@ enchantment's effects and the item's name. The sidecar's `items` maps each item 
 
 ### <a id="jump-and-acrobatics"></a>Jump and Acrobatics
 
-**Code:** `legacy/game_calls_jump.cpp`; `MW_JUMP` and `MW_ACROBATICS_EFFECTS` in
+**Code:** `legacy/game_calls_jump.cpp`, `HoldAirClock` in `legacy/game_calls_flight.cpp`; `MW_JUMP` and `MW_ACROBATICS_EFFECTS` in
 `tes5_import/record_types/magic_morrowind.py`
 
 Confirmed on the headless instance. Not yet confirmed in the user's game.
@@ -4286,6 +4286,22 @@ every actor that jumped meanwhile got it and an NPC's own effect did nothing.
 Measured near Seyda Neen with `p_jump_e` (Jump 20), the rise of Fargoth's jump:
 697 -> 65 while only the player had the potion, 71 -> 855 with his own; the
 player's stayed at 743 / 744.
+
+**Another plugin on the same call.** Better Jumping (`BetterJumpingSE.dll`) loads
+first and hooks the Jump key's `GetScale` call, so a search for a call to
+`GetScale` found none: the log said `Jump key NOT hooked` and a Redguard potion
+did nothing (rise 73.7; the user, 2026-12-29). The call is now taken at its offset
+(+0x17F AE, +0x190 SE 1.5.97 and VR; the handler's +0x4D; checked in all five exes),
+and a callee outside the game's `.text` is another plugin's hook, which ours
+calls for the scale, so its own multipliers still count. A callee inside `.text`
+that is not `GetScale` refuses. Rise with it installed: 381.
+
+**A high jump hung at its top.** InAir lands a body more than 1.0 s in the air
+(`+0x244`) and less than 0.1 m below the top of its flight (`0xf01f94`), as one
+that is stuck. Five times Skyrim's jump rises 1.04 s, so the player was "landed" in
+mid-air and sank 10 units a second (19 of 20 potion jumps, no other mod). While a
+body rises the clock now waits at 0.5 s; Skyrim's jump rises 0.46 s and never
+meets it. After: 16 of 16 rise 381 and come down.
 
 ### <a id="sanctuary"></a>Sanctuary
 
