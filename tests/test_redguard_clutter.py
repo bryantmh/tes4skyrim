@@ -115,6 +115,17 @@ def test_only_the_guilds_amber_is_an_ingredient(monkeypatch, cell, taken):
     assert dict(out['REFR'])['amber'] == (['NAME=ingr:amber', *placed[1:-1]] if taken else placed)
 
 
+def test_the_snakes_basket_is_scenery(monkeypatch):
+    """The charmer's basket stays the static Redguard has, with nothing to take."""
+    out = defaultdict(list)
+    out['STAT'], out['CELL'] = [('stat:basket', [f'Model.MODL=island{chr(92) * 2}avk_bskt.nif'])], [('c', ['EditorID=RGISLANDX1Y2'])]
+    placed = ['NAME=stat:basket', 'ParentCELL=c', 'PosX=7390.0', 'PosY=9208.0', 'PosZ=688.0']
+    out['REFR'] = [('basket', list(placed))]
+    monkeypatch.setattr(clutter, 'drop_unused', lambda *_a: None)
+    clutter.export_clutter(SimpleNamespace(out=out, form_id=lambda key: key), {})
+    assert dict(out['REFR'])['basket'] == placed and not out['MISC']
+
+
 def test_what_hangs_is_held_until_touched():
     """The flag joins those a reference has, and the script keeps the player's coming near from shaking it down."""
     lines = ['RecordFlags=1024', 'NAME=x']

@@ -1,4 +1,4 @@
-"""Redguard's silverware, small baskets, bottles and mugs as things the player picks up, each worth what Skyrim's own is worth.
+"""Redguard's silverware, bottles and mugs as things the player picks up, each worth what Skyrim's own is worth.
 
 Redguard draws them as scenery. Each unscripted one, and each of a script the table lets through, stands on a MISC with a
 mesh of its own, so the mesh stage gives it physics and the scenery that stays keeps none.

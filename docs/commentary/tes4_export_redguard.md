@@ -1140,13 +1140,13 @@ Still scenery, on purpose: chairs lying on their sides; `HT_CHAIR`, the harbor t
 ladder; `NCBENCH`, the necropolis's slabs, 64 units high; `T_BENCH`, the temple's altar, which a script uses; `CV_TELE`,
 the Dwarven teleporter's seats, also a script's.
 
-### <a id="clutter"></a>Silverware, baskets, bottles and mugs to pick up
+### <a id="clutter"></a>Silverware, bottles and mugs to pick up
 
 **Code:** `tes4_export/redguard_clutter.py`, `redguard_clutter.json`
 
-Redguard's small things are scenery. Nine models are MISC now (the user, 2026-12-23): six pieces of silver, the small
-basket, the wine bottle and the mug. The two big lidded baskets are [containers](#containers-loot) (the user, 2026-12-25). Values and weights are Skyrim's own for the same thing: bowl, goblet and plate 5,
-candlestick 25, jars 10 (its silver jug), and 1 for a basket, an empty wine bottle and a tankard.
+Redguard's small things are scenery. Eight models are MISC now (the user, 2026-12-23): six pieces of silver, the
+wine bottle and the mug. The two big lidded baskets are [containers](#containers-loot) (the user, 2026-12-25). Values and weights are Skyrim's own for the same thing: bowl, goblet and plate 5,
+candlestick 25, jars 10 (its silver jug), and 1 for an empty wine bottle and a tankard.
 
 - Each has a mesh of its own under `items/`, since the mesh stage gives physics by path: the scripted baskets and mugs
   that stay scenery would fall too.
@@ -1165,9 +1165,9 @@ candlestick 25, jars 10 (its silver jug), and 1 for a basket, an empty wine bott
 - **Everything else that Skyrim lets one carry** (the user, 2026-12-26): quills, skulls, rolled maps, frying pans, two pots
   and the crystal balls, with the value and weight of Skyrim's own where it has one. The guild's ball had one comment as its
   script (`silent`), so the script goes. Two skulls in N'Gasta's tower keep theirs: they blow up (`NCEXPLA`, `NCEXPLB`).
-- **The small basket is the charmer's snake's** (the only one placed). The snake's own solid body stands in it, so as a loose
-  item it was pushed 29 units aside as the market loaded, and the snake stood bare (2026-12-26). It is `hung` too: it stays
-  round the snake until hit, grabbed or taken.
+- **The small basket (`avk_bskt`) is scenery**, as Redguard has it (the user, 2026-12-28): the only one placed holds the
+  charmer's snake. It was a MISC from 2026-12-23: the snake's solid body pushed it 29 units aside as the market loaded, and once
+  `hung` it could still be stolen from round the snake.
 - **What hangs or leans** (`hung`, and the palace's arms) carries Don't Havok Settle, or it falls as the cell loads: nothing solid
   holds a pan on its hook, a skull on a post or a halberd in its rack. The flag alone is not enough: in game (2026-12-26) the pans
   and the halberds dropped once the player stood within about 80 units, untouched. So each also has `TES4_HoldOnLoad`, as
