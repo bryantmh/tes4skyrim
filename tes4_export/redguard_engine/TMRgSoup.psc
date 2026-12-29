@@ -502,7 +502,8 @@ Event OnUpdate()
   If Striker && !watching && !broken
     watching = RegisterForAnimationEvent(Striker, "HitFrame")
   EndIf
-  If Talks && IsInDialogueWithPlayer()
+  ; A thing that talks first takes the use that opened its talk: lost, the goblins' door never opened (2026-12-29).
+  If Talks && !used && !activated && IsInDialogueWithPlayer()
     talked = True
     If Meets && (act != "" || pose != Meets[0])
       EndAct()
