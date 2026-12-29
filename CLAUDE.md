@@ -212,8 +212,8 @@ solved 46 recent bugs ([diagnosis_sources.md](docs/audits/diagnosis_sources.md))
 - **Build only the plugin under test**; ask, with the cost, before any other,
   except a script rebuild: scripts are shared, so a script change rebuilds every
   plugin unasked ([why](#static-scripts-rebuild-all)).
-  Nehrim scripts also rebuild `Translation.esp`'s. Morrowind-format plugins have no
-  scripts stage; test Morrowind changes via the compat patch, `Tamriel_Data.esm`
+  Nehrim scripts also rebuild `Translation.esp`'s. Test Morrowind
+  changes via the compat patch, `Tamriel_Data.esm`
   and `TR_Mainland.esm` with `--morrowind-source morroblivion`.
 - **Outputs ship as archives** (`S.bsa`, `S - Part 2.bsa`, ...; script sources
   included; loose copies deleted). Plugin-less outputs (LOD, asset-only mods, UI)
@@ -238,8 +238,8 @@ solved 46 recent bugs ([diagnosis_sources.md](docs/audits/diagnosis_sources.md))
 
   <a id="static-scripts-rebuild-all"></a>**A `script_convert/static_scripts/`
   change rebuilds `--scripts-only` for EVERY masterless plugin with an `output/`
-  folder** (Oblivion.esm, Nehrim.esm, FalloutNV.esm): all ship the same
-  `TES4Polyfill.pex`, and a stale copy overrides the others.
+  folder** (Oblivion.esm, Nehrim.esm, FalloutNV.esm, Fallout3.esm, and the TES3 ones: Morrowind.esm,
+  `MA_RoK_Eng v0001.esm`): all ship the same `TES4Polyfill.pex`, and a stale copy overrides the others.
 - 🛑 **Then install every rebuilt mod into Vortex yourself, unasked** (standard
   procedure; never a step for the user): `python -m tools.release.vortex_install
   <mod>...` (packages a newer runtime DLL into `TESRuntime` too). Vortex being
