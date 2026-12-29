@@ -21,10 +21,9 @@ from .morrowind_placements import MARKER_KINDS, export_records, folder_tables
 from ..base.tes5_reader import read_record
 from ..record_types.magic import source_effects
 from ..record_types.magic_falloutnv import special_effects
-from ..record_types.magic_morrowind import (JUMP_HEIGHT_EFFECT, JUMP_HEIGHT_INDEX,
-                                            MW_ACROBATICS, MW_ACROBATICS_EFFECTS,
+from ..record_types.magic_morrowind import (MW_ACROBATICS, MW_ACROBATICS_EFFECTS,
                                             MW_ATTRIBUTE_EFFECTS, MW_JUMP,
-                                            MW_RUNTIME_EFFECTS, TES4_ACROBATICS,
+                                            MW_RUNTIME_EFFECTS, RUNTIME_EFFECTS, TES4_ACROBATICS,
                                             TES4_ATTRIBUTE_EFFECTS)
 from ..record_types.magic_variants import av_variant_editor_id, copy_editor_ids, delivery_editor_ids, known_effects
 
@@ -103,7 +102,8 @@ def _copy_values() -> dict:
     """
     values = {name.lower(): str(index) for index in _LISTED_EFFECTS
               for name in copy_editor_ids(effect_editor_id(index))}
-    values.update({name.lower(): str(JUMP_HEIGHT_INDEX) for name in delivery_editor_ids(JUMP_HEIGHT_EFFECT)})
+    values.update({name.lower(): str(index) for effect, (index, *_) in RUNTIME_EFFECTS.items()
+                   for name in delivery_editor_ids(effect)})
     for index in MW_ACROBATICS_EFFECTS:
         edid = av_variant_editor_id(effect_editor_id(index), TES4_ACROBATICS)
         values.update({name.lower(): f'{index}:s{MW_ACROBATICS}'

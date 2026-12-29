@@ -193,8 +193,9 @@ MW_LASTING_EFFECTS = MW_RUNTIME_EFFECTS - frozenset(MW_TELEPORTS + MW_CURES)
 #: Jump: kept on JumpingBonus, and listed for MorrowindRuntime, which raises the jump height by it.
 MW_JUMP = 9
 
-#: The converter's own jump effect (EditorID, runtime index): its magnitude is the jump height in percent.
-JUMP_HEIGHT_EFFECT, JUMP_HEIGHT_INDEX = 'TESJumpHeight', 1000
+#: Runtime effects an export may name: EFID -> (runtime index, name, menu text); TESJumpHeight's magnitude is a percent.
+RUNTIME_EFFECTS = {'TESJumpHeight': (1000, 'Leaping', 'Jump <mag>% as high'),
+                   'TESSlowFall': (MW_SLOW_FALL, 'Slowfalling', 'Fall slowly and land unhurt')}
 
 #: Drain and Fortify Skill on Acrobatics (TES3 skill 20, TES4 actor value 26): listed for the jump height too.
 MW_ACROBATICS_EFFECTS = (21, 83)

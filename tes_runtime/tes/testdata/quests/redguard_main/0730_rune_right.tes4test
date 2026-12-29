@@ -13,8 +13,6 @@
 # the held Forward takes him over the edge as he passes it.
 case rune_two_lines
 defend
-console player.additem RGJumpPotion 1
-equip RGJumpPotion
 # The three axes in one `run`: as separate `console` steps, physics between them threw Cyrus from beyond door A to
 # (-357, -11304) (rg-90).
 place -10749 -3563 -700 75
@@ -24,8 +22,11 @@ expect player.GetPos z < -700
 # off). UESP: "jump just after the blades go by". From a step back: the ring overhangs, and against it he hits his head
 # (highest -704); 6 of 6 jumps from here landed on the platform (z -501).
 # Up first and then forward: running at once he met the ring below its edge on a loaded machine (rg-162).
+# The potion lasts 30 s: drunk while the blades sweep, each try.
 attempt
 until 600 00DBF523.GetDisabled == 0
+console player.additem RGJumpPotion 1
+equip RGJumpPotion
 until 600 00DBF523.GetDisabled == 1
 run
 player.setangle z 75

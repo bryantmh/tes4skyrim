@@ -84,12 +84,12 @@ place 1880 215 2763
 wait 2
 # The pillar's upper half, 265 over the walkway: the clamber of the original. The moving platform, an open cage,
 # sweeps the lower half; he leaps when it has just passed to the east.
-console player.additem RGJumpPotion 1
-equip RGJumpPotion
 run
 player.setangle z 180
 wait 1
 until 600 005A572E.GetPos x < 1100
+console player.additem RGJumpPotion 1
+equip RGJumpPotion
 until 600 005A572E.GetPos x > 2130
 press 5 Jump+Forward@z>2850!y<-220
 until 60 player.GetPos y < -160

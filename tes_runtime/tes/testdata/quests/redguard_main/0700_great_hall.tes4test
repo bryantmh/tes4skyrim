@@ -41,7 +41,8 @@ wait 2
 run
 player.setangle z 209
 wait 30
-press 60 Forward
+# Only past the door: held on, he once walked into the traps of the room beyond.
+press 60 Forward!y<-2240
 until 300 player.GetPos y < -2220
 expect player.GetPos z < -450
 end

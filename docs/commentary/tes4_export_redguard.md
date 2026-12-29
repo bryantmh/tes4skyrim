@@ -1068,7 +1068,8 @@ the insignia in his chest. Four of his talk's choices end in a fight; if he dies
 
 The user wants Redguard as a remaster, with contents of our own (2026-12-22).
 
-- **Potion of Leaping** (`RGJumpPotion`): 5 times Skyrim's jump for 60 s, on the drinker only
+- **Potion of Leaping** (`RGJumpPotion`): 5 times Skyrim's jump for 30 s (60 until 2026-12-29; the user: insanely long for so
+  strong a potion; Morrowind's Standard Potion of Jump lasts 30 too), on the drinker only
   ([the runtime's hook](morrowind_runtime.md#jump-and-acrobatics)). A plain jump rises 74; the right rune's ring in
   the catacombs stands 255 above its trench (measured: top z -502, trench -758), which [ledges](#no-ledges) no longer
   carry the player up. Measured there with the trap's blades held off: 5 times
@@ -1076,10 +1077,14 @@ The user wants Redguard as a remaster, with contents of our own (2026-12-22).
   against the wall from the start wedges him under its lip at any strength.
   A leap off a rope grows the same way: the runtime scales `RGRopeLetGo`'s height. Falicia sells five; no
   container holds one (the user, 12-22: a player who comes unprepared is unprepared).
+- **Potion of Slowfalling** (`RGSlowfallPotion`): the pair to it (the user, 2026-12-29). Morrowind's SlowFall
+  ([the runtime's](morrowind_runtime.md#levitate-and-slowfall)) at the strength of Morrowind's Potion of Slowfalling, 10, for the
+  same 30 s and price, since Morrowind prices the two alike (35); that potion lasts 15 s there. Drawn as the Potion of
+  Ironskin's bottle. Falicia sells five.
 - **Ring of Leaping** (`RGJumpRing`): the same 5 times while worn. Prices are Skyrim's economy (the user, 12-22): value 1500,
   about 4,650 gold at Falicia's, where Skyrim's plain emerald ring is worth 700; the potion's value is 120, by Skyrim's
   lowest Fortify Carry Weight (113). A CLOT whose `Skyrim.GroundModel` and `Skyrim.Armature` name Skyrim's emerald ring, so nothing is copied; its
-  effect is the Constant twin of the potion's (`TESJumpHeight` in `_jump_effect`). Ring and potion do not add up:
+  effect is the Constant twin of the potion's (`TESJumpHeight` in `_runtime_effect`). Ring and potion do not add up:
   the runtime takes the stronger. Falicia needs the `clothing` service, or the barter menu hides jewelry.
 - **Mortar and Pestle** (`RGMortarAndPestle`): an APPA, so the runtime's
   [apparatus](tes_runtime_alchemy.md#alchemy-apparatus) opens Skyrim's alchemy menu from the inventory. Quality 50 is

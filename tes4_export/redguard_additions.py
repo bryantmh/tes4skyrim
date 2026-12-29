@@ -1,7 +1,8 @@
-"""Items Redguard never had, added to its shops and containers: a jump potion and ring, and a mortar and pestle.
+"""Items Redguard never had, added to its shops: potions of leaping and slowfalling, a jump ring, and a mortar.
 
-The potion and the ring raise the jump (LegacyRuntime), for the places Cyrus climbed. The mortar opens Skyrim's alchemy
-menu from the inventory; its mesh is Skyrim's own hand-held mortar and pestle, read from the player's game, as one item.
+Leaping raises the jump (LegacyRuntime), for the places Cyrus climbed; slowfalling is Morrowind's. The mortar opens
+Skyrim's alchemy menu from the inventory; its mesh is Skyrim's hand-held mortar and pestle, read from the player's
+game, as one item.
 See: docs/commentary/tes4_export_redguard.md#additions
 """
 
@@ -13,10 +14,16 @@ from .record_types.common import escape_value
 from .redguard_items import GOLD, GOLD_NAME, REAGENTS, SKYRIM_ITEMS
 from .redguard_nif import nif_bytes, textured_shape
 
-#: The effect the import makes for a jump potion; its magnitude is the jump height in percent of Skyrim's.
-JUMP_EFFECT, JUMP_PERCENT, JUMP_SECONDS = 'TESJumpHeight', 500, 60
-#: The Redguard bottle the potion is drawn as, and its value (Skyrim's lowest Fortify Carry Weight is 113).
-JUMP_BOTTLE, JUMP_VALUE = 'RGItem67StrengthPotion', 120
+#: The import's jump effect; its magnitude is the jump height in percent of Skyrim's.
+JUMP_EFFECT, JUMP_PERCENT = 'TESJumpHeight', 500
+#: The import's slow fall, and its strength in Morrowind's Potion of Slowfalling (p_slowfall_s).
+SLOW_FALL_EFFECT, SLOW_FALL_STRENGTH = 'TESSlowFall', 10
+#: How long both potions last, and their value (Skyrim's lowest Fortify Carry Weight is 113).
+POTION_SECONDS, POTION_VALUE = 30, 120
+#: The potions: key, EditorID, name, the Redguard bottle each is drawn as, effect and strength.
+POTIONS = (('added:jump potion', 'RGJumpPotion', 'Potion of Leaping', 'RGItem67StrengthPotion', JUMP_EFFECT, JUMP_PERCENT),
+           ('added:slowfall potion', 'RGSlowfallPotion', 'Potion of Slowfalling', 'RGItem03PotionofIronskin',
+            SLOW_FALL_EFFECT, SLOW_FALL_STRENGTH))
 #: The ring's value (about 4,650 gold in a shop), and Skyrim's emerald ring it is drawn as: ground mesh and armature.
 RING_VALUE, RING_GROUND, RING_WORN = 1500, 'Armor\\AmuletsandRings\\GoldRingEmeraldGO.nif', 'Skyrim:08E83D'
 #: TES4 CLOT biped flags (right and left ring) and ENCH type (apparel).
@@ -31,11 +38,12 @@ ITEM_KINDS = ('MISC', 'ALCH', 'APPA', 'ARMO', 'CLOT', 'INGR', 'WEAP')
 
 
 def export_additions(run) -> None:
-    """The jump potion, the jump ring and the mortar and pestle, with the mortar's mesh and textures."""
-    bottle = next(lines for _, lines in run.out['ALCH'] if line_value(lines, 'EditorID') == JUMP_BOTTLE)
-    run.out['ALCH'].append((run.form_id('added:jump potion'), [
-        'EditorID=RGJumpPotion', 'FULL=Potion of Leaping', f'Model.MODL={line_value(bottle, "Model.MODL")}',
-        'DATA.Weight=0.5', f'ENIT.Value={JUMP_VALUE}', 'ENIT.Flags=1', *jump_effect(JUMP_PERCENT, JUMP_SECONDS)]))
+    """The potions, the jump ring and the mortar and pestle, with the mortar's mesh and textures."""
+    models = {line_value(lines, 'EditorID'): line_value(lines, 'Model.MODL') for _, lines in run.out['ALCH']}
+    for key, edid, name, bottle, effect, strength in POTIONS:
+        run.out['ALCH'].append((run.form_id(key), [
+            f'EditorID={edid}', f'FULL={name}', f'Model.MODL={models[bottle]}', 'DATA.Weight=0.5',
+            f'ENIT.Value={POTION_VALUE}', 'ENIT.Flags=1', *runtime_effect(effect, strength, POTION_SECONDS)]))
     enchantment = run.form_id('added:jump enchantment')
     run.out['ENCH'].append((enchantment, ['EditorID=RGJumpRingEnchantment', 'FULL=Leaping', f'ENIT.Type={WORN_ENCHANTMENT}',
                                           'ENIT.Charge=0', 'ENIT.Cost=0', 'ENIT.Flags=0', *jump_effect(JUMP_PERCENT)]))
@@ -61,9 +69,14 @@ def _show_skyrim_reagent(run, shown: dict) -> None:
                         f'{ln[:5]}0.0' if ln.startswith(('RotX=', 'RotY=')) else ln for ln in lines]
 
 
-def jump_effect(percent: int, seconds: int = 0) -> list:
-    """The one effect of what makes its owner jump `percent` as high: for `seconds`, 0 for as long as it is held."""
-    return ['EffectCount=1', f'Effect[0].EFID={JUMP_EFFECT}', f'Effect[0].Magnitude={percent}', 'Effect[0].Area=0',
+def jump_effect(percent: int) -> list:
+    """The one effect of what makes its owner jump `percent` as high for as long as it is held."""
+    return runtime_effect(JUMP_EFFECT, percent, 0)
+
+
+def runtime_effect(effect: str, strength: int, seconds: int) -> list:
+    """The one effect of an item that has the runtime do `effect` for `seconds`, 0 for as long as it is held."""
+    return ['EffectCount=1', f'Effect[0].EFID={effect}', f'Effect[0].Magnitude={strength}', 'Effect[0].Area=0',
             f'Effect[0].Duration={seconds}', 'Effect[0].Type=Self', 'Effect[0].ActorValue=-1']
 
 

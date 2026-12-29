@@ -259,7 +259,7 @@ place -2368 5216 -1349
 wait 2
 end
 
-# The ledges under J, 200 each: one Potion of Leaping lasts them all.
+# The ledges under J, 200 each, a Potion of Leaping for each.
 case caverns_ledges
 defend
 attempt
@@ -275,6 +275,8 @@ again 3 player.GetPos z > -1200
 attempt
 place -1985 5418 -1149
 wait 2
+console player.additem RGJumpPotion 1
+equip RGJumpPotion
 run
 player.setangle z 90
 wait 1
@@ -283,6 +285,8 @@ again 3 player.GetPos z > -1000
 attempt
 place -1824 5467 -947
 wait 2
+console player.additem RGJumpPotion 1
+equip RGJumpPotion
 run
 player.setangle z 180
 wait 1
@@ -291,6 +295,8 @@ again 3 player.GetPos z > -800
 attempt
 place -1817 5345 -745
 wait 2
+console player.additem RGJumpPotion 1
+equip RGJumpPotion
 run
 player.setangle z 0
 wait 1
@@ -533,7 +539,7 @@ end
 # Two slabs rock in the acid between the roof's top and the shore (CV_TILT, 4477 -5670 and 4744 -5328), and the shore
 # is 148 above them: Redguard's Cyrus pulls himself up, here it takes the Potion of Leaping.
 case caverns_slabs
-# The leap off the fish's potion lasts a minute; the slabs are plain jumps.
+# The potion for the leap off the fish wears off first: the slabs are plain jumps.
 wait 120
 steer 4000 -5850 -1640
 steer 4170 -5850 -1605

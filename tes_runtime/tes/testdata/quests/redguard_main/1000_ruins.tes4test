@@ -99,6 +99,8 @@ steer 1110 -6640 192
 steer 1110 -6555 192
 attempt
 steer 1030 -6550 192
+console player.additem RGJumpPotion 1
+equip RGJumpPotion
 run
 player.setangle z 270
 wait 1

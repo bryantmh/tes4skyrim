@@ -254,7 +254,7 @@ end
 # pillar, and four leaps of 300, 300, 290 and 380.
 case gem_lava_pits
 defend
-# The tunnel's potion lasts a minute; the stump and the pillar are plain jumps.
+# The tunnel's potion wears off first: the stump and the pillar are plain jumps.
 wait 100
 place 11608 -4900 35
 wait 2
@@ -279,11 +279,11 @@ wait 2
 again 4 player.GetPos z > 130
 place 10240 -4660 74
 wait 2
-console player.additem RGJumpPotion 1
-equip RGJumpPotion
 attempt
 place 10240 -4660 74
 wait 2
+console player.additem RGJumpPotion 1
+equip RGJumpPotion
 run
 player.setangle z 270
 wait 1
@@ -294,6 +294,8 @@ wait 2
 attempt
 place 9660 -4660 193
 wait 2
+console player.additem RGJumpPotion 1
+equip RGJumpPotion
 run
 player.setangle z 270
 wait 1
@@ -301,6 +303,8 @@ press 5 Forward!x<9060+Jump@x<9540
 again 1 player.GetPos z > 280
 place 8560 -4480 419
 wait 2
+console player.additem RGJumpPotion 1
+equip RGJumpPotion
 run
 player.setangle z 0
 wait 1
@@ -448,6 +452,8 @@ wait 1
 press 5 Forward!x>9500+Jump@x>9040
 until 5 player.GetPos x > 9450
 expect player.GetPos z > 170
+console player.additem RGJumpPotion 1
+equip RGJumpPotion
 run
 player.setangle z 90
 wait 1
@@ -456,6 +462,8 @@ until 5 player.GetPos x > 10060
 expect player.GetPos z > 50
 place 10720 -4400 35
 wait 2
+console player.additem RGJumpPotion 1
+equip RGJumpPotion
 run
 player.setangle z 90
 wait 1
