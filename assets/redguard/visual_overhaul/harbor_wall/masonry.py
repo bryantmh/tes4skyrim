@@ -6,6 +6,7 @@ import numpy as np
 from building import Fitting
 from compose import Bar, Cut, Piece, Set, column, composed, row
 from ornament import domed
+from laid import layouts
 import pages as town
 from scans import Stuff, cut, surface
 from skins import Skin, blend, grid, grime, step
@@ -151,9 +152,13 @@ def carved(*pieces, lift=12.0, paint=FIST, gap=1.0):
     return Set(pieces, town.ROCK, lift=lift, corner=7.0, bevel=16.0, ragged=2.5, gap=gap, vary=.05, paint=paint)
 
 
-def masonry(stem, stones, keep=.75):
+HEWN = {"stuff": BOULDER, "corner": 20.0, "bevel": 20.0, "ragged": 9.0, "vary": .13, "keep": .75, "hewn": 11.0}
+RED_WALL = partial(town.red_wall, **HEWN)
+
+
+def masonry(stem, stones):
     """A wall of large, roughly dressed stones."""
-    return composed(stem, [Set(stones, BOULDER, corner=20.0, bevel=20.0, ragged=9.0, vary=.13, keep=keep, hewn=11.0)], town.MORTAR)
+    return composed(stem, [Set(stones, **HEWN)], town.MORTAR)
 
 
 def emblem_skin():
@@ -172,8 +177,8 @@ def keystone_skin():
 SKINS = {
     **{page: town.SKINS[page] for page in ("131_0", "131_2", "132_0")}, "134_2": keystone_skin,
     "83_2": partial(surface, "83_2", town.IRON, scale=16, blur=2.0),
-    "88_2": partial(surface, "88_2", town.ROCK, scale=16, blur=3.0), "90_0": partial(masonry, "90_0", town.WALL_STONES), "90_1": partial(masonry, "90_1", town.LAID),
-    "90_2": partial(masonry, "90_2", town.LAID, keep=1.0), "90_5": partial(masonry, "90_5", STONES), "90_6": town.SKINS["90_6"],
+    "88_2": partial(surface, "88_2", town.ROCK, scale=16, blur=3.0), "90_0": partial(masonry, "90_0", town.WALL_STONES), "90_1": partial(RED_WALL, "90_1"),
+    "90_2": partial(town.flaked, RED_WALL), "90_5": partial(masonry, "90_5", STONES), "90_6": town.SKINS["90_6"],
     "88_0": partial(masonry, "88_0", STONES), **{page: town.SKINS[page] for page in ("16_7", "133_1")},
     "90_8": tile_skin, "coping": coping_skin,
     "94_0": emblem_skin, "90_7": vine_skin,
@@ -181,6 +186,8 @@ SKINS = {
                      town.SANDSTONE, blur=.8, form=1.0, inset=0.0),
     "147_1": partial(composed, "147_1", [Set(BOARDS, town.DARK_WOOD, **town.BOARD), Set(TILES, town.SANDSTONE, **town.TILE)],
                      town.MORTAR, fill=(26, 15, 14))}
+#: The pages whose stones go on round an edge.
+LAYOUTS = layouts(("131_0", "131_2", "90_0", "90_1", "90_2", "90_5", "88_0"))
 FITTINGS = {
     "134_2": Fitting(0.0, ((KEY_CROWNS, 4.0), (KEY_FIST, 4.5), (KEY_FINGERS, 6.5))),
     "94_0": Fitting(0.0, ((EMBLEM_BORDER, 9.0), (EMBLEM_FRAME, 4.0), ((PALM, *CUFFS), 9.0), (FINGERS, 12.0),

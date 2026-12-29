@@ -6,10 +6,11 @@ import numpy as np
 from building import fit, settled
 from gate import gate, old_gate
 from harbor import MODELS as HARBOR
-from masonry import FITTINGS, SKINS
+from masonry import FITTINGS, LAYOUTS, SKINS
 from parts import beam, lathe, sweep
 from remodel import Family, Look, Model
 from setpiece import FINIAL, add_faces, dressed
+from traced import quoined
 
 
 def roughened(shell, longest=34.0):
@@ -41,7 +42,7 @@ def wall(shell):
     spots = shell.points[shell.faces[foot]]
     shell.uv[foot] = np.dstack([spots[:, :, 0], spots[:, :, 1]]) / 256
     shell.page = np.where(foot, "90_5", shell.page)
-    add_faces(model, roughened(shell))
+    add_faces(model, roughened(quoined(shell, LAYOUTS)))
     fit(model, shell, "90_8", FITTINGS["90_8"])
     return model
 
@@ -49,7 +50,7 @@ def wall(shell):
 def rocks(shell):
     """A stretch of the harbor's or the old quarter's rock wall, its corners worn."""
     model = Model()
-    add_faces(model, roughened(settled(shell)))
+    add_faces(model, roughened(quoined(settled(shell), LAYOUTS)))
     return model
 
 

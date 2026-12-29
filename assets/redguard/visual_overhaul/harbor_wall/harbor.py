@@ -3,7 +3,7 @@ import numpy as np
 
 from building import house, settled
 from gate import MOLDINGS
-from masonry import FITTINGS, SKINS
+from masonry import FITTINGS, LAYOUTS, SKINS
 from plated import Drawing, carve
 from relief import Layer, box, every
 from remodel import Model
@@ -16,13 +16,13 @@ BAND = Drawing({"83_2": (Layer(every(box(-9, .4, 73, 3.2), box(-9, 12.8, 73, 15.
 
 def arch(shell):
     """The harbor arch: its stones worn round, its keystone carved with the crowned fist."""
-    return house(shell, SKINS, fittings=FITTINGS, crease=40, deep=0.0, wear=.3)
+    return house(shell, SKINS, fittings=FITTINGS, crease=40, deep=0.0, wear=.3, stones=LAYOUTS)
 
 
 def domed_gate(shell):
     """The harbor gate: its dome rounded, its emblems built, moldings between brick, stone and emblem."""
     shell.page = np.where(shell.page == "86_1", "90_5", shell.page)
-    return house(shell, SKINS, fittings=FITTINGS, frames=[MOLDINGS[2], ("coping", ("90_1",), ("90_5",), (6, 7))], crease=55, deep=0.0, wear=.2)
+    return house(shell, SKINS, fittings=FITTINGS, frames=[MOLDINGS[2], ("coping", ("90_1",), ("90_5",), (6, 7))], crease=55, deep=0.0, wear=.2, stones=LAYOUTS)
 
 
 def portcullis(shell):

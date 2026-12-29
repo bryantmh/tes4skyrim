@@ -10,6 +10,7 @@ SOURCE = Path(__file__).resolve().parent
 sys.path[:0] = [str(SOURCE.parents[3]), str(SOURCE.parent), str(SOURCE)]
 
 from building import CLAY_TILES, Courses, fit, house, settled
+from laid import layouts
 import pages
 from remodel import Family, Look, Model, run
 from setpiece import add_faces, plain
@@ -21,7 +22,7 @@ FRAMES = [("216_4", ("133_0",), None, (4, 4)), ("216_4", ("16_7",), None, (5, 5)
 NAMES = ("hi_bld1", "hi_bld2", "hi_bld2a", "hi_bld2b", "hi_bld2c", "hi_bld2d", "hi_bld2e", "hi_bld3", "hi_bld4", "hi_bld4a", "hi_bld5",
          "hi_bld5a", "hi_bld6", "hi_bld7", "hi_bld7a", "hi_bld7b", "hi_bld7c", "hi_hst1", "hi_catw1", "hi_catw2", "hi_catw3", "hi_dock1",
          "hi_dpol1", "hi_dpol2", "hi_dpol3", "hi_plnk1", "hi_pole1", "hi_pole2", "hi_pole3", "hi_pole4", "hi_ramp1", "hi_buoy1", "window")
-HOUSE = partial(house, skins=SKINS, roofs=ROOFS, fittings=pages.FITTINGS, frames=FRAMES, crease=36, deep=0.0, wear=.2)
+HOUSE = partial(house, skins=SKINS, roofs=ROOFS, fittings=pages.FITTINGS, frames=FRAMES, crease=36, deep=0.0, wear=.2, stones=layouts(("131_0",)))
 #: The small gatehouse shows its tiles at a third of the others' size.
 SMALL = {"133_1": Courses((.039, .242, .445, .664, .875), (.05, .2, .345, .5, .655, .8, .95), 2.6, 1.8, 3.5)}
 

@@ -9,6 +9,11 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "assets/redguard/vi
 from refine import Shell
 from setpiece import straight
 
+sys.path.insert(1, str(Path(__file__).resolve().parents[1] / "assets/redguard/visual_overhaul/boats"))
+
+from ship import DECK, ship_hull
+from remodel import Model
+
 
 def test_softening_leaves_open_edges_where_another_model_meets_them():
     """An open-ended square tube is worn at its corners, but both of its open ends stay in place."""
@@ -55,3 +60,15 @@ def test_a_molding_line_is_cut_at_corners_and_not_at_jitter():
     ring = [np.column_stack(part) for part in ((side, wander, nothing), (400 + wander, side, nothing),
                                                (400 - side, 400 + wander, nothing), (wander, 400 - side, nothing))]
     assert len(straight([np.concatenate(ring)])) == 4
+
+
+def test_a_ships_ramp_between_two_decks_stays_straight():
+    """The walkway from the main deck to the stern deck is one flat slope, though the hull round it is rounded."""
+    line = np.array([(0, 0), (130, 8), (400, 239), (630, 270)], float)
+    points = np.array([(x, y, z) for y, z in line for x in (0, 96)])
+    faces = np.array([tri for i in (0, 2, 4) for tri in ((i, i + 1, i + 3), (i, i + 3, i + 2))])
+    model = Model()
+    ship_hull(model, Shell(points, faces, np.zeros((6, 3, 2)), np.array([DECK] * 6)))
+    spots = np.concatenate(model.rows[DECK])[:, :3]
+    ramp = spots[(spots[:, 1] >= 130) & (spots[:, 1] <= 400)]
+    assert np.abs(ramp[:, 2] - np.interp(ramp[:, 1], *line.T)).max() < .01

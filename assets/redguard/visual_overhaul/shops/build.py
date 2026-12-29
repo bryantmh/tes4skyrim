@@ -10,6 +10,7 @@ sys.path[:0] = [str(SOURCE.parents[3]), str(SOURCE.parent), str(SOURCE.parent / 
 
 from building import Fitting, house
 from compose import Set, column, composed, row
+from laid import layouts
 from ornament import wreath
 import pages as town
 from remodel import Family, Look, run
@@ -37,7 +38,7 @@ SKINS = {page: town.SKINS[page] for page in ("16_7", "95_2", "97_2", "97_4", "97
 FITTINGS = {page: town.FITTINGS[page] for page in ("16_7", "95_2", "97_2", "97_4", "130_0", "130_4", "131_3", "133_0", "133_6", "185_0")} | {
     "91_0": town.FITTINGS["95_2"], "280_7": Fitting(0.0, ((LOG, 7.0),)), "183_0": Fitting(0.0, ((FRAME, 2.0),), .3)}
 FRAMES = [("132_2", ("133_0",), None, (4, 4)), ("132_2", ("16_7", "133_6"), None, (5, 5))]
-ROOM = partial(house, skins=SKINS, fittings=FITTINGS, frames=FRAMES, crease=14, deep=0.0, wear=.12)
+ROOM = partial(house, skins=SKINS, fittings=FITTINGS, frames=FRAMES, crease=14, deep=0.0, wear=.12, stones=layouts(("131_0", "131_2")))
 RAIL = partial(house, skins=SKINS, crease=80, deep=0.0, wear=.2)
 NAMES = ("gr_shop", "cg_shop", "sd_den", "ss_shop", "ss_room", "ht_001", "ht_002", "bk_jffr", "rr_rollo", "boatint", "boatint2", "vr_house", "jfrbook")
 FAMILY = Family("shops", dict.fromkeys(NAMES, ROOM) | dict.fromkeys(("bk_rail1", "bk_rail2"), RAIL), SKINS,

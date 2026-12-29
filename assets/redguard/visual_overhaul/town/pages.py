@@ -1,10 +1,13 @@
 """The harbor town's texture pages: where the source paints each stone, board and tile, and what each is made of."""
 from functools import partial
 
+import numpy as np
+
 from building import Fitting
 from compose import Bar, Cut, Piece, Set, column, composed, row, strap, stud
 from ornament import medallion, wreath
 from scans import Stuff, pattern, surface
+from skins import Skin
 
 ROCK = Stuff("Rock030", relief=1.6, contrast=.8)
 SANDSTONE = Stuff("Rock051", relief=1.2, contrast=.6)
@@ -48,8 +51,14 @@ CORNERS = (*column(0, 68, 2, 38), *column(187, 256, 2, 38), *row(38, 58, 0, 15, 
 #: Tall wall stones shared by 180_0 and 90_0 under a cap course.
 TALL = (*row(13, 68, 61, 118), *row(13, 97, 118, 189), *row(68, 187, 61, 116), *row(97, 187, 28, 61), *row(97, 167, 116, 156),
         *row(167, 239, 116, 152), *row(187, 239, 24, 116))
-#: The same stones lying on their side, as 90_1 and 90_2 paint them.
-LAID = (*(Piece(256 - one.bottom, one.left, 256 - one.top, one.right) for one in TALL), *column(-11, 17, -5, 133))
+#: The same stones lying on their side, as 90_1 and 90_2 paint them red, and the tan course above them.
+LAID = (*(Piece(256 - one.bottom, one.left, 256 - one.top, one.right) for one in TALL), Piece(0, -5, 17, 133))
+LAID_CAP = (Piece(245, -5, 256, 133),)
+#: The stones of 90_2, one cut in two where its paint ends; where the red is left; the bare ones' color.
+FLAKED = (*LAID[:3], Piece(69, 28, 118, 61), *LAID[4:], Piece(118, 28, 159, 61))
+RED_LEFT = (Piece(0, 0, 17, 61), Piece(17, 0, 89, 24), Piece(89, 0, 159, 28), Piece(69, 28, 118, 61), Piece(159, 0, 244, 61),
+            Piece(188, 61, 244, 118))
+BARE = (90, 69, 43)
 SHINGLES = (*row(-3, 18, 41, 67, 92, 112, 169), *row(21, 50, 6, 20, 33.5, 51, 77.5, 94, 110.5, 134),
             *row(54, 89, 5, 29.5, 47, 71, 101.5, 133), *row(93, 123, 7, 33, 64, 90, 111, 135))
 ROOF_TILES = tuple(piece for top, bottom in ((5, 31), (31, 57), (57, 85), (85, 112), (112, 133))
@@ -131,6 +140,24 @@ def tiles(*pieces):
     return Set(pieces, GRANITE, **TILE)
 
 
+def red_wall(stem, stones=LAID, stuff=ROCK, keep=.6, paint=None, **how):
+    """A wall of red `stones` under its tan course; `paint` colors the stones instead of the source."""
+    return composed(stem, [Set(stones, stuff, keep=keep, paint=paint, **how), Set(LAID_CAP, stuff, keep=keep, **how)], MORTAR)
+
+
+def flaked(wall):
+    """90_2: the red wall that `wall` paints, its paint gone from the stones the source shows bare.
+
+    See: docs/commentary/assets_redguard_visual_overhaul.md#flaked-paint
+    """
+    red, bare = wall("90_1", FLAKED), wall("90_2", FLAKED, paint=BARE)
+    left, scale = np.zeros(red.height.shape, bool), red.height.shape[1] // 256
+    for piece in RED_LEFT:
+        x0, y0, x1, y1 = (scale * side for side in piece.box())
+        left[y0:y1, x0:x1] = True
+    return Skin(np.where(left[..., None], red.color, bare.color), red.height, red.gloss)
+
+
 def flagstones(stem):
     """A rubble wall over a timber sill."""
     return composed(stem, [Set(SILLS["185_0"], DARK_WOOD, **BOARD)],
@@ -188,8 +215,8 @@ SKINS = {
     "185_0": partial(flagstones, "185_0"),
     "302_59": partial(pattern, "302_59", Stuff("PavingStones138", size=2.0, relief=7.0, hue=.15), scale=16, dark=.65),
     "90_0": partial(composed, "90_0", [Set(WALL_STONES, ROCK, keep=.5)], MORTAR),
-    "90_1": partial(composed, "90_1", [Set(LAID, ROCK, keep=.6)], MORTAR),
-    "90_2": partial(composed, "90_2", [Set(LAID, ROCK, keep=1.0)], MORTAR),
+    "90_1": partial(red_wall, "90_1"),
+    "90_2": partial(flaked, red_wall),
     "90_5": partial(surface, "90_5", ROCK, form=.4),
     "90_6": partial(composed, "90_6", [Set((*row(-6, 8, -5, 133), *row(117, 134, -5, 133), *column(-10, 9, 8, 104),
                                               *column(118, 137, 8, 104), Piece(22, 21, 105, 105)), ROCK)], MORTAR, fill=(16, 11, 11)),

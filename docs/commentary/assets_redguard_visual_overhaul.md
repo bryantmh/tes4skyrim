@@ -834,6 +834,45 @@ house's triangles, left notches where two pages met, and looked the same as thei
   that meet halfway along each other's edges, and sides built on every open edge drew dark diagonals across the arches.
   Pieces wider than their page end at its edges, because a piece that overlapped its own next repeat baked to black.
 
+<a id="flaked-paint"></a>**The red wall and its flaked paint** (`town/pages.py`: `red_wall`, `flaked`; the harbor wall's gates use the same two).
+Pages 90_1 and 90_2 draw one wall lying on its side: the last 11 texels are the tan course over the red one. Laid as one stone with
+the red foot course that the page wraps onto, that course came out red, above its own joint. 90_2 is the same wall with the red gone
+from some stones. One color for each stone put red on the wrong ones, and a stone that runs over the page's edge turned red at the
+bare end too, a red sliver where the wall meets the bridge. `flaked` paints the wall twice, red and bare, with the same stones, and
+takes the red only where the source has it (`RED_LEFT`). Both pages share every joint, so stones go on round a corner.
+
+<a id="traced"></a>**Stones that turn the corner** (`traced.py: quoined`, called by `building.house` with the `stones` layouts of `laid.py`).
+Redguard lays its stone pages on each face alone, so at many edges the courses of one face do not meet those of the next: a picture
+of stones on a box. The sweep of 2026-12-28 found 78 of the 89 models with stone corners to have some. Most are the edges of flat tops.
+`quoined` traces every stone the page draws on each flat side and compares, edge by edge, where the joints arrive:
+
+- Where they agree (within 2.5 units) nothing changes. A stone over the page's edge already turns such a corner.
+- Where they do not, the stones of one face go on round the edge: those of a long top down over a wall, otherwise those of the broader
+  face, so a wall's stones go into its windows and never a window's out onto the wall. The next face shows the same
+  stone as far in as it is deep, up to 52 or 32 units by turns (24 down from a top, or the wall's whole narrow top course). The picture
+  is the stone's part behind the edge turned over, and its last 12 units are the stone's far end, so it stops at its drawn joint.
+- Curves, which `rounded` bends, are left out: their facets are one wall.
+
+Only texture places change, so the walls keep their color, relief and wear. An earlier version cut all these walls into plain blocks as the
+gatehouse is; it lost the rough hewn faces of the harbor's walls, and domes came out half flat.
+Left alone: the palace's marble (its beds meet, only the upright joints differ), the plaster houses' corner stones, `catador2`.
+
+<a id="quarry"></a>**Walls of solid blocks** (`quarry.py`). A few models are cut from blocks outright: the gatehouse and the two sloping
+bridges. A `Block` is a solid between planes. `Quarry.cut` fills the source's shape with them, and every flat side shows the blocks
+it cuts through, so a stone on a corner turns it and a rail's stone goes on down both sides. Joints are grooves 5 deep that run out
+at an edge at the same depth on both faces. A sliver too narrow for a face is left to the joint, with mortar behind it; without that the
+sky showed through. `town/bridges.py` takes the stones' sizes and places from
+page 131_0, and each block the color of the stone it copies (`laid.shares`), so pale and dark stones lie as the page has them. The rails have a sloping course on top,
+because the page's level beds cut the slope into slivers. What is left of a side is cleaned to plain polygons after every stone:
+shapely gave back a stone's whole outline for a leftover with stray lines in it, and plates stood out of the rails.
+
+<a id="gatehouse"></a>**The bridge gatehouse** (`town/gatehouse.py`, `mkblg2`). The stones are where pages 90_0 to 90_2 draw them. The ones that run
+over the page's edge (`CORNERS`) are the corner stones. The red ends at the same stones as in the source, and a stone is painted whole. The source
+draws no clear stones on the tan course, the coping and the deck, and none over the door: their joints, and the lintel, are ours.
+
+<a id="log-ends"></a>**Log ends** (`town/logs.py`, `hbjump02`). The harbor house has a stone box on its side wall, there to climb by. It is five round logs
+that run out of the wall, their tops and ends where the box's were, in the color of the beams over its door. The collision stays the box.
+
 A source roof whose triangles are each mapped a little apart is laid in pieces, with dark folds between them (the
 harbor towers `hbbld01` and `hbbld03`). `building.sloped` gives every slope the map of its largest face first, and turns
 the verges and small dormer cheeks into plain clay.
@@ -982,6 +1021,8 @@ in scanned wood:
 - **Poles and rails take straight pine** (Wood092, `round_timber`), not oak: wrapped round a pole, a scan with pores looked like cork.
 - **Rails, posts and ribs are whole timbers** laid over the boards (`Patch` kind `beam`), with their grain along them and a
   shadow round them. As mere paint, the hull's seams ran straight across them.
+- **Ramps stay straight** (`ship.ramps`). The hull is rounded wherever faces turn under 38 degrees, and `boat2`'s ramps to the
+  stern deck meet both decks at about 33, so they swelled into a hump over their straight collision (2026-12-28).
 - **Straight things are drawn, not traced.** Tracing a dithered 128-texel page made ragged blobs of the bulwark's scuppers, the
   studs and the stern plaque. `drawings.Patch` draws them from the places the page gives. The sail's stripes are traced once along their
   own bow (`stripes`).

@@ -3,7 +3,7 @@ import numpy as np
 
 from hull import glaze, hang_doors
 from parts import beam, lay_rail, lay_strokes, line_between, sweep
-from refine import chains
+from refine import chains, crosses, unit
 from remodel import Model
 from rig import masts, stays, yards
 from setpiece import Band, boxed, painted_lines, straight
@@ -11,6 +11,8 @@ from setpiece import Band, boxed, painted_lines, straight
 RIG = ("103_3", "105_7", "108_4", "102_5", "103_6")
 CAPS = ("7a5d3b", "6e5537", "624f35")
 BOTTOM = ("4a4a4a", "3a3a3a")
+#: The page of the decks and of the ramps up to the stern deck.
+DECK = "105_6"
 STERN = ((.17, .83), (.34, .74))
 BANDS = (Band("105_1", 1, (.06,), "trim", (4.5, 5)), Band("105_2", 1, (.04, .94), "trim", (4, 4.5)),
          Band("105_3", 1, (.06,), "trim", (5, 5)), Band("105_3", 0, (.02, .26, .50, .74), "trim", (3, 3.2)),
@@ -60,11 +62,18 @@ def shroud_lines(model, shell):
                     model.add("rope", sweep(np.linspace(*ends, 4), 1.3, 5, (1.0, 14.0)))
 
 
+def ramps(body):
+    """Which faces of `body` are its sloping walkways, which stay as straight as the source has them."""
+    return (body.page == DECK) & (np.abs(unit(crosses(body.points, body.faces))[:, 2] - .75) < .2)
+
+
 def ship_hull(model, body):
     """The hull rounded, its painted rails and frames laid as timber, its doors and stern window fitted."""
     flat = [page for page in BOTTOM if page in body.page]
     body = boxed(body, flat, "104_2", 230.0) if flat else body
-    hull = body.rounded(38, .75, 34, .14)
+    body.page = np.where(ramps(body), "ramp", body.page)
+    hull = body.rounded(38, .75, 34, .14, hold=("ramp",))
+    hull.page = np.where(hull.page == "ramp", DECK, hull.page)
     for page in np.unique(hull.page):
         model.add(page, hull.on(page).rows(38))
     for band in BANDS:

@@ -14,6 +14,7 @@ from overhaul_build import source_image
 from refine import Shell, crosses, unit
 from remodel import Model
 from setpiece import add_faces, dressed, molding, piece
+from traced import quoined
 
 
 #: The longest edge left on built walls and parts, for the baked shading to have points to lie on.
@@ -405,13 +406,14 @@ def sloped(shell, page, edge, least=120.0):
     return Shell(shell.points, shell.faces, uv, pages)
 
 
-def house(shell, skins, timbers=(), roofs=None, fittings=None, frames=(), out=4.0, **how):
+def house(shell, skins, timbers=(), roofs=None, fittings=None, frames=(), out=4.0, stones=None, **how):
     """A `piece` whose `timbers` pages stand `out` units off the wall, its `roofs` laid and its `fittings` set in.
 
     `roofs` is {page: Courses}, `fittings` {page: Fitting} and `frames` the moldings (skin, first pages, second pages,
-    shape) round them.
+    shape) round them. `stones` are the layouts of the pages whose stones go on round an edge.
     """
-    shell = settled(shell)
+    whole = settled(shell)
+    shell = quoined(whole, stones, how.get("crease", 40)) if stones else whole
     roofs = {page: courses for page, courses in (roofs or {}).items() if page in shell.page}
     fittings = {page: fitting for page, fitting in (fittings or {}).items() if page in shell.page}
     wood = on_walls(shell, timbers)
@@ -427,5 +429,5 @@ def house(shell, skins, timbers=(), roofs=None, fittings=None, frames=(), out=4.
     for page, fitting in fittings.items():
         fit(model, shell, page, fitting)
     for skin, first, second, shape in frames:
-        molding(model, skin, shell, first, second, shape)
+        molding(model, skin, whole, first, second, shape)
     return model

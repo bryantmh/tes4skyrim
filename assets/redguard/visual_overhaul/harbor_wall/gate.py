@@ -1,6 +1,6 @@
 """The town gate and the walls beside it: the harbor wall's masonry, with cut moldings, corner posts and finials."""
 from building import CLAY_TILES, house
-from masonry import FITTINGS, SKINS
+from masonry import FITTINGS, LAYOUTS, SKINS
 import pages as town
 from parts import beam, lathe, lay_rail
 from remodel import Model
@@ -26,7 +26,7 @@ def gate(shell, spiked=False, ruined=False):
     shell = finials(trim, shell) if spiked else shell
     lay_rail(trim, "coping", arrises(shell, ("90_8",)), beam(9, 9), 40, 40)
     lay_rail(trim, "coping", arrises(shell, ("90_7",)), beam(5, 5), 40, 40)
-    model = house(shell, SKINS, fittings=FITTINGS, frames=MOLDINGS + COPING * (not ruined), deep=0.0, wear=.15)
+    model = house(shell, SKINS, fittings=FITTINGS, frames=MOLDINGS + COPING * (not ruined), deep=0.0, wear=.15, stones=LAYOUTS)
     for skin, parts in trim.rows.items():
         model.rows.setdefault(skin, []).extend(parts)
     return model
@@ -44,7 +44,7 @@ def old_gate(shell, spire=None):
         trim.add("coping", lathe(spire, (0, 0, 1), STEM, 16, (1.0, 120.0)))
         shell = shell.pick((shell.points[shell.faces][:, :, 2] < spire[2] + 31).any(1))
     lay_rail(trim, "coping", arrises(shell, ("90_7",)), beam(5, 5), 40, 40)
-    model = house(shell, SKINS, roofs=TILED, fittings=FITTINGS | {"16_7": town.FITTINGS["16_7"]}, frames=MOLDINGS[1:], deep=0.0, wear=.3, crease=52)
+    model = house(shell, SKINS, roofs=TILED, fittings=FITTINGS | {"16_7": town.FITTINGS["16_7"]}, frames=MOLDINGS[1:], deep=0.0, wear=.3, crease=52, stones=LAYOUTS)
     for skin, parts in trim.rows.items():
         model.rows.setdefault(skin, []).extend(parts)
     return model
