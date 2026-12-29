@@ -254,6 +254,7 @@ Bool Function Leave()
     Return False
   EndIf
   loaded = Shell
+  UnregisterForModEvent("RGAhead")
   AmbientRun()
   If !loaded && (IsDisabled() || Is3DLoaded() || GetWorldSpace() == Game.GetPlayer().GetWorldSpace())
     RegisterForModEvent("RGPlace", "OnPlace")
@@ -265,6 +266,13 @@ Event OnPlace(String eventName, String strArg, Float numArg, Form sender)
   If StillHere()
     UnregisterForModEvent("RGPlace")
     Begin()
+  EndIf
+EndEvent
+
+; The clock begins to run ahead: a script asleep until a time it will soon reach wakes for it.
+Event OnAhead(String eventName, String strArg, Float numArg, Form sender)
+  If loaded && !killed && (pc0 >= 0 && due0 < numArg && !polled0 || Interrupt && pc1 >= 0 && due1 < numArg && !polled1 || Game.GetPlayer().GetDistance(Self) < 1024.0)
+    RegisterForSingleUpdate(0.05)
   EndIf
 EndEvent
 
@@ -350,6 +358,7 @@ Function Begin()
   EndIf
   watching = False
   idling = -1
+  RegisterForModEvent("RGAhead", "OnAhead")
   Talkable()
   If !loaded && !killed
     loaded = True
@@ -531,6 +540,9 @@ Event OnUpdate()
   EndIf
   If clipEnds > now && clipEnds - now < next
     next = clipEnds - now
+  EndIf
+  If RG.AheadTo > now
+    next *= 0.1
   EndIf
   If next < 0.05
     next = 0.05
@@ -724,8 +736,23 @@ String Function StartAngles()
   Return startAngles_
 EndFunction
 
+; How long ago the thread's run was due, when the clock ran ahead past it: what follows still counts from its time.
+Float Function Behind(Bool main)
+  Float late = Now() - due1
+  Bool poll = polled1
+  If main
+    late = Now() - due0
+    poll = polled0
+  EndIf
+  If poll || late < 0.1 || late > 2.0 || RG.AheadTo < Now() - 2.0
+    Return 0.0
+  EndIf
+  Return late
+EndFunction
+
 Function RunThread()
   Bool main = thread == 0
+  Float overdue = Behind(main)
   If main && _chain
     ; A pause or a slow machine ran the clock on: the chain goes on where it was.
     Float late = Now() - _base - _ahead
@@ -736,7 +763,7 @@ Function RunThread()
     _run += 1
     If main
       _ahead = 0.0
-      _base = Now()
+      _base = Now() - overdue
     EndIf
   EndIf
   Bool chains = main && !((Self as ObjectReference) as Actor)
@@ -753,7 +780,7 @@ Function RunThread()
     ElseIf chains && _pc >= 0
       If _ahead == 0.0 && Early(_cur) == 0.0
         ; It may have taken its time (a line, a menu): its wait counts from its end.
-        _base = Now()
+        _base = Now() - overdue
       EndIf
       _ahead += _yield
       Float may = Early(_pc)
@@ -777,12 +804,12 @@ Function RunThread()
     If timed
       due0 = _base + _ahead
     ElseIf _yield > 0.0
-      due0 = Moment() + _yield
+      due0 = Moment() + _yield - overdue
     EndIf
   Else
     polled1 = poll
     If _yield > 0.0
-      due1 = Now() + _yield
+      due1 = Now() + _yield - overdue
     EndIf
   EndIf
 EndFunction
@@ -836,6 +863,32 @@ Function Task(Float seconds, Int b)
   EndIf
   If seconds > 0.0
     _yield = seconds
+    SeenFor(seconds)
+  EndIf
+  _waits = False
+EndFunction
+
+; A task of `seconds` begins: unless it only waits (`_waits`), there is something to see until it ends.
+Bool _waits = False
+Function SeenFor(Float seconds)
+  If !_waits && !_retried
+    SeenUntil(Moment() + seconds)
+  EndIf
+EndFunction
+
+; Something of this script's is to be seen until then; rests under ten seconds do not end its moving.
+Float seenFrom = 0.0
+Float seenTo = 0.0
+Function SeenUntil(Float until)
+  Float now = Now()
+  If now > seenTo + 10.0
+    seenFrom = now
+  EndIf
+  If until > seenTo
+    seenTo = until
+  EndIf
+  If RG.BusyUntil < until && RG.LockedOut() && RG.InScene(Self, seenFrom)
+    RG.BusyUntil = until
   EndIf
 EndFunction
 
@@ -957,6 +1010,8 @@ Function MultiAt(Int site, Float seconds)
   EndIf
   mSite[k] = site
   mDue[k] = Moment() + seconds
+  SeenFor(seconds)
+  _waits = False
   If !mWalker[k]
     mMover[k] = Who
   EndIf
@@ -1128,6 +1183,7 @@ Bool Function Walking(Int k)
       mAtY[k] = oy
     EndIf
   EndIf
+  SeenUntil(now + 0.5)
   Return True
 EndFunction
 
@@ -1618,7 +1674,45 @@ EndFunction
 ; ---- SOUP functions: movement (tasks return their time in seconds) ----
 
 Float Function S_Wait(Int t)
+  _waits = True
   Return t * 0.1
+EndFunction
+
+; A Wait that only keeps a camera shot on the screen.
+Float Function S_Hold(Int t)
+  Return Unshown(t * 0.1)
+EndFunction
+
+; A shot of `seconds` that is not shown: while nothing else happens the clock runs ahead through it, a second in each
+; tenth, and every script with it. Returns what is left to wait.
+; See: docs/commentary/tes4_export_redguard.md#camera-holds
+Float Function Unshown(Float seconds)
+  _waits = True
+  If seconds <= 0.2 || nextIsMulti || !RG.Still()
+    Return seconds
+  EndIf
+  Float until = Now() + seconds
+  If until > RG.AheadTo
+    RG.AheadTo = until
+  EndIf
+  SendModEvent("RGAhead", "", until)
+  Float left = seconds
+  While left > 0.15 && RG.Still()
+    If left > 1.0
+      left = 1.0
+    EndIf
+    clockGlobal.Mod(left - 0.1)
+    Utility.Wait(0.1)
+    left = until - Now()
+  EndWhile
+  If RG.AheadTo <= until
+    RG.AheadTo = 0.0
+  EndIf
+  _waits = True
+  If left < 0.0
+    Return 0.0
+  EndIf
+  Return left
 EndFunction
 
 ; The six task slots are shared by the main body and the entry part (the thread run to endint): WaitOnTasks waits
@@ -1650,6 +1744,7 @@ Float Function S_WaitNonMulti()
 EndFunction
 
 Float Function S_WaitOnDialog()
+  _waits = True
   Float left = RG.DialogDue - Now()
   If left < 0.0
     Return 0.0
@@ -3641,7 +3736,7 @@ EndFunction
 ; ---- the screen, the camera and animation ----
 
 ; Redguard's camera moves (show*, look*) are not converted: every shot does nothing, and a pan (show*Pan*) holds its
-; script for the pan's time (none for a pan of Cyrus while he holds a weapon, as Redguard's showCyrus forms return at
+; script for the pan's time, cut as Unshown says (none for a pan of Cyrus while he holds a weapon, as Redguard's showCyrus forms return at
 ; once then).
 Float Function S_Camera()
   Return 0.0
@@ -3652,7 +3747,7 @@ Float Function PanTime(Bool abCyrus, Int t)
   If t <= 0 || (abCyrus && Game.GetPlayer().IsWeaponDrawn())
     Return 0.0
   EndIf
-  Return t / 12.14
+  Return Unshown(t / 12.14)
 EndFunction
 
 Float Function S_showObjPan(Int ox, Int oy, Int oz, Int t)
@@ -3688,6 +3783,7 @@ EndFunction
 ; Redguard's animations are not played. WaitAnimFrame(anim, frame) keeps the time its script waited for that frame
 ; (12.14 frames a second: SOUP).
 Float Function S_WaitAnimFrame(Int anim, Int frame)
+  _waits = True
   Return frame / 12.14
 EndFunction
 

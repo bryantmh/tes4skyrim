@@ -22,6 +22,10 @@ case opening_pirates
 defend
 until 1800 004CAA78.GetDead == 1
 until 1800 00D6166E.GetDead == 1
+hear 1800 00A1257E Look! Over there!
+wait 12
+shot redguard_look -- some ten seconds after Brennan's "Look! Over there!": Vandar's boat, sailing off
+until 1800 008435E7.GetPos y <= -700
 hear 1800 00A1257E Let us move on, before more show up.
 until 3600 player.GetInWorldspace RGISLAND == 1
 # still nobody: he is made at the docks, and the opening is seen in first person

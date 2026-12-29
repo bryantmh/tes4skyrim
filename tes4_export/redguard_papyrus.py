@@ -168,6 +168,8 @@ class State:
     others_lines: dict = field(default_factory=dict)
     consts: dict = field(default_factory=dict)
     merged: set = field(default_factory=set)
+    shot: bool = False
+    joins: set = field(default_factory=set)
 
     def count(self, what: str, category: str, statement: bool = True) -> None:
         """Count a statement (or, not a statement, a function used in a value) by what it became."""
@@ -264,6 +266,8 @@ class Translator:
     def _blocks(self, st: State, ins: list, starts: list, addresses: Addresses, talk: set) -> list:
         """Each block as a function B<start>."""
         out = []
+        st.joins = {x.false if x.kind == 'cond' else addresses.index(x.stmt.to) for x in ins
+                    if x.kind == 'cond' or x.kind == 'jump' and x.stmt.kind in ('goto', 'end', 'gosub')}
         for b, start in enumerate(starts):
             end = starts[b + 1] if b + 1 < len(starts) else len(ins)
             st.temp = 0
@@ -284,6 +288,7 @@ class Translator:
     def _instruction(self, st: State, ins: list, i: int, end: int, addresses: Addresses) -> list:
         """One instruction's lines; the block's last also names the next."""
         x, nxt = ins[i], i + 1 if i + 1 < len(ins) else -1
+        st.shot = st.shot and x.kind == 'exec' and i not in st.joins
         if x.kind == 'cond':
             st.count('if', NATIVE)
             pre = []
@@ -523,6 +528,9 @@ class Translator:
             expr, category = self.function_call(st, name, call.args, pre, False)
         st.on_player, st.call_address, st.on_object = False, -1, ''
         st.count(name, category)
+        if name == 'Wait' and st.shot and self.is_wait(call):
+            name, expr = 'Hold', expr.replace('S_Wait(', 'S_Hold(', 1)
+        st.shot = _keeps_shot(st.shot, name, expr)
         mark = st.ctx.log_mark(name)
         pre += ['  S_AddLog({}, {})'.format(*mark)] if mark else []
         other = bool(call.target) and call.target != 'Me'
@@ -595,6 +603,16 @@ def _returns_seconds(expr: str, name: str, lib: dict) -> bool:
     """The call's value is how long it takes: a line, or a library function returning Float."""
     entry = lib.get(name.lower())
     return expr.startswith(('Line(', 'AmbientLine(')) or bool(entry and entry[1] and expr.startswith(f'S_{entry[0]}('))
+
+
+def _keeps_shot(shot: bool, name: str, expr: str) -> bool:
+    """Whether a camera shot, one begun by this call or before it, is all there is to see after it.
+
+    See: docs/commentary/tes4_export_redguard.md#camera-holds
+    """
+    if _is_camera(name):
+        return name not in CAMERA_NAMES and not name.startswith('showPlayer')
+    return shot and (name in ('Hold', 'lockoutPlayer') or expr.startswith('S_None()'))
 
 
 def _is_camera(name: str) -> bool:

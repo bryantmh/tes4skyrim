@@ -92,6 +92,18 @@ def test_a_wait_ends_its_block_and_names_the_next():
     assert 'SetFlag(2, 1)' in b1 and 'Go(0)' in b1
 
 
+def test_a_wait_that_only_keeps_a_shot_up_is_a_hold():
+    """A Wait after a camera shot is S_Hold, through a lockout; after a line of code to see, or the camera's return, a Wait."""
+    names = [*NAMES, 'showObj', 'lockoutPlayer', 'showPlayer']
+    library = LIBRARY + 'Int Function S_lockoutPlayer(Int on)\nFloat Function S_Hold(Int t)\n'
+    calls = [(1, 12), (3,), (4, 1), (1, 18), (2, 1, 1), (1, 30), (3,), (5,), (1, 24)]
+    body = [CallStmt(i * 4, f, tuple(map(Num, a)), kind=TASK) for i, (f, *a) in enumerate(calls)]
+    translator = Translator(names, {'wait', 'showobj', 'showplayer'}, [], load_library(library))
+    out = translator.translate('TMRgTest_A', 'test', Program('A', body, [], [5], 0), _Context(), False, ()).source
+    assert [w for w in ('S_Wait(12)', 'S_Hold(18)', 'S_Wait(30)', 'S_Wait(24)') if w in out] == [
+        'S_Wait(12)', 'S_Hold(18)', 'S_Wait(30)', 'S_Wait(24)']
+
+
 def test_a_flag_stepping_itself_is_one_locked_step():
     """`f = f + d`, `f = f - d` and `f++` become ModFlag; any other formula stays a plain SetFlag."""
     source = _translate([AssignStmt(0, Flag(362), [(Flag(362), 1), (Num(1), 0)]),

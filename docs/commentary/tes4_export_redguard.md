@@ -780,6 +780,17 @@ The engine ships with edits to TamrielMerge's. The first two: camera shots do no
 2026-12-15; TamrielMerge placed Skyrim's free camera through its own SKSE plugin; a pan keeps only its time), and the
 end of the game no longer calls TamrielMerge's `TMStoryOrder`.
 
+<a id="camera-holds"></a>**The time of a shot nobody sees is cut** (the user, 2026-12-29). With no camera, a pan and the waits that
+keep a shot on the screen were empty: 15.6 s between Brennan's "Look! Over there!" and Vandar's boat sailing. The
+translator writes a `Wait` that comes after a shot with nothing to see between them as `S_Hold`; a camera given back
+(`showPlayer`), a line, a move or a jump ends the shot. `S_Hold` and the pans run `RGClockBase`, the clock every Redguard
+script reads, ahead by about ten seconds a second (`Unshown`), so all of a scene's scripts skip the same time and keep
+their order: cut from one script alone, Brennan would have called before he was shown. A script asleep past that time is
+woken (`RGAhead`), and one whose step came late counts on from when it was due (`Behind`). Only while a script has the player locked
+out and nothing else happens (`TMRgState.Still`): a line, a timed task other than a wait, a walk or a fight plays in full.
+What moved before the scene took hold and is not named by its script does not count (`InScene`): the opening's 15 sharks
+never rest, and with them counted nothing was cut.
+
 <a id="far-lines"></a>**A cutscene's far-off half.** Redguard's camera follows its people anywhere. The palace grounds' scene
 (`EXTPALAC`'s `SCENE11`) ends 8,500 units from the player, held for a minute: thirteen lines, Richton's "We'll take the
 dirigible" among them, were lost. A line said by a person placed over 3,072 units from a script that locks the player out is

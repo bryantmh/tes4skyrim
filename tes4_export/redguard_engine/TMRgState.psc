@@ -380,6 +380,7 @@ Function Lockout(Bool on, ObjectReference akBy = None)
   If on
     If lockouts == 0
       Game.DisablePlayerControls(True, True, False, False, True, True, True)
+      HeldFrom = Now()
     EndIf
     lockouts = 1
     lockedBy = akBy
@@ -481,6 +482,27 @@ GlobalVariable Property RopeHeld Auto
 Float clockLast = 0.0
 Float Function Now()
   Return Utility.GetCurrentRealTime() + ClockBase.GetValue()
+EndFunction
+
+; While a camera shot that is not shown holds a scene, the clock runs ahead, for every script alike, to this time of its
+; own (0: it does not). BusyUntil: when the last move, turn or other thing to be seen ends.
+; See: docs/commentary/tes4_export_redguard.md#camera-holds
+Float Property AheadTo = 0.0 Auto Hidden
+Float Property BusyUntil = 0.0 Auto Hidden
+Float Property HeldFrom = 0.0 Auto Hidden
+{When the scene that holds the player took hold.}
+
+; Whether `mover`, moving without a rest since `since`, does so for the scene: it began after the scene did, or the
+; scene's script is it or names it. The opening's sharks swim round the ship before, in and after its scene.
+Bool Function InScene(ObjectReference mover, Float since)
+  TMRgSoup scene = lockedBy as TMRgSoup
+  Return since >= HeldFrom || mover == lockedBy || (scene && scene.Objects && scene.Objects.Find(mover) >= 0)
+EndFunction
+
+; Whether a scene holds the player and nothing is to be seen or heard in it: no line, no move, no walk, no fight.
+Bool Function Still()
+  Float now = Now()
+  Return lockouts > 0 && now >= DialogDue && now >= BusyUntil && !Game.GetPlayer().IsInCombat()
 EndFunction
 
 Function ClockTick()
