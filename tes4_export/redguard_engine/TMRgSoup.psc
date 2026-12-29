@@ -3313,7 +3313,15 @@ EndFunction
 
 ; ShowItem: the first line of the item's description, shown, and all of it said by Cyrus (LegacyRuntime).
 ; See: docs/commentary/tes_runtime_player_voice.md#remarks
+; The opening's text is Tobias's letter, read aloud: a new character is made first.
+; See: docs/commentary/tes4_export_redguard.md#new-character
 Int Function S_ShowText(String text, Int item)
+  If OfOpening()
+    TMRgStart begun = Quest.GetQuest("RGStart") as TMRgStart
+    While begun && begun.Making
+      Utility.Wait(0.25)
+    EndWhile
+  EndIf
   Debug.Notification(text)
   RG.SendModEvent("RGExamine", "", item)
   Return 0

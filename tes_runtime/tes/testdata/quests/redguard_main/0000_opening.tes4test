@@ -42,6 +42,7 @@ wait 90
 shot redguard_birthsign_menu -- the birthsign menu after it
 pick The Lady
 wait 60
+shot redguard_letter -- after the last menu: Tobias's letter, its text on the screen as Cyrus reads it aloud
 expect player.GetIsRace RedguardRace == 1
 expect player.GetEquipped RGWeapon01Sabre == 1
 end

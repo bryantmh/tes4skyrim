@@ -1691,6 +1691,12 @@ TESGameSelect puts the menu on Redguard ([default race](tesgameselect.md#default
 then on its last preset: Cyrus. Any race, sex or face may be
 chosen, and the character wears Cyrus's clothes.
 
+**Tobias's letter waits.** BOATSTAR reads the letter aloud (`ShowText`, 19 s) right after it sets flag 338, the flag
+that opens the race menu, so until 2026-12-28 the race, class and birthsign menus opened over the voice. `RGStart` now holds
+`Making` true until the last menu is answered (`TES4_Chargen.AskOnce`, which returns after the pick), and `S_ShowText` in the
+script that ends the opening waits for it. Redguard had no such menus, so nothing of its own is moved. A test instance
+[silences Cyrus](headless_testing.md#cyrus-is-silent): to see this, set `Enabled=1` under `[PlayerVoice]` in its ini.
+
 Cyrus is plain plugin data, an eleventh preset beside Skyrim's ten, none of
 which changes. The export's `XPRE` becomes an NPC_ of Redguard.esm's own (a copy
 of `RedguardMalePreset01` with his parts, sliders, hair color and skin tone) and

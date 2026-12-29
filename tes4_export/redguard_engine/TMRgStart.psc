@@ -18,6 +18,10 @@ GlobalVariable Property NewCharacter Auto
 {1 when this game begins with a new character: set before the quest starts.}
 GlobalVariable Property Landed Auto
 {Redguard's flag boatarrived: the docks' arrival is over.}
+GlobalVariable Property ChargenRequest Auto
+{TES4_Chargen's request for the class and birthsign menus.}
+Bool Property Making = False Auto Hidden
+{Whether a new character has not yet been through the race, class and birthsign menus: Tobias's letter waits.}
 
 Bool given = False
 
@@ -28,6 +32,7 @@ Event OnInit()
   given = True
   Actor p = Game.GetPlayer()
   Bool fresh = NewCharacter.GetValueInt() == 1
+  Making = fresh
   If fresh
     ; Skyrim's own opening shows nobody his body before he has made it.
     RG.FirstPersonOnly = True
@@ -68,7 +73,13 @@ Event OnUpdate()
   Utility.Wait(0.5)   ; over once the menu closes
   RG.FirstPersonOnly = False
   Game.EnablePlayerControls(False, False, True, False, False, False, False, False)
-  AskClassAndBirthsign()
+  If ChargenRequest
+    TES4_Chargen.AskOnce(ChargenRequest, 1)
+    TES4_Chargen.AskOnce(ChargenRequest, 2)
+  Else
+    AskClassAndBirthsign()
+  EndIf
+  Making = False
 EndEvent
 
 Function AskClassAndBirthsign()

@@ -15,6 +15,7 @@ from collections import Counter
 
 from script_convert.constants import FORCE_GREET_QUEST
 from tes5_import.base.obstacles import LEADS_NOWHERE, REMOVES_ITSELF
+from tes5_import.base.owned_records import CHARGEN_REQUEST_GLOBAL
 from tes5_import.base.text_reader import GENERATED_PREFIX
 
 from .record_types.common import escape_value
@@ -841,7 +842,8 @@ def write_start(att: Attach) -> None:
              ('StartCounts', 'ints', ','.join(str(n) for _, n in start)), ('DefaultWeapon', 'int', str(att.s.default_weapon)),
              ('Clothes', 'object', att.form_list(START_CLOTHES, [skyrim(name) for name in CYRUS_WEARS]))]
     props += [('NewCharacter', 'object', att.glob(NEW_CHARACTER)),
-              ('Landed', 'object', att.run.form_id(f'glob:{att.s.dialogue.global_for(f"F{LANDED}", [])}'))]
+              ('Landed', 'object', att.run.form_id(f'glob:{att.s.dialogue.global_for(f"F{LANDED}", [])}')),
+              ('ChargenRequest', 'object', f'{GENERATED_PREFIX}{CHARGEN_REQUEST_GLOBAL}')]
     att.run.overhaul.lists[att.run.form_id(f'flst:{START_CLOTHES}')] = att.run.clothes[CYRUS]
     att.run.out['QUST'].append((att.run.form_id(f'qust:{START_QUEST}'), [f'EditorID={START_QUEST}', 'FULL=Redguard Start',
                                                                         'DATA.Flags=0', 'DATA.Priority=10']
