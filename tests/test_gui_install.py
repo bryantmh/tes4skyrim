@@ -275,6 +275,20 @@ def test_reinstall_replaces_a_file_rewritten_in_the_output(tmp_path):
     assert (mods_dir / "Nehrim.esm" / "meshes" / "a.nif").read_bytes() == b"new data"
 
 
+def test_each_mod_has_its_own_marker_and_the_shared_one_is_replaced(tmp_path):
+    """No two mods hold a same-named marker; an old `tesract.json` is still read, then removed."""
+    out = _output(tmp_path)
+    mods_dir = tmp_path / "mods"
+    _install(out, mods_dir, {"Nehrim.esm", "TESRuntime"})
+    new = install.marker_path(mods_dir, "Nehrim.esm")
+    old = new.with_name(install.OLD_MARKER)
+    assert new.name != install.marker_path(mods_dir, "TESRuntime").name and not old.exists()
+    new.rename(old)
+    assert install.read_marker(mods_dir, "Nehrim.esm")["mode"] == "link"
+    _install(out, mods_dir, {"Nehrim.esm"})
+    assert new.is_file() and not old.exists()
+
+
 def test_uninstall_removes_only_the_links_and_leaves_output_and_users_files(tmp_path):
     """Output files survive; a file the user added to the mod folder survives with its folder."""
     out = _output(tmp_path)
@@ -296,7 +310,7 @@ def test_uninstall_of_an_old_extracted_install_removes_its_folder(tmp_path):
     """A mod from an older TESRACT (marker without a file list) is a plain copy: removed whole."""
     mods_dir = tmp_path / "mods"
     _write(mods_dir / "Old" / "Old.esm")
-    (mods_dir / "Old" / install.MARKER).write_text(json.dumps({"zip": "Old.zip"}), encoding="utf-8")
+    (mods_dir / "Old" / install.OLD_MARKER).write_text(json.dumps({"zip": "Old.zip"}), encoding="utf-8")
     assert install.uninstall_mod(mods_dir, "Old", lambda _line: None) == []
     assert not (mods_dir / "Old").exists()
 
@@ -306,7 +320,7 @@ def test_a_marker_cannot_make_uninstall_leave_the_mod_folder(tmp_path):
     mods_dir = tmp_path / "mods"
     victim = _write(tmp_path / "victim.txt")
     _write(mods_dir / "Bad" / "a.txt")
-    (mods_dir / "Bad" / install.MARKER).write_text(json.dumps({"files": ["../../victim.txt"]}), encoding="utf-8")
+    install.marker_path(mods_dir, "Bad").write_text(json.dumps({"files": ["../../victim.txt"]}), encoding="utf-8")
     try:
         install.uninstall_mod(mods_dir, "Bad", lambda _line: None)
     except ValueError:

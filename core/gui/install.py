@@ -2,7 +2,7 @@
 output/ into the manager's mods or staging folder (copied file by file when that folder is on another
 drive).
 
-A `tesract.json` in each installed mod lists exactly the files placed, and the stamp of the source they
+A `tesract-<mod>.json` in each installed mod lists exactly the files placed, and the stamp of the source they
 came from. Reinstalling places new files and removes the ones the source no longer has; uninstalling one
 mod removes only its listed files (a hardlink removed leaves the output file alone). MO2 lists the mods in
 the profile's modlist.txt and plugins.txt, in install order (the LAST installed has the highest
@@ -27,8 +27,8 @@ from core.mo2 import Mo2, nxm_handler
 from core.subprocess_flags import POPEN_FLAGS
 from core.user_files import ANSI, read_lines, write_lines
 
-#: Written into each mod folder we install: the files placed and the source's stamp.
-MARKER = "tesract.json"
+#: DEPRECATED marker name every mod shared, so they conflicted; read and removed until no install has it.
+OLD_MARKER = "tesract.json"
 #: Vortex's id for Skyrim SE, the game every Vortex function here means unless told another.
 VORTEX_GAME = SKYRIM.vortex
 #: An ini line naming a setting it leaves unset, with the setting's default.
@@ -167,12 +167,19 @@ def _place_tree(entries: list, dest: Path, link: bool, log) -> str:
     return "link" if link else "copy"
 
 
+def marker_path(mods_dir, name: str) -> Path:
+    """The file listing what we installed of mod `name`, named per mod so no two mods conflict over it."""
+    return Path(mods_dir) / name / f"tesract-{name}.json"
+
+
 def read_marker(mods_dir, name: str) -> dict:
     """The marker of an installed mod, or {} when it is not installed by us."""
-    try:
-        return json.loads((Path(mods_dir) / name / MARKER).read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return {}
+    for path in (marker_path(mods_dir, name), Path(mods_dir) / name / OLD_MARKER):
+        try:
+            return json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            pass
+    return {}
 
 
 def _inside(dest: Path, rel: str) -> Path:
@@ -212,8 +219,11 @@ def install_mod(mods_dir, mod: mods.Mod, entries: list, link: bool, log) -> list
     log(f"Installing {mod.name}: {len(entries):,} files")
     how = _place_tree(entries, dest, link, log)
     rels = [e[0] for e in entries]
-    (dest / MARKER).write_text(json.dumps({"stamp": mods.summarize(entries), "files": rels, "mode": how}),
-                               encoding="utf-8")
+    marker_path(mods_dir, mod.name).write_text(
+        json.dumps({"stamp": mods.summarize(entries), "files": rels, "mode": how}), encoding="utf-8")
+    if (dest / OLD_MARKER).is_file():
+        log(f"  DEPRECATED {OLD_MARKER} replaced by {marker_path(mods_dir, mod.name).name}")
+        (dest / OLD_MARKER).unlink()
     return mods.plugins(rels)
 
 
@@ -244,7 +254,8 @@ def uninstall_mod(mods_dir, name: str, log) -> list:
         return []
     log(f"Removing {name} from {mods_dir}")
     if "files" in marker:
-        (dest / MARKER).unlink(missing_ok=True)
+        marker_path(mods_dir, name).unlink(missing_ok=True)
+        (dest / OLD_MARKER).unlink(missing_ok=True)
         _remove_files(dest, marker["files"])
     else:
         shutil.rmtree(dest, ignore_errors=True)

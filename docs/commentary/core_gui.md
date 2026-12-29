@@ -975,7 +975,7 @@ same file tree as a folder through `output_layout.write_mod_folder` (built under
 the zip an older build left in `Finished Mods` is deleted, so it never sits there out of date). The start mod
 was already a folder and no longer zips itself, and the Distant LOD item runs only Create LOD (Pack LOD stays
 a Build-menu action). An end user upgrading from a zip-only build sees those mods as not built on Load order
-until they are built again; the old installs still uninstall, since that reads only `tesract.json`.
+until they are built again; the old installs still uninstall, since that reads only the marker.
 
 **Skyrim or Enderal** (`core/gui/destinations.py`): with Enderal Special Edition installed, a switch above picks the game to
 install into; each has its own manager folders. Choose's [Where will you play it?](#play-in) picks the side and the
@@ -1017,14 +1017,14 @@ mods get zipped), and one button opening that folder (Open mods folder, Open sta
 Mods). Select all and Select none sit left of the main button, which is right-aligned, so a longer label
 moves nothing else. The walk checks this (`install switch stays put`).
 
-`tesract.json` in each installed mod lists exactly the files placed, the source's stamp (file count, total
+`tesract-<mod>.json` in each installed mod (named per mod, because Vortex deploys it into Data and one shared name made every mod conflict) lists exactly the files placed, the source's stamp (file count, total
 size, newest time) and the mode. Reinstalling after a reconversion links new files, relinks rewritten
 ones, deletes the files the output no longer has and the folders they emptied; a mod reads "Update" while
 the stamp differs. A marker from an older TESRACT has no file list: that mod was an extracted copy and its
 folder is removed whole.
 
 Uninstalling is per mod, like Choose's Clear: each installed row (Installed or Update) has a trash button
-labelled Uninstall, which asks first. It deletes only the files `tesract.json` lists (a hardlink removed
+labelled Uninstall, which asks first. It deletes only the files the marker lists (a hardlink removed
 leaves the output file alone; a file the user added to the mod folder stays, and so does its folder). A
 listed path that would leave the mod folder is refused.
 

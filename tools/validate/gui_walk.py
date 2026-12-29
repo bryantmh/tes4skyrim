@@ -28,7 +28,7 @@ from pathlib import Path
 from PIL import Image
 from pywinauto import Desktop
 
-from core.gui import install_mods as mods
+from core.gui import install, install_mods as mods
 from core.gui.install import is_settings
 from core.gui.destinations import SKYRIM, installs_into
 from core.gui.play_in import PLAY_KEY
@@ -608,8 +608,8 @@ def switch_stays_put(win) -> bool:
 
 
 def installed_here(folder: Path) -> list:
-    """The walk's mods installed in `folder` (a tesract.json in their folder)."""
-    return [m.name for m in walk_mods() if (folder / m.name / "tesract.json").is_file()]
+    """The walk's mods installed in `folder` (our marker in their folder)."""
+    return [m.name for m in walk_mods() if install.marker_path(folder, m.name).is_file()]
 
 
 def one_uninstalled(folder: Path):
@@ -710,7 +710,7 @@ def installed_files_are_hardlinks(win) -> bool:
         return False
     for mod in walk_mods():
         dest = INSTALL_TARGET / mod.name
-        marker = json.loads((dest / "tesract.json").read_text(encoding="utf-8"))
+        marker = install.read_marker(INSTALL_TARGET, mod.name)
         wanted = {e[0]: e[1] for e in mods.files(mod)}
         listed = sorted(wanted) == sorted(marker["files"]) and all((dest / r).is_file() for r in wanted)
         linked = all(os.path.samefile(src, dest / rel) != is_settings(rel) for rel, src in wanted.items())
