@@ -5,9 +5,10 @@ Shared helper functions for TES5 record converters.
 import struct
 
 from asset_convert.game_paths import ascii_path, asset_namespace
+from ..base.master_export import records_of
 from ..base.mesh_bounds import get_mesh_obnd
 from ..base.obstacles import OBSTACLE_FLAG, has_obstacle_flag
-from ..base.text_reader import get_float, get_formid, get_int, get_str
+from ..base.text_reader import get_float, get_formid, get_int, get_str, remap_formid
 from ..base.writer import (
     pack_float_subrecord,
     pack_formid_subrecord,
@@ -290,9 +291,14 @@ def world_music_enum(wrld_fid):
     return _WORLD_MUSIC_ENUM.get(wrld_fid)
 
 
-def reset_emitted_regions():
-    """Called at import start so a multi-plugin run doesn't leak regions."""
+def reset_emitted_regions(ctx):
+    """Start a run with the regions its masters' output holds; `ctx`: its OverrideContext, or None.
+
+    See: docs/commentary/tes5_import_conditions.md#fallout-player-in-region
+    """
     _EMITTED_REGION_FIDS.clear()
+    fids = (remap_formid(int(key, 16), is_own_id=True) for key, _rec in records_of(ctx and ctx.master_export, 'REGN'))
+    _EMITTED_REGION_FIDS.update(fid for fid in fids if ctx.master_index.record(fid)[:4] == b'REGN')
 
 
 def note_emitted_region(fid):

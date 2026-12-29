@@ -5803,7 +5803,7 @@ class TestQuestStartDoesNotClobberSeededWrites:
             'ArenaScript', 'scn ArenaScript\nshort n\nbegin gamemode\nend', 'Quest', 'ArenaScript')
         body = out[out.index('Bool Function TES4SetStage('):].split('EndFunction')[0]
         assert body.index('akQuest.SetStage(aiStage)') < body.index('TES4Polyfill.StageSet(akQuest)') \
-            < body.index('Return done')
+            < body.index('Return TES4_done')
 
     def test_polyfill_stage_advance_is_lifted(self):
         """A scriptless quest's `TES4Polyfill.SetStage` is still lifted behind its GetStageDone guard."""

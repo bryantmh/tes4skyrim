@@ -593,6 +593,8 @@ struct RadioStation {
     FormRef hello;
     bool endless = false;
     bool hidden = false;
+    // The topics scripts start it on, by EditorID in lowercase.
+    std::map<std::string, FormRef> starts;
     // The world radios on it, how their sound fades (an output model), how far it carries and how loud it is.
     std::vector<WorldRadio> radios;
     FormRef speakerModel;

@@ -1115,6 +1115,7 @@ def _announce(order, export_dir) -> None:
     """
     for fn in order:
         source_registry.claim_home(export_dir, fn)
+    source_registry.select_shared_directory(export_dir, order)
     if _owned_by_a_parent_run():
         return
     print(f"  Files: {', '.join(order) if order else '(none needed)'}")

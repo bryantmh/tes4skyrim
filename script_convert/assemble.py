@@ -490,12 +490,12 @@ def _settling(conv, script: str) -> list:
     See: docs/commentary/script_convert.md#a-stage-fragment-runs-before-its-poll
     """
     stages = conv.xref.fragment_stages_of(script)
-    set_stage = ['  Bool done = akQuest.SetStage(aiStage)', '  TES4Polyfill.StageSet(akQuest)', '  Return done']
+    set_stage = ['  Bool TES4_done = akQuest.SetStage(aiStage)', '  TES4Polyfill.StageSet(akQuest)', '  Return TES4_done']
     if not stages:
         return set_stage
     test = ' || '.join(f'aiStage == {stage}' for stage in stages)
     return ([f'  If {test}', '    akQuest.TES4StagePending(aiStage)', '  EndIf'] + set_stage[:2]
-            + ['  If !done', '    akQuest.TES4StageRan(aiStage)', '  EndIf', set_stage[2]])
+            + ['  If !TES4_done', '    akQuest.TES4StageRan(aiStage)', '  EndIf', set_stage[2]])
 
 
 def _declare(name: str, ptype: str) -> str:

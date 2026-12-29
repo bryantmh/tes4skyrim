@@ -43,3 +43,20 @@ def test_a_fallout_greeting_keeps_its_top_level_choices(fallout, kept, monkeypat
     finally:
         set_formid_index_offset(0)
     assert _find_subrecord(greeting, b'NAM1')
+
+
+@pytest.mark.parametrize('targets, listed', [(None, True), ({0x010B0001}, False)])
+def test_a_choice_of_a_line_built_elsewhere_stays_off_the_menu(targets, listed, monkeypatch):
+    """A plugin's edit of a master's greeting offers a new topic: it is that greeting's choice, not the menu's."""
+    monkeypatch.setattr(world_falloutnv, '_IS_FALLOUT_SOURCE', [True])
+    by_type = {'QUST': [{'FormID': QUEST, 'EditorID': 'Town', 'DATA.Flags': '1', 'StageCount': '0'}],
+               'DIAL': [_topic('000B0001', 'TeachMe', '0')], 'INFO': [_line('000C0002', '000B0001')]}
+    set_formid_index_offset(1)
+    try:
+        writer = _FakeWriter()
+        plan = {'gated': {}, 'info_reveals': {}, 'stage_reveals': {}}
+        build_dialog_groups(by_type, writer, npc_to_vtyp={}, unlock_plan=plan, unlock_globals={}, choice_targets=targets)
+        branch = next(rb for _sig, _fid, rb in _walk_records(writer.groups['DLBR']))
+        assert bool(int.from_bytes(_find_subrecord(branch, b'DNAM')[:4], 'little') & 1) is listed
+    finally:
+        set_formid_index_offset(0)

@@ -81,10 +81,11 @@ def info_records(children: bytes):
 
 
 def shared_copy(body: bytes, source_fid: int, fid: int, flags: int, clear: int = 0) -> bytes:
-    """A shared INFO naming `source_fid`, with no response, no lockout and ENAM flags `clear` off."""
+    """A shared INFO naming `source_fid`, or the line `body` shares already; no response, no lockout, flags `clear` off."""
+    source_fid = next((struct.unpack('<I', data)[0] for sig, data in _subrecords(body) if sig == b'DNAM'), source_fid)
     subs, placed = b'', False
     for sig, data in _subrecords(body):
-        if sig in _RESPONSE_SUBS:
+        if sig in _RESPONSE_SUBS or sig == b'DNAM':
             continue
         if sig == b'ENAM' and len(data) >= 4:
             data = struct.pack('<H', struct.unpack_from('<H', data)[0] & ~clear) + b'\x00\x00'

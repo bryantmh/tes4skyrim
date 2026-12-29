@@ -27,6 +27,7 @@ from .common import (
     world_music_enum,
 )
 from .weather_morrowind import vanilla_weather
+from .world_falloutnv import is_fallout_source
 
 
 #: REGN data-entry type enum, shared verbatim by TES4 and TES5 (xEdit wbDefinitions*): 3 Weather, 7 Sound.
@@ -120,20 +121,21 @@ def _regn_areas(rec: dict) -> bytes:
 def convert_REGN(rec: dict):
     """REGN — Region, converted for its WEATHER and MUSIC entries only.
 
-    Returns packed bytes, or None when the region has no weather list, no
-    music type, or no area polygon to apply them in.  Object/grass/sound/map
-    data types drive TES4-side generators with no equivalent here.
+    Returns packed bytes, or None with no area polygon, or with neither
+    entry (kept in Fallout, whose conditions name regions).  Other data
+    types drive generators.
 
     TES5 subrecord order (wbDefinitionsTES5): EDID, RCLR, WNAM,
     [RPLI, RPLD]*, [RDAT, RDWT|RDMO]*.
 
     See: docs/commentary/tes5_import_weather.md#regn-weather-where-cyrodiils-weather
     See: docs/commentary/asset_convert_audio.md#exterior-music-comes-from-regnrdmo
+    See: docs/commentary/tes5_import_conditions.md#fallout-player-in-region
     """
     weather_entries, music_entries = _regn_data_entries(rec)
     areas = _regn_areas(rec)
 
-    if not areas or (not weather_entries and not music_entries):
+    if not areas or not (weather_entries or music_entries or is_fallout_source()):
         return None
 
     subs = b''

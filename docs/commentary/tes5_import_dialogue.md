@@ -1844,8 +1844,11 @@ listed: TTW's `Fallout3.esm` re-adds the engine's reaction topics, and a residen
 OBJECT", "PLAYER PICKPOCKET", "PLAYER SWING MELEE WEAPON" and "PLAYER Z KEY OBJECT". In a Fallout plugin the flag decides
 whoever owns the topic; Oblivion has no flag, so there a master's topic is still left alone.
 
-**Open:** a topic that is only a greeting's choice still gets a top-level branch (`bark_choice_targets`), so it is listed whenever
-its own conditions pass and not only under that greeting: 379 topics of `FalloutNV.esm`, about 540 of TTW's `Fallout3.esm`.
+**A choice of a greeting is not a topic of its own** (2026-12-28). In a plugin with masters, a topic only its greetings offer
+was listed whenever its own conditions passed (376 topics of TTW's `Fallout3.esm`, 18 of Honest Hearts, 13 of Dead Money),
+because the plugin's own topics were written without looking at the choices of its lines in its masters' topics, where its
+greetings are (`choice_targets` in `dialogue/groups.py`). 58 topics of `FalloutNV.esm`
+are also added by a greeting with AddTopic and stay listed.
 
 ### <a id="a-line-unlocks-at-its-start"></a>Unlocks stay in OnEnd (moving them to OnBegin was reverted)
 

@@ -17,7 +17,7 @@ from .own_stage import quest_ids, revealer_gates
 from .quest_conditions import conditions_by_quest, line_quest_pairs, packed_pairs
 from ..base.vanilla_quests import engine_quest_edid
 from ..base.writer import pack_group
-from .arrest import force_greet_topic
+from .arrest import force_greet_topic, info_records, shared_copy
 from .template_voices import TEMPLATE_VOICES
 from .voice_gate import bind_recordings, info_voice_types
 from ..base.equivalents import (CUSTOM_VTYP_EDIDS, VOICE_TYPE_MAP,
@@ -64,6 +64,7 @@ from .radio_lines_falloutnv import RADIO_QUEST, is_station_line, note_radio_line
 from .speak_as import SCENE_QUEST_EDID, scene_quest_fid, speaker_subrecords
 from .conversation_scenes_falloutnv import (build_conversation_scenes, capture_line, conversation_held,
                                             copied_by_scene, held_live_topic, scene_held)
+from ..base.text_reader import SHARED_FROM
 from .follow_ups_falloutnv import (FOLLOW_UP_TOPICS, build_follow_up_topics, capture_follow_up, lead_topic,
                                    plan_follow_ups)
 
@@ -441,7 +442,8 @@ def build_dialog_groups(by_type: dict, writer, npc_to_vtyp: dict,
                         script_vars: dict = None,
                         master_index=None,
                         plugin_stem: str = '',
-                        quest_dialog_ctdas=None) -> set:
+                        quest_dialog_ctdas=None,
+                        choice_targets: set = None) -> set:
     """Build the DIAL/INFO/DLBR/DLVW hierarchy with original-quest ownership.
 
     Returns the set of quest FormIDs that must go in the .seq file (the
@@ -497,7 +499,7 @@ def build_dialog_groups(by_type: dict, writer, npc_to_vtyp: dict,
     quest_priority = compute_quest_priorities(by_type)
 
     info_by_dial = _infos_by_topic(dials, infos)
-    tclt_targets = collect_tclt_target_fids(by_type)
+    tclt_targets = collect_tclt_target_fids(by_type) if choice_targets is None else choice_targets
     bark_dial_fids, bark_choice_targets, bark_choice_gate = \
         _scan_bark_choice_links(dials, [] if is_fallout_export(by_type) else infos, offset, script_vars,
                                 quest_ids(by_type.get('QUST', [])))
@@ -956,8 +958,14 @@ def _reveal_props(info_rec, ctx):
     return reveal_props or None
 
 
-def _convert_info(info_rec, owner_qfid, ctx) -> bytes:
-    """One child INFO converted with its injected gates; kept for the follow-ups and scenes that copy it."""
+def _convert_info(line, owner_qfid, ctx) -> bytes:
+    """One child INFO converted with its injected gates; kept for the follow-ups and scenes that copy it.
+
+    A line shared from a master's is converted as that one, then names it instead of its words.
+    See: docs/commentary/tes5_import_override.md#lines-moved-to-another-quest
+    """
+    line_fid = get_formid(line, 'FormID')
+    info_rec = {**line, 'FormID': line[SHARED_FROM]} if SHARED_FROM in line else line
     quest_gate_bytes, quest_cond_bytes, bc_gate = _info_gate_bytes(info_rec, owner_qfid, ctx)
     injected = _build_injected_ctdas(
         info_rec, ctx['is_bark'], ctx['npc_to_vtyp'], ctx['topic_vtyps'], ctx['topic_npc_fids'],
@@ -965,7 +973,7 @@ def _convert_info(info_rec, owner_qfid, ctx) -> bytes:
         ctx['unlock_gate_bytes'], ctx['offset'], ctx['stats'],
         sibling_factions=ctx.get('sibling_factions'), sibling_npcs=ctx.get('sibling_npcs'),
         shared_state_bytes=ctx.get('shared_state_bytes', b''))
-    talked = ctx.get('greeting_infos', {}).get(get_formid(info_rec, 'FormID'))
+    talked = ctx.get('greeting_infos', {}).get(line_fid)
     if talked is not None:
         injected += greeting_gate(info_rec, ctx, talked)
     info_bytes = convert_INFO(
@@ -975,9 +983,12 @@ def _convert_info(info_rec, owner_qfid, ctx) -> bytes:
         bark_dial_fids=ctx.get('bark_dial_fids') if ctx['is_bark'] else None,
         menu_topic_fids=ctx.get('menu_topic_fids', ()), script_vars=ctx.get('script_vars'),
         speaker=speaker_subrecords(info_rec, ctx['offset']),
-        follow_up=FOLLOW_UP_TOPICS.get(get_formid(info_rec, 'FormID'), 0))
-    capture_follow_up(get_formid(info_rec, 'FormID'), owner_qfid, info_bytes)
-    capture_line(get_formid(info_rec, 'FormID'), info_bytes)
+        follow_up=FOLLOW_UP_TOPICS.get(line_fid, 0))
+    if info_rec is not line:
+        (source_fid, flags, body), = info_records(info_bytes)
+        info_bytes = shared_copy(body, source_fid, line_fid, flags)
+    capture_follow_up(line_fid, owner_qfid, info_bytes)
+    capture_line(line_fid, info_bytes)
     return info_bytes
 
 
@@ -1003,7 +1014,7 @@ def _convert_topic_infos(child_infos, owner_qfid, ctx):
                 chargen_gated += 1
                 if first_gated_bytes is None:
                     first_gated_bytes = info_bytes
-            if ctx['voice_map'] is not None:
+            if ctx['voice_map'] is not None and SHARED_FROM not in info_rec:
                 record_voice_entry(info_rec, owner_qfid, ctx)
         except Exception as e:
             print(f"  ERROR info under {ctx['edid'] or '?'}: {e}")

@@ -549,6 +549,15 @@ Run ids below are the ledger rows (case = harness/case fix, conv = converter fix
 - Engine job-list hangs (24i, 31b, 60a 31st, mq_final, mq_final10, mq_daily_c; QueuedMagicItem stuck at IOManager, 7 occurrences) and one graphics-device null crash
   (full3): recorded, dumps deleted. mq13_battle gateTimer crawl FIXED 12-05. walkf (11-21) "I've seen you" line drop (~1 in 5, SayLine 0.4 s
   accept window under pace; static script). Ma'zaddha eavesdrop needs sneak; detection level fidelity gap withdrawn.
+- 🛑 (12-28) GAME EXITED 0xC0000005 once, right after mq12_give_stone passed, 66 cases into one session (as mq13_countess moved the player to the
+  Countess). No event record, no dump. mq12_give_stone + mq13_countess replayed under cdb: PASS, no fault. OPEN.
+- (12-28) mq05_sewer_plan stopped once (Baurus still at (5852, -3837) in Elven Gardens 03, his AI reset once by `follow`); before that and in
+  4 of 4 replays it passed. Cause not found.
+- (12-28) se02_gatekeeper, CASE, 5/5: the player was put beside the Gatekeeper seconds before Jayred came. His blows threw them out of his circle
+  (1,182 of 1,100: SE02GatekeeperScript makes him passive), or 1,900 from Jayred, who speaks within 1,000. The player now waits on the road,
+  steps back into the circle, and walks to Jayred after the kill. Once Jayred stood frozen on a whole path (long step; `resetai` freed him).
+- (12-28) HARNESS: `until <ticks> @<ref>` (tes4_cases.py) needs a LegacyRuntime.dll built with test_sunk.cpp. With `dist`'s 04:26 build every
+  `until` that begins with an actor reads -1 and times out. Build it from the current source before a `test_instance build`.
 - (12-22) mq15_cage FIXED (harness): the governor's 100 ms step let the player sink through the moving floor; cap now 90 ms
   (headless_testing.md#the-longest-step). Not collision: the cage is closed convex boxes, two-sided build identical.
 - (12-22) mq16_to_temple_district, Martin on the palace landing FIXED (navmesh pin ICImperialPalaceMQ16 6 15). The mesh ran up to the

@@ -480,10 +480,10 @@ def _merge_said_once(info_reveals: dict, said_once: dict) -> dict:
 
 
 def _unreachable_topics(dials: list, added: set, infos: list, own_index: int,
-                        classify_topic) -> set:
-    """This plugin's regular topics that nothing adds, links to or names.
+                        classify_topic, by_name: bool) -> set:
+    """This plugin's regular topics that nothing adds, links to or, with `by_name`, names.
 
-    Oblivion lists a regular topic only once something adds it, so these
+    The source games list a regular topic only once something adds it, so these
     never reach the player's menu; a script `Say` still plays them. `own_index`
     is the first index of a topic judged here.
 
@@ -499,7 +499,7 @@ def _unreachable_topics(dials: list, added: set, infos: list, own_index: int,
                 and not _is_bark_topic(d, classify_topic)):
             full = d.get('FULL', '').strip().lower()
             names[fid24] = tuple(re.findall(r'\w+', full)) if len(full) >= 4 else ()
-    mentioned = _mentioned_phrases(infos, names.values())
+    mentioned = _mentioned_phrases(infos, names.values()) if by_name else ()
     return {f for f, n in names.items() if n not in mentioned}
 
 
@@ -542,7 +542,8 @@ def build_unlock_plan(by_type: dict, own_index: int = 0) -> dict:
 
     gated = _build_gate_set(explicit, dial_by_fid24, should_skip_dial,
                             classify_topic)
-    names_to_global, mention_re = _mention_regex(gated, dial_by_fid24)
+    fallout = is_fallout_export(by_type)
+    names_to_global, mention_re = ({}, None) if fallout else _mention_regex(gated, dial_by_fid24)
     info_reveals, bark_speakers, convo_revealed = _build_info_reveals(
         infos, gated, edid_to_fid24, dial_by_fid24, mention_re,
         names_to_global, classify_topic)
@@ -558,7 +559,7 @@ def build_unlock_plan(by_type: dict, own_index: int = 0) -> dict:
     gated = _drop_orphan_gates(gated, info_reveals, stage_reveals)
     unreachable = _unreachable_topics(
         by_type.get('DIAL', []), explicit | listed | _choice_targets(infos),
-        infos, 0 if is_fallout_export(by_type) else own_index, classify_topic)
+        infos, 0 if fallout else own_index, classify_topic, by_name=not fallout)
     said_once = _said_once_reveals(infos, dial_by_fid24, should_skip_dial,
                                    classify_topic)
     said_late = _said_late_reveals(infos, qusts, said_once)

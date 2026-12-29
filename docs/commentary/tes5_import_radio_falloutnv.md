@@ -65,6 +65,14 @@ is 0, everywhere while it is 1, and the authored one while it is below 0. `GetPi
 The walk needs the masters' doors and cells. Only the matching records are read from their exports, and only for a plugin
 with such a global.
 
+### <a id="masters-stations"></a>Stations whose records a master holds
+
+Tale of Two Wastelands keeps Fallout 3's stations, topics, radios and songs (TACT, DIAL, ACTI, SOUN) in its `FalloutNV.esm`,
+while `Fallout3.esm` places them and holds their lines. Until 2026-12-28 a station had to be the plugin's own record, so 20 of
+the Capital Wasteland's 23 were missing, Galaxy News Radio and the Enclave's among them. A station belongs to the plugin
+that gives it its first lines now, wherever it is placed (the Chinese Radio Beacon stands in TTW's `FalloutNV.esm`), and a
+topic of a master's is split like a shared one. Lines a plugin adds to a station its masters speak for are not heard yet.
+
 ## <a id="playing"></a>How a converted station plays
 
 LegacyRuntime holds the conversation, as Fallout's engine does; no scene, speaker or Papyrus update is involved. (Until
@@ -142,15 +150,29 @@ nor `radio.found`, so its stations use those of its game.
 Every radio line's files are `sound/voice/<plugin>/TES4RadioVoice/TES4Radio_<INFO>_<response>.xwm`, whichever folder
 Fallout kept them in. They carry no lip track: the runtime plays the files itself and could not open a `.fuz`. A song is a
 line whose response names a sound; the importer lists each (`<esm>.radiosongs.txt` in the ledger) and the sound stage
-encodes it as that line's file. The text of a song's line is a note to Fallout's writers and becomes a blank.
+encodes it as that line's file. A sound that names a folder (Dead Money's radio click and the Auto-Doc's whirr) is one of the
+folder's files at random in Fallout; a line has one recording here, so it is the first of them, always. The text of a song's line is a note to Fallout's writers and becomes a blank.
 
 ## <a id="commands"></a>Script commands
 
 `SetBroadcastState` puts a station on or off the air; `PipBoyRadio tune <station>` tunes to it, `1` turns
 the radio on, `0` and `PipBoyRadioOff` turn it off. `StartRadioConversation`, bare or naming `RadioHello`, puts a station on
 the air: one without continuous broadcast begins its talk again, which is how the DLCs repeat their distress calls. Naming
-another topic (Black Mountain, twice) stays a comment.
+another topic is told to LegacyRuntime ([below](#started-topics)). A station taken off the air stops at once and starts
+over when it comes back; a radio tuned to it stays tuned (`SetBroadcastState`, FNV 0x008359e0).
 
 Every plugin with stations has a quest `TES4Radio` of its own, and a script reaches the nearest one, so a plugin that
 overrides a master's script (Tale of Two Wastelands, 10 such calls) sets a master's station by its global
-`TES4RadioOn<station>` instead.
+`TES4RadioOn<station>` instead. `build_radio` binds that global for every script of the plugin; until 2026-12-28 nothing did, so
+those calls failed on an empty property.
+
+### <a id="started-topics"></a>A topic a script starts
+
+`<station>.StartRadioConversation <topic>` ends what the station says and has it say that topic, on the air or not (FNV
+0x00835be0). Four scripts of New Vegas and its DLCs use it, and the Overseer's broadcast in Fallout 3's `CG04`: when Raul
+joins the player, Tabitha shouts "I won't let you have my Raul!" on Black Mountain Radio.
+
+The importer reads the calls from the plugin's scripts and gives the station those topics too, with the lines that name no
+other speaker, and writes a row `radio.<n>.start.<topic EditorID>` for each. The converted call sends the mod event
+`LegacyRuntimeRadioStart` with the topic's EditorID. The runtime puts the station on the air and keeps the topic in the
+save's dialogue state until somebody listens, since a station nobody hears stands still.

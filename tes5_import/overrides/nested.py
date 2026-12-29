@@ -38,7 +38,7 @@ from .line_edits import EDIT_KEYS, with_edits
 from .master_index import load_master_index
 from .ref_state import REF_SIGS, with_authored_flags
 from ..actors.outfits import split_inventory
-from ..dialogue.converter import convert_INFO, line_vmad, service_menu_kind
+from ..dialogue.converter import convert_INFO, line_condition_pairs, line_vmad, service_menu_kind
 from ..dialogue.groups import service_gate
 from ..record_types.actor_common import origin_gate, read_items
 from ..record_types.magic_variants import copy_editor_ids
@@ -161,6 +161,7 @@ def load_master_export(export_dir: str) -> dict:
                   f"overrides cannot be diffed against it")
             continue
         remap = master_index_map(mdir, slot, names)
+        out.remaps.append(remap)
         for rec in parse_export_directory(mdir):
             fid = rec.get('FormID')
             if not fid:
@@ -339,6 +340,8 @@ class OverrideContext:
         self.script_vars = {}
         #: The quests' conditions before and after this plugin (quest_gates.QuestGates), or None.
         self.gates = None
+        #: The masters' lines this plugin gives to another quest (moved_lines.MovedLines), or None.
+        self.moved = None
         #: The master records a script edit of this plugin binds anew (script_rebind.ScriptRebind).
         self.rebind = None
 
@@ -458,10 +461,14 @@ class OverrideContext:
         gates = self.gates.of(master_rec, rec) if sig == 'INFO' and self.gates else ((), ())
         if gates[0] != gates[1]:
             edits |= {'Condition[]'}
-        rest = {key: change for key, change in changes.items() if key not in edits}
+        moved = self.moved if sig == 'INFO' and 'QSTI.Quest' in changes else None
+        applied = edits | {'QSTI.Quest'} if moved else edits
+        rest = {key: change for key, change in changes.items() if key not in applied}
         record_bytes, path = self._spliced(base, rest, rec, master_rec) if rest else (base, ())
         if edits:
             record_bytes = with_edits(record_bytes, rec, master_rec, edits, self.script_vars, gates)
+        if moved:
+            record_bytes = moved.applied(record_bytes, rec, master_rec, line_condition_pairs(rec, self.script_vars))
         if scripted:
             self.stats['line scripts'] += 1
             record_bytes = with_line_script(record_bytes, line_vmad(rec, self.reveals(rec), self.xref, self.well_known))
@@ -1067,7 +1074,7 @@ def _nested_info(rec: dict, ctx: OverrideContext, topic: int) -> bytes:
         return b''
     ctx.replies.append((rec, topic))
     return convert_INFO(rec, injected_ctdas=gate + origin_gate(rec), service_menu=service,
-                        xref=ctx.xref, well_known_props=ctx.well_known)
+                        xref=ctx.xref, well_known_props=ctx.well_known, script_vars=ctx.script_vars)
 
 
 def _convert_nested(sig: str, rec: dict, ctx: OverrideContext, parent_out: int,

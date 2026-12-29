@@ -9,6 +9,8 @@ export again.
 import heapq
 from array import array
 
+from .text_reader import raw_fid
+
 
 class MasterExport(dict):
     """`load_master_export`'s records by re-keyed FormID; `of` answers by signature
@@ -21,6 +23,9 @@ class MasterExport(dict):
         """A dict of the records; the signature index is built on first use."""
         super().__init__(*args)
         self._by_sig = None
+        #: {index byte in a master's own FormIDs: this plugin's}, per master.
+        self.remaps = []
+        self._tops = {}
 
     def of(self, sigs) -> list:
         """`(key, record)` of every signature in `sigs`, in the export's own order."""
@@ -38,13 +43,34 @@ class MasterExport(dict):
         return [(key, rec) for _pos, key, rec in merged]
 
 
+    def linked(self, key: str, rec: dict, field: str) -> tuple:
+        """The FormIDs, as this plugin numbers them, that `field` of the masters' record `rec` may name.
+
+        One, unless masters that number their own masters differently both have a record `key`.
+        """
+        link = raw_fid(rec, field)
+        index = int(key[:2], 16), raw_fid(rec, 'FormID') >> 24, link >> 24
+        if index not in self._tops:
+            here, own, top = index
+            found = {remap[top] for remap in self.remaps if remap.get(own) == here and top in remap}
+            self._tops[index] = tuple(sorted(found)) if self.remaps else (top,)
+        return tuple(top << 24 | link & 0xFFFFFF for top in self._tops[index])
+
+
+def indexed(master_export) -> MasterExport:
+    """`master_export` (a `MasterExport`, a plain dict, or None) as a `MasterExport`."""
+    return master_export if isinstance(master_export, MasterExport) else MasterExport(master_export or {})
+
+
 def records_of(master_export, *sigs) -> list:
     """`(key, record)` of `sigs` in `master_export` (a `MasterExport`, a plain dict, or None)."""
-    if not master_export:
-        return []
-    if not isinstance(master_export, MasterExport):
-        master_export = MasterExport(master_export)
-    return master_export.of(sigs)
+    return indexed(master_export).of(sigs) if master_export else []
+
+
+def with_masters(by_type: dict, master_export, sig: str) -> dict:
+    """{FormID: record} of the masters' `sig` records and the plugin's own, which win."""
+    return {**{key: {**rec, 'FormID': key} for key, rec in records_of(master_export, sig)},
+            **{rec['FormID']: rec for rec in by_type.get(sig, ())}}
 
 
 def values_of(master_export, *sigs) -> list:

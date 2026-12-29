@@ -1,0 +1,21 @@
+# A choice only a greeting offers is listed under that greeting alone (docs/commentary/tes5_import_dialogue.md,
+# "Fallout Top-level topics"). In Tale of Two Wastelands every Capital Wasteland greeting belongs to New Vegas's
+# GREETING topic; Mister Burke's say-once greeting offers "If you've got a point, make it." and "It does?".
+# Run: python -m tools.live.test_instance questtest --cases <this file> --fast  (with the Tale of Two Wastelands set)
+
+case ttw_burke_choices
+run
+player.moveto MisterBurkeRef 60
+wait 300
+talk MisterBurkeRef
+wait 60
+shot first_greeting -- Mister Burke's first greeting and the choices it offers
+bye if open
+wait 120
+talk MisterBurkeRef
+wait 60
+shot second_talk -- Mister Burke's own topics; his first greeting's answers must not be among them
+unlisted "If you've got a point, make it."
+unlisted "It does?"
+bye if open
+end

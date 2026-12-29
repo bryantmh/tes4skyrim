@@ -396,25 +396,44 @@ one-off `shot` misses it; a 0.5 s capture loop during the run caught it). CASES:
 - 12-27 (every DLC, FIXED): a DLC gun that fires the base game's ammo never fired, in the player's hands or an NPC's, and
   Old World Blues' cyberdogs and roboscorpions attacked without a shot. The guns sidecar credited New Vegas's rounds to the
   DLC ([round-owner](../commentary/tes_runtime_guns.md#round-owner)).
+- 12-28 (FNV and TTW, FIXED): quest markers and lines that belong inside a region showed from everywhere: An Eye for an Eye
+  marked every legionary of Cottonwood Cove from across the map. 102 `PlayerInRegion` (612) conditions were dropped; they
+  are Skyrim's `IsPlayerInRegion` (117) now, and the scripts that ask read a global
+  ([regions](../commentary/tes5_import_conditions.md#fallout-player-in-region)). Outside the cove: the way-in marker alone;
+  inside: the people's markers. Proof temp/fallout_region_markers.
+- 12-28 (TTW and the DLCs, FIXED): a choice that belongs to one greeting was also listed as a topic of its own each time the
+  player talked, in a plugin built on New Vegas: 376 in TTW's Fallout 3, 18 in Honest Hearts, 13 in Dead Money
+  ([choices](../commentary/tes5_import_dialogue.md#fallout-top-level-topics)). Mister Burke: 4 topics -> his 1. The 58 of New Vegas that a greeting
+  also adds with AddTopic stay listed, as in Fallout. Case `ttw_burke_choices`, proof temp/fallout_leaked_choices.
+- 12-28 (TTW, FIXED): 48 lines Tale of Two Wastelands gives to another quest were still said under the old one, so they ended with
+  it: Milo, the Nuka-Cola foreman, never spoke after the Nuka-Cola Challenge
+  ([moved lines](../commentary/tes5_import_override.md#lines-moved-to-another-quest)). Case `ttw_milo_talks`.
+- 12-28 (TTW and the DLCs, FIXED): conditions on script variables read one that does not exist, so they were 0: 423 in TTW's
+  Fallout 3, 335 in TaleOfTwoWastelands, 77 in Dead Money, 55 in Zeta, 34 in Elsweyr Pelletine. New lines under a master's
+  topic were converted without the variable names, and records of two plugins with the same low id were taken for each other
+  ([names](../commentary/tes5_import_conditions.md#script-variable-names)). Milo never expelled the player at 2 demerits.
+- 12-28 (TTW, FIXED): the Capital Wasteland had 3 of its 23 radio stations: the stations' records are New Vegas's there and
+  only the plugin's own counted ([masters' stations](../commentary/tes5_import_radio_falloutnv.md#masters-stations)).
+  Proof temp/ttw_radio_stations.
+- 12-28 (FNV, FIXED): a script that starts a station on a topic of its own (`StartRadioConversation`) was not heard: Tabitha's
+  "I won't let you have my Raul!" ([started topics](../commentary/tes5_import_radio_falloutnv.md#started-topics)). Case
+  `raul_asked`, proof temp/fallout_radio_shout.
 
 ## Open
-- 12-28 (FNV and TTW, not fixed): a choice that only a greeting offers is also listed as a topic of its own (379 FNV,
-  419 TTW Fallout 3).
-- 12-28 (not fixed): `PlayerInRegion` (612) conditions are dropped (102); Skyrim's `IsPlayerInRegion` (117) would fit.
 - 12-28 (FO3 and FNV, not fixed): `Actor::ShouldSkipFallOutBehavior` @fnv 0x008a78f0 reads the behavior flags only on a
   package with selective behavior (PKDT flag 0x1000); without it (2,124 in FO3, 2,478 in FNV) every behavior is
   allowed, but ours gets the speech bits its unused field holds. A selective package without observe combat (0x04; 928
   and 1,180) never watches a fight; ours may. Dropping the bit there did not bring Amata back in cg04_leave_vault: she
   already watched from her earlier package, which allows it, and `evp` did not end that.
-- 12-28 (TTW, not fixed): 62 lines that TaleOfTwoWastelands moves to another quest stay under the old quest.
 - 12-26 (FNV items, FIXED 12-28): a Stimpak healed 60, not 30, as its Hardcore-mode half ran too; effects only that
   mode runs are left out ([hardcore](../commentary/tes5_import_conditions.md#hardcore-only-effects); proof
   `fnv_stimpak`: Health 100 to 130).
 - 12-28 (FNV, FIXED): every vault suit read 101: alternate textures (`MO2S`..`MO4S`) were not exported
   ([alternate textures](../commentary/tes4_export_falloutnv.md#alternate-textures); proof `fnv_vault_suits`).
 - 12-28 (FNV, not fixed): an Ambush's own trigger location (`PLD2`, 22 packages: Black Mountain's road blocks, Hoover
-  Dam's snipers) is not read; only a Dialogue package's is. Black Mountain's one shout "I won't let you have my Raul!"
-  is not heard (`StartRadioConversation` naming a topic); the station still goes off the air as authored.
+  Dam's snipers) is not read; only a Dialogue package's is.
+- 12-28 (FO3 DLCs and TTW, not done): lines a DLC gives a station its masters speak for are not heard: Broken Steel's
+  extra Galaxy News lines (108 radio lines) ([masters' stations](../commentary/tes5_import_radio_falloutnv.md#masters-stations)).
 - 12-23 (FNV, not investigated): `REPCONSuperMutantNightkin` 00096C9F, 00096CA0, 00096CA1 and 000CCFEE run package
   000BAC8F's begin fragment several times a second from Doc's house, each time `Say(None)`: its `AvoidThreat` topic
   property cannot be bound (4,368 Papyrus errors in one run).

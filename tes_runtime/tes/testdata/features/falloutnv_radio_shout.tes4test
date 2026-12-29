@@ -1,0 +1,21 @@
+# A script starts a station's talk at a topic of its own (docs/commentary/tes5_import_radio_falloutnv.md, "Script
+# commands"): as Raul leaves Black Mountain with the player (after the box that tells of his perk), Tabitha shouts "I won't let you have my Raul!" over Black
+# Mountain Radio, on the air since the player left Goodsprings. The runtime log names the line: `radio: Black Mountain Radio says 11EBBE`.
+# Run: python -m tools.live.test_instance questtest --cases <this file> --fast
+
+case raul_asked
+run
+RadioBlackMountainTAREF.enable
+player.moveto RaulREF 60
+wait 300
+console set TES4RadioTuned to 3
+wait 120
+talk RaulREF
+wait 60
+ask "Who are you?"
+wait 60
+shot raul_menu -- Raul, about to be asked along
+ask "Actually, do you want to tag along with me?"
+wait 60
+button 0
+end

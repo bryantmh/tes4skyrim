@@ -1479,3 +1479,25 @@ A quest's stage fragments (`_QF_<quest>`) are one more script the plugin ships a
 
 What a check of the property names still lists as unbound is a script's own variable, a name only a converted comment uses, or
 a record with no Skyrim form (a challenge, a perk).
+
+## <a id="lines-moved-to-another-quest"></a>Lines moved to another quest
+
+**Code:** `overrides/moved_lines.py`, `dialogue/groups.py` (`_convert_info`). 2026-12-28.
+
+A plugin can give a master's line to another quest (INFO `QSTI`). The source games ask the line's own quest whether it runs.
+Skyrim asks the quest of the topic that holds the line (`QNAM`), so an override of the line alone stays under the old quest:
+Tale of Two Wastelands moves the lines a person says once a quest is over to an always-running quest, and in Skyrim they fell
+silent with it. After The Replicated Man or Wasteland Survival Guide, Milo and others had nothing to say.
+
+`TaleOfTwoWastelands.esm` moves 60 lines. Of those:
+
+- 12 are audio notes, spoken by an always-running quest already.
+- 2 sit in a topic of the always-running generic quest, where the line carries its quest as `GetQuestRunning`. That condition
+  names the new quest now.
+- The rest sit in a topic of the old quest. Each is said from a shared copy (`DNAM` names the master's line, whose words and
+  recording it uses) in a topic of the new quest: for a bark the one topic that quest has, for any other a copy of the
+  source topic. The master's own line gets a condition that never holds.
+
+The plugin's own choices lead to the copy; a line of the same quest leads to it alone, any other to both topics. The copy
+keeps the source line's script, unlocks and said-once state. The import prints how many of the masters' untouched lines still
+offer only the topic that was left.

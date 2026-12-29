@@ -335,6 +335,16 @@ def directory_for(export_dir, plugin: str):
                  if d and os.path.isfile(os.path.join(d, plugin))), None)
 
 
+def select_shared_directory(export_dir, plugins) -> None:
+    """Select the one Data folder this run reads its `plugins` from: their masters stand beside them.
+
+    See: docs/commentary/asset_convert_mod_ingest.md#same-named-plugins
+    """
+    folders = {_norm(here): here for here in (directory_for(export_dir, p) for p in plugins) if here}
+    if len(folders) == 1:
+        select_directory(*folders.values())
+
+
 def variant_folder(export_dir, plugin: str):
     """`<plugin> (<install>)` when this run reads `plugin` away from its home, else None.
 

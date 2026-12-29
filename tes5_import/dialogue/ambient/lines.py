@@ -13,7 +13,7 @@ import re
 import struct
 from collections import defaultdict, namedtuple
 
-from ...base.text_reader import get_int, get_str, info_result_script
+from ...base.text_reader import get_int, get_str, info_result_script, raw_fid
 
 #: TES4 INFO DATA.Flags bits the walk reads.
 FLAG_GOODBYE = 0x01
@@ -37,14 +37,6 @@ _STOP_RE = re.compile(r'\bstopquest[\s,]+(\w+)', re.I)
 
 Line = namedtuple('Line', 'fid topic quest priority order flags next_speaker '
                           'link_to link_from conds sets clean rec')
-
-
-def raw_fid(rec: dict, key: str) -> int:
-    """A raw export FormID field as an int, 0 when absent or malformed."""
-    try:
-        return int(rec.get(key) or '0', 16)
-    except ValueError:
-        return 0
 
 
 def indexed_fids(rec: dict, stem: str) -> tuple:
@@ -166,7 +158,7 @@ class Graph:
 
     def var_name(self, quest: int, index: int) -> str:
         """The lowercased name of a quest script's variable, '' when unknown."""
-        return (self.script_vars.get(quest & 0xFFFFFF, {}).get(index) or '').lower()
+        return (self.script_vars.get(quest, {}).get(index) or '').lower()
 
     def reads(self, line: Line) -> tuple:
         """(var, comparison type byte, value) of each GetQuestVariable the line tests."""

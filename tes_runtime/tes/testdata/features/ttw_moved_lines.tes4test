@@ -1,0 +1,27 @@
+# A line another plugin gives to a quest of its own (docs/commentary/tes5_import_override.md, "Lines moved to another
+# quest"). Tale of Two Wastelands moves Milo, the Nuka-Cola plant's foreman, out of the Nuka-Cola Challenge (MS05), which
+# its last stages stop, so that he still talks after it. Two different wrong
+# answers are a demerit each (both lines are Say Once), the third gets the player expelled: he attacks.
+# Run: python -m tools.live.test_instance questtest --cases <this file> --fast  (with the Tale of Two Wastelands set)
+
+case ttw_milo_talks
+run
+console setstage TES4MS05 250
+wait 60
+button OK
+until 600 GetQuestRunning TES4MS05 == 0
+run
+player.moveto MS05ForemanRef 60
+wait 300
+approach 0604D5B9
+shot milo -- Milo, about to be spoken to
+talk MS05ForemanRef
+wait 60
+shot milo_menu -- Milo greets the player and lists what the player can answer
+choose 2
+wait 120
+choose 3
+wait 120
+choose 2
+until 600 TES4MS05.ForemanInCombat == 1
+end

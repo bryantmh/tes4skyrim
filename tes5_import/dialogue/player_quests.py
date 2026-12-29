@@ -11,6 +11,7 @@ from script_convert.pipeline import build_vmad_quest_fragments
 
 from ..base.object_scripts import get_player_alias_scripts
 from ..base.owned_records import adopt_or_write, global_record
+from ..base.region_watch_falloutnv import WATCH, create_region_watch
 from ..base.writer import (pack_formid_subrecord, pack_record, pack_string_subrecord, pack_subrecord,
                            pack_uint32_subrecord)
 
@@ -18,8 +19,9 @@ from ..base.writer import (pack_formid_subrecord, pack_record, pack_string_subre
 _LOAD_TEST = re.compile(r'\bGetGame(?:Loaded|Restarted)\b', re.I)
 
 
-def _player_quest(writer, edid: str, title: str, scripts: list) -> int:
-    """Write the start-game quest `edid` whose alias 0, the player, carries `scripts` [(name, properties)]; its FormID.
+def _player_quest(writer, edid: str, title: str, scripts: list, spells=()) -> int:
+    """Write the start-game quest `edid` whose alias 0, the player, carries `scripts` [(name, properties)] and `spells`;
+    its FormID.
 
     Subrecords stand in vanilla's order, EDID VMAD FULL DNAM. The alias is Optional (0x0002), so a fill that failed
     would not stop the quest.
@@ -32,7 +34,8 @@ def _player_quest(writer, edid: str, title: str, scripts: list) -> int:
     out += pack_subrecord('DNAM', struct.pack('<HBBII', 0x0011, 0, 0, 0, 0)) + pack_subrecord('NEXT', b'')
     out += pack_uint32_subrecord('ANAM', 1) + pack_uint32_subrecord('ALST', 0)
     out += pack_string_subrecord('ALID', 'Player') + pack_uint32_subrecord('FNAM', 0x00000292)
-    out += pack_formid_subrecord('ALFR', 0x00000014) + pack_formid_subrecord('VTCK', 0) + pack_subrecord('ALED', b'')
+    out += pack_formid_subrecord('ALFR', 0x00000014) + b''.join(pack_formid_subrecord('ALSP', s) for s in spells)
+    out += pack_formid_subrecord('VTCK', 0) + pack_subrecord('ALED', b'')
     writer.add_record('QUST', pack_record('QUST', fid, 0, out))
     return fid
 
@@ -50,6 +53,18 @@ def make_player_script_quest(writer, master_index=None) -> int:
     return _player_quest(writer, edid, 'TES4 Player Scripts', scripts)
 
 
+def watch_regions(writer, master_index, by_type: dict, masters) -> dict:
+    """The globals that say whether the player is in a region, by name, with the quest that has them kept.
+
+    See: docs/commentary/tes5_import_conditions.md#fallout-region-scripts
+    """
+    props, spell = create_region_watch(writer, master_index, by_type, masters)
+    if spell:
+        _player_quest(writer, WATCH, 'TES4 Region Watch', [], [spell])
+    print(f'  Regions scripts ask about: {len(props)}')
+    return props
+
+
 def create_load_counter(writer, master_index, by_type: dict) -> dict:
     """The global that counts loaded games, by name, with the quest that counts; {} when no script asks.
 
@@ -60,5 +75,5 @@ def create_load_counter(writer, master_index, by_type: dict) -> dict:
     fid, own = adopt_or_write(writer, master_index, 'GLOB', LOADS_GLOBAL,
                               lambda fid: global_record(fid, LOADS_GLOBAL, 's', 1.0))
     if own:
-        _player_quest(writer, 'TES4GameLoads', 'TES4 Game Loads', [('TES4_GameLoads', {'Loads': ('object', fid)})])
+        _player_quest(writer, 'TES4GameLoads', 'TES4 Game Loads', [('TES4_GameLoads', {'Loads': fid})])
     return {LOADS_GLOBAL: fid}

@@ -104,6 +104,7 @@ FUNC_GET_QUEST_RUNNING = 56    # GetQuestRunning(quest)
 FUNC_GET_GLOBAL_VALUE = 74     # GetGlobalValue(glob)
 #: IsInInterior(), run on the subject.
 FUNC_IS_IN_INTERIOR = 300
+FUNC_IS_PLAYER_IN_REGION = 117
 #: GetInWorldspace(worldspace, or a FormList of them).
 FUNC_GET_IN_WORLDSPACE = 310
 FUNC_GET_PLAYER_TEAMMATE = 453
@@ -951,7 +952,7 @@ def convert_script_var_ctda(raw: bytes, script_vars: dict, offset: int,
 
     ref = _remap_formid(param1, offset)
     name = (authored_name
-            or script_vars.get(param1 & 0x00FFFFFF, {}).get(param2))
+            or script_vars.get(param1, {}).get(param2))
     cis2 = papyrus_var_name(name) if name else UNRESOLVED_VAR_SENTINEL
 
     if type_byte & CTDA_USE_GLOBAL:

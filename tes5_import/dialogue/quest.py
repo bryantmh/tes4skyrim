@@ -586,7 +586,7 @@ def _gate_cannot_pass(rec: dict, i: int, j: int, script_vars: dict) -> bool:
         if len(raw) < 20 or struct.unpack_from('<H', raw, 8)[0] not in \
                 _VAR_STATE_FUNCS:
             continue
-        param1 = struct.unpack_from('<I', raw, 12)[0] & 0x00FFFFFF
+        param1 = struct.unpack_from('<I', raw, 12)[0]
         param2 = struct.unpack_from('<I', raw, 16)[0]
         if _ASSIGNED_VAR_NAMES is None:
             return False

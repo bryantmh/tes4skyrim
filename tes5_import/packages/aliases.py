@@ -76,14 +76,6 @@ QUEST_PARAM_FUNCS = frozenset({
 REF_TARGET_TYPES = frozenset({0, 1, 2, 7, 8, 9, 11})
 
 
-#: Every base type with SCRI (xEdit's 21 TES4 types, Fallout's TACT and TERM); a script var may name a REFR of any.
-SCRIPTABLE_BASE_SIGS = (
-    'ACTI', 'ALCH', 'APPA', 'ARMO', 'BOOK', 'CLOT', 'CONT', 'CREA', 'DOOR',
-    'FLOR', 'FURN', 'INGR', 'KEYM', 'LIGH', 'LVLC', 'MISC', 'NPC_', 'QUST',
-    'SGST', 'SLGM', 'TACT', 'TERM', 'WEAP',
-)
-
-
 #: `set [Quest.]name to` -- the only way TES4 script code writes a variable.
 _SET_TARGET_RE = re.compile(
     r'(?:^|[^A-Za-z0-9_])set\s+(?:[A-Za-z0-9_]+\.)?([A-Za-z0-9_]+)\s+to'
@@ -108,79 +100,6 @@ def build_assigned_var_names(by_type: dict, master_export: dict = None) -> set:
     for val in matching_values(sources, lambda key: key == 'SCTX' or 'Script' in key):
         names.update(m.group(1).lower() for m in _SET_TARGET_RE.finditer(_ESCAPED_WS_RE.sub(' ', val or '')))
     return names
-
-
-def build_script_var_map(by_type: dict, master_export: dict = None) -> dict:
-    """ref_fid -> {var_index: var_name} for every scripted actor/object.
-
-    A TES4 GetScriptVariable condition stores the variable's *script-local
-    index* (SLSD) in param2 — the name exists only in the SCPT record.  To turn
-    such a condition back into a named Papyrus property we need, for the
-    reference the condition tests, the variable table of the script attached to
-    that reference's BASE record.
-
-    Chain: condition names a REFR -> the REFR's base NPC_/CREA/ACTI -> its SCRI
-    -> the SCPT's Variable[i].Index/.Name.
-
-    `master_export` is the MASTERS' export records and is REQUIRED for a plugin
-    with masters: any link in that chain may live in the master (a plugin REFR
-    of a master base, or a master script), and a break anywhere leaves the
-    condition without a variable NAME, so it emits no CIS2 and can never pass.
-
-    Keys stay LOW-24 on purpose.  The only consumer is
-    dialog_conditions.convert_script_var_ctda, which looks up a CTDA's param1
-    — a RAW TES4 FormID with no load-order offset applied — so it masks to the
-    low 24 bits.  Keying this map on the remapped fid instead makes every
-    GetScriptVariable/GetQuestVariable condition miss, which silently un-gates
-    all of them (Jiub repeats his first line, wrong quests fire).
-
-    Master records are yielded BEFORE the plugin's own so that, with the
-    original last-duplicate-wins assignment preserved, a plugin record still
-    overrides the master's.  (Using setdefault instead flips precedence to
-    first-wins among the plugin's OWN duplicates — many refs share a base and
-    many bases share a script — which silently re-gates conditions: DAAzura
-    started at game load and its followers packaged onto the player.)
-    """
-    def _recs(sig):
-        """The masters' records of `sig`, then the plugin's own."""
-        return masters_then_own(by_type, master_export, sig)
-
-    # 1. SCPT fid -> {index: name}
-    script_vars = {}
-    for rec in _recs('SCPT'):
-        sfid = get_formid(rec, 'FormID') & 0x00FFFFFF
-        n = get_int(rec, 'VariableCount')
-        table = {}
-        for i in range(n):
-            idx = get_int(rec, f'Variable[{i}].Index')
-            name = get_str(rec, f'Variable[{i}].Name')
-            if name:
-                table[idx] = name
-        if table:
-            script_vars[sfid] = table
-
-    # 2. base record fid -> its script's variable table.  EVERY base type
-    #    TES4 lets a script attach to: a Find gated on a scripted WEAP (the
-    #    goblin leaders' totem staffs, CreatureGoblinLeaderFindHead*) or a
-    #    scripted MISC (11 INFO conditions) resolved to nothing under the
-    #    shorter list and lost its variable NAME.
-    base_vars = {}
-    for sig in SCRIPTABLE_BASE_SIGS:
-        for rec in _recs(sig):
-            scri = get_formid(rec, 'SCRI') & 0x00FFFFFF
-            if scri in script_vars:
-                base_vars[get_formid(rec, 'FormID') & 0x00FFFFFF] = \
-                    script_vars[scri]
-
-    # 3. REFR/ACHR/ACRE fid -> base's table (conditions name the *reference*)
-    out = dict(base_vars)
-    for sig in ('REFR', 'ACHR', 'ACRE'):
-        for rec in _recs(sig):
-            base = get_formid(rec, 'NAME') & 0x00FFFFFF
-            table = base_vars.get(base)
-            if table:
-                out[get_formid(rec, 'FormID') & 0x00FFFFFF] = table
-    return out
 
 
 def _quest_fids_from_conditions(rec: dict) -> list:

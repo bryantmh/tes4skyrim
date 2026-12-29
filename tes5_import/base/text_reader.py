@@ -448,8 +448,19 @@ def export_formid(fid: int) -> str:
     return f'{((fid >> 24) - _formid_index_offset) & 0xFF:02X}{fid & 0x00FFFFFF:06X}'
 
 
+#: The key of a minted line that names the master's line it shares its words with.
+SHARED_FROM = 'SharedFrom'
+
 #: Engine-fixed base objects: a REFERENCE to one lands on Skyrim.esm's copy.
 from .equivalents import TES4_ITEM_FORMID_TO_SKYRIM as _ITEM_SUBSTITUTIONS
+
+
+def raw_fid(rec: dict, key: str) -> int:
+    """A raw export FormID field as an int, 0 when absent or malformed."""
+    try:
+        return int(rec.get(key) or '0', 16)
+    except ValueError:
+        return 0
 
 
 def get_formid(record: dict, key: str, default: int = 0) -> int:

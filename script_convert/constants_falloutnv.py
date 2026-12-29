@@ -219,7 +219,6 @@ FALLOUT_COMMAND_ROWS = {
     'isactorrefessential': dict(emit='{ref}.IsEssential()', subj='ACTOR',
                                 flags='actor_only bare_bool cmp_bool zero_arg'),
     'rewardxp': dict(note='{f} {a} - Skyrim has no experience points'),
-    'isplayerinregion': dict(emit='0', note='{f} {a} - Skyrim has no region query (read as 0)'),
     #: commands_falloutnv.has_perk declines the perks of the trees, which this renders.
     'hasperk': dict(emit='({ref}.HasPerk({a0}) as Int)', subj='ACTOR', types={0: 'Perk'}),
     #: Rendered by commands_falloutnv.quest_native; the rows carry the Bool flags.

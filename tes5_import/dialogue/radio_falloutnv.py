@@ -7,10 +7,12 @@ plays its recording and goes on to one of the topics it links to.
 See: docs/commentary/tes5_import_radio_falloutnv.md
 """
 
+import re
 import struct
 
 from script_convert import pipeline as scripts
 
+from ..base.master_export import records_of, values_of, with_masters
 from ..base.owned_records import emit_global
 from ..base.text_reader import export_formid, get_formid, get_int, get_str
 from ..base.writer import pack_record, pack_string_subrecord, pack_subrecord, pack_uint32_subrecord
@@ -24,6 +26,9 @@ _HELLO = '00000126'
 
 #: Condition function GetIsID.
 _GET_IS_ID = 72
+
+#: A script starting a station on a topic it names, and the global that says whether a station broadcasts.
+_STARTS, ON_AIR = re.compile(r'(\w+)\.StartRadioConversation[\s,]+"?(\w+)', re.I), 'TES4RadioOn'
 
 TUNED_GLOBAL, LAST_GLOBAL = 'TES4RadioTuned', 'TES4RadioLast'
 
@@ -54,26 +59,54 @@ def _links(info: dict) -> tuple:
     return tuple(info[f'Choice[{i}]'] for i in range(get_int(info, 'ChoiceCount')) if f'Choice[{i}]' in info)
 
 
-def _placed_stations(by_type: dict) -> list:
-    """[(TACT, its placed references)] of every radio station with a reference that says who hears it."""
-    placed = {}
-    for ref in by_type.get('REFR', ()):
-        if 'XRDO.Range' in ref:
+def _masters_speak(masters) -> set:
+    """The low ids of the stations the masters give a first line."""
+    quests = {rec['FormID'][2:]: rec for rec in values_of(masters, 'QUST')}
+    firsts = [info for info in values_of(masters, 'INFO') if info.get('ParentDIAL') == _HELLO]
+    asked = firsts + [quests[quest] for quest in {info.get('QSTI.Quest', '')[2:] for info in firsts} if quest in quests]
+    return {name[2:] for rec in asked for name in map(_names, _conditions(rec)) if name}
+
+
+def _placed_stations(by_type: dict, masters) -> list:
+    """[(TACT, its placed references)] of every radio station placed with who hears it, but those the masters speak for.
+
+    See: docs/commentary/tes5_import_radio_falloutnv.md#masters-stations
+    """
+    placed, spoken = {}, _masters_speak(masters)
+    for ref in with_masters(by_type, masters, 'REFR').values():
+        if 'XRDO.Range' in ref and ref.get('NAME', '')[2:] not in spoken:
             placed.setdefault(ref.get('NAME'), []).append(ref)
-    return [(rec, placed[rec['FormID']]) for rec in by_type.get('TACT', ())
-            if get_int(rec, 'RecordFlags') & _STATION and rec['FormID'] in placed]
+    return [(rec, placed[fid]) for fid, rec in with_masters(by_type, masters, 'TACT').items()
+            if get_int(rec, 'RecordFlags') & _STATION and fid in placed]
 
 
-def _own_topics(station: str, lines: dict, quests: dict) -> tuple:
-    """({topic: this station's lines}, its quests): from RadioHello along the links, its own quests' lines alone."""
+def _started_topics(by_type: dict, dials: dict) -> dict:
+    """{a station reference's EditorID, lowercase: {EditorID, lowercase: topic} but RadioHello scripts start it on}."""
+    topics = {get_str(rec, 'EditorID').lower(): fid for fid, rec in dials.items()}
+    out = {}
+    for text in scripts.script_texts(by_type):
+        for line in text.splitlines() if 'startradioconversation' in text.lower() else ():
+            for ref, topic in _STARTS.findall(line.split(';', 1)[0]):
+                if topics.get(topic.lower(), _HELLO) != _HELLO:
+                    out.setdefault(ref.lower(), {})[topic.lower()] = topics[topic.lower()]
+    return out
+
+
+def _own_topics(station: str, lines: dict, quests: dict, started: list) -> tuple:
+    """({topic: this station's lines}, its quests): from RadioHello and the `started` topics along the links.
+
+    RadioHello's lines name the station, a started topic's no other speaker, and the rest are of those lines' quests.
+    See: docs/commentary/tes5_import_radio_falloutnv.md#started-topics
+    """
     def named(info):
         """The speakers a line and its quest ask for."""
         quest = quests.get(info.get('QSTI.Quest'), {})
         return {name for rec in (info, quest) for name in map(_names, _conditions(rec)) if name}
 
-    hello = [info for info in lines.get(_HELLO, ()) if station in named(info)]
-    own = {info.get('QSTI.Quest') for info in hello}
-    found, todo = {_HELLO: hello}, [link for info in hello for link in _links(info)]
+    found = {_HELLO: [info for info in lines.get(_HELLO, ()) if station in named(info)],
+             **{topic: [info for info in lines.get(topic, ()) if named(info) <= {station}] for topic in started}}
+    own = {info.get('QSTI.Quest') for infos in found.values() for info in infos}
+    todo = [link for infos in found.values() for info in infos for link in _links(info)]
     while todo:
         topic = todo.pop()
         if topic not in found:
@@ -136,35 +169,61 @@ def _write_quest(writer, quest: int, found: list) -> None:
     writer.add_record('QUST', pack_record('QUST', quest, 0, subs))
 
 
-def _build_station(writer, rec: dict, refs: list, own: dict) -> list:
+def _build_station(writer, rec: dict, refs: list, own: dict, started: dict) -> list:
     """The rows of station `rec`, whose topics are `own`, one per placed reference."""
     flags, edid = get_int(rec, 'RecordFlags'), get_str(rec, 'EditorID')
     endless = int(bool(flags & _ENDLESS))
     radio_state['topics'] |= {get_formid(dial, 'FormID') & 0xFFFFFF for dial in own.values()}
-    return [{'rec': rec, 'ref': ref, 'on': emit_global(writer, f'TES4RadioOn{edid}{i or ""}', 's', endless),
+    return [{'rec': rec, 'ref': ref, 'on': emit_global(writer, f'{ON_AIR}{edid}{i or ""}', 's', endless),
+             'starts': {name: get_formid(own[topic], 'FormID') for name, topic in _starts(ref, started).items() if topic in own},
              'endless': endless, 'hello': get_formid(own[_HELLO], 'FormID'), 'hidden': bool(flags & _HIDDEN)}
             for i, ref in enumerate(refs)]
 
 
-def build_radio(by_type: dict, writer) -> dict:
-    """{property name: FormID} of the radio's quest; its stations' lines are split.
+def _starts(ref: dict, started: dict) -> dict:
+    """The topics scripts start the station placed as `ref` on, by EditorID."""
+    return started.get(get_str(ref, 'EditorID').lower(), {})
 
-    Changes `by_type`: a topic two stations share, RadioHello above all, is split into one per station.
+
+def _masters_stations(masters, master_index) -> dict:
+    """{property name: FormID} of the globals saying whether the masters' stations broadcast."""
+    names = (ON_AIR + get_str(rec, 'EditorID') for _key, rec in records_of(masters, 'TACT')
+             if get_int(rec, 'RecordFlags') & _STATION)
+    found = {name: master_index.find_by_edid(b'GLOB', name) for name in names}
+    return {name: fid for name, fid in found.items() if fid}
+
+
+def _find_stations(by_type: dict, masters, dials: dict, quests: dict, started: dict) -> list:
+    """[(TACT, its references, its topics' lines, its quests)] of the stations with something to say."""
+    lines = {}
+    for info in by_type.get('INFO', ()):
+        if info['FormID'] not in masters:
+            lines.setdefault(info.get('ParentDIAL'), []).append(info)
+    found = [(rec, refs, *_own_topics(rec['FormID'], lines, quests, [t for ref in refs for t in _starts(ref, started).values()]))
+             for rec, refs in _placed_stations(by_type, masters)]
+    return [row for row in found if _HELLO in row[2]]
+
+
+def build_radio(by_type: dict, writer, ctx=None) -> dict:
+    """{property name: FormID} of the radio's quest and the masters' stations; its own stations' lines are split.
+
+    Changes `by_type`: a topic two stations share, RadioHello above all, or a master's is split into one per station.
+    `ctx`: the plugin's OverrideContext.
     See: docs/commentary/tes5_import_radio_falloutnv.md#playing
     """
+    masters = ctx.master_export if ctx else {}
     radio_state.update(quest=0, topics=set(), links={}, responses={}, stations=[],
-                  sounds={rec['FormID']: get_str(rec, 'FNAM.Filename') for rec in by_type.get('SOUN', ())})
+                       sounds={fid: get_str(rec, 'FNAM.Filename')
+                               for fid, rec in with_masters(by_type, masters, 'SOUN').items()})
     RADIO_SONGS.clear()
-    lines, dials = {}, {rec['FormID']: rec for rec in by_type.get('DIAL', ())}
-    for info in by_type.get('INFO', ()):
-        lines.setdefault(info.get('ParentDIAL'), []).append(info)
-    quests = {rec['FormID']: rec for rec in by_type.get('QUST', ())}
-    found = [(rec, refs, *_own_topics(rec['FormID'], lines, quests)) for rec, refs in _placed_stations(by_type)]
-    found = [row for row in found if row[2]]
+    dials, quests = with_masters(by_type, masters, 'DIAL'), with_masters(by_type, masters, 'QUST')
+    started = _started_topics(by_type, dials)
+    found = _find_stations(by_type, masters, dials, quests, started)
+    props = _masters_stations(masters, ctx.master_index) if ctx else {}
     if not found:
-        return {}
+        return props
     uses = [topic for _rec, _refs, topics, _own in found for topic in topics]
-    shared = {_HELLO} | {topic for topic in uses if uses.count(topic) > 1}
+    shared = {_HELLO} | {topic for topic in uses if uses.count(topic) > 1 or topic in masters}
     radio_state.update(quest=writer.derive_formid('SYNTH_QUST', RADIO_QUEST),
                        tuned=emit_global(writer, TUNED_GLOBAL, 's'), last=emit_global(writer, LAST_GLOBAL, 's'))
     for rec, refs, topics, own_quests in found:
@@ -172,11 +231,11 @@ def build_radio(by_type: dict, writer) -> dict:
         by_type['DIAL'].extend(new)
         for source in own_quests:
             _forget_station(quests.get(source, {}), rec['FormID'])
-        radio_state['stations'] += _build_station(writer, rec, refs, own)
+        radio_state['stations'] += _build_station(writer, rec, refs, own, started)
     _write_quest(writer, radio_state['quest'], radio_state['stations'])
     print(f"  Radio: {len(radio_state['stations'])} stations, {len(radio_state['links'])} lines in "
           f"{len(radio_state['topics'])} topics")
-    return {RADIO_QUEST: radio_state['quest']}
+    return {**props, RADIO_QUEST: radio_state['quest']}
 
 
 def stations() -> tuple:

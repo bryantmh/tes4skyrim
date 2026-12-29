@@ -33,7 +33,6 @@ import struct
 import sys
 import time
 import zlib
-from collections import defaultdict
 from pathlib import Path
 
 from .base.tes5_reader import subrecords, zstr
@@ -46,7 +45,7 @@ from .dialogue.ambient import build_ambient_conversations, snapshot, write_voice
 from .dialogue.arrest import morrowind_arrest_topic
 from .dialogue.persuasion_topic import persuasion_topic
 from .dialogue.groups import build_dialog_groups, record_voice_entry, register_unemitted_topics, run_vtyp_edids
-from .dialogue.converter import GREET_TOPIC_BY_QUEST
+from .dialogue.converter import GREET_TOPIC_BY_QUEST, collect_tclt_target_fids
 from .dialogue.radio_lines_falloutnv import RADIO_SONGS
 from .dialogue.scripted_greetings import patch_scripted_greetings
 from .dialogue.voice_gate import load_recordings
@@ -66,6 +65,7 @@ from .base.text_reader import (
     get_formid,
     get_formid_index_offset,
     get_str,
+    group_records_by_type,
     set_formid_index_offset,
 )
 
@@ -87,13 +87,12 @@ def _line_reveals(st):
 def _build_dialogue(st, voice_map: dict) -> set:
     """Phase 5: emit the DIAL/INFO hierarchy.  Returns its SGE quest fids.
 
-    A master's dialogue is OVERRIDDEN, never re-derived, but a plugin may
-    still add whole topics of its own, which do run the real pipeline.
-    `build_dialog_groups` reads several signatures beyond DIAL/INFO and
-    silently no-ops on an empty list, so those are back-filled from the
-    plugin's full record set.
+    A master's dialogue is overridden, never re-derived; a plugin's own topics run the real pipeline.
+    `build_dialog_groups` silently no-ops on an empty list, so the signatures it reads beyond DIAL/INFO
+    come from the full record set, as do the choices of a Fallout plugin's lines in its masters' topics.
 
     See: docs/commentary/tes5_import_pipeline.md#phase-5-dialogue-overrides
+    See: docs/commentary/tes5_import_dialogue.md#fallout-top-level-topics
     """
     unemitted = register_unemitted_topics(st.by_type, st.ctx.master_index if st.ctx else None)
     print(f"  Topics never emitted, dropped as choices: {unemitted}")
@@ -111,9 +110,8 @@ def _build_dialogue(st, voice_map: dict) -> set:
     if not unattached_dial:
         return set()
 
-    own = defaultdict(list)
-    for sig, rec in unattached_dial:
-        own[sig].append(rec)
+    own = group_records_by_type([rec for _sig, rec in unattached_dial])
+    own.fallout = st.by_type.fallout
     for sig in ('QUST', 'SCPT', 'ACHR', 'ACRE', 'REFR',
                 'NPC_', 'CREA', 'RACE', 'FACT'):
         if not own.get(sig):
@@ -126,7 +124,8 @@ def _build_dialogue(st, voice_map: dict) -> set:
         xref=st.xref, well_known_props=WELL_KNOWN_PROPERTIES,
         voice_map=voice_map, unlock_plan=st.unlock_plan,
         unlock_globals=st.unlock_globals, script_vars=st._script_vars,
-        master_index=st.ctx.master_index, quest_dialog_ctdas=st.ctx.gates.after)
+        master_index=st.ctx.master_index, quest_dialog_ctdas=st.ctx.gates.after,
+        choice_targets=collect_tclt_target_fids(st.by_type) if is_fallout_source() else None)
 
 
 def _build_all_dialogue(st, voice_map: dict):

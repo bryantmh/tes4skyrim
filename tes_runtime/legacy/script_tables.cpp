@@ -401,6 +401,7 @@ void AddRadioLine(Radio& radio, const std::string& id, const std::string& value)
 // What a station says and which world radios play it.
 void AddRadioTalkRow(RadioStation& station, const std::string& field, const std::string& value) {
     if (field == "hello") station.hello = ParseFormRef(value);
+    if (field.rfind("start.", 0) == 0) station.starts[field.substr(std::strlen("start."))] = ParseFormRef(value);
     if (field == "endless") station.endless = value == "1";
     if (field == "hidden") station.hidden = value == "1";
     if (field == "model") station.speakerModel = ParseFormRef(value);

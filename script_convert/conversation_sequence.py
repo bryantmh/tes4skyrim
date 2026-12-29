@@ -67,7 +67,7 @@ _HANDOFF_WRITE_RE = re.compile(
 
 
 def equality_gate(raw: str):
-    """(quest_fid24, var_index, int_value) for a `GetQuestVariable == N` CTDA.
+    """(quest FormID, var_index, int_value) for a `GetQuestVariable == N` CTDA.
 
     None unless the condition is that function, compares for EQUALITY, and
     tests a whole number: a `>=`/`<` gate is not a sequencer.
@@ -83,7 +83,7 @@ def equality_gate(raw: str):
     comp = struct.unpack_from('<f', d, 4)[0]
     if comp != int(comp):
         return None
-    return (struct.unpack_from('<I', d, 12)[0] & 0x00FFFFFF,
+    return (struct.unpack_from('<I', d, 12)[0],
             struct.unpack_from('<I', d, 16)[0], int(comp))
 
 
@@ -144,7 +144,7 @@ def _condition_test(raw: str, script_vars: dict, names: dict) -> str:
     if len(d) < 20:
         return ''
     func = struct.unpack_from('<H', d, 8)[0]
-    quest = struct.unpack_from('<I', d, 12)[0] & 0x00FFFFFF
+    quest = struct.unpack_from('<I', d, 12)[0]
     if not names.get(quest):
         return ''
     if func in _STAGE_FUNCS:

@@ -2,7 +2,9 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cctype>
 #include <cmath>
+#include <cstring>
 #include <map>
 #include <mutex>
 #include <random>
@@ -14,6 +16,7 @@
 #include "game_calls_internal.h"
 #include "ids.h"
 #include "log.h"
+#include "mod_event.h"
 #include "player_sound.h"
 #include "scope.h"
 
@@ -31,6 +34,9 @@ using HandleFn = void* (*)(std::uint32_t* out, void* ref);
 
 // Which world radios the player switched, in the dialogue state, each by `<plugin>|<reference id>`.
 constexpr const char* kSwitchedOwner = "radio|switched";
+// The topic a script started a station on and nobody has heard yet, each by `<plugin>|<station id>|<topic>`.
+constexpr const char* kStartedOwner = "radio|started";
+constexpr const char* kStartEvent = "LegacyRuntimeRadioStart";
 constexpr const char* kVoiceFolder = "/TES4RadioVoice/";
 // Fallout starts a line this long after the one before it, and stops a radio this far past its sound's reach.
 constexpr unsigned kGapMs = 50;
@@ -72,6 +78,8 @@ std::map<std::pair<int, int>, Talk> g_talks;
 // The activators used since the last look, by reference id.
 std::mutex g_switchLock;
 std::vector<std::uint32_t> g_activated;
+// The stations scripts started since the last look, by reference id, and the topic of each in lowercase.
+std::vector<std::pair<std::uint32_t, std::string>> g_started;
 
 struct Engine {
     PickLineFn pick = nullptr;
@@ -169,7 +177,7 @@ void SayNext(const Radio& radio, const RadioStation& station, Talk& talk) {
     talk.began = Clock::now();
     while (!links.empty()) {
         const std::size_t at = std::uniform_int_distribution<std::size_t>(0, links.size() - 1)(random);
-        const FormRef topic{station.ref.plugin, links[at]};
+        const FormRef topic{station.hello.plugin, links[at]};
         links.erase(links.begin() + static_cast<std::ptrdiff_t>(at));
         if (Say(radio, station, topic, talk)) return;
     }
@@ -179,6 +187,45 @@ void SayNext(const Radio& radio, const RadioStation& station, Talk& talk) {
         return;
     }
     Say(radio, station, station.hello, talk);
+}
+
+std::string StartKey(const RadioStation& station, const std::string& topic) { return RadioKey(station.ref) + '|' + topic; }
+
+// Puts each station a script started on the air, to say the topic as soon as somebody listens (FNV 0x00835be0).
+void TakeStarts() {
+    std::vector<std::pair<std::uint32_t, std::string>> started;
+    {
+        std::lock_guard<std::mutex> held(g_switchLock);
+        started.swap(g_started);
+    }
+    for (const auto& [id, topic] : started) {
+        for (const auto& [layer, radio] : Radios()) {
+            for (const auto& [number, station] : radio.stations) {
+                void* const ref = station.starts.count(topic) ? gamecalls::Form(&station.ref) : nullptr;
+                if (!ref || FormIdOf(ref) != id) continue;
+                float* onAir = Hooks().globalSlot ? Hooks().globalSlot(station.onAir.plugin, station.onAir.formId) : nullptr;
+                if (onAir) *onAir = 1.0f;
+                for (const auto& [name, form] : station.starts) {
+                    State().SetVar(kStartedOwner, StartKey(station, name), name == topic ? 1.0f : 0.0f);
+                }
+                Log("radio: a script starts %s on %s", station.name.c_str(), topic.c_str());
+            }
+        }
+    }
+}
+
+// Breaks off for the topic a script started the station on, if one waits.
+void SayStarted(const Radio& radio, const RadioStation& station, Talk& talk) {
+    for (const auto& [name, topic] : station.starts) {
+        const std::string key = StartKey(station, name);
+        if (!State().HasVar(kStartedOwner, key) || State().Var(kStartedOwner, key) == 0.0f) continue;
+        State().SetVar(kStartedOwner, key, 0.0f);
+        Silence(talk);
+        talk.info = nullptr;
+        talk.line = nullptr;
+        Say(radio, station, topic, talk);
+        return;
+    }
 }
 
 // Goes on to the next recording or line once this one is over.
@@ -207,7 +254,7 @@ void Advance(const Radio& radio, const RadioStation& station, Talk& talk) {
 
 std::string RecordingPath(const RadioStation& station, const Talk& talk, bool inWorld) {
     const RadioRecording& said = talk.line->responses[talk.response];
-    return "sound/voice/" + station.ref.plugin + kVoiceFolder + talk.line->files + '_' + std::to_string(said.number) +
+    return "sound/voice/" + station.hello.plugin + kVoiceFolder + talk.line->files + '_' + std::to_string(said.number) +
            (inWorld && said.song ? "_mono.xwm" : ".xwm");
 }
 
@@ -310,6 +357,20 @@ void Sound(const RadioStation& station, Talk& talk, int percent, bool own, const
     for (const auto& [ref, place] : near) start(ref, &place);
 }
 
+class StartSink : public ModEventSink {
+public:
+    int ReceiveEvent(const ModEvent* event, void*) override {
+        if (!event || !event->eventName || !event->sender || _stricmp(event->eventName, kStartEvent) != 0) return 0;
+        std::string topic = event->strArg ? event->strArg : "";
+        std::transform(topic.begin(), topic.end(), topic.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+        std::lock_guard<std::mutex> held(g_switchLock);
+        g_started.emplace_back(FormIdOf(event->sender), std::move(topic));
+        return 0;
+    }
+};
+
+StartSink g_startSink;
+
 // Each use of a world radio switches it on or off.
 void TakeSwitches() {
     std::vector<std::uint32_t> activated;
@@ -336,6 +397,7 @@ void TakeSwitches() {
 void TalkOnRadios(const RadioListener& player, const std::function<RadioSignal(int layer, int number)>& signalOf) {
     if (!Calls().ok) return;
     TakeSwitches();
+    TakeStarts();
     for (const auto& [layer, radio] : Radios()) {
         const float* tuned = Hooks().globalSlot ? Hooks().globalSlot(radio.tuned.plugin, radio.tuned.formId) : nullptr;
         for (const auto& [number, station] : radio.stations) {
@@ -344,8 +406,12 @@ void TalkOnRadios(const RadioListener& player, const std::function<RadioSignal(i
             const bool own = tunedTo && signal.onAir;
             const auto near = signal.percent > 0 && signal.onAir ? NearRadios(station, player) : std::map<std::uint32_t, SoundPlace>{};
             Talk& talk = g_talks[{layer, number}];
-            // A station nobody listens to stands still (FNV 0x00834260).
-            if (own || !near.empty()) Advance(radio, station, talk);
+            // One taken off the air forgets its talk (FNV 0x008359e0); one nobody listens to stands still (0x00834260).
+            if (!signal.onAir && signal.percent > 0) talk.info = nullptr, talk.line = nullptr;
+            if (own || !near.empty()) {
+                SayStarted(radio, station, talk);
+                Advance(radio, station, talk);
+            }
             Sound(station, talk, signal.percent, own, near);
             Static(layer, talk, signal, tunedTo, !signal.onAir && !station.endless, near);
         }
@@ -359,6 +425,8 @@ void QuietRadios() {
     }
     g_talks.clear();
 }
+
+void HearRadioScripts(SKSEMessagingInterface* messaging) { AddModEventSink(messaging, &g_startSink, "radio"); }
 
 void NoteActivated(void* ref) {
     if (Radios().empty()) return;

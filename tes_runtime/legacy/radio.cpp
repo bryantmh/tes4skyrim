@@ -241,7 +241,8 @@ void Toggle(int layer, int number) {
 
 }  // namespace
 
-void StartRadio() {
+void StartRadio(SKSEMessagingInterface* messaging) {
+    HearRadioScripts(messaging);
     if (!StartMainThreadTick(kTickMs, Tick)) Log("radio: no task interface, no station is found");
 }
 

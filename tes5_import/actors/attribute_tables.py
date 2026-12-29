@@ -299,7 +299,7 @@ def write_skill_table(by_type: dict, writer, output_path: str, fallout: bool, ma
              + skill_text_rows(by_type.get('AVIF', []))
              + karma_rows(by_type, master_export, plugin, writer.masters, table_field)
              + reputation_rows(plugin, writer.masters, table_field)
-             + radio_rows(by_type, plugin, writer, table_field) + moved_rows(by_type, plugin, writer, export_dir)
+             + radio_rows(by_type, plugin, writer, table_field, master_export) + moved_rows(by_type, plugin, writer, export_dir)
              + global_lines(plugin, writer.masters) + custom_governing_rows() if fallout else [])
     lines += custom_skill_item_rows(by_type.get('BOOK', []), plugin, writer.masters)
     reset_skill_effects()

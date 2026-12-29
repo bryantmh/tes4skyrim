@@ -744,6 +744,11 @@ records. They are different plugins that share a name.
   `tes4DataPath`, which the GUI's Source dropdown sets). `convert.py` exports
   it as `TESCONV_SOURCE_DIR` so every phase process and pool worker resolves the
   same copy. A master not in the selected folder resolves to its home.
+- **Plugins that all come from one other folder** select that folder for the run (`select_shared_directory`). With another
+  game selected, TTW's DLCs took the GOTY `Fallout3.esm` as their master: the build succeeded, and the game hung while
+  loading (12-28) on an NPC of `BrokenSteel.esm` whose package 01074FE6 had become 07074FE6. The engine's cleaning of an
+  actor's package list (SkyrimSE 1.6.1170 +0x49b7c0) compares the stored id with the resolved one, never finds the entry
+  and never ends.
 - **The home** is the first folder a run read the plugin from, pinned in
   `sources.json` under `homes`. It keeps the plain `export/<plugin>/` and
   `output/<plugin>/` folders, so pinning never moves an existing tree.

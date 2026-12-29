@@ -11,10 +11,9 @@ See: docs/commentary/tes5_import_ambient_conversations.md#existence-conditions
 from collections import namedtuple
 
 from ...base.equivalents import RACE_MAP
-from ...base.text_reader import get_formid, get_int
+from ...base.text_reader import get_formid, get_int, raw_fid
 from ...record_types.actor_common import resolve_npc_race
 from ...record_types.crime import crime_faction
-from .lines import raw_fid
 from .logic import comparison, compare, func_of, is_tautology, params_of
 
 Npc = namedtuple('Npc', 'base factions race sex klass vtyp')

@@ -10,16 +10,13 @@ GlobalVariable Property Last Auto
 ObjectReference[] Property Stations Auto
 GlobalVariable[] Property OnAir Auto
 
-; SetBroadcastState: a station that goes off the air falls silent.
+; SetBroadcastState: a station that goes off the air falls silent, and a radio tuned to it stays tuned.
 Function Broadcast(ObjectReference akStation, Bool abOn)
   Int i = Stations.Find(akStation)
   If i < 0
     Return
   EndIf
   OnAir[i].SetValue(abOn as Int)
-  If !abOn && Tuned.GetValueInt() == i + 1
-    Tuned.SetValue(0)
-  EndIf
 EndFunction
 
 ; GetBroadcastState: 1 while the station is on the air.

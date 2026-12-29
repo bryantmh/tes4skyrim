@@ -7,6 +7,7 @@ from pathlib import Path
 
 from asset_convert.game_paths import find_nocase
 from asset_convert.sources import source_files
+from core.plugin_masters import master_dirs
 from output_layout import RADIOSONGS_SUFFIX, ledger_file
 
 
@@ -14,6 +15,18 @@ def mono_twin(song: Path) -> Path:
     """`<song>_mono` beside the song, in any format; the song itself without one."""
     twins = (song.with_name(f'{song.stem}_mono{ext}') for ext in ('.ogg', '.mp3', '.wav'))
     return next((twin for twin in twins if source_files.exists(twin)), song)
+
+
+def _song_file(folders: list, song: str):
+    """The file `song` names under one of the `folders`, the first of its files when it names a folder; None without."""
+    for root in folders:
+        file = find_nocase(root, 'sound', song, kind=source_files.exists)
+        if file:
+            return Path(file)
+        folder = find_nocase(root, 'sound', song, kind=source_files.is_dir)
+        if folder:
+            return Path(folder) / source_files.listdir(folder)[0]
+    return None
 
 
 def radio_songs(source_dir: Path, dest_dir: Path, plugin: str) -> list:
@@ -26,13 +39,14 @@ def radio_songs(source_dir: Path, dest_dir: Path, plugin: str) -> list:
     if not listing.is_file():
         return []
     rows = [row.split('=', 1) for row in listing.read_text(encoding='utf-8').splitlines() if row]
+    sources = [source_dir, *master_dirs(source_dir)]
     folder, out, missing = dest_dir / 'sound' / 'Voice' / plugin, [], []
     for name, song in rows:
-        src = find_nocase(source_dir, 'sound', song, kind=source_files.exists)
+        src = _song_file(sources, song)
         if src:
             voice, stem = name.split('/', 1)
-            out += [(Path(src), folder / voice / f'{stem.lower()}.xwm'),
-                    (mono_twin(Path(src)), folder / voice / f'{stem.lower()}_mono.xwm')]
+            out += [(src, folder / voice / f'{stem.lower()}.xwm'),
+                    (mono_twin(src), folder / voice / f'{stem.lower()}_mono.xwm')]
         else:
             missing.append(song)
     print(f'  Radio songs: {len(out) // 2}' + (f'; not in the source: {sorted(set(missing))}' if missing else ''))

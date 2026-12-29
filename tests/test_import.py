@@ -5682,7 +5682,7 @@ class TestRegionWeatherConversion:
         from tes5_import.record_types.common import reset_emitted_regions
         from tes5_import.record_types.region import convert_REGN
         from tes5_import.record_types.world import convert_CELL
-        reset_emitted_regions()
+        reset_emitted_regions(None)
         convert_REGN(self._rec())                     # registers 0x00001234
         cell = {
             'Signature': 'CELL', 'FormID': '00002000', 'RecordFlags': '0',
@@ -5695,7 +5695,7 @@ class TestRegionWeatherConversion:
         fids = struct.unpack(f'<{len(xclr) // 4}I', xclr)
         assert len(fids) == 1
         assert fids[0] & 0x00FFFFFF == 0x1234
-        reset_emitted_regions()
+        reset_emitted_regions(None)
         cell2 = dict(cell)
         assert _find_subrecord(convert_CELL(cell2), b'XCLR') is None
 

@@ -225,6 +225,22 @@ export is a pure dump), and the check for a working conversion is a non-zero
 `output/Oblivion.esm/Oblivion.esm` byte count of `::convCount_var`. Only a
 missing `CIS2` or missing variable NAME is a real defect.
 
+### <a id="script-variable-names"></a>The variable's name, and the ids it is found by
+
+**Code:** `tes5_import/base/script_vars.py`, `MasterExport.linked`
+
+The source condition names a variable by its index in the script, so the import walks from the quest or reference to its base
+and on to the script's variable list, through the masters' records too. A variable nobody can name reads
+`::TES4NoSuchVariable_var`, which is 0.
+
+Two things kept names from being found until 2026-12-28. A new line under a master's topic was converted without the table
+(`_nested_info`), so every script variable it asked for was 0. And the table was keyed by the low six digits of the ids, not by whole
+FormIDs as this plugin numbers its files, so a record of one plugin took the place of another's with the same digits: in Tale of Two Wastelands' `Fallout3.esm` a New Vegas
+reference stood in for the quest MS05, so 423 conditions there read a variable that does not exist (the same conditions of the plain
+Fallout 3 are fine), 335 in `TaleOfTwoWastelands.esm`, 77 in Dead Money, 55 in Mothership Zeta, 36 in Honest Hearts. Milo, the
+Nuka-Cola plant's foreman, never expelled a player with too many demerits. A master's own links (`SCRI`, `NAME`) use the master's
+numbering, which `MasterExport.linked` puts into this plugin's.
+
 ## <a id="getincell-prefix-family"></a>GetInCell names a prefix family, not a cell
 
 **Code:** `tes5_import/base/cell_family.py`, `tes5_import/base/locations.py`
@@ -721,6 +737,34 @@ state a condition of this plugin tests gets a global `TES4Obj<Done|Shown>_<quest
 `GetGlobalValue(global)` with the same comparison, and every converted SetObjectiveCompleted /
 SetObjectiveDisplayed of that objective also writes the global. CompleteAllObjectives does not
 write them yet.
+
+## <a id="fallout-player-in-region"></a>FO3/FNV region conditions, and the regions they name
+
+**Code:** `tools/generators/gen_ctda_fnv_remap.py` (`RENAMED`), `record_types/region.py`,
+`record_types/world.py` (`region_list`), `overrides/builder.py`. 2026-12-28.
+
+`PlayerInRegion` (612) is Skyrim's `IsPlayerInRegion` (117) under another name. The two function tables are joined by name, so
+all 102 conditions were dropped as unknown and the thing they guard was always on. Most are on quest targets: a target that
+is a door on the way shows only while the player is outside the place, and one inside only there, so Fallout quests showed
+every target at once. The rest are packages (Cottonwood Cove's barkers) and a few lines.
+
+The condition needs its region in the output and on the cells. A region was written only with weather or music, and the map
+regions these conditions name have neither, so in Fallout every region with an area is written now, at its source FormID.
+A plugin's cells also kept only the regions that plugin wrote itself. A master's regions count too now: `Fallout3.esm` of Tale
+of Two Wastelands names them 12,534 times. A plugin that changes a master's cell's region list (363 cells in
+`TaleOfTwoWastelands.esm`, 199 in `YUPTTW.esm`) ships the new list.
+
+Fallout tests the region's exact outline; Skyrim asks the player's cell for its list, so an edge can lie up to one cell off.
+
+### <a id="fallout-region-scripts"></a>Scripts that ask for a region
+
+**Code:** `base/region_watch_falloutnv.py`, `commands_falloutnv.in_region`, `TES4_RegionWatch.psc`.
+
+Papyrus cannot ask for a region, so the 72 calls of `IsPlayerInRegion` in New Vegas's scripts, and those of its DLCs, read as
+0, "never there". The condition function exists, so each region a script asks about gets a global
+`TES4InRegion<region>`, kept by one effect of a constant ability on the player that is on while `IsPlayerInRegion` holds. The
+engine looks at an effect's conditions about once a second, so a script sees the change that much late. A DLC adopts the
+globals of its masters.
 
 ## <a id="hardcore-only-effects"></a>Effects for Hardcore mode only
 

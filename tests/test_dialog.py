@@ -1997,7 +1997,7 @@ class TestOriginGate:
 
         create_vendor_factions({}, PluginWriter(masters=['Skyrim.esm']), MasterIndex())
         ctx = SimpleNamespace(master_export={'0000010F': {
-            'FormID': '0000010F', 'DATA.Type': str(DIAL_TYPE_SERVICE)}}, xref=None, well_known={}, replies=[])
+            'FormID': '0000010F', 'DATA.Type': str(DIAL_TYPE_SERVICE)}}, xref=None, well_known={}, replies=[], script_vars={})
         rec = {'FormID': '01000200', 'ParentDIAL': '0000010F', 'DATA.Flags': '0',
                'ResponseCount': '1', 'Response[0].ResponseNumber': '1',
                'Response[0].ResponseText': 'Have a look.'}

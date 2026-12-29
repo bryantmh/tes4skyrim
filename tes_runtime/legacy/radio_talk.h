@@ -7,6 +7,8 @@
 
 #include <functional>
 
+struct SKSEMessagingInterface;
+
 namespace tesruntime::mw {
 
 // Where the player is: their cell indoors, their worldspace outdoors.
@@ -26,6 +28,11 @@ void TalkOnRadios(const RadioListener& player, const std::function<RadioSignal(i
 
 // Stops every sound and forgets every talk, for another game to load.
 void QuietRadios();
+
+// Hears the scripts that start a station on a topic: the mod event LegacyRuntimeRadioStart, sent by the station with the
+// topic's EditorID.
+// See: docs/commentary/tes5_import_radio_falloutnv.md#started-topics
+void HearRadioScripts(SKSEMessagingInterface* messaging);
 
 // `ref` was activated and did what its kind does: a world radio is switched on or off. Any thread.
 void NoteActivated(void* ref);

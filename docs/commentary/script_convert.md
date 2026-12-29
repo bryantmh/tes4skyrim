@@ -3869,6 +3869,9 @@ tick. It never made the Gatekeeper invincible, never put him in
 `TES4_<Script>.TES4SetStage(<quest> as TES4_<Script>, N)`. That Global sits beside
 `TES4Start`, routes a stopped quest through `TES4Start`, then calls `SetStage`.
 `conversation_sequence` recognizes both call shapes.
+Its locals are named `TES4_started` and `TES4_done`, as no source variable is: until 2026-12-28 they were `started` and `done`,
+and New Vegas's `VCG04QuestScript`, the one quest script with a variable `Done`, lost its stage's answer ("Failed to find
+variable ::done_var" as it loaded).
 
 **The write-back keeps a value a stage set meanwhile** (`_restore_if_reset` in
 `assemble.py`). Two callers can start a quest together: SE05's stage 200 and

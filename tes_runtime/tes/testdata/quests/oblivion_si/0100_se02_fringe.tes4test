@@ -119,6 +119,8 @@ end
 # with INFO 00012F37 ("The Gatekeeper is slain. Congratulations. ..."). The second hop lands the player 7,000 ahead of
 # Jayred, so the player holds off (god mode) until he has caught up, as a player fighting beside him would: struck down
 # before he arrived, the Gatekeeper left him out of the greeting's 1000 and on his wander round SE14PasswallAttackMarkerREF.
+# His blow can throw the player out of his circle (SEGatekeeperPerimeterLength 1100 round XSEGatekeeperProtectGates), where
+# his script makes him passive (12-28: 1,182 away, nobody fighting); the player then steps back in, as a player would.
 case se02_gatekeeper
 activate 00011FC2
 wait 120
@@ -126,11 +128,21 @@ until 1800 SEJayredIceVeinsRef.GetInCell SEPasswallJayredsTent == 0
 run
 player.moveto XSE02ConversationSpotA
 until 3600 SEJayredIceVeinsRef.GetDistance player < 600
+# The road 2,400 before the gates: beside the Gatekeeper the player was thrown about until Jayred came (12-28).
+run
+player.moveto XSEGatekeeperProtectGates -1943 -1449 -245
+until 3600 SEJayredIceVeinsRef.GetDistance player < 600
 run
 player.moveto SE02Gatekeeper1Ref
 until 3600 SEJayredIceVeinsRef.GetDistance player < 600
 defend SEJayredIceVeinsRef
-until 9000 GetStage SE02 >= 150
+attempt
+run
+when player.GetDistance XSEGatekeeperProtectGates > 1100: player.moveto SE02Gatekeeper1Ref
+wait 60
+again 150 GetStage SE02 >= 150
+# The blows can leave the player on the platform or 1,900 from Jayred, who speaks within 1000: the player walks to him.
+walk SEJayredIceVeinsRef
 hear 3600 SEJayredIceVeinsRef The Gatekeeper is slain
 bye if open
 end

@@ -15,7 +15,8 @@ from tes5_import.base.conditions import (
     papyrus_var_name,
 )
 from tes5_import.record_types import world_falloutnv
-from tes5_import.packages.aliases import PackagePlan, build_script_var_map, keyless_locks
+from tes5_import.base.script_vars import build_script_var_map
+from tes5_import.packages.aliases import PackagePlan, keyless_locks
 from tes5_import.packages.converter import (
     PackContext,
     SPEED_RUN,

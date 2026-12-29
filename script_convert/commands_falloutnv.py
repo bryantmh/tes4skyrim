@@ -15,7 +15,7 @@ from script_convert.message_menus import authored_site
 from tes5_import.actors.karma_falloutnv import KARMA_GLOBAL
 from tes5_import.actors.perk_stars import STARS
 from tes5_import.actors.radiation_falloutnv import EXPOSURE_GLOBAL
-from tes5_import.base.owned_records import CHARGEN_REQUEST_GLOBAL, IN_CHARGEN_GLOBAL
+from tes5_import.base.owned_records import CHARGEN_REQUEST_GLOBAL, IN_CHARGEN_GLOBAL, IN_REGION
 from tes5_import.dialogue.say_topics import PLAYER_TOKENS
 from tes5_import.base.conditions_falloutnv import has_note_global
 from tes5_import.packages.use_weapon_calls import use_weapon_key
@@ -352,6 +352,18 @@ def reputation(ctx, call):
     return f'{quest}.' + form.format(*(call.arg(i + 1) for i in range(values)))
 
 
+def in_region(ctx, call):
+    """`IsPlayerInRegion <region>` -- the global the player's TES4RegionWatch ability keeps for it.
+
+    See: docs/commentary/tes5_import_conditions.md#fallout-region-scripts
+    """
+    if not len(call):
+        return None
+    inside = safe_property_name(IN_REGION + _authored_name(ctx, call.source(0).strip().strip('"')))
+    ctx.sc.property_refs[inside] = 'GlobalVariable'
+    return f'{inside}.GetValueInt()'
+
+
 def _masters_station(ctx, ref: str) -> str:
     """The global that says whether the station `ref` names is on the air, when a master owns it, whose TES4Radio quest is
     not the one this plugin's scripts reach; else ''."""
@@ -363,8 +375,8 @@ def _masters_station(ctx, ref: str) -> str:
 
 
 def radio(ctx, call):
-    """`[<station>.]SetBroadcastState <0|1>`, `[<station>.]GetBroadcastState`, `PipBoyRadio tune <station>|0|1`, `PipBoyRadioOff` -- the call on
-    TES4Radio, the radio's quest.
+    """`[<station>.]SetBroadcastState <0|1>`, `[<station>.]GetBroadcastState`, `PipBoyRadio tune <station>|0|1`, `PipBoyRadioOff`
+    -- the call on TES4Radio, the radio's quest; `StartRadioConversation <topic>` -- LegacyRuntime starts the station there.
 
     See: docs/commentary/tes5_import_radio_falloutnv.md#commands
     """
@@ -372,7 +384,8 @@ def radio(ctx, call):
     if sets == '':
         return None
     if call.name == 'startradioconversation' and call.source(0).strip().lower() not in ('', 'radiohello'):
-        return ctx.note(f'StartRadioConversation {call.source(0)} - a station opens with RadioHello alone')
+        station, topic = ctx._resolve_self_ref(call.ref, call.extends), call.source(0).strip().strip('"')
+        return f'{station}.SendModEvent("LegacyRuntimeRadioStart", "{topic}")'
     on_air = _masters_station(ctx, call.ref)
     if on_air:
         ctx.sc.property_refs[on_air] = 'GlobalVariable'
@@ -441,6 +454,7 @@ FALLOUT_HANDLERS = {'getfactionrelation': faction_relation,
                     'gethasnote': get_has_note,
                     'getradiationlevel': get_radiation_level,
                     'hasperk': has_perk,
+                    'isplayerinregion': in_region,
                     'rewardkarma': reward_karma,
                     'setinchargen': set_in_chargen,
                     'settagskills': tag_skills,

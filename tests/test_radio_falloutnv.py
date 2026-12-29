@@ -139,6 +139,52 @@ def test_a_line_row_names_its_recordings_and_what_may_follow(built):
     assert (rows['radio.1.endless'], rows['radio.2.endless'], rows['radio.1.hidden']) == ('1', '0', '0')
 
 
+class _Masters:
+    """The masters of a plugin: their export, and an output holding every global asked for."""
+
+    def __init__(self, records: dict):
+        """`records` by signature."""
+        self.master_export = {rec['FormID']: {**rec, 'Signature': sig} for sig, recs in records.items() for rec in recs}
+        self.master_index = self
+
+    def find_by_edid(self, _sig, _edid):
+        """One id for any name."""
+        return 0x01000999
+
+
+def test_a_station_belongs_to_the_plugin_that_places_it(export):
+    """TTW holds the records of Fallout 3's stations, and a beacon's place, in its FalloutNV.esm: who speaks for a station
+    has it, and topics of a master are split."""
+    masters = _Masters({sig: export.pop(sig) for sig in ('TACT', 'SOUN', 'ACTI')} | {'DIAL': export['DIAL']})
+    export['DIAL'] = []
+    masters.master_export['00001002'] = {**export['REFR'].pop(1), 'Signature': 'REFR'}
+    writer = _Writer()
+    props = radio_falloutnv.build_radio(export, writer, masters)
+    rows = dict(row.split('=', 1) for row in reach.radio_rows(export, 'X.esm', writer, str, masters.master_export))
+    assert (rows['radio.1.name'], rows['radio.2.name']) == ('Mojave Radio', 'Beacon')
+    assert rows['radio.1.sound'] == '1800,0.1000' and rows['radio.line.000d03'].split('|')[1] == '1s'
+    assert len(export['DIAL']) == 3 and props['TES4RadioOnMojave'] == 0x01000999
+    edits = {'REFR': export['REFR'][:1], 'INFO': [_line('00000D77', '00000126', '00000B05', station=0xA01)], 'DIAL': []}
+    masters.master_export['00000D01'] = {**_line('00000D01', '00000126', '00000B01', station=0xA01), 'Signature': 'INFO'}
+    masters = _Masters({'TACT': [], 'DIAL': [{'FormID': '00000126', 'EditorID': 'RadioHello'}]}
+                       | {sig: [rec for rec in masters.master_export.values() if rec['Signature'] == sig]
+                          for sig in ('TACT', 'INFO')})
+    assert 'TES4Radio' not in radio_falloutnv.build_radio(edits, _Writer(), masters)
+
+
+def test_a_topic_a_script_starts_is_the_stations(export):
+    """Black Mountain shouts what no line leads to; a line of another speaker stays where it was."""
+    export['REFR'][1]['EditorID'] = 'BeaconRef'
+    export['SCPT'] = [{'FormID': '00000E11', 'SCTX': 'BeaconRef.StartRadioConversation Shout ; loud'}]
+    export['DIAL'].append({'FormID': '00000C09', 'EditorID': 'Shout'})
+    export['INFO'] += [_line('00000D08', '00000C09', '00000B09'), _line('00000D09', '00000C09', '00000B09', station=0xA77)]
+    writer = _Writer()
+    radio_falloutnv.build_radio(export, writer)
+    rows = _rows(export, writer)
+    assert rows['radio.2.start.shout'].endswith('00000C09') and 'radio.line.000d08' in rows
+    assert 'radio.line.000d09' not in rows and not any(key.startswith('radio.1.start') for key in rows)
+
+
 def test_the_worlds_radios_play_their_station(built):
     """A placed activator naming a station is a row of it, `playing` when placed open; the sound is AMLRadio's."""
     export, writer = built[:2]
@@ -160,7 +206,7 @@ def test_a_radio_line_keeps_the_engines_say_once(kind, marked):
 
 
 def test_a_song_is_its_lines_voice_file(built, tmp_path, monkeypatch):
-    """The importer lists the song under the line's name; the sound stage finds it whatever its case."""
+    """The importer lists the song under the line's name; the sound stage finds it whatever its case, and a folder's first file."""
     song = built[0]['INFO'][2]
     assert lines.note_radio_line(song, 'TES4Radio_Songs') == 'TES4Radio\tTES4RadioVoice'
     assert lines.note_radio_line({'FormID': '00009999'}, 'a_b') == 'a_b'
@@ -169,12 +215,16 @@ def test_a_song_is_its_lines_voice_file(built, tmp_path, monkeypatch):
     monkeypatch.setattr(output_layout, 'LEDGER_EXPORT', tmp_path / 'export')
     listing = output_layout.ledger_file(tmp_path / 'out', 'X.esm' + output_layout.RADIOSONGS_SUFFIX)
     listing.parent.mkdir(parents=True)
-    listing.write_text('V/TES4Radio_Songs_00000d03_1=songs/johnny.mp3\nV/b=songs/gone.mp3\n', encoding='utf-8')
+    listing.write_text('V/TES4Radio_Songs_00000d03_1=songs/johnny.mp3\nV/b=songs/gone.mp3\nV/c=fx/click/\n', encoding='utf-8')
     (tmp_path / 'in' / 'Sound' / 'Songs').mkdir(parents=True)
     (tmp_path / 'in' / 'Sound' / 'Songs' / 'Johnny.mp3').write_bytes(b'x')
     (tmp_path / 'in' / 'Sound' / 'Songs' / 'Johnny_mono.ogg').write_bytes(b'x')
+    (tmp_path / 'in' / 'Sound' / 'fx' / 'click').mkdir(parents=True)
+    for name in ('on_02.wav', 'on_01.wav'):
+        (tmp_path / 'in' / 'Sound' / 'fx' / 'click' / name).write_bytes(b'x')
     made = {line.name: song.name.lower() for song, line in radio_songs(tmp_path / 'in', tmp_path / 'out', 'X.esm')}
-    assert made == {'tes4radio_songs_00000d03_1.xwm': 'johnny.mp3', 'tes4radio_songs_00000d03_1_mono.xwm': 'johnny_mono.ogg'}
+    assert made == {'tes4radio_songs_00000d03_1.xwm': 'johnny.mp3', 'tes4radio_songs_00000d03_1_mono.xwm': 'johnny_mono.ogg',
+                    'c.xwm': 'on_01.wav', 'c_mono.xwm': 'on_01.wav'}
 
 
 def test_the_players_radio_has_its_games_sounds(export, monkeypatch):
@@ -271,7 +321,7 @@ def converter() -> ScriptConverter:
     ('PipboyRadio 1', 'TES4Radio.TurnOn()'), ('PipboyRadio 0', 'TES4Radio.TurnOff()'),
     ('PipBoyRadioOff', 'TES4Radio.TurnOff()'),
     ('RadioRef.StartRadioConversation RadioHello', 'TES4Radio.Broadcast(RadioRef, (1) != 0)'),
-    ('RadioRef.StartRadioConversation SomeTopic', ';NE: StartRadioConversation SomeTopic'),
+    ('RadioRef.StartRadioConversation SomeTopic', 'RadioRef.SendModEvent("LegacyRuntimeRadioStart", "SomeTopic")'),
     ('AddReputation RepNVNCR 1 4', 'TES4RepNVNCR.Add(1, 4)'),
     ('AddReputation repnvncr 1 4', 'TES4RepNVNCR.Add(1, 4)'),
     ('RemoveReputationExact RepNVNCR 0 5', 'TES4RepNVNCR.Change(0, -(5))')])

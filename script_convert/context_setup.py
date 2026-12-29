@@ -203,6 +203,6 @@ def add_topic_call(reveals: dict, key: str) -> str:
 
 
 def quest_edids_by_fid(by_type: dict) -> dict:
-    """QUST low-24 FormID -> EditorID."""
-    return {int(r['FormID'], 16) & 0xFFFFFF: (r.get('EditorID') or '')
+    """QUST FormID -> EditorID."""
+    return {int(r['FormID'], 16): (r.get('EditorID') or '')
             for r in by_type.get('QUST', []) if r.get('FormID')}

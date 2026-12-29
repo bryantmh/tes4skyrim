@@ -44,6 +44,7 @@ from .registry import IMPORT_DISPATCH, RUNTIME_ONLY_TYPES, SKIP_TYPES, SPECIAL_T
 from .navmesh.pool import collision_cache_chain
 from .base.master_export import records_of, values_of
 from .overrides.adoption import MasterAdoption
+from .overrides.moved_lines import split_moved_lines
 from .overrides.quest_gates import QuestGates
 from .overrides.script_rebind import bind_new_properties
 from .overrides.nested import (DELETED_FLAG as OVERRIDE_DELETED_FLAG,
@@ -59,6 +60,7 @@ from .record_types.weather_morrowind import set_weather_masters, with_weather_ma
 from .record_types.repair_service import create_condition_global
 from .record_types.world_falloutnv import is_fallout_export
 from .base.objectives_falloutnv import create_objective_globals, objective_mirrors
+from .base.script_vars import build_script_var_map
 from script_convert.commands_falloutnv import set_objective_mirrors
 from .actors.combat_approach import create_combat_approach
 from .actors.combat_style import create_combat_styles
@@ -151,8 +153,7 @@ from .base.race_lookup import register_races
 from .record_types.world import (
     set_cloud_bank_output,
 )
-from .record_types.world_falloutnv import is_fallout_source
-from .dialogue.player_quests import create_load_counter
+from .dialogue.player_quests import create_load_counter, watch_regions
 from .base.text_reader import (
     get_formid,
     get_int,
@@ -449,7 +450,7 @@ def _prescan_npc_voice_map(by_type: dict, ctx, writer, num_new_masters: int, _st
 
     from .dialogue.speak_as import build_speaker_activators, reset as _spk_reset
     _spk_reset()
-    WELL_KNOWN_PROPERTIES.update(build_radio(by_type, writer))
+    WELL_KNOWN_PROPERTIES.update(build_radio(by_type, writer, ctx))
 
     from .dialogue.speak_as import scan_speak_as_topics
     from .base.conditions import set_speak_as_topics
@@ -471,9 +472,9 @@ def _prescan_npc_voice_map(by_type: dict, ctx, writer, num_new_masters: int, _st
     return npc_to_vtyp
 
 
-def _prescan_unlock_plan(by_type: dict, writer, num_tes4_masters: int,
+def _prescan_unlock_plan(by_type: dict, ctx, writer, num_tes4_masters: int,
                          _step_done):
-    """Plan the AddTopic unlock gates; returns (plan, globals, ScriptConverter).
+    """Plan the AddTopic unlock gates, then split the moved lines; returns (plan, globals, ScriptConverter).
 
     Gated topics get one GLOB each plus `GetGlobalValue` conditions,
     which revealer INFO/stage fragments set.  Created before the QUST
@@ -484,6 +485,8 @@ def _prescan_unlock_plan(by_type: dict, writer, num_tes4_masters: int,
     from .dialogue.unlocks import build_unlock_plan, create_unlock_globals
     unlock_plan = build_unlock_plan(by_type, num_tes4_masters)
     unlock_globals = create_unlock_globals(writer, unlock_plan)
+    if ctx:
+        ctx.moved = split_moved_lines(by_type, ctx, writer, unlock_plan)
 
     from script_convert.converter import ScriptConverter as _SC
     _SC.topic_reveals = topic_reveals(by_type, unlock_plan)
@@ -539,9 +542,9 @@ def _prescan_touch_casts(by_type: dict, ctx, writer, _SC) -> None:
 
 
 def _prescan_menu_records(by_type: dict, writer, _SC, _step_done, export_dir: str,
-                          master_index=None) -> dict:
+                          ctx=None) -> dict:
     """Create the button-menu and chargen-menu MESG records, and the ForceCombat
-    factions and destroyed-refs list unless `master_index` supplies them;
+    factions and destroyed-refs list unless `ctx`'s masters supply them;
     returns the chargen plan.
 
     Chargen pages live at FIXED ids in the reserved FormID gap because
@@ -561,14 +564,16 @@ def _prescan_menu_records(by_type: dict, writer, _SC, _step_done, export_dir: st
     _step_done('button menu MESGs')
 
     chargen_plan = _chargen_menu_records(writer, _SC, export_dir, by_type)
+    master_index = getattr(ctx, 'master_index', None)
     WELL_KNOWN_PROPERTIES.update(create_force_combat_factions(writer, master_index))
     WELL_KNOWN_PROPERTIES.update(create_destroyed_formlist(writer, master_index))
     WELL_KNOWN_PROPERTIES.update(create_runtime_formlists(writer, master_index))
     WELL_KNOWN_PROPERTIES.update(create_dialogue_open_global(writer, master_index))
     if not is_tes3_export(export_dir):
         WELL_KNOWN_PROPERTIES.update(create_talked_to_pc_faction(writer, master_index))
-    if is_fallout_source():
+    if is_fallout_export(by_type):
         WELL_KNOWN_PROPERTIES.update(create_load_counter(writer, master_index, by_type))
+        WELL_KNOWN_PROPERTIES.update(watch_regions(writer, master_index, by_type, getattr(ctx, 'master_export', None)))
     _step_done('chargen menu MESGs')
     return chargen_plan
 
@@ -1056,8 +1061,7 @@ def _prescan_package_plan(by_type: dict, ctx, writer, fid_to_edid: dict, _step_d
     """
     if not any(by_type.get(sig) for sig in _PACKAGE_READERS):
         return (None, None, {})
-    from .packages.aliases import (PackagePlan, build_script_var_map,
-                               build_scriptvar_owner_map,
+    from .packages.aliases import (PackagePlan, build_scriptvar_owner_map,
                                build_assigned_var_names,
                                build_script_assigned_packages)
     from .dialogue.quest import set_assigned_var_names
@@ -1425,10 +1429,9 @@ def _run_prescans(st: ImportState, all_records: list, num_new_masters: int,
     st.npc_to_vtyp = _prescan_npc_voice_map(by_type, ctx, writer,
                                             num_new_masters, _step_done)
     st.unlock_plan, st.unlock_globals, _SC = _prescan_unlock_plan(
-        by_type, writer, st.num_tes4_masters, _step_done)
+        by_type, ctx, writer, st.num_tes4_masters, _step_done)
     _prescan_force_greets(by_type, ctx, writer, _SC)
-    st.chargen_plan = _prescan_menu_records(by_type, writer, _SC, _step_done, export_dir,
-                                            getattr(ctx, 'master_index', None))
+    st.chargen_plan = _prescan_menu_records(by_type, writer, _SC, _step_done, export_dir, ctx)
     st.fid_to_edid = _prescan_fid_to_edid(all_records, ctx, _step_done)
     st.xref = _prescan_cross_ref_graph(all_records, ctx, export_dir, _step_done)
     st.xref.greetings = GreetingIndex(by_type)

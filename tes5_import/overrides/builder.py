@@ -254,6 +254,12 @@ def _build_xclw(rec):
     return build_cell_xclw(rec)
 
 
+def _build_xclr(rec):
+    """CELL XCLR for the author's region list, None when none of them converts."""
+    from ..record_types.world import region_list
+    return region_list(rec) or None
+
+
 def _build_mnam(rec):
     from ..record_types.world import build_wrld_mnam
     return build_wrld_mnam(rec)
@@ -355,6 +361,9 @@ _RB_XCLL = _Rebuild(b'XCLL', _build_xcll, (('before', b'LTMP'),))
 _RB_XCLW = _Rebuild(b'XCLW', _build_xclw,
                     (('after', b'XOWN'), ('after', b'LTMP')))
 _RB_XOWN = _Rebuild(b'XOWN', _build_xown, (('after', b'LTMP'),))
+_RB_XCLR = _Rebuild(b'XCLR', _build_xclr,
+                    (('before', b'XLCN'), ('after', b'XNAM'), ('after', b'XCLW'),
+                     ('after', b'LTMP')))
 _RB_XCMO = _Rebuild(b'XCMO', _build_xcmo,
                     (('before', b'XCCM'), ('after', b'XCWT'), ('after', b'XEZN'),
                      ('after', b'XLCN'), ('after', b'XCLR'), ('after', b'XNAM'),
@@ -448,6 +457,7 @@ _reg('CELL', _XCLL_KEYS, _RB_XCLL)
 _reg('CELL', 'XCLW.WaterHeight', _RB_XCLW)
 _reg('CELL', 'XOWN.Owner', _RB_XOWN)
 _reg('CELL', 'XCMT.MusicType', _RB_XCMO)
+_reg('CELL', 'Region[]', _RB_XCLR)
 _reg('REFR', 'XOWN.Owner', _RB_REFR_XOWN)
 _reg('ACHR', 'XOWN.Owner', _RB_REFR_XOWN)
 _reg('ACRE', 'XOWN.Owner', _RB_REFR_XOWN)

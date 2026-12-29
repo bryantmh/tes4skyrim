@@ -9,6 +9,7 @@ See: docs/commentary/tes5_import_radio_falloutnv.md#range
 import heapq
 import math
 
+from ..base.master_export import with_masters
 from ..base.owned_records import owner_row
 from ..base.text_reader import get_float, get_formid, get_int, get_str
 from ..record_types.sound import get_sndr_for_soun, sound_output_model, sound_path
@@ -56,9 +57,9 @@ class Doors:
             self.of.setdefault(self.space(ref), []).append(ref)
 
     def space(self, ref: dict) -> str:
-        """The interior cell or the worldspace a reference stands in."""
+        """The interior cell or the worldspace a reference stands in; a master's cell is no interior here."""
         cell = ref.get('ParentCELL', '')
-        return cell if cell in self.inside else self.world.get(cell, '')
+        return cell if cell in self.inside else self.world.get(cell) or ref.get('ParentWRLD', '')
 
     def heard_in(self, start: dict, limit: float, worlds) -> dict:
         """The interiors whose way in from `start` is shorter than `limit` and enters no worldspace but `worlds`
@@ -145,9 +146,10 @@ def _speaker_sound_rows(at: str, sound: dict, writer, plugin: str) -> list:
             f'{at}.sound={far:g},{_volume(sound, size):.4f}']
 
 
-def _world_radios(by_type: dict) -> dict:
-    """{station TACT: [(the activator placed on it, whether it starts switched on)]}."""
-    bases = {rec['FormID']: rec['RNAM.RadioStation'] for rec in by_type.get('ACTI', ()) if 'RNAM.RadioStation' in rec}
+def _world_radios(by_type: dict, masters) -> dict:
+    """{station TACT: [(the activator this plugin places on it, whether it starts switched on)]}."""
+    bases = {fid: rec['RNAM.RadioStation'] for fid, rec in with_masters(by_type, masters, 'ACTI').items()
+             if 'RNAM.RadioStation' in rec}
     out = {}
     for ref in by_type.get('REFR', ()):
         if ref.get('NAME') in bases:
@@ -169,12 +171,14 @@ def _station_rows(number: int, station: dict, writer, plugin: str, field) -> lis
     forms = {'ref': get_formid(station['ref'], 'FormID'), 'on': station['on'], 'hello': station['hello']}
     return [f"{at}.name={field(get_str(station['rec'], 'FULL'))}",
             *(owner_row(f'{at}.{key}', form, plugin, writer.masters) for key, form in forms.items()),
+            *(owner_row(f'{at}.start.{name}', form, plugin, writer.masters) for name, form in station['starts'].items()),
             f"{at}.endless={station['endless']}", f"{at}.hidden={int(station['hidden'])}"]
 
 
-def radio_rows(by_type: dict, plugin: str, writer, field) -> list:
+def radio_rows(by_type: dict, plugin: str, writer, field, masters=None) -> list:
     """`radio.<station number>.<key>=value` and `radio.line.<INFO>=...` for LegacyRuntime; [] with no station.
 
+    `masters`: the masters' export records.
     See: docs/commentary/tes5_import_radio_falloutnv.md#playing
     """
     found, tuned, last = stations()
@@ -187,9 +191,10 @@ def radio_rows(by_type: dict, plugin: str, writer, field) -> list:
 
     doors = Doors(by_type)
     refs = {ref['FormID']: ref for sig in ('REFR', 'ACHR', 'ACRE') for ref in by_type.get(sig, ())}
-    sounds = {rec['FormID']: rec for rec in by_type.get('SOUN', ())}
-    named = {get_str(rec, 'EditorID'): rec for rec in sounds.values()}
-    radios = _world_radios(by_type)
+    sounds = with_masters(by_type, masters, 'SOUN')
+    named = {get_str(rec, 'EditorID'): rec for rec in by_type.get('SOUN', ())}
+    speaker = next((rec for rec in sounds.values() if get_str(rec, 'EditorID') == _SPEAKER_SOUND), None)
+    radios = _world_radios(by_type, masters)
     rows = [owner_row(f'radio.{key}', form, plugin, writer.masters) for key, form in (('tuned', tuned), ('last', last))]
     heard = {key: get_sndr_for_soun(get_formid(named[edid], 'FormID'))
              for key, edid in _PLAYER_SOUNDS.items() if edid in named}
@@ -200,7 +205,7 @@ def radio_rows(by_type: dict, plugin: str, writer, field) -> list:
         rec, at = station['rec'], f'radio.{number}'
         rows += _station_rows(number, station, writer, plugin, field)
         rows += reach_rows(at, station['ref'], doors, refs, own)
-        sound = sounds.get(rec.get('INAM')) or named.get(_SPEAKER_SOUND)
+        sound = sounds.get(rec.get('INAM')) or speaker
         if rec['FormID'] in radios and sound:
             rows += _speaker_sound_rows(at, sound, writer, plugin)
             rows += [own(f"{at}.{'playing' if on else 'speaker'}.{i}", radio)

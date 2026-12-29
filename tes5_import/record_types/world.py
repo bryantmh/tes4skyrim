@@ -1296,8 +1296,8 @@ def _world_climate(rec: dict) -> int:
 # ---------------------------------------------------------------------------
 # CELL outbound pointers
 # ---------------------------------------------------------------------------
-def _cell_regions(rec: dict) -> bytes:
-    """CELL XCLR: the region list, filtered to regions that emitted, sorted.
+def region_list(rec: dict) -> bytes:
+    """A cell's XCLR payload: its regions that emitted, sorted; b'' for none.
 
     See: docs/commentary/tes5_import_landscape.md#cell-xclr-regions
     """
@@ -1308,10 +1308,7 @@ def _cell_regions(rec: dict) -> bytes:
         if region_was_emitted(rfid):
             region_fids.append(rfid)
         i += 1
-    if not region_fids:
-        return b''
-    return pack_subrecord(
-        'XCLR', struct.pack(f'<{len(region_fids)}I', *sorted(region_fids)))
+    return struct.pack(f'<{len(region_fids)}I', *sorted(region_fids))
 
 
 def _cell_location(rec: dict) -> bytes:
@@ -1359,7 +1356,8 @@ def _cell_pointers(rec: dict) -> bytes:
 
     See: docs/commentary/tes5_import_landscape.md#cell-water-and-music
     """
-    subs = _cell_regions(rec)
+    regions = region_list(rec)
+    subs = pack_subrecord('XCLR', regions) if regions else b''
     subs += _cell_location(rec)
     xezn = get_formid(rec, 'XEZN.EncounterZone')
     if xezn:

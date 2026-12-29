@@ -57,6 +57,9 @@ PLAYER_ATTRIBUTE_DEFAULT = 100.0
 #: Whether a script holds the player in character generation (`SetInCharGen`), as `GetInCharGen` reads it.
 IN_CHARGEN_GLOBAL = 'TES4InCharGen'
 
+#: What a region's EditorID follows in the name of the global saying whether the player is in it.
+IN_REGION = 'TES4InRegion'
+
 #: Conversion-owned globals: (EditorID, FNAM type char 'f' float / 's' short, starting value).
 _OWNED_GLOBALS = (
     ('TES4Fame', 'f', 0.0),

@@ -189,7 +189,7 @@ def _gate(cond, tables) -> tuple:
         return {'kind': 'stage', 'quest_fid': p1, 'quest_edid': qedid, 'op': op,
                 'value': int(round(comp))}, None
     if func == FUNC_GET_QUEST_VARIABLE:
-        name = script_vars.get(p1 & 0xFFFFFF, {}).get(p2)
+        name = script_vars.get(p1, {}).get(p2)
         sedid = scpt_edid_by_qfid.get(p1 & 0xFFFFFF)
         if not name or not qedid or not sedid:
             return None, f'GetQuestVariable {p1:08X}[{p2}] unresolvable'

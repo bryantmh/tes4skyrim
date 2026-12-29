@@ -228,7 +228,7 @@ __declspec(dllexport) bool SKSEPlugin_Load(const SKSEInterface* skse) {
         part->load(start);
     }
     mw::StartRadiation(start.messaging);
-    mw::StartRadio();
+    mw::StartRadio(start.messaging);
     InstallMovementQueue();
     Log("settings: MCM events %s", InstallSettingsEvents(start.messaging) ? "installed" : "NOT installed");
     Log("chargen: opening events %s", mw::InstallChargenEvents(start.messaging) ? "installed" : "NOT installed");

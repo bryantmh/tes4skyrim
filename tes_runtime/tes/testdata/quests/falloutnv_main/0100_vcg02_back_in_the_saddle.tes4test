@@ -84,16 +84,17 @@ expect GetObjectiveDisplayed VCG02 30 == 1
 end
 
 # The two geckos (0010A1FD, 0010A1FE) dead give 50 (VCG02GeckoDeathSCRIPT); Sunny greets the player who comes back to her
-# on the ridge (0010A219, 0010A1EE), and the player goes with her to the other wells.
+# on the ridge, within 256 of her marker there (0010A219, 0010A1EE), and the player goes with her to the other wells. She or
+# her dog may have killed the geckos already.
 case vcg02_geckos
-approach 0010A1FE
 run
 VCG02Gecko1REF.kill player
 VCG02Gecko2REF.kill player
 until 600 GetStage VCG02 >= 50
 expect GetObjectiveDisplayed VCG02 40 == 1
-approach 00104E85
+follow SunnyRef
 hear 1800 SunnyRef getting the hang of it
+follow
 until 300 GetObjectiveCompleted VCG02 40 == 1
 ask Sure, I'll come with you.
 until 600 GetObjectiveDisplayed VCG02 50 == 1

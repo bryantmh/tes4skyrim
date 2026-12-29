@@ -62,6 +62,7 @@ from script_convert.terminal_scripts import terminal_psc, terminal_script_name
 from tes5_import.record_types.world_falloutnv import is_fallout_export
 from tes5_import.actors.disposition import calm_aggression
 from tes5_import.base.objectives_falloutnv import objective_mirrors
+from tes5_import.base.script_vars import build_script_var_map
 from script_convert.quest_fragments import (quest_fragment_psc,
                                             scripted_count, stage_fragments)
 from script_convert.say_durations import info_seconds, scan_voice_durations
@@ -309,7 +310,7 @@ def build_script_context(export_dir: str, output_dir: str) -> dict:
     say_topics = scan_say_topic_fids(by_type)
     ScriptConverter.say_topics = say_topics
     print(f'    script-driven topics: {len(say_topics)}')
-    quest_script_vars = build_quest_script_vars(by_type)
+    quest_script_vars = build_script_var_map({sig: by_type.get(sig, []) for sig in ('QUST', 'SCPT')})
     _write_conversation_driver(export_dir, output_dir, by_type,
                                quest_script_vars, say_durations)
     conversation_starts = _write_route_script(export_dir, output_dir, by_type)
@@ -677,49 +678,6 @@ def _scpt_batch(records: list, output_dir: str, xref: CrossRefGraph, stats: dict
 # Fragment lines that open the Skyrim service menus (appended to scripted
 # INFOs under the Barter/Training topics; script-less ones get the shared
 # static scripts of the same content instead).
-
-
-def build_quest_script_vars(by_type: dict) -> dict:
-    """quest fid (low-24) -> {script-local var index: name}.
-
-    A TES4 `GetQuestVariable` condition stores the variable's SLSD INDEX; the
-    name lives only in the SCPT the quest runs. `_seq_counter_condition` needs
-    the name to emit a Papyrus property reference.
-    """
-    script_vars = {}
-    for rec in by_type.get('SCPT', []):
-        try:
-            sfid = int(rec.get('FormID', ''), 16) & 0x00FFFFFF
-        except ValueError:
-            continue
-        table = {}
-        i = 0
-        while f'Variable[{i}].Index' in rec:
-            try:
-                idx = int(rec[f'Variable[{i}].Index'])
-            except (TypeError, ValueError):
-                i += 1
-                continue
-            name = rec.get(f'Variable[{i}].Name')
-            if name:
-                table[idx] = name
-            i += 1
-        if table:
-            script_vars[sfid] = table
-
-    out = {}
-    for rec in by_type.get('QUST', []):
-        try:
-            qfid = int(rec.get('FormID', ''), 16) & 0x00FFFFFF
-            scri = int(rec.get('SCRI', '') or '0', 16) & 0x00FFFFFF
-        except ValueError:
-            continue
-        if scri in script_vars:
-            out[qfid] = script_vars[scri]
-    return out
-
-
-
 
 
 def _info_begin_fragment(body_lines: list, seq_gate: str,
@@ -1142,6 +1100,12 @@ def _said_topics(line: str, dial_edids: set) -> set:
     return out
 
 
+def script_texts(by_type: dict) -> list:
+    """The source text of every script, line, quest and package."""
+    return [rec.get(field) or '' for kind in ('SCPT', 'INFO', 'QUST') for rec in by_type.get(kind, [])
+            for field in ('SCTX', 'ResultScript', 'ResultScriptEnd', 'ScriptText')] + package_texts(by_type)
+
+
 def scan_say_topics(by_type: dict) -> set:
     """Topic EditorIDs (lowercase) that a TES4 script drives via Say/SayTo.
 
@@ -1157,10 +1121,8 @@ def scan_say_topics(by_type: dict) -> set:
     if not dial_edids:
         return set()
 
-    texts = [rec.get(field) or '' for kind in ('SCPT', 'INFO', 'QUST') for rec in by_type.get(kind, [])
-             for field in ('SCTX', 'ResultScript', 'ResultScriptEnd', 'ScriptText')]
     topics = set()
-    for text in texts + package_texts(by_type):
+    for text in script_texts(by_type):
         for raw in text.splitlines():
             topics |= _said_topics(raw.split(';', 1)[0], dial_edids)
     return topics | say_to_done_topics(by_type.get('SCPT', []), dial_edids)

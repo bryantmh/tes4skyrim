@@ -128,7 +128,7 @@ def build_actor_indexes(by_type: dict, writer, export_dir: str, ctx,
     _index_mesh_twins(by_type, export_dir, master_export)
 
     _load_sound_identity(by_type, master_export)
-    reset_emitted_regions()
+    reset_emitted_regions(ctx)
     _register_source_rules(by_type, export_dir, master_export, writer)
     modded = add_modded_weapons(writer, by_type, master_export)
     if modded:

@@ -112,6 +112,16 @@ def test_home_wins_when_the_selected_folder_lacks_the_plugin(tmp_path):
     assert source_registry.directory_for(export, 'Fallout3.esm') == str(fo3)
 
 
+def test_a_plugins_masters_come_from_beside_it(tmp_path, monkeypatch):
+    """With another game selected, a New Vegas plugin took the GOTY Fallout3.esm for its master."""
+    export, nv, fo3 = _two_copies(tmp_path)
+    monkeypatch.setenv(source_registry.SELECTED_DIR_ENV, str(fo3))
+    source_registry.claim_home(export, 'Fallout3.esm')
+    monkeypatch.setenv(source_registry.SELECTED_DIR_ENV, str(tmp_path / 'Oblivion'))
+    source_registry.select_shared_directory(export, ['FalloutNV.esm'])
+    assert source_registry.directory_for(export, 'Fallout3.esm') == str(nv)
+
+
 def test_second_copy_gets_its_own_export_and_output_folders(tmp_path):
     """The home keeps the plain folders; the other copy gets `<plugin> (<install>)`."""
     export, nv, fo3 = _two_copies(tmp_path)
