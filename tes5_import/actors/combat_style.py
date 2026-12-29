@@ -294,7 +294,9 @@ def no_magic_style(writer: PluginWriter, style: int) -> int:
 
 
 def actor_combat_style(rec: dict) -> int:
-    """The actor's converted CSTY, else the default; 0 when styles are not converted."""
+    """The Skyrim.esm CSTY it names, else its converted one, else the default; 0 when styles are not converted."""
+    if get_str(rec, 'SkyrimCombatStyle'):
+        return int(get_str(rec, 'SkyrimCombatStyle'), 16)
     fid = get_formid(rec, 'ZNAM.CombatStyle')
     return fid if fid in _STATE['styles'] else _STATE['default']
 

@@ -3,12 +3,12 @@
 See: docs/commentary/tes4_export_redguard.md#shouts
 """
 
-import re
 from collections import defaultdict
 
 from .record_types.morrowind_bark_conditions import ctda
 from .redguard_actors import CYRUS
 from .redguard_crime import COMBAT_TOPIC, GREATER, RANDOM
+from .redguard_fighters import combat_sections
 from .redguard_dialogue import GET_IS_ID, OR_FLAG, voice_folder
 from .redguard_script import sentence_case
 from .redguard_talk import Speaker, Talk
@@ -23,10 +23,9 @@ TO_A_FRIEND, GROUP_SIZE = (8, 9), 709
 def load_taunts(text: str) -> dict:
     """{index: (type, RTX label)} of COMBAT.INI's [tauntNN] sections."""
     taunts = {}
-    for index, body in re.findall(r'(?ims)^\[taunt(\d+)\](.*?)(?=^\[|\Z)', text):
-        values = dict(re.findall(r'(?m)^\s*(\w+)\s*=\s*([^;\s]+)', body))
+    for index, values in combat_sections(text, 'taunt').items():
         if 'type' in values and 'rtx_label' in values:
-            taunts[int(index)] = int(values['type']), values['rtx_label'].lower()
+            taunts[index] = int(values['type']), values['rtx_label'].lower()
     return taunts
 
 

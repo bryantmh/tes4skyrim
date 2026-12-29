@@ -19,6 +19,7 @@ from .record_types.morrowind_actors import RACE_FORMIDS
 from .redguard_containers import leveled
 from .redguard_creatures import own_lines, place_corpses, wear_lines
 from .redguard_crime import TOWN_GUARDS, guard_lines
+from .redguard_fighters import combat_sections, fighter_level, stat_lines
 from .redguard_scene import to_skyrim_dir
 from .redguard_remains import Remains, carried
 from .redguard_soup import ACTOR_PREFIX, ACTOR_SIZE, tests_own
@@ -57,8 +58,6 @@ BROW_TO_NOSE = 0.6
 FRONT_SHARE = 0.35
 #: Skill range an attack or defense skill (Redguard 50..127) maps onto: Skyrim's 15..50.
 SKILL_LOW, SKILL_HIGH, RG_SKILL_LOW, RG_SKILL_HIGH = 15, 50, 50, 127
-#: Health per level of a fighter: Redguard's health over this is its Skyrim level.
-HEALTH_PER_LEVEL = 10
 #: Level of a person Redguard gives no health (never fights).
 CIVILIAN_LEVEL = 5
 #: The AI keys of everyone but a town guard.
@@ -117,6 +116,7 @@ class People:
         self.table = run.table
         self.attr = {n: i for i, n in enumerate(attribute_names(
             run.library.files.read('soup386/soup386.def').decode('latin1')))}
+        self.attacks = combat_sections(run.library.files.read('combat.ini').decode('latin1'), 'attack')
         self.made, self.colors, self.voices = {}, {}, {}
         self.items, self.nouns = {}, set()
         #: The people whose script, or a double's, tests its own death (Vandar's yields after it), in any scene.
@@ -210,17 +210,17 @@ def is_female(people: People, data: dict, actor: Actor) -> bool:
 
 
 def npc_lines(people: People, script: str, scene: str, entry: tuple, actor: Actor) -> list:
-    """An NPC's keys: name, race, sex, stats from its attributes, weapon, outfit and face."""
+    """An NPC's keys: name, race, sex, stats, weapon, outfit and face."""
     data, kind = entry
     female = is_female(people, data, actor)
     flags = (FEMALE if female else 0) | (ESSENTIAL if kind is None and data.get('essential', True) and script not in people.mortal else 0)
-    health = people.value(actor, 'attr_health')
+    level = fighter_level(people, script)
     lines = [f'EditorID=RG{script}', f'FULL={escape_value(data["name"])}',
              f'RNAM.Race={RACE_FORMIDS[data["race"]]:08X}', f'ACBS.Flags={flags | NO_RUMORS}',
-             f'ACBS.Level={max(1, health // HEALTH_PER_LEVEL) if health else CIVILIAN_LEVEL}',
-             f'DATA.Blade={skill_rank(people.value(actor, "attr_attack_skill"))}',
-             f'DATA.Block={skill_rank(people.value(actor, "attr_defense_skill"))}',
              'StandsStill=1']
+    lines += stat_lines(level) if level else [
+        f'ACBS.Level={CIVILIAN_LEVEL}', f'DATA.Blade={skill_rank(people.value(actor, "attr_attack_skill"))}',
+        f'DATA.Block={skill_rank(people.value(actor, "attr_defense_skill"))}']
     outfit = data.get('outfit') or _pick(data.get('outfits', []), script)
     lines += [f'SkyrimOutfit={outfit}'] if outfit else []
     lines += wear_lines(data)
@@ -228,8 +228,6 @@ def npc_lines(people: People, script: str, scene: str, entry: tuple, actor: Acto
     lines += [f'Height={data["height"]}'] if 'height' in data else []
     lines += guard_lines(people.run) if script in TOWN_GUARDS else CIVIL_AI
     lines += faction_lines(people.run, kind is not None and script not in TOWN_GUARDS)
-    if health:
-        lines.append(f'DATA.Health={health}')
     weapon = people.weapons.get(people.value(actor, 'attr_weapon'))
     lines += item_lines([(weapon, 1)] * bool(weapon) + people.remains(script))
     return lines + face_lines(people, script, scene, data, actor)

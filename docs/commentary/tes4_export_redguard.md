@@ -2492,6 +2492,34 @@ their death, resurrect and yield; essential, they never died, and the League hid
 A double's script counts for its person: Richton's last fight is `RICHTONP`'s, and until 2026-12-24 that name was not
 looked up, so Richton stayed essential and the game could not be won.
 
+### <a id="fighters"></a>How strong they are
+
+**Code:** `tes4_export/redguard_fighters.py`; `SkyrimCombatStyle` in `tes5_import/actors/combat_style.py`
+
+Balanced for Skyrim, from what Redguard authors (the user's decision, 2026-12-28): **level = health x average blow / 100**, at
+least 1. The blow is the mean damage of the COMBAT.INI attacks `attr_attack_single`, `double`, `triple`, `thrust` and
+`lunge` name (a combination's parts each count, a part of 0 damage does not). The strongest version of a person counts,
+whatever scene or double has it: Dram's 80 health is `DRAMPAL`'s, Richton's 250 is `RICHTONP`'s, and until then both were
+exported from the scene that lists them first (Richton with no health at all). 100 keeps everyone with Redguard's usual
+blow of 10 at health / 10, the rule before. Someone with health and none of these attacks (N'Gasta, who casts, and Yaeli) counts
+as a blow of 10; the tavern thugs do have attacks, which do 0.
+
+| Fighter | Health x blow | Level |
+|---|---|---|
+| Boarding and League pirates | 30 to 50 x 2.25 | 1 |
+| Tavern thugs | 20 to 50 x 0 | 1 |
+| Guards, Brennan | 30 to 50 x 10 | 3 to 5 |
+| Island thugs, Urik | 50 x 10 | 5 |
+| Vandar | 80 x 10 | 8 |
+| Dram | 80 x 20 | 16 |
+| N'Gasta | 250 x 10 | 25 |
+| Richton | 250 x 11.25 | 28 |
+
+Health, stamina, skills and combat style are those of Skyrim's sword bandits at that level (`TIERS`, `STYLES`), read through
+their templates, in proportion between two tiers. `EncBandit04TemplateMelee` is left out: its record holds level 0 and stale stats.
+Weapon damage is the [weapon's](#weapons). Redguard's attack and defense skills only serve people who never fight: a defense of
+115 made the first pirates block at 45, over a level 10 bandit boss's 33.
+
 ### <a id="shouts"></a>Shouts
 
 **Code:** `tes4_export/redguard_shouts.py`

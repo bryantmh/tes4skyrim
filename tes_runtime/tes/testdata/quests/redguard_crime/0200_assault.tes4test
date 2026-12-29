@@ -1,10 +1,11 @@
-# Fists raised in a guard's face are no crime: he does not attack (one swing, which falls short).
+# A weapon drawn in a guard's face is no crime: he does not attack. Drawn with the player's key, no swing: a punch meant to
+# fall short (until 2026-12-28) landed when he stood closer, a crime.
 case drawn_weapon
 approach 00D4F9FE
 wait 60
-punch 3 00D4F9FE
+press 5 Ready Weapon
 wait 60
-shot guard_assaulted look 00D4F9FE front 220 -- the guard, with Cyrus's fists up before him
+shot guard_assaulted look 00D4F9FE front 220 -- the guard, with Cyrus's weapon drawn before him
 expect 00D4F9FE.GetCombatState == 0
 expect player.GetCrimeGold TES4CrimeFaction_Redguard == 0
 end
