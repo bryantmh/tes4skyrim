@@ -1979,6 +1979,16 @@ exterior cells with a pathgrid of lone points built no mesh at all, and
 interior-only pathgrids bound 45 doors instead of 64 (an authored pathgrid is
 never given door seeds).
 
+### <a id="ship-decks"></a>The opening's two ships
+
+START has no walk map and no doors, so its cells had no navmesh. The two boarders closed on Cyrus only by luck: with
+him 300 to 500 units away they wandered over the deck and the rail, or stood still (2026-12-28: stalled at 316 and 480).
+Three pins carry the decks ([a pin as the only mesh](tes5_import_navmesh.md#pinned-only-cells)): `RGSTARTX0Y0` and
+`RGSTARTXN1Y0` hold Brennan's main deck, both side ramps and the quarterdeck up to y 22 (the stern past it lies in
+the next cell); `RGSTARTXN1YN1` holds Vandar's middle deck. No triangle joins the ships, 1,800 units apart: his three pirates
+have mesh under them and no way across, and they stay. On open deck both boarders reach sword range (39 to 73) and
+hurt Cyrus; on a side ramp the second waits behind the first.
+
 ### <a id="projectile-programs"></a>A shot is its projectile's program
 
 `shootPlayer(name, x, y, speed)` names a program of the scene; Redguard creates the

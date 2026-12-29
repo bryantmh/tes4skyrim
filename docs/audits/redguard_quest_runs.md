@@ -598,6 +598,9 @@ greeting at every opening; 14 more people heard once each, the four pirates' gen
   `great_hall_door`) 3 of 3; proof `redguard_navmesh`. The observatory and palace doors are checked on the mesh only.
   A shut door does not cut the mesh, so an NPC may walk up to one. Still open: DR_DORC at (-3671, -5276) and DR_DORE
   have mesh on one side only.
+- NAVMESH (12-28, FIXED with pins): the opening's boarders wandered instead of fighting; both ships' decks are pinned, apart
+  ([ship decks](../commentary/tes4_export_redguard.md#ship-decks)). `opening_pirates` 3/3 from its checkpoint; proof
+  `redguard_ship_navmesh`. FAILED ATTEMPT: pinned points as flood seeds meshed the sea bed in 5 cells.
 - PLAYER BLOCKER (12-28, FIXED): the rack gate CTRAKDOR (-2746, 2031) swung open on screen but its collision stayed
   shut: its base also stands unmoved elsewhere, so it stayed a STAT. The cases placed Cyrus past it, which hid this.
   Such placements get a movable twin ([twin](../commentary/asset_convert_collision.md#moved-twin)): 15 bases, 221

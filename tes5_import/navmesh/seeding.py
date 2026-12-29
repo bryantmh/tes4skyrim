@@ -309,6 +309,19 @@ def grow_into_empty(cache, seedable, sources, derive_fid, run, regrow=None) -> l
               f"{sum(1 for v in results.values() if v[0])} built a navmesh")
 
 
+def build_pinned(cache, seedable, derive_fid, run) -> list:
+    """Build each `seedable` cell with pinned triangles that has no mesh in `cache` from them alone, into `cache`;
+    return the pathgrids that built. Nothing floods from them.
+    See: docs/commentary/tes5_import_navmesh.md#pinned-only-cells
+    """
+    jobs = [dict(job, seeds=job['pinned'], pinned_only=True, navm_fid=derive_fid(job['key']))
+            for _square, job in sorted(seedable.items())
+            if job.get('pinned') and not (cache.get(job['key']) or (None,))[0]]
+    results = run(jobs) if jobs else {}
+    cache.update(results)
+    return [job['pgrd_rec'] for job in jobs if results[job['key']][0]]
+
+
 # ----------------------------------------------------------------------------
 # The flood, in the worker
 # ----------------------------------------------------------------------------
@@ -412,6 +425,21 @@ def seeded_graph(job, base_model_by_fid, door_fids, get_collision):
     if landed and others:
         graph = join_missing_doors(job, (others, []), sorted(landed), base_model_by_fid, door_fids, get_collision)
     return pathgrid_order(*graph) if graph and graph[1] else None
+
+
+def pinned_graph(tris):
+    """(points, edges) in pathgrid order over hand-pinned triangles: a node per triangle, an edge per shared side;
+    None when no two share one.
+    See: docs/commentary/tes5_import_navmesh.md#pinned-only-cells
+    """
+    points = [tuple(sum(p[k] for p in tri) / 3.0 for k in range(3)) for tri in tris]
+    owner, edges = {}, []
+    for i, tri in enumerate(tris):
+        for a in range(3):
+            side = frozenset((tri[a], tri[(a + 1) % 3]))
+            if owner.setdefault(side, i) != i:
+                edges.append((owner[side], i))
+    return pathgrid_order(points, edges) if edges else None
 
 
 def regrow_unchanged(job, base_model_by_fid, door_fids, get_collision) -> bool:

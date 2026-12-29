@@ -29,7 +29,8 @@ from core.worker_budget import worker_count
 from . import cache_audit as navm_verify, native_loader, worker as navm_worker
 from .door_reach import door_seeds, landing_of_door, landings_by_cell
 from .edge_links import exterior_views
-from .seeding import drop_unplayable, grow_into_empty, master_views, seeded_record
+from .from_pgrd import cell_pins
+from .seeding import build_pinned, drop_unplayable, grow_into_empty, master_views, seeded_record
 from .spawn_nodes import ACTOR_SIGS, is_airborne, spawn_point
 from .world import base_fid
 from ..overrides.nested import DELETED_FLAG
@@ -549,7 +550,8 @@ def _gather_cell(jobs, seedable, cell_rec, wrld_rec, indexes, extras) -> None:
     if not land_rec:
         return
     if not count:
-        seedable[square] = _job(seeded_record(cell_rec), cell_rec, land_rec, indexes, *here)
+        job = seedable[square] = _job(seeded_record(cell_rec), cell_rec, land_rec, indexes, *here)
+        job['pinned'] = [tri[0] for tri in cell_pins(job['pgrd_rec'], cell_rec)[0].get('frozen', ())]
     elif count == 1:
         extras[2][square] = jobs[-1]
 
@@ -1052,8 +1054,11 @@ def _seed_empty_cells(by_type, writer, masters, cache, seedable, run) -> None:
         return
     sources = exterior_views(cache)[0]
     sources.update(master_views(master_index, master_navms, seedable))
-    built = grow_into_empty(cache, seedable, sources,
-                            lambda key: writer.derive_formid('NAVM', key), run, regrow)
+    def fid_of(key):
+        """The NAVM FormID of the job `key`."""
+        return writer.derive_formid('NAVM', key)
+    built = grow_into_empty(cache, seedable, sources, fid_of, run, regrow)
+    built += build_pinned(cache, seedable, fid_of, run)
     by_type.setdefault('PGRD', []).extend(built)
 
 

@@ -5319,6 +5319,19 @@ keeps the welded triangles themselves, sharing one index, so the crack stays
 closed without re-finding anything.
 
 
+### <a id="pinned-only-cells"></a>A pin can be a cell's only navmesh
+
+**Code:** `navmesh/seeding.py` (`build_pinned`, `pinned_graph`), `navmesh/pool.py` (`_gather_cell`, `_seed_empty_cells`),
+`navmesh/worker.py` (`_convert_flow`)
+
+A frozen patch is laid over a built mesh, so a pin in a land cell with no pathgrid and no meshed neighbor did
+nothing: the cell had no job. After all seeding, such a cell now builds from its pin alone: the
+graph is one node per triangle and one edge per shared side, the generator builds over it, and the patch goes on top.
+Offering the pinned points as flood seeds instead was wrong: under Brennan's boat they flooded the sea bed, about
+1,700 extra triangles in each of 5 cells (2026-12-28). Voids around the deck, one layer per height, remove what the
+generator adds, so the cell ships exactly the pin. No generator file changed, so the geometry cache tag did not.
+First use: the two ships of [Redguard's opening](tes4_export_redguard.md#ship-decks).
+
 ### <a id="frozen-navmesh-patches"></a>Frozen patches: hand-edited triangles kept verbatim
 
 **Code:** `tes5_import/base/navmesh_frozen.py` (`apply_frozen`), stored in the

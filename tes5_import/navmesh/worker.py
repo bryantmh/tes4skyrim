@@ -25,7 +25,7 @@ from .door_reach import flood_graph, join_missing_doors
 from .edge_links import CELL_SIZE
 from .from_pgrd import cell_pins, collect_doors, convert_PGRD, geom_equal, record_graph
 from .geom_cache import geom_cache_path
-from .seeding import regrow_unchanged, seeded_graph
+from .seeding import pinned_graph, regrow_unchanged, seeded_graph
 
 #: A landing this close in plan to a door with no Door Triangle seeds that door's flood and stands in for it.
 DOOR_LANDING_REACH = 512.0
@@ -136,7 +136,8 @@ def _convert_flow(job, base_model_by_fid, door_fids, geom_cache, opens):
     """convert_job's builds over `opens`, (known, out) open lattices (from_pgrd._cell_geometry)."""
     graph = None
     if job.get('seeds'):
-        graph = seeded_graph(job, base_model_by_fid, door_fids, get_collision)
+        graph = (pinned_graph(cell_pins(job['pgrd_rec'], job['cell_rec'])[0]['frozen']) if job.get('pinned_only')
+                 else seeded_graph(job, base_model_by_fid, door_fids, get_collision))
         if graph is None:
             return None, None
     if job.get('door_seeds'):
