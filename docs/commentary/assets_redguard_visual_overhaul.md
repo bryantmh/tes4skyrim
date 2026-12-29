@@ -417,10 +417,10 @@ the bones were a chain that turned from the first link on, so that link tilted t
 and down its pole. The eight poles stand 1 to 7 units behind the source's first column and are about 3 thick there, which left a gap:
 the cloth now begins inside the shaft (`HELD`).
 
-### <a id="performers"></a>The boatman and the sea serpents
+### <a id="performers"></a>The boatman, the sea serpents and three props
 
-**Code:** `creatures/boatman.py`, `creatures/serpents.py`, `creatures/played.py`, `tes4_export/redguard_performers.py`,
-`tes4_export/redguard_groups.py`.
+**Code:** `creatures/boatman.py`, `creatures/serpents.py`, `played.py`, `oddments/build.py`, `ropes/build.py`,
+`tes4_export/redguard_performers.py`, `tes4_export/redguard_groups.py`.
 
 These props play the clips their scripts ask for (tes4_export_redguard.md#animation-groups), so their models carry
 Redguard's frames as sequences (`rigged.Motion`), one per clip, instead of one loop.
@@ -435,6 +435,10 @@ Redguard's frames as sequences (`rigged.Motion`), one per clip, instead of one l
   a little longer than the source's, so each is bent (shoulder, elbow, wrist) to bring its palm to where the source's hand
   is, the elbow on the source's side. The oar hangs on the right hand, and the left hand's goal moves by what the right hand
   missed, so both stay on it while he rows. The fingers are closed round it once, in the bind pose.
+- **The beam, the laser and the rope** (`beama001`, `lasra001`, `ts_rp`) only stretch, so their bones are shifted and never
+  turned (`played.pulled`). The lighthouse's beam opens sideways from 24 to 62 units, each point by its share of the way
+  out; the laser's two ends run down and up again while each spark follows the three source corners it lies between; the
+  rope is laid at its full 210 units and drawn up to the 26 it hangs at, so its lay is right when it is down.
 - **What ships.** The pack holds the oar and the empty bones; `write_performers` hangs the player's own skeleton on them at
   the Meshes step (its shapes are named `Skyrim:...`, and `pack.py` leaves them out) and writes each prop's behavior graph
   beside it, named by its folder: `BMANA001` stands in two scenes.

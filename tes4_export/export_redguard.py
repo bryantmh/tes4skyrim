@@ -25,7 +25,7 @@ from .export_morrowind import write_export, write_header
 from .record_types.common import escape_value
 from .redguard_library import RedguardLibrary
 from .redguard_media import open_redguard
-from .redguard_nif import TextureWriter, living_only, model_nif
+from .redguard_nif import TextureWriter, living_only, model_nif, performing_nif, waving_nif
 from .redguard_additions import export_additions
 from .redguard_armor import export_armor
 from .redguard_armory import export_armory
@@ -58,6 +58,7 @@ from .redguard_scene import to_skyrim_point
 from .redguard_scenery import export_scenery
 from .redguard_shelves import place_shelves
 from .redguard_shouts import export_shouts
+from .redguard_groups import PERFORMERS, clips
 from .redguard_hideout import export_hideout
 from .redguard_stations import export_stations
 from .redguard_scripts import export_scripts, write_sources
@@ -136,10 +137,22 @@ class RedguardExport:
         """Write the model's NIF (with no collision unless `collide`) and its STAT record."""
         if name.upper() in self.footings:
             model = sunk(model, self.footings[name.upper()])
-        rel = self.write_mesh(f'{palette.lower()}\\{name.lower()}.nif',
-                              model_nif(model, palette, self.textures, collide,
-                                        living_only() if name.upper() in self.table['pierces'] else None))
+        data = self.mesh_bytes(model, palette, name.upper(), collide)
+        rel = self.write_mesh(f'{palette.lower()}\\{name.lower()}.nif', data)
+        if name.upper() in PERFORMERS:
+            mesh = self.meshes / rel.replace(chr(92), '/')
+            mesh.with_name(f'x{mesh.stem}.kf').write_bytes(data)
         return self.static_record(palette, name, rel)
+
+    def mesh_bytes(self, model, palette: str, name: str, collide: bool) -> bytes:
+        """The model's NIF: one that moves by itself (`waves`: first frame, last frame and turns each lasts, run by run)
+        shows those frames in turn, and a performer has the clips of its script."""
+        if name in self.table['waves']:
+            shown = [k for first, last, turns in self.table['waves'][name] for k in range(first, last + 1) for _ in range(turns)]
+            return waving_nif(model, shown, palette, self.textures, collide)
+        if name in PERFORMERS:
+            return performing_nif(model, clips(self.library, *PERFORMERS[name]), palette, self.textures, collide)
+        return model_nif(model, palette, self.textures, collide, living_only() if name in self.table['pierces'] else None)
 
     def static_record(self, palette: str, name: str, rel: str) -> str:
         """Write the STAT of the mesh `rel`; its FormID."""

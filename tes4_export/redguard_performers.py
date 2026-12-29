@@ -1,7 +1,8 @@
 """The props that play Redguard's animation groups, finished at the Meshes step from the player's own Skyrim.
 
-The pack holds the boatman's oar on the bones he moves on. Skyrim's skeleton may not be passed on, so it is hung on
-those bones here, and every such prop gets the behavior graph its script plays its clips through.
+The 1998 models hold their clips already and only take the behavior graph a script plays them through. The pack holds the
+boatman's oar on the bones he moves on. Skyrim's skeleton may not be passed on, so it is hung on those bones here, and
+every such prop gets its graph too.
 See: docs/commentary/assets_redguard_visual_overhaul.md#performers
 """
 from functools import cached_property, lru_cache
@@ -10,16 +11,17 @@ from pathlib import Path
 import numpy as np
 
 from asset_convert.havok.hkx_animobject import generate_animobject_project
+from asset_convert.nif.nif_passes import add_animobject_bged
 from asset_convert.nif.render_shapes import lighting_of, nif_bytes, points_of, set_points, shapes_of
 from asset_convert.nif.rigged import Rig, between, bind
 from asset_convert.nif.sequences import CYCLE_LOOP
 from asset_convert.nif.sse_nif import NifFormat, read_nif
+from asset_convert.sources import output_files
 from asset_convert.sources.skyrim_assets import get_asset_bytes
 
+from .redguard_groups import PERFORMERS
 from .redguard_swap_animals import unskinned
 
-#: The props with clips, by model name.
-PERFORMERS = ('bmana001', 'serpa001')
 #: What the name of a shape taken from Skyrim starts with, so that no pack holds it.
 BORROWED = 'Skyrim:'
 #: The folder beside a model that holds its behavior graph.
@@ -209,24 +211,21 @@ def without_borrowed(raw: bytes) -> bytes:
 
 @lru_cache(None)
 def _finished(raw: bytes, name: str) -> bytes:
-    """A performer's model with its body; a prop may stand in several folders."""
-    return boatman(raw) if name == 'bmana001' else raw
+    """A performer's model with its body, if it is on bones; a prop may stand in several folders."""
+    return boatman(raw) if name == 'bmana001' and b'NiSkinInstance' in raw else raw
 
 
 def write_performers(folder: Path) -> list:
-    """Finish every performer in the mod `folder`: its body, its graph and the graph's name; the paths written."""
-    written = []
-    for path in sorted(p for name in PERFORMERS for p in (Path(folder) / 'meshes').rglob(f'{name}.nif')):
-        rel = path.relative_to(Path(folder) / 'meshes').as_posix()
-        data = read_nif(_finished(path.read_bytes(), path.stem.lower()))
+    """Finish every performer in the mod `folder`, the converted game or the overhaul: a remodeled boatman's body, each
+    prop's graph and the graph's name; the paths written."""
+    meshes, written = Path(folder) / 'meshes', []
+    for rel in sorted(rel for name in PERFORMERS for rel in output_files.files_under(meshes, f'{chr(92)}{name.lower()}.nif')):
+        path = meshes / rel.replace(chr(92), '/')
+        data = read_nif(_finished(output_files.read_bytes(path), path.stem))
         clips = sequences(data.roots[0])
-        graph = generate_animobject_project(str(Path(folder) / 'meshes'), rel, list(clips), frozenset(n for n, loops in clips.items() if not loops))
-        for extra in data.roots[0].get_extra_datas():
-            if isinstance(extra, NifFormat.BSBehaviorGraphExtraData):
-                extra.behaviour_graph_file = graph.encode()
-        path.write_bytes(nif_bytes(data))
-        graphs = path.with_name(path.stem + GRAPH_FOLDER.strip('/'))
-        written += [path, *(p for p in graphs.rglob('*') if p.is_file())]
+        add_animobject_bged(data, generate_animobject_project(str(meshes), rel, list(clips), frozenset(n for n, loops in clips.items() if not loops)))
+        output_files.write_output(str(path), nif_bytes(data))
+        written += [path, *(p for p in path.with_name(path.stem + GRAPH_FOLDER.strip('/')).rglob('*') if p.is_file())]
     print(f'  Props that play their animations: {len(written)} files')
     return [p.relative_to(folder).as_posix() for p in written]
 

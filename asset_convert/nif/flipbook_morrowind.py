@@ -13,14 +13,18 @@ from asset_convert.nif.nifcore import NifFormat
 #: NiFltAnimationNode flag: the children play forward, then back (OpenMW `nif/node.hpp`, Flag_Swing).
 _SWING_FLAG = 0x0040
 
+#: The part of a turn that times read as 32-bit floats may be off by.
+_TIME_SLACK = 1e-2
+
 #: NiAVObject flag: not drawn.
 _HIDDEN_FLAG = 0x0001
 
 
 def mark_flipbook(block, node) -> None:
     """Turn `node`, the NiNode standing in for NiFltAnimationNode `block`, into its frames: only the first is drawn at rest
-    and collides. `play_flipbooks` runs them."""
-    kids = [c for c in block.children if c is not None]
+    and collides. A child named again shows its one frame again. `play_flipbooks` runs them."""
+    turns = [c for c in block.children if c is not None]
+    kids = list({id(kid): kid for kid in turns}.values())
     frames = []
     for i, kid in enumerate(kids):
         frame = NifFormat.NiNode()
@@ -39,8 +43,9 @@ def mark_flipbook(block, node) -> None:
         node.add_child(frame)
     swing = bool(block.flags & _SWING_FLAG)
     if len(frames) > 1 and block.duration > 0:
-        order = [*range(len(frames)), *(range(len(frames) - 2, 0, -1) if swing else ())]
-        node._mw_flipbook = (frames, order, block.duration / (len(frames) * (2 if swing else 1)))
+        place = {id(kid): i for i, kid in enumerate(kids)}
+        order = [place[id(kid)] for kid in [*turns, *(turns[-2:0:-1] if swing else ())]]
+        node._mw_flipbook = (frames, order, block.duration / (len(turns) * (2 if swing else 1)))
 
 
 def flipbooks(root) -> list:
@@ -54,10 +59,11 @@ def period(book) -> float:
     return len(order) * turn
 
 
-def play_flipbooks(seq, books) -> None:
-    """Add each frame's show/hide track to sequence `seq`, for as long as it lasts."""
+def play_flipbooks(seq, books, start: float) -> None:
+    """Add each frame's show/hide track to sequence `seq`, which plays the timeline from `start` for as long as it lasts."""
     for frames, order, turn in books:
-        turns = [order[i % len(order)] for i in range(max(1, math.ceil(seq.stop_time / turn - 1e-6)))]
+        first, count = round(start / turn), max(1, math.ceil(seq.stop_time / turn - _TIME_SLACK))
+        turns = [order[i % len(order)] for i in range(first, first + count)]
         for i, frame in enumerate(frames):
             shown = [k == i for k in turns]
             toggles = [n * turn for n in range(1, len(shown)) if shown[n] != shown[n - 1]]

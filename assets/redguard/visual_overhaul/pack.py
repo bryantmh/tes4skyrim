@@ -15,11 +15,13 @@ SOURCE = Path(__file__).resolve().parent
 sys.path[:0] = [str(SOURCE.parents[2]), str(SOURCE)]
 
 from asset_convert.sources import output_files
+from core.heavy_lock import hold_heavy_lock
 from overhaul_build import OUTPUT
+from tes4_export.redguard_groups import PERFORMERS
 from tes4_export.redguard_lighting import is_lit_candle, write_lit_candles
 from tes4_export.redguard_overhaul import REPEATS
 from tes4_export.redguard_pack import PACK_PINS, pack_path, part_of, write_record
-from tes4_export.redguard_performers import GRAPH_FOLDER, PERFORMERS, without_borrowed, write_performers
+from tes4_export.redguard_performers import GRAPH_FOLDER, without_borrowed, write_performers
 from tes4_export.redguard_swaps import is_swap, write_swaps
 from tes4_export.redguard_wardrobe import FOLDER as WORN, as_packed
 from tools.release.release_packs import record_pack
@@ -43,7 +45,7 @@ def member(name, raw):
     """The bytes of the file `name` as the pack holds them, None for one that stays out of it."""
     if name.startswith(f"meshes/{WORN}/") and name.endswith(".nif"):
         return as_packed(name, raw)
-    return without_borrowed(raw) if Path(name).stem in PERFORMERS else raw
+    return without_borrowed(raw) if Path(name).stem.upper() in PERFORMERS else raw
 
 
 def write_part(pin, files, same):
@@ -61,6 +63,7 @@ def write_part(pin, files, same):
 
 def main():
     """Zip, pin, and record the output folder as these packs'."""
+    hold_heavy_lock("Redguard pack")
     output_files.unpack(OUTPUT / "meshes")
     held = {f"{part}/{rel}".replace(chr(92), "/"): source for part in ("meshes", "textures")
             for rel, source in output_files.files_under(OUTPUT / part).items()}

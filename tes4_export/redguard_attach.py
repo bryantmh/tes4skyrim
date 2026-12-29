@@ -28,7 +28,7 @@ from .redguard_door_faces import door_sound, find_spot
 from .redguard_doors import MODEL_DIR, slab_nif
 from .redguard_footprint import floors, footprint, heights, lies_over, seen_from_above
 from .redguard_gremlin import write_gremlin
-from .redguard_groups import PERFORMERS
+from .redguard_groups import PERFORMING
 from .redguard_menus import Menus
 from .redguard_movement import MOVEMENT_QUEST
 from .redguard_papyrus import LANDED, TABLE
@@ -542,7 +542,7 @@ def entry_props(att: Attach, scene: str, actor: str, output, program) -> list:
     """[(name, type, value)] every carrier of a script has (shells too)."""
     props = [('RG', 'object', att.quest), ('EntryPoint', 'int', str(output.entry_block))]
     props += [('Interrupt', 'bool', '1')] if output.interrupt else []
-    props += [('Performs', 'bool', '1')] if actor in PERFORMERS else []
+    props += [('Performs', 'bool', '1')] if actor in PERFORMING else []
     props += [('ActsOnPlayer', 'bool', '1')] if actor in PLAYER_SCRIPTS or actor in att.s.use_scripts else []
     for v in sorted(output.global_locals):
         edid = att.s.dialogue.global_for(f'L:{actor}:{v}', program.locals)

@@ -381,8 +381,8 @@ def animate_timeline(data, root, keyed: bool) -> int:
              if isinstance(c, NifFormat.NiKeyframeController)}
     manager, mttc = transform_manager(root, _palette(root), list(moved.values()))
     sequences = [_sequence(manager, mttc, animated, span) for span in spans]
-    for seq in sequences:
-        play_flipbooks(seq, books)
+    for seq, (_name, start, _stop, _cycle) in zip(sequences, spans):
+        play_flipbooks(seq, books, start)
     manager.num_controller_sequences = len(sequences)
     manager.controller_sequences.update_size()
     for i, seq in enumerate(sequences):

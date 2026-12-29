@@ -184,6 +184,26 @@ maps:
 - textures are `textures\<palette>\<bank>_<image>.dds`: the same image
   differs by the scene's palette.
 
+<a id="waving"></a>**What moved in 1998 moves in both versions** (the user, 2026-12-28). Until then only the visual overhaul's
+props moved, and the converted models kept their rest pose. The frames a model shows are the children of a Morrowind
+`NiFltAnimationNode`, which the mesh converter plays as a [flipbook](asset_convert_nif.md#flipbook-nodes) at Redguard's 12.14
+frames a second; a frame shown twice is one child listed twice. `tools/audit/redguard_motion.py` lists every prop whose
+clips move its points and whether each version's model moves.
+
+- **By themselves** (`waving_nif`, `waves` in `redguard_actors.json`: first frame, last frame and turns each lasts, run by
+  run): the flag, gull, bat, tentacle, cobra and parrot, in the loops the overhaul gives them. Redguard's scripts time these
+  (the flag droops between gusts, group 1 25 times and then group 10; the bat's idle alternates frames 0 and 1); here they
+  run on, as in the overhaul.
+- **By their scripts** (`performing_nif`, `redguard_groups.PERFORMERS`): the boatman, the sea serpent, the lighthouse's
+  beam, the observatory's laser and the town well's rope (`TS_RP`). The turns are the rest pose,
+  then each clip under its text key group (`Push10`, `Idle0`); a `.kf` beside the mesh is what tells the converter to play groups. The rest pose
+  comes first because the first child is the one drawn and collided with at rest. The converter gives a behavior graph to
+  Oblivion's group names alone, so `write_performers` makes these theirs at the Meshes step, as it does the overhaul's;
+  without one `PlayAnimation` does nothing. Seen in game 2026-12-28: every clip in both versions, and the lighthouse's beam
+  opened by its script (`lighthouse_signal` 3/3, which counts the flashes the clips now lengthen by 0.33 s).
+
+The overhaul's builders read the converted models as their source, so `overhaul_build.at_rest` takes the frames off again.
+
 <a id="one-copy"></a>**One copy of what draws alike.** A model is drawn
 through the palette of every scene that places it, and doors, items and
 statics often share a shape, so the export once wrote 1,923 NIFs and 2,711
@@ -734,8 +754,9 @@ the player's heading, and Redguard's `SetPos` of Cyrus moves him at once, as Red
 there in third person: the wind shrines' "flight"). NPCs still turn (`FacePlayer`). One person is excepted since 2026-12-24:
 [N'Gasta](assets_redguard_visual_overhaul.md#ngasta-motion) has bones of his own, casts and gestures.
 
-<a id="animation-groups"></a>**Two props do act** (the user's request, 2026-12-24): the skeleton boatman and the sea
-serpent are no people of Skyrim's, so their remodels carry Redguard's own frames. An actor's groups lie in RAGR at the
+<a id="animation-groups"></a>**Five props do act** (the user's request, 2026-12-24): the skeleton boatman and the sea
+serpent are no people of Skyrim's, so their models carry Redguard's frames, as do three props (2026-12-28): the
+lighthouse's beam, the observatory's laser and the well's rope. An actor's groups lie in RAGR at the
 offset its RAHD record holds at 49: records of u16 size, group, two flags and a step count, then 3-byte steps, whose low
 four bits say what one does (0 shows a frame, 1 ends, 2 goes back to a step, 3 sets how often) and the rest its value.
 Frame 1 is the first after the rest pose. `PushAnimation(group, times)` plays one: 0 to 2 as `times` are SOUP386.DEF's
@@ -743,7 +764,7 @@ stop kinds, more is how often it goes round (rowing, group 157, goes round 13 ti
 31 s for and 6 times for the one it waits 12.7 s for, 28 s and 14 s of frames). Attribute 44 names the group between.
 `redguard_groups.clips` lists each clip a script can ask for; the remodel holds them as sequences of those names
 (`Push157x13`, `Idle12`), and `TMRgSoup.S_PushAnimation` plays them through the model's own behavior graph, as
-Oblivion's `PlayGroup` does. Without the visual overhaul the model has no graph and the calls do nothing.
+Oblivion's `PlayGroup` does. The 1998 models hold the same clips ([waving](#waving)).
 
 <a id="talker-hold"></a>A third edit holds a talker's script while it is in
 dialogue with the player (`TMRgSoup.OnUpdate`). Redguard ran a conversation

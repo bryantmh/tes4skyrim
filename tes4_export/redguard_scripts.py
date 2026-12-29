@@ -20,7 +20,7 @@ from .redguard_casts import cast_of
 from .redguard_chests import REPLACED
 from .redguard_creatures import speaks
 from .redguard_doors import PEOPLE, door_actors
-from .redguard_groups import PERFORMERS, clips, push_name
+from .redguard_groups import PERFORMING, clips, push_name
 from .redguard_greetings import is_greeting
 from .redguard_items import description_tags
 from .redguard_papyrus import Translator, def_info, load_library
@@ -144,7 +144,7 @@ class SceneContext:
 
     def pushed(self, group, times):
         """(name, seconds) of the animation clip a prop drawn with its groups plays, None for any other object."""
-        if self.actor not in PERFORMERS or None in (group, times):
+        if self.actor not in PERFORMING or None in (group, times):
             return None
         name = push_name(group, times)
         return name, clips(self.scripts.run.library, self.scene, self.actor)[name].seconds

@@ -527,7 +527,8 @@ Skyrim names no such node. `flipbook_morrowind.mark_flipbook` rewrites it as a `
 of their own, the first drawn and colliding at rest. `play_flipbooks` adds each one's show/hide track to the object's
 sequences: the looping Idle an AutoPlay node gets, or the mesh's own text-key groups. The converter's node walk resets
 every node's flags, so a frame hidden at rest carries `_mw_frame_hidden` through it; without that all frames showed at
-once on an item no record places as scenery. Seen in
+once on an item no record places as scenery. A child listed twice is one frame shown twice, and a text-key group plays the
+turns between its keys (both for Redguard's props, tes4_export_redguard.md#waving). Seen in
 game 2026-12-26 as a static, on a mesh built from four Morrowind items: each shows for its second, in order, forever.
 No OAAB mesh was at hand.
 

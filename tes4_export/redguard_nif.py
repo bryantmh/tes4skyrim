@@ -9,6 +9,7 @@ generated normal maps. See: docs/commentary/tes4_export_redguard.md#nif-writer
 import hashlib
 import io
 import math
+from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
@@ -18,6 +19,7 @@ from asset_convert.nif.nifcore import NifFormat
 from asset_convert.nif.trigger_volume import LIVING_ONLY_EXTRA
 from asset_convert.texture.image_transcode import encode_dds
 
+from .redguard_groups import FRAME_RATE
 from .redguard_model import unwrap
 from .redguard_scene import to_skyrim_dir
 
@@ -257,6 +259,55 @@ def model_nif(model, palette: str, textures: TextureWriter, collide: bool = True
     return nif_bytes(model_shapes(model, palette, textures), collide, extra)
 
 
+def waving_nif(model, frames, palette: str, textures: TextureWriter, collide: bool = True, extra=None) -> bytes:
+    """NIF bytes of a model that shows its `frames` (0 is its rest pose) in turn, for ever.
+
+    See: docs/commentary/tes4_export_redguard.md#waving
+    """
+    turns = NifFormat.NiFltAnimationNode()
+    turns.name, turns.flags = b'RGFrames', _NIF_FLAGS
+    turns.duration, turns.num_children = len(frames) / FRAME_RATE, len(frames)
+    turns.children.update_size()
+    posed = {frame: posed_node(model, frame, palette, textures) for frame in dict.fromkeys(frames)}
+    for i, frame in enumerate(frames):
+        turns.children[i] = posed[frame]
+    return nif_bytes([turns], collide, extra)
+
+
+def posed_node(model, frame: int, palette: str, textures: TextureWriter):
+    """A node holding the model in the pose of its `frame`."""
+    node = NifFormat.NiNode()
+    node.name, node.flags = b'RGFrame%d' % frame, _NIF_FLAGS
+    pose = model.frames[frame - 1] if frame else model.vertices
+    for shape in model_shapes(replace(model, vertices=pose), palette, textures, f'RGFrame{frame}Shape'):
+        node.add_child(shape)
+    return node
+
+
+def performing_nif(model, clips: dict, palette: str, textures: TextureWriter, collide: bool = True) -> bytes:
+    """NIF bytes of a model at rest whose `clips` ({name: redguard_groups.Clip}) a script plays.
+
+    See: docs/commentary/tes4_export_redguard.md#waving
+    """
+    shown, marks = [0], []
+    for name, clip in clips.items():
+        start, stop = len(shown) / FRAME_RATE, (len(shown) + len(clip.frames)) / FRAME_RATE
+        marks += [(f'{name}: {mark}', time) for mark, time in (('Start', start), ('Stop', stop))]
+        marks += [(f'{name}: {mark}', time) for mark, time in (('Loop Start', start), ('Loop Stop', stop)) if clip.loops]
+        shown += clip.frames
+    return waving_nif(model, shown, palette, textures, collide, text_keys(marks))
+
+
+def text_keys(marks):
+    """The text keys of `marks`, (text, seconds) each, in the order of their times."""
+    keys = NifFormat.NiTextKeyExtraData()
+    keys.num_text_keys = len(marks)
+    keys.text_keys.update_size()
+    for key, (text, time) in zip(keys.text_keys, sorted(marks, key=lambda mark: mark[1])):
+        key.time, key.value = time, text
+    return keys
+
+
 def living_only():
     """The root extra of a model that stops the living and lets the dead hang through it."""
     note = NifFormat.NiStringExtraData()
@@ -279,13 +330,8 @@ def lidded_nif(body, lid, hinge: tuple, palette: str, textures: TextureWriter) -
     node.translation.x, node.translation.y, node.translation.z = hinge
     for shape in model_shapes(lid, palette, textures, 'RGLidShape'):
         node.add_child(shape)
-    keys = NifFormat.NiTextKeyExtraData()
-    keys.num_text_keys = len(LID_KEYS)
-    keys.text_keys.update_size()
-    for key, (text, time, _) in zip(keys.text_keys, LID_KEYS):
-        key.time, key.value = time, text
     node.controller = _lid_controller(node)
-    return nif_bytes([*model_shapes(body, palette, textures), node], extra=keys)
+    return nif_bytes([*model_shapes(body, palette, textures), node], extra=text_keys([key[:2] for key in LID_KEYS]))
 
 
 def _lid_controller(node):

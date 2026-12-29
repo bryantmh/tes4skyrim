@@ -10,6 +10,7 @@ SOURCE = Path(__file__).resolve().parent
 sys.path[:0] = [str(SOURCE.parents[3]), str(SOURCE.parent), str(SOURCE)]
 
 from joinery import Joiner
+from played import frames, pulled
 from remodel import Family, run
 import rigging.build as rigging
 from rigging.build import rope, whipped
@@ -65,9 +66,34 @@ def hank(shell):
     return model
 
 
+def let_down(shell):
+    """The well's bucket rope: laid at its full length, then drawn up to the length it hangs at before that."""
+    model, (low, high), full = Joiner(seed=3), (shell.points[:, 2].min(), shell.points[:, 2].max()), LET_DOWN[:, 2].min()
+    rope(model, [(0, 0, z) for z in np.linspace(full, high, 9)], 1.0)
+    for parts in model.rows.values():
+        for rows in parts:
+            rows[:, 2] = high - (high - rows[:, 2]) * (high - low) / (high - full)
+    return model
+
+
+def let_down_rig():
+    """The rope's foot, and all above it by its share of the way down, as the source's frames let it down."""
+    foot, top = LET_DOWN[0], frames("ISLAND", "TS_RP")[0, :, 2].max()
+
+    def share(points):
+        """(top, foot) shares of points by their height."""
+        down = np.clip((top - points[:, 2]) / (top - foot[2]), 0, 1)
+        return np.column_stack([1 - down, down])
+
+    return pulled("ISLAND", "TS_RP", {"Top": (0, 0, top), "Foot": foot}, share, {"Foot": LET_DOWN})
+
+
+#: Where the foot of `TS_RP`'s rope is in the rest pose and each of its frames.
+LET_DOWN = frames("ISLAND", "TS_RP")[:, :3].mean(1)
 MODELS = {**{f"rope_ropelink_{number}": hanging for number in ROPES}, **{f"rope_chainlnk_{number}": chain for number in CHAINS}, **{f"bt_rop{number}": hanging for number in range(1, 5)},
-          "hbline01": slack, "mkrope1": slack, "hi_line1": partial(slack, thick=3.8), "ts_rp": partial(slack, thick=1.0), "ts_ropeh": hank}
-FAMILY = Family("ropes", MODELS, {skin: rigging.SKINS[skin] for skin in ("rope", "iron")}, {skin: rigging.FAMILY.looks[skin] for skin in ("rope", "iron")}, reach=12.0, shade=.65)
+          "hbline01": slack, "mkrope1": slack, "hi_line1": partial(slack, thick=3.8), "ts_rp": let_down, "ts_ropeh": hank}
+FAMILY = Family("ropes", MODELS, {skin: rigging.SKINS[skin] for skin in ("rope", "iron")}, {skin: rigging.FAMILY.looks[skin] for skin in ("rope", "iron")}, reach=12.0, shade=.65,
+                rigs={"ts_rp": let_down_rig()})
 
 if __name__ == "__main__":
     run(FAMILY, __doc__)

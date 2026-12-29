@@ -862,6 +862,29 @@ Json CmdWaitReady(const Json& args) {
     return Ok(std::move(r));
 }
 
+// Films args.poses (a file of five little-endian floats a frame) into the encoder command args.encoder, writing
+// each pose to args.camera; without `encoder`, reports the frames left and the slowest.
+Json CmdFilm(const Json& args) {
+    std::string error;
+    if (args.has("encoder")) {
+        std::vector<FilmPose> poses;
+        FILE* in = nullptr;
+        if (fopen_s(&in, args["poses"].asString().c_str(), "rb") != 0 || !in) return Err("E_ARGS", "no poses file");
+        for (FilmPose pose; fread(&pose, sizeof(pose), 1, in) == 1;) poses.push_back(pose);
+        fclose(in);
+        if (!StartFilm(args["encoder"].asString(), ParseAddr(args["camera"]), std::move(poses),
+                       static_cast<unsigned>(args["warmup"].asInt(0)), &error))
+            return Err("E_FILM", error);
+    }
+    double slowest = 0;
+    const unsigned left = FilmLeft(&slowest, &error);
+    if (!error.empty()) return Err("E_FILM", error);
+    Json r = Json::Object();
+    r.set("left", Json(static_cast<double>(left)));
+    r.set("slowest_ms", Json(slowest));
+    return Ok(r);
+}
+
 // Saves the game's next frame (its own back buffer) as a BMP at args.path.
 Json CmdFrame(const Json& args) {
     const std::string path = args["path"].asString();
@@ -942,6 +965,7 @@ std::string HandleRequest(const std::string& line) {
     else if (cmd == "moveref")      resp = CmdMoveRef(args);
     else if (cmd == "wait_ready")   resp = CmdWaitReady(args);
     else if (cmd == "frame")        resp = CmdFrame(args);
+    else if (cmd == "film")         resp = CmdFilm(args);
     // Distinct from E_UNSUPPORTED (a command this runtime cannot resolve):
     // this plugin build simply does not have the command, so a newer client can
     // fall back to a console-based path instead of reporting a hard failure.

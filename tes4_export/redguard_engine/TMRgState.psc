@@ -682,7 +682,7 @@ EndFunction
 Function CastBy(Actor a, Int kind)
   FormList all = Casts()
   If all && a
-    TES4Polyfill.ReplacePackage(all.GetAt(0) as Quest, kind, 1, a)
+    TES4Polyfill.ReplacePackage(all.GetAt(0) as Quest, kind, 1, a, False)
   EndIf
 EndFunction
 

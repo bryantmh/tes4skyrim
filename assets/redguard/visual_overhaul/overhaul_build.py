@@ -11,6 +11,8 @@ import re
 from PIL import Image
 
 from asset_convert.nif.nif_converter_morrowind import moved_twin
+from asset_convert.nif.render_shapes import nif_bytes
+from asset_convert.nif.sse_nif import NifFormat, read_nif
 from asset_convert.sources import output_files
 from asset_convert.sources.bsa_extract import list_entries, read_bsa_files
 from tes5_import.record_types.script_moved import twin_path
@@ -18,6 +20,8 @@ from tes5_import.record_types.script_moved import twin_path
 ROOT = Path(__file__).resolve().parents[3]
 ARCHIVE = ROOT / "output/Redguard.esm/Redguard.bsa"
 OUTPUT = ROOT / "output/Redguard Visual Overhaul"
+#: The node of a converted model that shows its frames in turn (redguard_nif.waving_nif).
+FRAMES = b"RGFrames"
 
 
 def model_path(name):
@@ -26,14 +30,32 @@ def model_path(name):
 
 
 def model_references(archive, names):
-    """{archive path: NIF bytes} for every path of each model in `names`; raises when one has none."""
+    """{archive path: NIF bytes} for every path of each model in `names`, at rest; raises when one has none."""
     patterns = [model_path(name) for name in names]
     paths = {name.lower().replace(chr(92), "/") for name, *_ in list_entries(archive)[2]}
     wanted = {p for p in paths if any(pat.fullmatch(p) for pat in patterns)}
     missing = [name for name, pat in zip(names, patterns) if not any(pat.fullmatch(p) for p in wanted)]
     if missing:
         raise ValueError(f"{archive} holds no mesh for {', '.join(missing)}")
-    return {name.replace(chr(92), "/"): raw for name, raw in read_bsa_files(archive, wanted).items()}
+    return {name.replace(chr(92), "/"): at_rest(raw) for name, raw in read_bsa_files(archive, wanted).items()}
+
+
+def at_rest(raw):
+    """The NIF `raw` with only the first of the frames it shows in turn, and nothing left to turn them."""
+    if FRAMES not in raw:
+        return raw
+    data = read_nif(raw)
+    root = data.roots[0]
+    turning = next(child for child in root.children if child.name == FRAMES)
+    [first] = turning.children[0].children
+    root.set_children([child for child in root.children if child is not turning] + list(first.children))
+    root.controller = None
+    kept = [extra for extra in root.get_extra_datas() if not isinstance(extra, NifFormat.BSBehaviorGraphExtraData)]
+    root.num_extra_data_list = len(kept)
+    root.extra_data_list.update_size()
+    for i, extra in enumerate(kept):
+        root.extra_data_list[i] = extra
+    return nif_bytes(data)
 
 
 def archive_files(archive, paths):

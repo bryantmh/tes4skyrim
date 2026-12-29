@@ -14,6 +14,7 @@ import dwarven_halls.pages as dwarven
 from joinery import Joiner, loft, material, patchy
 import palace.build as palace
 from parts import circle, lathe, resampled, sweep
+from played import frames, library, nearest_shares, pulled
 from remodel import Family, Look, run
 from scans import Stuff, surface
 from setpiece import add_faces
@@ -79,6 +80,48 @@ def shaft(shell):
     return model
 
 
+def shaft_rig():
+    """The lighthouse's beam opening sideways as the source's frames do, each side by its distance from the middle."""
+    every = frames("ISLAND", "BEAMA001")
+    ends, middle = {"Near": every[0, 0, 0], "Far": every[0, 6, 0]}, every[0, :, 1].mean()
+    corners = {f"{end} {side}": np.flatnonzero((every[0, :, 0] == x) & ((every[0, :, 1] - middle) * way > 1))
+               for end, x in ends.items() for side, way in (("Right", 1), ("Left", -1))}
+    wide = {end: abs(every[0, corners[f"{end} Right"], 1].mean() - middle) for end in ends}
+
+    def share(points):
+        """(middle, near right, near left, far right, far left) shares of points."""
+        along = np.clip((points[:, 0] - ends["Near"]) / (ends["Far"] - ends["Near"]), 0, 1)
+        off = (points[:, 1] - middle) / (wide["Near"] + (wide["Far"] - wide["Near"]) * along)
+        sides = [part * np.clip(way * off, 0, 1) for part in (1 - along, along) for way in (1, -1)]
+        return np.column_stack([1 - sum(sides), *sides])
+
+    pivots = {name: every[0, spots].mean(0) for name, spots in corners.items()}
+    return pulled("ISLAND", "BEAM", {"Middle": (0, 0, 0), **pivots}, share, {name: every[:, spots].mean(1) for name, spots in corners.items()})
+
+
+def bolts_rig():
+    """The eye's beam shooting to the floor and drawn up again, and its sparks thrown outward, as the source's frames do."""
+    every, shell = frames("DRINT", "LASRA001"), library().model("DRINT", "LASRA001")
+    sparks = [f.vertices for f in shell.faces if (f.bank, f.image) == (46, 2) and not f.solid]
+    corners = sorted({v for face in sparks for v in face})
+    tris = np.array([(corners.index(face[0]), corners.index(face[k]), corners.index(face[k + 1])) for face in sparks for k in range(1, len(face) - 1)])
+    beam = sorted({v for f in shell.faces for v in f.vertices} - set(corners))
+    tall = every[0, beam, 2]
+    ends = {"Top": every[:, np.array(beam)[tall > tall.max() - 20]].mean(1), "Foot": every[:, np.array(beam)[tall < tall.min() + 20]].mean(1)}
+
+    def share(points):
+        """Shares of the beam's ends for what stands round the middle, and of the nearest spark's corners for the rest."""
+        up = np.clip((points[:, 2] - ends["Foot"][0, 2]) / (ends["Top"][0, 2] - ends["Foot"][0, 2]), 0, 1)
+        held, near = nearest_shares(points, every[0, corners][tris])
+        spread = np.zeros((len(points), len(corners)))
+        np.add.at(spread, (np.arange(len(points))[:, None], tris[near]), held)
+        inside = (np.hypot(points[:, 0], points[:, 1]) < 7.6)[:, None]
+        return np.where(inside, np.column_stack([up, 1 - up, 0 * spread]), np.column_stack([0 * up, 0 * up, spread]))
+
+    ways = ends | {f"Spark {i}": every[:, corner] for i, corner in enumerate(corners)}
+    return pulled("DRINT", "DR_LASER", {name: way[0] for name, way in ways.items()}, share, ways)
+
+
 def blast(shell):
     """The bridge's burst: a round column of fire, pale at its top, in a ring of blue and yellow flashes."""
     model = Joiner(seed=10, vary=0.0)
@@ -99,7 +142,8 @@ LOOKS = {"bone": Look(True, glossiness=35, specular=.4), "flesh": Look(True, glo
          "beam": Look(True, glossiness=5, specular=0.0, glow=1.4, solid=.4), "shaft": Look(True, glossiness=5, specular=0.0, glow=1.0, solid=.16)}
 PLAIN = partial(house, skins=SKINS, deep=0.0, wear=.1)
 MODELS = {"rgitem80": tusks, "rgitem81": pin, "nclake01": bed, "lasra001": bolts, "beama001": shaft, "efcta001": blast, **dict.fromkeys(("dr_wa01", "dr_wa02", "railing"), PLAIN)}
-FAMILY = Family("oddments", MODELS, SKINS, LOOKS, reach=8.0, shade=.4)
+RIGS = {"beama001": shaft_rig(), "lasra001": bolts_rig()}
+FAMILY = Family("oddments", MODELS, SKINS, LOOKS, reach=8.0, shade=.4, rigs=RIGS)
 
 if __name__ == "__main__":
     run(FAMILY, __doc__)

@@ -1,10 +1,15 @@
 """Redguard export rules that turn authored data into Skyrim records."""
+import io
+from types import SimpleNamespace
 
 from asset_convert.nif.nif_converter_morrowind import root_flag_extras
 from asset_convert.nif.nifcore import NifFormat
+from asset_convert.nif.timeline_morrowind import groups, text_keys
 from asset_convert.nif.trigger_volume import LAYER_ACTOR_ZONE, LIVING_ONLY_EXTRA, stops_the_living_nif, twin_path, write_living_only_twin
 from tes4_export.export_redguard import RedguardExport, adding_light
-from tes4_export.redguard_nif import living_only, nif_bytes
+from tes4_export.redguard_groups import FRAME_RATE, Clip
+from tes4_export.redguard_model import Face, Model
+from tes4_export.redguard_nif import TextureWriter, living_only, nif_bytes, performing_nif, waving_nif
 from tes4_export.redguard_pathgrid import neighbor_routes
 from tes5_import.actors.leveled_actors import template_npc
 from tes5_import.record_types.actor_common import convert_FACT
@@ -84,6 +89,44 @@ def test_a_kind_with_factions_keeps_its_own():
     snam = b'SNAM' + (8).to_bytes(2, 'little') + (0xDEF).to_bytes(4, 'little') + bytes(4)
     assert snam in own and b'SNAM' not in plain
     assert _template_flags(plain) & 4 and not _template_flags(own) & 4
+
+
+def _lifted_model():
+    """A triangle at rest at 0, lifted to 10, 20 and 30 in its three frames."""
+    corners = [(0, 0, 0), (1, 0, 0), (0, 0, 1)]
+    frames = [[(x, -lift, z) for x, y, z in corners] for lift in (10, 20, 30)]
+    return Model('v2.7', corners, [Face([0, 1, 2], solid=True, uv=[(0, 0)] * 3)], frames)
+
+
+def _flipbook(raw: bytes):
+    """(the NIF read back, its flipbook node, the height each turn shows)."""
+    data = NifFormat.Data()
+    with io.BytesIO(raw) as file:
+        data.read(file)
+    [turns] = [b for b in data.blocks if isinstance(b, NifFormat.NiFltAnimationNode)]
+    return data, turns, [kid.children[0].data.vertices[0].z for kid in turns.children]
+
+
+def _textures(folder):
+    """A texture writer over a palette of one color."""
+    return TextureWriter(SimpleNamespace(palette=lambda _name: [(1, 2, 3)] * 256), folder)
+
+
+def test_a_waving_model_shows_its_frames_in_turn(tmp_path):
+    """Each turn is a child of one flipbook node lasting one of Redguard's frames; a frame shown twice is held once."""
+    _, turns, heights = _flipbook(waving_nif(_lifted_model(), (2, 3, 0, 0), 'ISLAND', _textures(tmp_path)))
+    assert heights == [20, 30, 0, 0] and turns.children[2] is turns.children[3]
+    assert abs(turns.duration - 4 / FRAME_RATE) < 1e-6
+
+
+def test_a_performer_rests_and_has_its_clips(tmp_path):
+    """The rest pose comes first, then each clip under its name; an idle one is a loop."""
+    clips = {'Push10': Clip((1, 2), False), 'Idle0': Clip((3,), True)}
+    data, _, heights = _flipbook(performing_nif(_lifted_model(), clips, 'ISLAND', _textures(tmp_path)))
+    assert heights == [0, 10, 20, 30]
+    found = groups(text_keys(data))[0]
+    assert {name: {mark: round(time * FRAME_RATE) for mark, time in marks.items()} for name, marks in found.items()} == {
+        'push10': {'start': 1, 'stop': 3}, 'idle0': {'start': 3, 'stop': 4, 'loop start': 3, 'loop stop': 4}}
 
 
 def test_spikes_stop_the_living_alone(tmp_path):

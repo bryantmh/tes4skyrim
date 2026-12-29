@@ -108,6 +108,7 @@ def apply_models(config: dict, export_dir, output_dir) -> bool:
     write_bodies(Path(output_dir) / 'Redguard.esm')
     write_skeleton(Path(output_dir) / 'Redguard.esm')
     write_lit_candles(Path(output_dir) / 'Redguard.esm')
+    write_performers(Path(output_dir) / 'Redguard.esm')
     write_made_for(Path(output_dir) / 'Redguard.esm' / 'meshes' / FOLDER, None)
     if choice == MODELS_OVERHAUL:
         assets = Path(asset_root(export_dir, REDGUARD_NAME)) / GENERATED

@@ -88,6 +88,25 @@ def test_a_written_flipbook_shows_one_frame_at_rest(tmp_path):
     assert [f.flags & 1 for f in frames] == [0, 1, 1, 1]
 
 
+def test_a_repeated_child_shows_its_one_frame_again():
+    """A child listed twice is one frame shown twice; each text-key group plays its own stretch of the turns."""
+    data = NifFormat.Data()
+    data.read(io.BytesIO(_flipbook_mesh(False)))
+    book = data.roots[0].children[0]
+    book.children[3] = book.children[1]
+    keys = NifFormat.NiTextKeyExtraData()
+    keys.num_text_keys = 4
+    keys.text_keys.update_size()
+    for key, (text, time) in zip(keys.text_keys, (('Rise: Start', 0), ('Rise: Stop', .5), ('Fall: Start', .5), ('Fall: Stop', 1))):
+        key.value, key.time = text, time
+    data.blocks.append(keys)
+    assert convert_legacy_nodes(data) == 1
+    root = data.roots[0]
+    assert len(root.children[0].children) == 3 and animate_timeline(data, root, keyed=True) == 2
+    clips = {bytes(seq.name): [_shown(seq, t) for t in (.1, .3)] for seq in root.controller.controller_sequences}
+    assert clips == {b'Rise': [[b'Digit0 Frame'], [b'Digit1 Frame']], b'Fall': [[b'Digit2 Frame'], [b'Digit1 Frame']]}
+
+
 @pytest.mark.parametrize('swing, step, order', [(False, 0.25, (0, 1, 2, 3)), (True, 0.125, (0, 1, 2, 3, 2, 1))])
 def test_a_flipbook_node_shows_its_children_in_turn(swing, step, order):
     """Read, rewritten as nodes Skyrim knows, and played as one looping Idle; at rest only the first child is drawn."""

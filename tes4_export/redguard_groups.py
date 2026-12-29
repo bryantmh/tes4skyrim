@@ -1,8 +1,8 @@
-"""Redguard's animation groups, for the props whose remodels play them: the boatman and the sea serpent.
+"""Redguard's animation groups, for the props whose scripts play them.
 
 An actor's groups (RAGR, found by its RAHD record) are small programs over its model's frames. A script plays one with
 `PushAnimation(group, times)`; between them the object plays the group its idle attribute names. `clips` lists what a
-script can ask for, by the names the remodel's sequences and the converted script share.
+script can ask for, by the names the model's sequences and the converted script share.
 See: docs/commentary/tes4_export_redguard.md#animation-groups
 """
 import struct
@@ -20,8 +20,11 @@ SHOW, END, BACK, COUNT = 0, 1, 2, 3
 IDLE = 44
 #: Redguard's frames a second.
 FRAME_RATE = 12.14
-#: The scripts of the props that play their groups.
-PERFORMERS = ('BOATMAN', 'SERPENT')
+#: The props that play their groups: {model: (scene, script)}.
+PERFORMERS = {'BMANA001': ('ISLAND', 'BOATMAN'), 'SERPA001': ('ISLAND', 'SERPENT'), 'BEAMA001': ('ISLAND', 'BEAM'),
+              'LASRA001': ('DRINT', 'DR_LASER'), 'TS_RP': ('ISLAND', 'TS_RP')}
+#: Their scripts.
+PERFORMING = frozenset(script for _scene, script in PERFORMERS.values())
 #: The values of PushAnimation's second argument that are how it stops, not how often it goes round.
 STOP_KINDS = (0, 1, 2)
 
