@@ -5725,9 +5725,10 @@ input (`ControlMap::AllowTextInput`, a counter byte at `+0x128` on 1.6.1170,
 `+0x120` on 1.5.97, `+0x140` on VR; see
 [address_library_formats.md](../reference/address_library_formats.md#hand-proven)),
 and the game then sends Scaleform character events (type 13, the character
-at `+4`) with its case. Backspace and Enter stay on key events. Until the
-first character event arrives, a key still types its own letter, so typing
-works if character events never come. A name is limited to what fits beside
+at `+4`) with its case. Backspace and Enter stay on key events; a letter's key
+types nothing. Until 2026-12-28 a key typed its letter as long as no character
+event had come, and since the key event comes first, the first letter of a
+session was typed twice ("MMage"). A name is limited to what fits beside
 its label in the stats window. The co-save keeps the name as typed (`Q`
 row); the chargen variables hold it lowercased, which older saves answer.
 

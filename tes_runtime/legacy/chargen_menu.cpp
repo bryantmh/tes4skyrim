@@ -58,15 +58,10 @@ constexpr const char* kSpecGmst[][2] = {{"sSpecializationCombat", "Combat"},
                                         {"sSpecializationStealth", "Stealth"}};
 
 // The keys that edit a custom class's name (Scaleform's key codes, which are
-// Windows' virtual keys), and the shift bit a key event carries. Letters come
-// from the character events the raised text input sends, capitals and all;
-// the key's own letter stands in only until the first such event arrives.
+// Windows' virtual keys). Letters come from the character events the raised
+// text input sends, capitals and all.
 constexpr std::uint32_t kKeyBackspace = 8;
 constexpr std::uint32_t kKeyEnter = 13;
-constexpr std::uint32_t kKeySpace = 32;
-constexpr std::uint32_t kKeyMinus = 189;
-constexpr std::uint32_t kKeyQuote = 222;
-constexpr std::uint8_t kShiftHeld = 0x01;
 constexpr char32_t kFirstPrintable = 0x20;
 constexpr char32_t kDelete = 0x7f;
 constexpr char32_t kLastLatin1 = 0xff;
@@ -116,15 +111,13 @@ Asked g_asked;
 constexpr int kOpenTicks = 90;
 int g_waitTicks = 0;
 
-// A custom class's name and favored attributes, and what is hovered. Whether
-// a character event has arrived this session, so keys stop typing letters.
+// A custom class's name and favored attributes, and what is hovered.
 std::string g_customName;
 // The class choice's "create a class": the list opens on the custom class.
 bool g_openCustom = false;
 std::vector<int> g_picks;
 int g_hoverPick = -1;
 bool g_hoverOk = false;
-bool g_charEvents = false;
 std::string g_shownSign;
 // The effect icons on the spell list's lines now, `Icon<row>_<key>`.
 std::vector<std::string> g_shownIcons;
@@ -279,21 +272,6 @@ void Pick(int attribute) {
     } else {
         g_picks.push_back(attribute);
     }
-}
-
-// The character a key types into the name before any character event has
-// come: the event's own when it carries one, else the key's letter (a capital
-// with Shift), digit or mark. 0 for a key that types nothing.
-char TypedChar(std::uint32_t code, char ascii, std::uint8_t mods) {
-    if (ascii >= ' ' && ascii <= '~') return ascii;
-    if (code >= 'A' && code <= 'Z') {
-        return static_cast<char>((mods & kShiftHeld) ? code : std::tolower(static_cast<int>(code)));
-    }
-    if (code >= '0' && code <= '9') return static_cast<char>(code);
-    if (code == kKeySpace) return ' ';
-    if (code == kKeyMinus) return '-';
-    if (code == kKeyQuote) return '\'';
-    return 0;
 }
 
 // A Latin-1 character as UTF-8, the encoding the movie's text takes.
@@ -486,26 +464,20 @@ void OnClassHover(double x, double y) {
     PushClass();
 }
 
-// Backspace erases from the custom class's name and Enter is OK; until a
-// character event has come, a key also types its own letter.
-void OnClassKey(std::uint32_t code, char ascii, std::uint8_t mods) {
+// Backspace erases from the custom class's name and Enter is OK. A letter's key
+// types nothing: its character event follows it.
+void OnClassKey(std::uint32_t code, char, std::uint8_t) {
     if (code == kKeyEnter) {
         if (ClassReady()) FinishClass();
         return;
     }
-    if (!CustomChosen()) return;
-    if (code == kKeyBackspace) {
-        EraseFromName();
-    } else if (const char c = g_charEvents ? 0 : TypedChar(code, ascii, mods); c) {
-        AppendToName(std::string(1, c));
-    }
+    if (code != kKeyBackspace || !CustomChosen()) return;
+    EraseFromName();
     PushClass();
 }
 
 // A character typed into the custom class's name, as it was typed.
 void OnClassTyped(std::uint32_t character) {
-    if (!g_charEvents) Log("chargen: character events arrive; typing takes them");
-    g_charEvents = true;
     const char32_t c = static_cast<char32_t>(character);
     if (!CustomChosen() || c < kFirstPrintable || c == kDelete || c > kLastLatin1) return;
     AppendToName(Utf8(c));

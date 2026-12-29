@@ -35,6 +35,8 @@ EXECUTE_READWRITE, READWRITE = 0x40, 0x04
 MESSAGE_CONTROL, CONTROL_NAME = 7, 0x18
 #: tes_runtime/common/menu_ids.h: the Scaleform message, its event types, and the vtable slot that takes it.
 MESSAGE_SCALEFORM, MOUSE_MOVE, MOUSE_DOWN, MOUSE_UP, PROCESS_MESSAGE_SLOT = 6, 1, 2, 3, 4
+#: The key-down and typed-character event types there; the engine sends both for one press of a letter.
+KEY_DOWN, CHARACTER = 5, 13
 #: The height of the stage the runtime's movies are laid out on.
 STAGE_HEIGHT = 720
 #: How long a press holds: several of the runtime's 33 ms ticks.
@@ -142,16 +144,30 @@ def press(bridge: Bridge, key: str, window_class: str) -> None:
     print('pressed %s (window %#x)' % (key, window))
 
 
-def mouse(bridge: Bridge, menu: int, at: tuple, events: tuple) -> None:
-    """Hands the runtime's own menu at address `menu` each mouse event type of `events` at screen pixel `at`,
-    through its ProcessMessage, as the engine does."""
+def send_events(bridge: Bridge, menu: int, events: list) -> None:
+    """Hands the runtime's own menu at address `menu` each packed GFxEvent of `events` through its ProcessMessage,
+    as the engine does."""
     message, data, event = (bridge.alloc(64) for _ in range(3))
     handler = read_u(bridge, read_u(bridge, menu, 8) + 8 * PROCESS_MESSAGE_SLOT, 8)
     bridge.writemem(message, struct.pack('<QQQ', 0, MESSAGE_SCALEFORM, data))
     bridge.writemem(data, struct.pack('<QQQ', 0, 0, event))
-    for kind in events:
-        bridge.writemem(event, struct.pack('<IffIIQ', kind, *at, 0, 0, 0))
+    for packed in events:
+        bridge.writemem(event, packed.ljust(32, bytes(1)))
         bridge.call(address=handler, args_=[menu, message])
+
+
+def mouse(bridge: Bridge, menu: int, at: tuple, events: tuple) -> None:
+    """Hands menu `menu` each mouse event type of `events` at screen pixel `at`."""
+    send_events(bridge, menu, [struct.pack('<Iff', kind, *at) for kind in events])
+
+
+def type_text(bridge: Bridge, text: str, menus: list) -> None:
+    """Types `text` (letters, digits and spaces) into the topmost of the runtime's open `menus` (addresses): for each
+    character its key down, then the character, the pair the engine sends while text input is raised."""
+    if not menus:
+        sys.exit("none of the runtime's menus is open")
+    send_events(bridge, menus[-1], [packed for c in text for packed in (
+        struct.pack('<IIIII', KEY_DOWN, ord(c.upper()), 0, 0, int(c.isupper())), struct.pack('<II', CHARACTER, ord(c)))])
 
 
 def stage_mouse(bridge: Bridge, target: str, window_class: str, menus: list, events: tuple) -> None:
@@ -188,6 +204,8 @@ ACTIONS = {
                                                                 (MOUSE_MOVE, MOUSE_DOWN, MOUSE_UP))),
     'control': ("give the runtime's topmost menu a menu control: Up, Down, Left, Right, Accept or Cancel",
                 lambda bridge, target, _window, menus: control(bridge, target, menus)),
+    'type': ("type text into the runtime's topmost menu, a key and its character at a time",
+             lambda bridge, target, _window, menus: type_text(bridge, target, menus)),
 }
 
 
