@@ -114,6 +114,8 @@ struct Engine {
 
 Engine g_engine;
 std::atomic<bool> g_on{false};
+// [Limbs] Notices: whether the HUD tells of a crippled limb.
+std::atomic<bool> g_notices{true};
 // An actor as the last tick left it: a bit per crippled limb, whether it holds the slowing ability (-1: unknown), and
 // the speed its movement was last worked out from (0: never slowed here).
 struct Known {
@@ -216,11 +218,11 @@ void OnCrippled(void* actor, int limb) {
     const std::string what = std::string(kNames[limb - kHead]) + " crippled";
     Log("limbs: %08X: %s%s", FormIdOf(actor), what.c_str(), byPlayer ? " by the player" : "");
     if (actor == PlayerRef()) {
-        Notify(what);
+        if (g_notices) Notify(what);
         return;
     }
     void* base = At<void*>(actor, kOffRefBase);
-    if (byPlayer) Notify(std::string(DisplayName(base)) + ": " + what);
+    if (byPlayer && g_notices) Notify(std::string(DisplayName(base)) + ": " + what);
     if (limb == kLeftArm || limb == kRightArm) Disarm(actor, base, limb);
     if (limb == kBrain) Virtual<SetBaseFn>(OwnerOf(actor), kVtSetBase)(OwnerOf(actor), kAggression, kFrenzied);
 }
@@ -526,6 +528,7 @@ void Install() {
     HookFalls();
     HookRunning();
     HookHealing();
+    WatchSetting(kLimbsNotices, [](int on) { g_notices = on != 0; });
     WatchSetting(kLimbsEnabled, [](int on) {
         const bool was = g_on.exchange(on != 0);
         Log("limbs: crippling %s", on ? "on" : "off");

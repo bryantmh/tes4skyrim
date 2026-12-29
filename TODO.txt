@@ -14,6 +14,8 @@ Later Issues:
 
 	9 - Fallout guns: critical hit data (CRDT) and VATS are not converted (what else still differs: docs/plans/fnv_gun_parity.md)
 
+	10 - Fallout's crippled limb picture on the HUD, drawn over it as the rad meter is (radiation_meter.cpp, gen_fallout_rads_swf.py): when a limb of the player's is crippled, New Vegas shows the Vault Boy, a face and six limbs, each whole or broken (Interface\Stats\<limb>.dds, <limb>_broken.dds; the Limbs page already has this art), then fades him out (StartFade with 5.0; confirm how long that is in the original); it writes no text for the player's limb, so this replaces our "Left leg crippled" and follows the same MCM toggle. Its message for an enemy's limb also has a picture, glow_message_vaultboy_very_happy.dds. Reference: fnv_decomp HUDMainMenu::ShowCrippledGuy (0x0077eaf0), Actor::ConditionModifiedCallback (0x008b9240)
+
 Minor Issues:
 	1 - Improve landscape layer blending
 

@@ -70,6 +70,7 @@ GLOBALS = (
     ("BattleMusicByLand", "LegacyRuntime_BattleMusicByLand", 0x0100081A),
     ("ClassAndBirthsign", "LegacyRuntime_ClassAndBirthsign", 0x0100081B),
     ("JournalStageText", "LegacyRuntime_JournalStageText", 0x0100081C),
+    ("LimbsNotices", "LegacyRuntime_LimbsNotices", 0x0100081D),
 )
 
 #: The fragment of Robotics Expert's choice, which a Fallout plugin's perk names (perks_falloutnv.py).

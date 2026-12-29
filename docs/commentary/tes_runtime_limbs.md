@@ -54,6 +54,13 @@ a two-handed weapon. A robot whose combat inhibitor goes attacks everyone.
 The Perception a crippled head costs the player is in the converted `PlayerConcussed` ability, whose condition reads
 value 46.
 
+### <a id="notices"></a>The notices
+
+`[Limbs] Notices` (on by default, "Crippled Limb Messages" on the MCM page) shows "Pirate: Left leg crippled" when the player
+cripples someone's limb and "Left leg crippled" for the player's. New Vegas has the first as text, with a happy Vault Boy
+(`Actor::ConditionModifiedCallback`, 0x008b9240). For the player's limb it shows no text but the Vault Boy on the HUD
+(`HUDMainMenu::ShowCrippledGuy`, 0x0077eaf0), which is not built yet: our text stands in for it.
+
 ## <a id="engine"></a>In the engine
 
 - **Speed** is an ability the player can see among their active effects (below). The runtime gives it when a leg is

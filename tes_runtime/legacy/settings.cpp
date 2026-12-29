@@ -42,7 +42,7 @@ constexpr const IniSetting* kSettings[] = {&kSheetEnabled, &kSheetSkillCap, &kSh
                                            &kPlayerVoice, &kRopeHints, &kLimbsEnabled,
                                            &kMenuStyle, &kMenuIcons, &kMenuStylesShipped,
                                            &kMenuIconsShipped, &kBattleMusicByLand, &kChargenMenus,
-                                           &kJournalStageText};
+                                           &kJournalStageText, &kLimbsNotices};
 
 std::map<const IniSetting*, void (*)(int)> g_apply;
 

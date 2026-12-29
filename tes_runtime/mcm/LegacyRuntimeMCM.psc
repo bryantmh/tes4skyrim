@@ -23,6 +23,7 @@ GlobalVariable Property MenuIcons Auto
 GlobalVariable Property BattleMusicByLand Auto
 GlobalVariable Property ClassAndBirthsign Auto
 GlobalVariable Property JournalStageText Auto
+GlobalVariable Property LimbsNotices Auto
 
 int[] optionIds
 
@@ -31,7 +32,7 @@ Event OnConfigInit()
 EndEvent
 
 Event OnPageReset(string a_page)
-	optionIds = new int[20]
+	optionIds = new int[21]
 	SetCursorFillMode(TOP_TO_BOTTOM)
 	AddHeaderOption("Gameplay")
 	AddSetting(0)
@@ -50,6 +51,7 @@ Event OnPageReset(string a_page)
 	SetCursorPosition(1)
 	AddHeaderOption("Fallout")
 	AddSetting(14)
+	AddSetting(20)
 	AddSetting(5)
 	AddSetting(3)
 	AddSetting(4)
@@ -249,6 +251,8 @@ GlobalVariable Function SettingGlobal(int i)
 		return ClassAndBirthsign
 	elseif i == 19
 		return JournalStageText
+	elseif i == 20
+		return LimbsNotices
 	endif
 	return DeferredMovement
 EndFunction
@@ -292,6 +296,8 @@ string Function SettingName(int i)
 		return "Menus.ClassAndBirthsign"
 	elseif i == 19
 		return "Journal.StageText"
+	elseif i == 20
+		return "Limbs.Notices"
 	endif
 	return "Stability.DeferredMovement"
 EndFunction
@@ -335,6 +341,8 @@ string Function SettingLabel(int i)
 		return "Class and Birthsign"
 	elseif i == 19
 		return "Journal Stage Text"
+	elseif i == 20
+		return "Crippled Limb Messages"
 	endif
 	return "Deferred Far-Away Movement"
 EndFunction
@@ -378,6 +386,8 @@ string Function SettingInfo(int i)
 		return "A new character picks a class and a birthsign, in every game. Off: no game asks for either. Turned on, a character without them picks both when you leave this menu. Only with the character sheet on."
 	elseif i == 19
 		return "Click a quest objective in the journal to read the text the quest had when that objective appeared. Click it again for the current text."
+	elseif i == 20
+		return "Shows a message in the corner when you cripple someone's limb, as New Vegas does, and when one of yours is crippled. Off: limbs are still crippled, without a message. Only with Crippled Limbs on."
 	endif
 	return "Prevents a freeze: when more far-away NPCs move at once than Skyrim's 1024 slots hold, the extra ones move a moment later instead of inside an engine lock that one walking near the player can hang on. Off: the engine's own behavior."
 EndFunction

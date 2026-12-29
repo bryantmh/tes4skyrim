@@ -82,6 +82,7 @@ load and again whenever the MCM writes one, on the Papyrus thread:
 | `QuestMarkers.Enabled` | written into every loaded `TES4QuestMarkers` global, which the markers are gated on ([quest markers](tes_runtime_quest_markers.md)) |
 | `PlayerVoice.Enabled` | read at every pick and remark, and each second for the scripts' `RGCyrusSilent`; with no value in the ini, on for a male character and off for a female one, asked anew each time ([the player's voice](tes_runtime_player_voice.md#setting)) |
 | `Limbs.Enabled` | read at every hit, fall and tick; switched off (in play, or in the ini before a save is loaded beside a converted Fallout game), the player's limbs are healed and every slowed actor walks freely again; with no value in the ini, on when a converted Fallout game is installed ([crippled limbs](tes_runtime_limbs.md)) |
+| `Limbs.Notices` | read as each limb is crippled ([the notices](tes_runtime_limbs.md#notices)) |
 | `Redguard.RopeHints` | read each time the hints are drawn ([key hints](tes4_export_redguard.md#rope-prompt)) |
 | `Journal.StageText` | read at every click; the script is loaded into the next journal opened with it on ([script movie](tes_runtime_journal.md#script-movie)) |
 | `Music.BattleByLand` | read twice a second; the lists change before the next fight, never under a playing one ([battle music](tes_runtime_battle_music.md#setting)) |
