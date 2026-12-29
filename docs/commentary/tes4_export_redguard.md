@@ -487,6 +487,14 @@ moving-water faces, a pool a flat face of one. In a terrain scene each becomes S
 - **Pieces.** Level water is an activator an exterior cell; a run of sloping squares is one mesh. In pieces its joints
   showed as a change of brightness straight across the canal. Each mesh's origin is at its highest water
   (`BSWaterShaderProperty`'s plane, +0xA0, which a pool's depth is measured from).
+- <a id="water-level"></a>**Water stands where its reference does.** The game gives a placed water volume one level, its reference's own height, however
+  high its boxes reach (1.6.1170: `0x2E57B0` takes the root's collision shape and the reference's position, `0x51E210` answers with that
+  height), and swims whoever stands more than about 65 under it. A sloping reach is one mesh standing at its highest water, so everyone swam in
+  the knee-deep canal and the mill's pool, 200 lower (2026-12-29). The mesh's volume now holds only the squares within 4 of its origin; each lower one has a
+  reference to `RGWater_square`, a volume with no surface, at the square's lowest water. Volumes on child nodes of the one mesh
+  are ignored: the canal was dry to the game, which also stops the swimming, so check that water still wets.
+  That volume has an empty child node: the game reads a placed water's first child unchecked (`0x2B9389`) and crashed on a root with none.
+  To tell a volume that wets from one that is ignored, raise its reference by 60 with the player in it: he swims.
 - **Measuring the flow.** Judge it from the player's own eyes on the bank. With the camera freed while the player swims,
   the engine's camera-under-water state (1.6.1170 RVA 0x338CA68) goes stale, and level water was seen drifting north
   whatever its channel, or as flat blue; from the bank all 12 readings over 6 loads ran downstream.

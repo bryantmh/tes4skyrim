@@ -10,7 +10,7 @@ from dataclasses import replace
 import numpy as np
 from scipy import ndimage
 
-from asset_convert.nif.water_surface import Surface, water_nif
+from asset_convert.nif.water_surface import Surface, volume_nif, water_nif
 from asset_convert.nif.waterfall import grid_quads, waterfall_nif, whitewater_nif
 
 from .record_types.common import escape_value
@@ -34,6 +34,10 @@ RUNNING_WATER, STILL_WATER, STREAM_SOUND = '00015429', '000CC7B4', '0003D0A7'
 CELL_UNITS = 4096
 #: Water this level is one surface to the game however many pieces it comes in; a slope in pieces shows its joints.
 LEVEL = 2.0
+#: A square this far or less under its mesh's origin is in the mesh's volume, whose water stands at the origin.
+SAME_LEVEL = 4.0
+#: Half the width and length of a square's water volume, and its depth.
+SQUARE = (WLD_CELL / 2, WLD_CELL / 2, BED + LIFT)
 #: A stream's fall this near a waterfall model is the one the model draws.
 SAME_FALL = 1024.0
 
@@ -247,6 +251,15 @@ class WaterExport:
         base = self._activator(key, water_nif(surface), lines + [f'SNAM=Skyrim:{STREAM_SOUND}'] * surface.flowing)
         self._place(key, base, tuple(point.tolist()))
 
+    def _square(self, z: int, x: int, level: float) -> None:
+        """The water volume of the grid square (z, x), at `level`: one activator serves every square."""
+        base = self.run.form_id('acti:water:square')
+        if not any(form == base for form, _ in self.run.out['ACTI']):
+            rel = self.run.write_mesh('water\\square.nif', volume_nif((0.0, 0.0, 0.0, *SQUARE)))
+            self.run.out['ACTI'].append((base, ['EditorID=RGWater_square', f'Model.MODL={escape_value(rel)}',
+                                                f'DNAM.Water=Skyrim:{RUNNING_WATER}']))
+        self._place(f'square:{x}:{z}', base, ((x + 0.5) * WLD_CELL - HALF, HALF - (z + 0.5) * WLD_CELL, float(level)))
+
     def _pool(self, key: str, polygons: list, falls: list) -> None:
         """A model's standing water; it runs to a waterfall that starts at its edge."""
         points = np.concatenate(polygons)
@@ -275,21 +288,29 @@ class WaterExport:
     def _stream(self, reach) -> None:
         """A reach's surface: an activator each run of sloping squares, and one an exterior cell of its level water.
 
-        Each stands at its highest water: the game measures the depth it tints water by from the mesh's origin.
+        Each stands at its highest water: the game measures the depth it tints water by from the mesh's origin. It takes
+        how deep a swimmer is from there too, so each square lower down has a volume of its own.
+        See: docs/commentary/tes4_export_redguard.md#water-level
         """
         nodes = np.array([node for _, _, node in reach.squares])
         pieces = _pieces(reach, nodes)
         middles = reach.points[reach.quads].mean(1)[:, None, :2]
         nearest = np.abs(middles - reach.points[nodes, :2]).max(2).argmin(1)
+        lowest = reach.points[nodes, 2]
+        np.minimum.at(lowest, nearest[:reach.level], reach.points[reach.quads[:reach.level], 2].min(1))
         for piece in np.unique(pieces):
-            held = [reach.squares[i] for i in np.flatnonzero(pieces == piece)]
+            mine = np.flatnonzero(pieces == piece)
+            held = [reach.squares[i] for i in mine]
             quads = reach.quads[pieces[nearest] == piece]
             used, index = np.unique(quads, return_inverse=True)
             index = index.reshape(-1, 4)
             z, x, node = held[len(held) // 2]
             at = np.array([*reach.points[node, :2], reach.points[used, 2].max()])
+            level = lowest[mine] >= at[2] - SAME_LEVEL
             boxes = [((gx + 0.5) * WLD_CELL - HALF - at[0], HALF - (gz + 0.5) * WLD_CELL - at[1],
-                      reach.points[n, 2] - at[2], WLD_CELL / 2, WLD_CELL / 2, BED + LIFT) for gz, gx, n in held]
+                      reach.points[n, 2] - at[2], *SQUARE) for (gz, gx, n), own in zip(held, level) if own]
+            for i in mine[~level]:
+                self._square(*reach.squares[i][:2], lowest[i])
             uvs = reach.uvs[used] - np.floor(reach.uvs[used].min(0))
             surface = Surface(reach.points[used] - at, uvs, reach.alpha[used],
                               np.concatenate([index[:, [0, 1, 2]], index[:, [0, 2, 3]]]), boxes)

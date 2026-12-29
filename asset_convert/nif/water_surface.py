@@ -42,12 +42,24 @@ class Surface:
 def water_nif(surface: Surface) -> bytes:
     """Skyrim NIF bytes of `surface`."""
     root = skyrim_root(b'RGWater', BSX_FLAGS)
-    root.collision_object = _volume(root, surface.boxes)
+    if surface.boxes:
+        root.collision_object = _volume(root, surface.boxes)
     node = NifFormat.BSMultiBoundNode()
     node.flags, node.unknown_int = NODE_FLAGS, 1
     node.multi_bound = _bound(surface.points)
     node.add_child(_shape(surface))
     root.add_child(node)
+    return nif_bytes(root)
+
+
+def volume_nif(box: tuple) -> bytes:
+    """Skyrim NIF bytes of one box of water with no surface; the water's level is where its reference stands.
+
+    Its empty child is needed: the game reads a placed water's first child unchecked, and crashes when there is none.
+    """
+    root = skyrim_root(b'RGWater', BSX_FLAGS)
+    root.collision_object = _volume(root, [box])
+    root.add_child(NifFormat.NiNode())
     return nif_bytes(root)
 
 

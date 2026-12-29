@@ -6,7 +6,7 @@ from types import SimpleNamespace
 import numpy as np
 
 from asset_convert.nif.nifcore import NifFormat
-from asset_convert.nif.water_surface import Surface, water_nif
+from asset_convert.nif.water_surface import Surface, volume_nif, water_nif
 from asset_convert.nif.waterfall import waterfall_nif
 from tes4_export.redguard_falls import CHURN, CHURN_WIDTH, fall_effects, falling_rows, foam_ribbon, ground_at, model_fall
 from tes4_export.redguard_foam import Rock, stream_foam
@@ -16,7 +16,7 @@ from tes4_export.redguard_model import Face, Model
 from tes4_export.redguard_shore import SEA_FLOOR, sea_share, shape_shore, vertex_heights
 from tes4_export.redguard_springs import LIP, spring
 from tes4_export.redguard_streams import DEEP, Streams, finer_land, ground_grid
-from tes4_export.redguard_water import BASIN, WaterExport, dry_model, lay_bed
+from tes4_export.redguard_water import BASIN, SAME_LEVEL, WaterExport, dry_model, lay_bed
 
 ROCK, WATER = 4, 0
 
@@ -323,9 +323,30 @@ def test_a_sloping_stream_stands_at_its_highest_water():
     placed, reach = [], _stream().reaches(np.full((513, 513), -1000.0))[0]
     export = WaterExport(None, 'ISLAND', None, None)
     export._surface = lambda key, surface, at: placed.append((surface.points[:, 2].max(), at[2]))
+    export._square = lambda z, x, level: None
     export._stream(reach)
     assert max(abs(top) for top, _ in placed) < 1e-6
     assert abs(max(z for _, z in placed) - reach.points[reach.quads][..., 2].max()) < 1e-6
+
+
+def test_nobody_swims_on_a_slope():
+    """The game takes how deep a swimmer is from where a volume's reference stands: every square has one, none of them
+    over the water drawn there."""
+    levels, reach = {}, _stream().reaches(np.full((513, 513), -1000.0))[0]
+    export = WaterExport(None, 'ISLAND', None, None)
+
+    def surface(_key, drawn, at):
+        """Keep the level of each square in the mesh's volume."""
+        levels.update({(round(at[0] + x), round(at[1] + y)): at[2] for x, y, *_ in drawn.boxes})
+
+    export._surface = surface
+    export._square = lambda z, x, level: levels.update({(x * 256 + 128 - 32768, 32768 - z * 256 - 128): level})
+    export._stream(reach)
+    assert len(levels) == len(reach.squares)
+    points = reach.points[np.unique(reach.quads[:reach.level])]
+    for (x, y), level in levels.items():
+        drawn = points[(np.abs(points[:, :2] - (x, y)) <= 128).all(1), 2]
+        assert level <= drawn.min() + SAME_LEVEL
 
 
 def test_a_water_mesh_is_little_endian():
@@ -337,3 +358,12 @@ def test_a_water_mesh_is_little_endian():
     data.read(io.BytesIO(raw))
     assert data.header.endian_type == 1
     assert any(isinstance(b, NifFormat.BSWaterShaderProperty) for b in data.roots[0].tree())
+
+
+def test_a_bare_volume_has_a_child():
+    """The game reads a placed water's first child unchecked, so a volume with none crashes it."""
+    data = NifFormat.Data()
+    data.read(io.BytesIO(volume_nif((0.0, 0.0, 0.0, 128.0, 128.0, 60.0))))
+    root = data.roots[0]
+    assert root.num_children == 1 and root.children[0] is not None
+    assert root.collision_object.body.shape.num_sub_shapes == 1
