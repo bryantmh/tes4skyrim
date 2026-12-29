@@ -25,6 +25,7 @@
 #include "object_tick.h"
 #include "part.h"
 #include "paths.h"
+#include "player_openers.h"
 #include "peers.h"
 #include "perk_calls.h"
 #include "perk_powers.h"
@@ -75,6 +76,7 @@ void OnDataLoaded() {
     Log("rope: Redguard ropes %s", redguard::InstallRopes(g_messaging) ? "listening" : "NOT listening");
     Log("redguard motion: %s", redguard::InstallMotion(g_messaging) ? "listening" : "NOT listening");
     Log("movies: hold to skip %s", InstallMovieSkip() ? "ready" : "MISSING; a movie plays to its end");
+    LoadOpeners();
     InstallActivation();
     InstallTraps(g_messaging);
     // Only a converted game with attributes -- one whose sidecar staged its

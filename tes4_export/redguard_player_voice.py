@@ -49,6 +49,8 @@ def write_player_voice(library, voice_root: Path, out_dir: Path, said: list, rem
             lines[fid[-6:].lower()] = recorded(tag)
     spoken = {part: {key: [recorded(tag) for tag in tags] for key, tags in remarks[part].items()}
               for part in ('items', 'shown', 'taunts')}
+    spoken['openers'] = {person: {'files': [recorded(tag) for tag in said_to], 'texts': [*said_to.values()]}
+                         for person, said_to in remarks['openers'].items()}
     Path(out_dir, LINES_NAME).write_text(json.dumps({**remarks, **spoken, 'lengths': lengths, 'lines': lines}, indent=1),
                                          encoding='utf-8')
     return len(lines)

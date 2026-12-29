@@ -654,14 +654,14 @@ def _info_enam(rec: dict, bark_dial_fids, said_once_gated: bool = False, continu
     Reset is the re-play lockout TES4 has no field for; an ambient bark line
     gets _BARK_RESET_TICKS, except SAY-ONCE (0x04) lines, which are already
     permanently locked after one play, and a line the TES4 record gives choices,
-    kept as TCLT or not (the caller passes no bark set). A said-once global replaces
+    kept as TCLT or not (the caller passes no bark set), or marks `SaidAgain`. A said-once global replaces
     the engine's Say Once flag; a line that `continues` sets Invisible Continue.
 
     See: docs/commentary/tes5_import_dialogue.md#info-enam-reset-timer
     """
     tes4_flags = get_int(rec, 'DATA.Flags')
     reset = 0
-    if bark_dial_fids is not None and not (tes4_flags & 0x04):
+    if bark_dial_fids is not None and not (tes4_flags & 0x04) and not get_int(rec, 'SaidAgain'):
         reset = _BARK_RESET_TICKS
     flags = tes4_flags & ENAM_COMPATIBLE_MASK
     if said_once_gated:

@@ -358,6 +358,13 @@ void InstallRemarks(SKSEMessagingInterface* messaging, bool sound) {
     Log("player remarks: %s", g_ready ? "hooked" : "NOT installed -- the player's remarks stay silent");
 }
 
+bool HeroIsHimself(std::uint32_t plugin) {
+    const Hero* hero = HeroHere();
+    return hero && hero->plugin == plugin;
+}
+
+void HushRemarks() { Hush(); }
+
 void LoadRemarks() {
     ForEachSidecar("playervoice.json", ReadSidecar);
     if (!g_heroes.empty() && !StartMainThreadTick(kTickMs, Tick)) Log("player remarks: no task interface");

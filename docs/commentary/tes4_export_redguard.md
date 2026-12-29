@@ -2870,6 +2870,13 @@ someone else.", his words to the gremlin, to everyone.
 Of those with a talk only the hideout's four pirates have none recorded; theirs are [generated](#guard-voices) in their own
 voices (`redguard_hideout.py`, `redguard_greeting_lines.json`, quest `RGGreetings`).
 
+<a id="only-greeters"></a>**Who only greets has no script.** Four men in the town (`THUGTN4` to `THUGTN7`, "Island Thug") have no talk: used, their
+script locked Cyrus out, had him say "Excuse me." and them turn him away, and let him go. Translated, it took the player's controls, compass and
+crosshair for as long as they spoke (the user, 2026-12-28). A person with greetings whose script calls nothing outside `SMALL_TALK` is exported without
+it (`only_greeters`), and their lines are Hello lines like everyone's, those to the gremlin asking for his flag. They are the only four: of the other
+people used without a menu, each script also fights, moves, gives or plays a scene. Cyrus's word before theirs ("Excuse me.") is said by
+[the runtime](tes_runtime_player_voice.md#openers). The order of their lines was fixed and is now random. A save from before loads (checked 2026-12-29).
+
 <a id="speaker-starts"></a>**A conversation the speaker starts.** A person's
 own code can line Cyrus up (N'Gasta at his gate, block 31), with Cyrus locked
 out. Skyrim's dialogue says that conversation, but the code after it still runs

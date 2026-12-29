@@ -168,7 +168,7 @@ if errorlevel 1 (
 echo [build] compiling More Perks and the movies' skip prompt...
 cl %MWFLAGS% %MWINCLUDES% /I"%MWP%" /I"%RT%\legacy" ^
    more_perks.cpp perk_tiles.cpp perk_trees.cpp perk_powers.cpp living_anatomy.cpp game_calls_perks.cpp perk_menu.cpp perk_ring.cpp vr_perk_hints.cpp held_screen.cpp own_level_tree.cpp ^
-   key_names.cpp movie_skip.cpp skip_prompt.cpp /Fo:obj\morrowind\
+   key_names.cpp movie_skip.cpp skip_prompt.cpp player_openers.cpp /Fo:obj\morrowind\
 if errorlevel 1 (
     echo [build] ERROR: More Perks failed to compile
     exit /b 1

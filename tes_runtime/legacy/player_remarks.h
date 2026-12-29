@@ -6,6 +6,8 @@
 
 #pragma once
 
+#include <cstdint>
+
 #include "skse_abi.h"
 
 namespace tesruntime {
@@ -15,5 +17,11 @@ void InstallRemarks(SKSEMessagingInterface* messaging, bool sound);
 
 // Reads the sidecars, once the game's data is loaded.
 void LoadRemarks();
+
+// Whether the player is in the game whose forms begin with `plugin` (a FormID's top byte) as its hero, no gremlin.
+bool HeroIsHimself(std::uint32_t plugin);
+
+// Stops what he is saying.
+void HushRemarks();
 
 }  // namespace tesruntime

@@ -23,6 +23,7 @@
 #include "paths.h"
 #include "perk_powers.h"
 #include "perk_trees.h"
+#include "player_openers.h"
 #include "object_script.h"
 #include "scope.h"
 #include "radio_talk.h"
@@ -350,7 +351,10 @@ bool ActivateHook(void* base, void* ref, void* activator, std::uint8_t unk,
         !MuteCreature(ref, baseId) && ActivateSpeaker(base, ref, baseId)) {
         return true;
     }
-    if (TrapTakesActivation(ref, activator) || CampfireTakesActivation(base, ref, activator)) return true;
+    if (TrapTakesActivation(ref, activator) || CampfireTakesActivation(base, ref, activator) ||
+        OpenerTakesActivation(base, ref, activator)) {
+        return true;
+    }
     const ActivateFn original = OriginalActivate(base);
     const OwnLockOnly ownLock(ref);
     const bool done = original ? original(base, ref, activator, unk, object, count) : false;
@@ -632,8 +636,9 @@ bool SwapActivate(const ids::ActivateTarget& target) {
 // actors and an object script sits on a BOOK or a WEAP as often as on an NPC.
 // See: docs/plans/morrowind_object_scripts.md#activate-is-per-type
 bool InstallActivation() {
-    if (g_speakers.empty() && !InstanceCount() && PerkForms("campfire").empty() && Radios().empty()) {
-        Log("activation: no actor index, script instances, campfires or radios -- NOT hooked");
+    if (g_speakers.empty() && !InstanceCount() && PerkForms("campfire").empty() && Radios().empty() &&
+        !AnyOpeners()) {
+        Log("activation: no actor index, script instances, campfires, radios or people to address -- NOT hooked");
         return false;
     }
     std::size_t hooked = 0;

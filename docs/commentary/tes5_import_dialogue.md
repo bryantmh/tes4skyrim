@@ -2160,6 +2160,9 @@ skipped for half an hour, and its choices with it. Jauffre's "They've taken it!"
 (stage 27, choice "I found Martin. He is safe.", MQ04) was replaced by a hello
 with no choices, and the quest could not go on until the timer ran out (run 39e).
 
+A line the export marks `SaidAgain` keeps 0: the greetings of a person who has nothing else to say ([Redguard's town thugs](tes4_export_redguard.md#only-greeters)).
+With the timer, a man with four lines answered four times and then not at all for half an hour (2026-12-29).
+
 ## <a id="info-tclt-choice-filter"></a>INFO TCLT: which choice links survive
 
 **Code:** `tes5_import/dialogue/converter.py:_info_tclt`

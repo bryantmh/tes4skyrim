@@ -20,7 +20,7 @@ from core.worker_budget import worker_count
 
 from .record_types.common import escape_value
 from .record_types.morrowind_bark_conditions import RUN_ON_PLAYER, ctda
-from .redguard_greetings import add_greetings
+from .redguard_greetings import add_greetings, only_greeters, openers
 from .redguard_merchants import wares
 from .redguard_items import form_number
 from .redguard_media import MOVIE_FILE
@@ -92,6 +92,8 @@ class Dialogue:
         self.picked = []
         #: (person, flag, value) of each talk a flag puts in place of the person's usual one.
         self.other_talks = []
+        #: {NPC_ FormID: {tag: text}} of what Cyrus says to a person who only has a greeting for him.
+        self.openers = {}
         #: {actor: {ITEM.INI index: Ware}} of each shop.
         self.shops = {}
         #: (map, marker, facing) every route's LoadWorld leads to; attach places their markers.
@@ -142,6 +144,11 @@ def export_dialogue(run, people, scenes) -> Dialogue:
                 conversation = Conversation(dialogue, scene, programs[actor])
                 made += conversation.build()
                 dialogue.cut += [actor] if conversation.talk.cut else []
+        for actor in sorted(only_greeters(run.library, scene) & people.made.keys()):
+            add_greetings(Conversation(dialogue, scene, programs[actor]), again=True)
+            said = openers(run.library, programs[actor])
+            dialogue.openers[people.made[actor]] = {tag_string(tag): dialogue.text(tag) for tag in said}
+            made += 1
     print(f'[Redguard.esm] Dialogue: {made} actors, {len(dialogue.topics)} topics, '
           f'{sum(len(t["infos"]) for t in dialogue.topics)} responses; '
           f'assumed: {dict(dialogue.unhandled.most_common(8))}')
@@ -157,7 +164,8 @@ def write_dialogue(dialogue: Dialogue, her, remarks: dict, out_dir) -> None:
     write_records(dialogue)
     lead_barter(dialogue.run)
     write_voices(dialogue)
-    cyrus = write_player_voice(dialogue.run.library, voice_root(dialogue.run), out_dir, her.write(dialogue.picked), remarks)
+    cyrus = write_player_voice(dialogue.run.library, voice_root(dialogue.run), out_dir, her.write(dialogue.picked),
+                               {**remarks, 'openers': dialogue.openers})
     print(f'[Redguard.esm] Dialogue written: {len(dialogue.voices)} voiced lines, {cyrus} responses to a line Cyrus says')
 
 
@@ -492,6 +500,7 @@ def _info_lines(d: Dialogue, parent: str, info: dict, fids: dict) -> list:
         lines.append(f'Condition[{i}].Raw={raw}')
         if run_on:
             lines.append(f'Condition[{i}].RunOn={run_on}')
+    lines += ['SaidAgain=1'] if info.get('again') else []
     choices = [fids[c] for c in dict.fromkeys(info['choices']) if c in fids]
     lines += [f'ChoiceCount={len(choices)}'] + [f'Choice[{i}]={c}' for i, c in enumerate(choices)]
     if info['script']:

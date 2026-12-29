@@ -24,7 +24,7 @@ from .redguard_creatures import speaks
 from .redguard_doors import PEOPLE, door_actors
 from .redguard_events import ENGINE
 from .redguard_groups import PERFORMING, clips, push_name
-from .redguard_greetings import is_greeting
+from .redguard_greetings import is_greeting, only_greeters
 from .redguard_items import description_tags
 from .redguard_lighting import TORCH_SCRIPT
 from .redguard_papyrus import Translator, def_info, load_library
@@ -200,8 +200,9 @@ def export_scripts(run, people, dialogue, sites: dict) -> Scripts:
     order = sorted(sites, key=lambda s: (s != 'ISLAND', s))
     remains = Remains(run.library)
     for scene in order:
+        unscripted = REPLACED | TAKEN.keys() | {TORCH_SCRIPT} | only_greeters(run.library, scene)
         for actor, program in sorted(run.library.scripts(scene)[0].items()):
-            if (actor.upper() not in REPLACED | TAKEN.keys() | {TORCH_SCRIPT}
+            if (actor.upper() not in unscripted
                     and not sounding(run.library, scene, actor)):
                 _translate(scripts, scene, actor, remains.without(program))
     counts = Counter()

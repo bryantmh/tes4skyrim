@@ -1,7 +1,7 @@
 # The player character's voice
 
 **Code:** `tes4_export/redguard_player_voice.py`, `tes4_export/redguard_remarks.py`, `tes5_import/dialogue/player_voice.py`,
-`tes_runtime/legacy/player_voice.cpp`, `player_remarks.cpp`, `player_sound.cpp`, `asset_convert/audio/audio_converter.py` (`PLAYER_VOICE`)
+`tes_runtime/legacy/player_voice.cpp`, `player_openers.cpp`, `player_remarks.cpp`, `player_sound.cpp`, `asset_convert/audio/audio_converter.py` (`PLAYER_VOICE`)
 
 Redguard recorded everything Cyrus says. In a conversation his line is the topic the player picks, and Skyrim's player
 is silent: until 2026-12-26 each pick went straight to the other person's answer.
@@ -40,6 +40,18 @@ menu is not left empty.
 The call held back was read in all three (AE `0x9145af`, SE `0x875f2d`, VR `0x8a1795`) and tried in game on AE and SE (3 of 3 talks each).
 On VR 1.4.15 the hooks install and every offset was read in its code ([rows proven by hand](../reference/address_library_formats.md#hand-proven)),
 but no talk was heard: its headset calibration menu stops the test world.
+
+## <a id="openers"></a>The word before a greeting
+
+Four men in Redguard's town have [only a greeting](tes4_export_redguard.md#only-greeters), so no topic is picked and nothing above runs. Their
+scripts had Cyrus address them first: "One moment.", "Excuse me.", "A word.", "Hold up a second.", one each time in turn. The export lists those lines
+by person (`openers` in the sidecar, read from the script). When the player uses one of them, `ActivateHook` (`activation.cpp`) hands the use to
+`OpenerTakesActivation`: it shows the line as a message, says it, and 150 ms after its end uses the person again, who then answers with Skyrim's
+own greeting. No control is taken. Using them again meanwhile cuts him short and brings the answer. The hook and every call were in the runtime
+already, on every Skyrim build, so nothing new is mapped.
+
+He says nothing as the gremlin (nor did the scripts), sneaking (that is the pickpocket's use), to the dead or to one who fights. With the
+setting off the line is shown and the answer comes at once.
 
 ## <a id="setting"></a>The setting
 

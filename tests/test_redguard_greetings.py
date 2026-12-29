@@ -2,9 +2,11 @@
 
 import struct
 from types import SimpleNamespace
+from unittest.mock import patch
 
 from tes4_export import redguard_greetings as greetings
-from tes4_export.redguard_greetings import RANDOM, RANDOM_END, add_greetings, is_greeting
+from tes4_export.redguard_greetings import RANDOM, RANDOM_END, SMALL_TALK, add_greetings, is_greeting, only_greeters, openers
+from tes4_export.redguard_soup import CallStmt, IfStmt, Num
 
 
 def _conversation(actor: str, topics: list) -> SimpleNamespace:
@@ -40,6 +42,14 @@ def test_a_group_of_lines_is_random_to_its_end():
     assert topics[0]['infos'][0]['random'] == 0
 
 
+def test_who_only_greets_may_say_a_line_again():
+    """Their lines are marked, a talker's are not."""
+    for again in (True, False):
+        topics = []
+        add_greetings(_conversation('THUGTN4', topics), again)
+        assert {info['again'] for topic in topics for info in topic['infos']} == {again}
+
+
 def test_a_script_leaves_a_persons_own_greeting_out():
     """Only the person's own greetings are left to the talk."""
     tag = struct.unpack('<i', b'kzz1')[0]
@@ -50,3 +60,20 @@ def test_every_group_but_the_last_asks_for_something():
     """A group that asks nothing hides those after it."""
     for groups in greetings.GREETINGS.values():
         assert all(group.get('when') for group in groups[:-1])
+
+
+def test_only_a_script_of_small_talk_is_left_out():
+    """A person who also fights keeps the script, as does one with no greeting of theirs."""
+    names = [*sorted(SMALL_TALK), 'beginCombat']
+    calls = [SimpleNamespace(actor=actor, function=i) for actor in ('THUGTN4', 'Thugtn5', 'NOBODY') for i in range(len(SMALL_TALK))]
+    calls.append(SimpleNamespace(actor='THUGTN5', function=names.index('beginCombat')))
+    library = SimpleNamespace(soup_def=str, calls=lambda scene: calls)
+    with patch.object(greetings, 'function_names', return_value=names):
+        assert only_greeters(library, 'ISLAND') == {'THUGTN4'}
+
+
+def test_openers_are_cyrus_lines_in_the_scripts_order():
+    """His lines alone, those inside an if too."""
+    said = [CallStmt(0, 1, (Num(7),)), IfStmt(1, [], [CallStmt(2, 2, (Num(8),))]), CallStmt(3, 0, (Num(9),))]
+    with patch.object(greetings, 'function_names', return_value=['rtxAnim', 'RTXp', 'RTXpAnim']):
+        assert openers(SimpleNamespace(soup_def=str), SimpleNamespace(body=said)) == [7, 8]
