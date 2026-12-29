@@ -43,14 +43,17 @@ constexpr IdRva kBuild1597[] = {
     {51289, 0x868ec0},  // kEffectivenessApply
     {51377, 0x86ebb0},  // kAlchemyMenuUserEvent
     {51379, 0x86ee80},  // kEnchantMenuUserEvent
+    {51506, 0x875d30},  // kDialogueProcessMessage
     {51508, 0x8761b0},  // kDialogueSkipText
     {51509, 0x8761f0},  // kDialogueTopicClicked
+    {51515, 0x876790},  // kDialogueListTopics
     {51850, 0x88db20},  // kInventoryMenuAccept
     {51855, 0x88e1a0},  // kInventoryCloseTween
     {51856, 0x88e1f0},  // kInventoryItemSelect
     {52279, 0x8ab9e0},  // kMessageBoxButtonPress
     {52692, 0x8cfea0},  // kCraftingHelpId
     {52849, 0x8d5710},  // kInventoryUpdate
+    {52857, 0x8d5e60},  // kDialogueQueueList
     {54778, 0x94dd60},  // kActorStartSneaking
     {54930, 0x958390},  // kActorGetRace
     {54945, 0x958480},  // kActorIsInCombat
@@ -155,14 +158,17 @@ constexpr IdRva kBuildVR[] = {
     {51289, 0x894450},  // kEffectivenessApply
     {51377, 0x89a140},  // kAlchemyMenuUserEvent
     {51379, 0x89a410},  // kEnchantMenuUserEvent
+    {51506, 0x8a14a0},  // kDialogueProcessMessage
     {51508, 0x8a1a10},  // kDialogueSkipText
     {51509, 0x8a1a50},  // kDialogueTopicClicked
+    {51515, 0x8a2100},  // kDialogueListTopics
     {51850, 0x8bb2a0},  // kInventoryMenuAccept
     {51855, 0x8bb970},  // kInventoryCloseTween
     {51856, 0x8bb9c0},  // kInventoryItemSelect
     {52279, 0x8d8840},  // kMessageBoxButtonPress
     {52692, 0x8fcf60},  // kCraftingHelpId
     {52849, 0x903370},  // kInventoryUpdate
+    {52857, 0x903ad0},  // kDialogueQueueList
     {54778, 0x987fc0},  // kActorStartSneaking
     {54930, 0x992310},  // kActorGetRace
     {54945, 0x992400},  // kActorIsInCombat

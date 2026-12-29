@@ -462,9 +462,15 @@ constexpr std::uint64_t kDialogueTopicClicked = 51509;
 constexpr std::uint64_t kDialogueCloseMenu = 51511;
 // The player's own voice (legacy/player_voice.cpp). TopicClicked calls SelectTopic, then 35283 (0x5e0f10) to start what
 // the node at +0x18 selected; 'SkipText' (0x914840) calls 35290 (0x5e1ba0), both under the lock at manager +0x40.
+// The end of a line queues the menu's list message (0x9770c0, told whether the manager's +0x30 names a response); its
+// ProcessMessage (0x9142b0) answers with one call to 0x914de0, which has the movie list the topics anew and take a pick.
 // A sound file is played as 0x551ba0 does: its BSResource::ID made from the path (0xd0f4c0), a handle built from that
 // (0xcb0ff0) on the audio manager (0xcb0490), then Play (0xcaf450), Stop (0xcaf520) or a category (0xcaf610).
 constexpr std::uint64_t kDialogueSkipText = 51508;
+constexpr std::uint64_t kDialogueProcessMessage = 51506;
+constexpr std::uint64_t kDialogueListTopics = 51515;
+constexpr std::uint64_t kDialogueQueueList = 52857;
+constexpr std::size_t kOffTopicLastInfo = 0x30;
 constexpr std::uint64_t kStartTopic = 35283;
 constexpr std::uint64_t kSkipResponse = 35290;
 constexpr std::uint64_t kResourceIdFromPath = 69971;

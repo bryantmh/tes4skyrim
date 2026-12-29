@@ -28,7 +28,16 @@ While Cyrus speaks no topic is selected. The end of the other person's last line
 still selected it listed that topic's follow-ups and the answer never came. The pick is held by its response and found again in the
 list when the wait ends; closing the talk ends the line and forgets the pick.
 
+**The list stays away while he speaks.** The end of a line also has the menu list the topics anew: the engine queues a message
+(id 52857), and the menu's `ProcessMessage` makes one call (51515) that fills the movie's list and lets it take a pick. Until
+2026-12-28 a topic picked during a greeting (Siona's, on the docks) came back 1.2 s later, bright, while Cyrus was still
+saying it, and a second press picked it again and said it from the start. `player_voice.cpp` holds that one call back while he
+speaks: the picked line stays on screen, dimmed, as after any other pick, and a press skips his line. The end of the answer
+lists the next topics as usual. If the pick is no longer in the list when his line ends, the message is queued again, so the
+menu is not left empty.
+
 **Every Skyrim build.** On AE 1.6.1170 and SE 1.5.97 a talk was played in game: his line, then the answer and its follow-ups (2026-12-26).
+The call held back was read in all three (AE `0x9145af`, SE `0x875f2d`, VR `0x8a1795`) and tried in game on AE and SE (3 of 3 talks each).
 On VR 1.4.15 the hooks install and every offset was read in its code ([rows proven by hand](../reference/address_library_formats.md#hand-proven)),
 but no talk was heard: its headset calibration menu stops the test world.
 

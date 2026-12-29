@@ -1,7 +1,8 @@
 // The player character's recorded lines: the line a player picks is said
 // aloud before the other person answers it. The Dialogue Menu's pick (its
 // 'TopicClicked' callback) selects the topic, then starts it; with a recording
-// of the picked response's prompt, the start waits for the recording's end.
+// of the picked response's prompt, the start waits for the recording's end, and
+// until then the menu keeps the pick on screen: it is not told to list again.
 // The menu's skip ('SkipText') ends the wait first, and only the next one
 // reaches the answer.
 // See: docs/commentary/tes_runtime_player_voice.md
@@ -31,6 +32,8 @@ namespace {
 
 using StartTopicFn = void (*)(void* manager, bool a, bool b);
 using SkipFn = void (*)(void* manager);
+using ListTopicsFn = void (*)(void* menu, bool answered);
+using QueueListFn = void (*)(bool answered);
 constexpr int kTickMs = 33;
 // The silence between the player's line and the answer.
 constexpr unsigned kPauseMs = 150;
@@ -40,10 +43,14 @@ constexpr std::size_t kOffNpcSexFlags = 0x38;
 constexpr std::size_t kOffManagerLock = 0x40;
 // How far into a menu callback its one call to the manager is.
 constexpr std::size_t kCallbackSize = 0x90;
+// How far into the menu's ProcessMessage its one call that lists the topics is.
+constexpr std::size_t kProcessMessageSize = 0x320;
 
 void** g_manager = nullptr;
 StartTopicFn g_startTopic = nullptr;
 SkipFn g_skip = nullptr;
+ListTopicsFn g_listTopics = nullptr;
+QueueListFn g_queueList = nullptr;
 bool g_installed = false;
 
 // The recording of each response's prompt, by the response's FormID.
@@ -94,6 +101,7 @@ void Answer(void* manager) {
     while (node && InfoOf(node) != info) node = static_cast<void**>(node[1]);
     if (!node) {
         Log("player voice: the conversation has moved on");
+        g_queueList(At<void*>(manager, ids::kOffTopicLastInfo) != nullptr);
         return;
     }
     Selected(manager) = node;
@@ -115,6 +123,12 @@ void StartTopicHook(void* manager, bool a, bool b) {
     g_spoken.ends = GetTickCount64() + line->ms + kPauseMs;
     g_waiting = true;
     Log("player voice: %s (%u ms)", line->path.c_str(), line->ms);
+}
+
+// ProcessMessage's call that lists the topics anew and lets the player pick. The other person's last line ends while the
+// player's is said, and its list would take a second pick.
+void ListTopicsHook(void* menu, bool answered) {
+    if (!g_waiting) g_listTopics(menu, answered);
 }
 
 // SkipText's call that cuts the response being said.
@@ -153,10 +167,10 @@ bool Bind(T& slot, const char* name, std::uint64_t id) {
     return slot != nullptr;
 }
 
-// Repoints the one call `callback` makes to `target`.
-bool HookCallback(const char* name, std::uint64_t callback, void* target, void* hook) {
-    const std::uintptr_t start = Resolve(name, callback, nullptr);
-    const std::uintptr_t call = start ? FindCallTo(start, kCallbackSize, reinterpret_cast<std::uintptr_t>(target)) : 0;
+// Repoints the one call `function` makes to `target` in its first `size` bytes.
+bool HookCall(const char* name, std::uint64_t function, std::size_t size, void* target, void* hook) {
+    const std::uintptr_t start = Resolve(name, function, nullptr);
+    const std::uintptr_t call = start ? FindCallTo(start, size, reinterpret_cast<std::uintptr_t>(target)) : 0;
     return call && PatchCall(call, hook, name);
 }
 
@@ -165,12 +179,16 @@ void Load(const PartStart& start) {
     ok = Bind(g_manager, "MenuTopicManager singleton", ids::kMenuTopicManager) && ok;
     ok = Bind(g_startTopic, "MenuTopicManager start topic", ids::kStartTopic) && ok;
     ok = Bind(g_skip, "MenuTopicManager skip response", ids::kSkipResponse) && ok;
+    ok = Bind(g_listTopics, "DialogueMenu list topics", ids::kDialogueListTopics) && ok;
+    ok = Bind(g_queueList, "DialogueMenu queue list", ids::kDialogueQueueList) && ok;
     ok = BindPlayerSound() && ok;
     g_installed = ok &&
-                  HookCallback("DialogueMenu TopicClicked", ids::kDialogueTopicClicked,
-                               reinterpret_cast<void*>(g_startTopic), reinterpret_cast<void*>(&StartTopicHook)) &&
-                  HookCallback("DialogueMenu SkipText", ids::kDialogueSkipText, reinterpret_cast<void*>(g_skip),
-                               reinterpret_cast<void*>(&SkipHook));
+                  HookCall("DialogueMenu ProcessMessage", ids::kDialogueProcessMessage, kProcessMessageSize,
+                           reinterpret_cast<void*>(g_listTopics), reinterpret_cast<void*>(&ListTopicsHook)) &&
+                  HookCall("DialogueMenu TopicClicked", ids::kDialogueTopicClicked, kCallbackSize,
+                           reinterpret_cast<void*>(g_startTopic), reinterpret_cast<void*>(&StartTopicHook)) &&
+                  HookCall("DialogueMenu SkipText", ids::kDialogueSkipText, kCallbackSize,
+                           reinterpret_cast<void*>(g_skip), reinterpret_cast<void*>(&SkipHook));
     InstallRemarks(start.messaging, ok);
     Log("player voice: %s", g_installed ? "hooked" : "NOT installed -- the player's lines stay silent");
 }

@@ -181,9 +181,13 @@ kOpenCheck
 
 # The player's own voice and remarks (legacy/player_voice.cpp, player_sound.cpp, player_remarks.cpp). The topic
 # manager's selected node +0x18, topic list +0x20 and lock +0x40 are the same in TopicClicked and SelectTopic of both
-# builds; a ButtonEvent's value is at +0x28 on SE and +0x30 on VR (redguard_rope_prompt.h ButtonValueOffset).
+# builds, as is the +0x30 the list message is told of (SE 0x57058f, VR 0x576b2f); a ButtonEvent's
+# value is at +0x28 on SE and +0x30 on VR (redguard_rope_prompt.h ButtonValueOffset).
 kDialogueTopicClicked
 kDialogueSkipText
+kDialogueProcessMessage
+kDialogueListTopics
+kDialogueQueueList
 kStartTopic
 kSkipResponse
 kResourceIdFromPath
