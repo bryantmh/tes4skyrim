@@ -80,6 +80,8 @@ SOUND_FOLDER = 'fx\\rg\\lines\\'
 SOUND_2D = 0x40
 #: Redguard's angles: 2048 to a turn.
 TURN = 2048
+#: The facing RGFX.EXE's new game passes to LoadMap(0, 0, 0x400). See: docs/commentary/tes4_export_redguard.md#new-game
+START_FACING = 1024
 #: How far a person's line carries, in units: past the reach of Skyrim's voices.
 EARSHOT = 3072
 #: SOUP functions that test the model itself against the player.
@@ -836,7 +838,7 @@ def write_start(att: Attach) -> None:
     See: docs/commentary/tes4_export_redguard.md#new-game
     """
     ini = att.run.library.world_ini
-    marker = _place(att, ini.start_world, ini.start_marker, 0)
+    marker = _place(att, ini.start_world, ini.start_marker, START_FACING)
     att.refs[marker].append(f'EditorID={START_MARKER}')
     start = [(i, max(1, int(att.s.items.get(i, {}).get('player_total') or 0))) for i in att.s.start_items]
     props = [('RG', 'object', att.quest), ('StartItems', 'ints', ','.join(str(i) for i, _ in start)),

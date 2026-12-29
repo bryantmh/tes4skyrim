@@ -10,6 +10,7 @@
 case opening_start
 until 600 player.GetItemCount #0000000F >= 52
 until 300 player.GetEquipped RGWeapon01Sabre == 1
+shot redguard_start -- the first view on Brennan's boat: the way Cyrus faces
 expect player.GetItemCount RGItem18Letter == 1
 end
 

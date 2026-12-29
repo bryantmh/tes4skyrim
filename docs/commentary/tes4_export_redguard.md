@@ -1680,7 +1680,11 @@ did not help: `coc` then took a plain one. Each interior with a door into it now
 ([Redguard start](tesgameselect.md#redguard)).
 
 WORLD.INI's `start_world`/`start_marker` (map 0, START, marker 0) is where
-Redguard puts Cyrus: a persistent heading marker there, `RGStartMarker`. The
+Redguard puts Cyrus: a persistent heading marker there, `RGStartMarker`. Neither
+gives a facing; the program does. RGFX.EXE's new game calls `LoadMap(0, 0, 0x400)`
+(0x207bc, LoadMap 0x502f9; the first launch without an autosave passes 0x400 too, 0x20676):
+1024 of 2048, 180 degrees (`START_FACING`), with the boarders at 113 and 156 ahead on his left.
+At 0 Cyrus opened with his back to them (until 2026-12-28). The
 quest `RGStart` (not start-game enabled) gives the starting inventory when
 started: ITEM.INI's `start_item_list` (1, 2, 4, 18: the sabre, 52 gold, 5
 health potions, Tobias's letter), each at its `player_total` and at least one,
