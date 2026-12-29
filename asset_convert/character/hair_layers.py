@@ -13,6 +13,7 @@ import numpy as np
 from PIL import Image
 
 from asset_convert.sources import output_files, source_files
+from asset_convert.texture.dds_rgb import open_image
 from asset_convert.texture.image_transcode import encode_dds
 
 _HAIR = Path('characters') / 'hair'
@@ -36,7 +37,7 @@ def run(tex_src, tex_dst) -> int:
         plain = name[:-len(_LAYER)] + '.dds'
         if not source_files.exists(folder / plain):
             continue
-        pair = [Image.open(io.BytesIO(source_files.read_bytes(folder / n))) for n in (plain, name)]
+        pair = [open_image(io.BytesIO(source_files.read_bytes(folder / n))) for n in (plain, name)]
         output_files.write_output(Path(tex_dst) / str(_HAIR) / plain, encode_dds(blended(*pair)))
         done += 1
     return done

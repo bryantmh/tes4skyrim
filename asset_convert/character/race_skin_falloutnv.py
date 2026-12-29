@@ -30,6 +30,7 @@ from asset_convert.nif.nifcore import NifFormat
 from asset_convert.nif.sse_nif import read_nif
 from asset_convert.sources import output_files, source_files
 from asset_convert.sources.skyrim_assets import get_asset_bytes
+from asset_convert.texture.dds_rgb import open_image
 from asset_convert.texture.image_transcode import encode_dds
 from output_layout import assets_for
 
@@ -154,7 +155,7 @@ def _source_head(root: str, model: str, female: bool) -> Skin:
 
 def _image(data: bytes) -> np.ndarray:
     """An (H,W,3) float image."""
-    return np.asarray(Image.open(io.BytesIO(data)).convert('RGB'), dtype=np.float64)
+    return np.asarray(open_image(io.BytesIO(data)).convert('RGB'), dtype=np.float64)
 
 
 def _repaint(skin: Skin, source: Skin, color: np.ndarray, bumps: np.ndarray, normals: np.ndarray) -> tuple:
@@ -196,7 +197,7 @@ def _repaint_part(job: tuple) -> str:
     color, bumps = (_image(source_files.read_bytes(find_nocase(root, 'textures', stem + end + '.dds', kind=source_files.exists)))
                     for end in ('', '_n'))
     plain = f"textures/{_VANILLA}{'female' if female else 'male'}/{meshes[0]}_msn.dds"
-    plain = Image.open(io.BytesIO(get_asset_bytes(plain))).convert('RGB')
+    plain = open_image(io.BytesIO(get_asset_bytes(plain))).convert('RGB')
     plain.thumbnail((_SIZE, _SIZE))
     images = _repaint(_skyrim_skin(meshes), source, color, bumps, np.asarray(plain, dtype=np.float64))
     for image, suffix in zip(images, ('', '_msn')):

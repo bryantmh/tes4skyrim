@@ -115,6 +115,15 @@ def _encoded(pixels: np.ndarray) -> bytes:
     return encode_dds(Image.fromarray((pixels.clip(0, 1) * 255).round().astype(np.uint8)).convert('RGBA'), coverage=False)
 
 
+@lru_cache(maxsize=1)
+def _skyrim_surface(head: tuple, normal: str, out_dir: str) -> tuple:
+    """(tilt, pores, how plain the skin is) of a Skyrim head's own normal map, texel by texel."""
+    layout = _layout(head, _SHARED)
+    pixels = face_skin.image(face_heads.converted_file('textures', normal, out_dir))
+    own = face_skin.surface_tilt(layout, pixels, normal.lower().endswith(_MODEL_SPACE))
+    return own, *face_skin.pores(layout, own)
+
+
 def make_shared(job: tuple) -> list:
     """Write the textures of `job`'s skins, all of one head, under a mod folder; their paths."""
     skins, dest = job
@@ -127,8 +136,7 @@ def _make_skin(skin: Skin, dest: str) -> str:
     layout = _layout(skin.head, _SHARED)
     bumps = face_skin.image(bumps) if bumps else np.full((8, 8, 3), (0.5, 0.5, 1.0))
     shine = _skyrim_image(skin, skin.specular)[..., :1] if skin.specular else np.zeros((8, 8, 1))
-    own = face_skin.surface_tilt(layout, _skyrim_image(skin, skin.normal), skin.normal.lower().endswith(_MODEL_SPACE))
-    fine, smooth = face_skin.pores(layout, own)
+    own, fine, smooth = _skyrim_surface(skin.head, skin.normal, skin.head[4])
     made, skyrim = {'_n': face_skin.bump_map(layout, bumps, shine, own, fine)}, _skyrim_image(skin, skin.diffuse)
     plain = face_skin.drawn_face(color, _planes(skin), np.array(skin.tone), detail)
     shown = face_skin.shared_diffuse(layout, plain, skyrim, np.array(skin.body) / 255.0)
