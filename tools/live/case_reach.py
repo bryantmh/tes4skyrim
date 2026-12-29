@@ -196,9 +196,12 @@ def reason(quest: str, fids: set, scripts: set) -> str:
 
 
 def folder_reach(folder: str, plugin: str, fids: set, scripts: set, source: list) -> list:
-    """(case, why) of `folder` for each a change of `plugin` (`fids` named in file list `source`, `scripts`) reaches."""
+    """(case, why) of `folder` for each a change of `plugin` (`fids` named in file list `source`, `scripts`) reaches.
+
+    None for a folder playing a plugin that is not built (Skyrim.esm).
+    """
     played = folder_plugin(folder)
-    if plugin.lower() not in file_list(output_plugin(played), played):
+    if not os.path.isfile(output_plugin(played)) or plugin.lower() not in file_list(output_plugin(played), played):
         return []
     links = read_links(output_plugin(played))
     cases = case_ledger.case_texts(folder)

@@ -5,10 +5,13 @@
 # conversation ends. He has no topics, so Skyrim opens no menu: the greeting's own end says the Goodbye
 # (tes5_import_dialogue.md#goodbye-after-a-menu-less-greeting). Either way needs nothing of the player, so the case
 # waits for 10 (fo3 full_b 2026-12-11: the speech ran through and set 10 itself, and no goodbye followed).
+# He can open once more as 10 is set (2026-12-27): the player ends that talk too, or it holds the next case's walk.
 case cg03_dad
 until 3600 GetStage CG03 >= 6
 bye if open
 until 3600 GetStage CG03 >= 10
+wait 30
+bye if open
 end
 
 # 10: CG03AmataMoveTrigger (00057AEB, box 145 x 111 at 4354 -7791 7726) sets 15 on the player's entry, Amata walks

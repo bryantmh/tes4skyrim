@@ -181,14 +181,14 @@ OTHER_DRIVE = os.path.join(FIRST_INSTANCE, '_other_drive')
 
 
 def same_drive(src: str) -> str:
-    """`src`, or for one on another drive than the instances its copy beside instance 1, made or refreshed once."""
+    """`src`, or for one on another drive than the instances its copy in OTHER_DRIVE, made or refreshed once."""
     if os.path.splitdrive(src)[0].lower() == os.path.splitdrive(INSTANCE)[0].lower():
         return src
     drive, rest = os.path.splitdrive(os.path.abspath(src))
     copy = os.path.join(OTHER_DRIVE, drive.rstrip(':'), rest.lstrip(r'\/'))
-    if not os.path.isfile(copy) or os.path.getsize(copy) != os.path.getsize(src):
+    if file_state(copy) != file_state(src):
         os.makedirs(os.path.dirname(copy), exist_ok=True)
-        shutil.copyfile(src, copy + '.part')
+        shutil.copy2(src, copy + '.part')
         os.replace(copy + '.part', copy)
     return copy
 
@@ -282,14 +282,13 @@ def write_profile(root: str, plugins) -> None:
 
 
 def link_mod(name: str, data: str, linked: set = None) -> list:
-    """Links the converted `output/<name>` tree (or the absolute folder `name`) into `data`, COPYING root plugins/archives.
+    """Links the converted `output/<name>` tree (or the absolute folder `name`) into `data`, COPYING root plugins.
 
-    The game holds a plugin or archive open, so a linked one made the next
-    import or pack fail at its final rename. The root's other files are build
-    records, not game data. Loose files an earlier link left at paths the
-    archives now hold are removed, or they would override the archives;
-    `linked` collects every file a build links, across its mods.
-    See: docs/commentary/headless_testing.md#parallel-instances
+    Tools patch a built plugin in place, which a link would carry into a
+    running game; an archive is only ever replaced. The root's other files are
+    build records. Loose files an earlier link left at paths the archives now
+    hold are removed; `linked` collects every file a build links.
+    See: docs/commentary/headless_testing.md#linked-archives
     """
     root = name if os.path.isabs(name) else os.path.join(REPO, 'output', name)
     if not os.path.isdir(root):
@@ -304,24 +303,13 @@ def link_mod(name: str, data: str, linked: set = None) -> list:
                 continue
             dst = os.path.normpath(os.path.join(data, rel, file))
             linked.add(os.path.normcase(dst))
-            if rel != '.':
-                link(os.path.join(folder, file), dst)
-            elif is_plugin:
+            if rel == '.' and is_plugin:
                 plugins.append(file)
                 copy_runtime_file(os.path.join(folder, file), dst)
             else:
-                copy_if_changed(os.path.join(folder, file), dst)
+                link(os.path.join(folder, file), dst)
     drop_shadowing_links(root, data, linked)
     return plugins
-
-
-def copy_if_changed(src: str, dst: str) -> None:
-    """Copies `src` to `dst` unless a copy of the same size and time is there already."""
-    if os.path.isfile(dst):
-        a, b = os.stat(src), os.stat(dst)
-        if (a.st_size, a.st_mtime_ns) == (b.st_size, b.st_mtime_ns):
-            return
-    copy_runtime_file(src, dst)
 
 
 def drop_shadowing_links(root: str, data: str, linked: set) -> int:

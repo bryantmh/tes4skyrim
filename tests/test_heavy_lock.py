@@ -36,12 +36,15 @@ _OTHER = dict(_WORK, plugins=['Oblivion.esm'])
 
 _SCRIPTS = dict(_WORK, steps=['scripts'])
 
+#: The interpreter itself: a virtual environment's python.exe is a launcher with a pid of its own.
+PYTHON = getattr(sys, '_base_executable', sys.executable)
+
 
 def _start(tmp_path, seconds: float, code: int = 0, work=None, env=None) -> subprocess.Popen:
     """A process that takes the test lock for `work`, holds it `seconds`, then exits `code`."""
     source = _HOLDER.format(root=str(ROOT), holder=str(tmp_path / "holder.txt"),
                             queue=str(tmp_path / "queue"))
-    return subprocess.Popen([sys.executable, "-c", source, str(seconds), str(code),
+    return subprocess.Popen([PYTHON, "-c", source, str(seconds), str(code),
                              json.dumps(work)],
                             stdout=subprocess.PIPE, text=True,
                             env=env or {k: v for k, v in os.environ.items()
