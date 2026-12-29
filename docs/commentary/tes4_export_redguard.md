@@ -287,9 +287,11 @@ Ported from TamrielMerge's BuildTerrain:
   are all water tiles (0, 5, 30, 31) becomes the sea floor at -420, the map's rim
   always; a point stays land beside water up on the land (a water square whose four
   corners all stand 80 or higher, or over 0 and joined to such a square).
-- Under a big model standing on the water (StoodOnWater: docks, posts, the
-  observatory's foot) the land keeps Redguard's height, held at -24 or lower,
-  as a shoal just under the water.
+- <a id="shoals"></a>**Shoals.** Redguard's posts and rocks end at the water's surface (bottoms at 1 to 27), so the floor comes up to
+  -24 under them: the land squares their edges below 32 touch, and what those enclose (`redguard_shore.shoals`). What hangs higher
+  (a bridge's planks) or floats (boats, the sea serpent's carcass) raises nothing. Until 2026-12-29 every big model low over the
+  water, TamrielMerge's StoodOnWater, raised its whole bounding box and 96 round it: 24 of the 29 breaking planks on the way to the
+  serpent hung over water 24 deep, where nobody swims, and `SHARK` and `TENTACLE` kill only a swimmer.
 - Heights are rounded to whole VHGT steps (8 units) before the deltas are
   taken (`encode_vhgt`). Rounded against the previous unrounded height, the
   error piled up along each row, and every cell starts again from its own
@@ -748,6 +750,9 @@ time now, and the waiting requests are taken up first.
 passed when the call came late, as the boat lay at the pier. A boatman who takes him to another map also goes back to his
 own start, and his program begins anew when Cyrus returns (`S_LoadWorld`, `afresh`): Redguard loads each scene afresh, its
 first blocks moor the boat by the flags, and on a second trip the isle's boat still lay at its pier.
+Nothing more of it runs until he is back (`away`, 2026-12-29), neither in that run (a [chain](#chained-strokes) goes on through its pauses) nor
+in a later one. Both ferries have one script: the isle's boatman, 0.6 to 1.2 s after `LoadWorld`, read "a ride is under way" (flag 234) and
+fastened Cyrus to himself. When the island's boatman had done so just before (1 run in 5 traced), its boat sailed without him.
 
 <a id="offset"></a>**Offset** (`TMRgSoup.S_Offset`, `redguard_motion.cpp` `Fasten`, 2026-12-24). `X.Offset(0, 0, 0)` fastens
 the calling script's object to X from where both stand, until `UnOffset`. RGFX.EXE's handler (0xb4d33) stores the
@@ -2235,6 +2240,10 @@ z in six calls some frames apart. The catacombs' flying blades (`CTBLADE`, 256 l
 crossed their line behind them: x was read as the blade flew by, y a quarter second of game later on the line, the blade 203 past him.
 5 deaths in 48 crossings, 0 in 240 since; standing in the way still kills. The next look starts with a new x, so a mixed one is never seen twice. Failed first: a limit by
 `GetDistance`, which cannot tell 203 from a touch once the blade has turned over (3 deaths in 273).
+
+<a id="swimmer-distance"></a>**A swimmer in the open counts as at the surface** (2026-12-29). Redguard's Cyrus swims on top of the water. Skyrim's
+player sinks to 202 when he falls off the island's rope bridges, and that depth, added to the sum, was past the 200 at which `SHARK`
+kills: 16 s in deep water, untouched. Held at the surface, the same shark turned, came and killed him in 6.6 s.
 
 ### <a id="shown-over-nothing"></a>An actor shown over nothing waits there
 

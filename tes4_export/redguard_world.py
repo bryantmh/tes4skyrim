@@ -23,8 +23,8 @@ from .redguard_formats import WLD_CELL, WLD_SIZE
 from .redguard_materials import ground_lines
 from .redguard_ground import MAX_GROUNDS, QUAD, WATER_TILES, Crowding, TileMix, ground_shares, whole_shares
 from .redguard_scene import HALF, skyrim_angles, skyrim_matrix, to_skyrim_dir, to_skyrim_point, transform
-from .redguard_shore import SEA_FLOOR, sea_share, shape_shore, vertex_heights
-from .redguard_streams import INLAND, Streams, ground_grid
+from .redguard_shore import SEA_FLOOR, sea_share, shape_shore, shoals, vertex_heights
+from .redguard_streams import Streams, ground_grid
 from .redguard_water import WaterExport, lay_bed
 
 #: TamrielMerge's names for the worlds (RgPluginBuilder.Names).
@@ -32,6 +32,8 @@ WORLD_NAMES = {'ISLAND': "Stros M'Kai", 'EXTPALAC': "Stros M'Kai Palace Grounds"
                'HIDEINT': 'The Hideout', 'START': 'Iliac Bay'}
 #: Models a water square's land is never raised for (TamrielMerge's Scenery).
 SCENERY = ('PALMTR', 'PLANT', 'ROCK', 'WATROCK', 'DOLPHIN', 'DR_FLWR')
+#: What floats: boats, and the sea serpent's carcass.
+AFLOAT = ('BOAT', 'NCBOAT', 'X_SERPNT')
 CELL_UNITS = 4096
 VERTS = 33
 #: LAND DATA flags: normals, layers, unknown 4, auto-calc (as the Morrowind export).
@@ -97,15 +99,15 @@ def ref_lines(base: str, site: Site, position: tuple, rotation=None) -> list:
             f'PosZ={pos[2]}', f'RotX={rot[0]}', f'RotY={rot[1]}', f'RotZ={rot[2]}']
 
 
-def grid_heights(world, stood: set) -> np.ndarray:
+def grid_heights(world) -> np.ndarray:
     """Height at every (gz, gx) grid point, 257 x 257, with the sea's squares sunk to the floor (GridHeight)."""
     h, water, inland = ground_grid(world)
     n = WLD_SIZE + 1
-    return np.array([[_grid_point(h, water, inland, stood, gx, gz) for gx in range(n)] for gz in range(n)])
+    return np.array([[_grid_point(h, water, inland, gx, gz) for gx in range(n)] for gz in range(n)])
 
 
-def _grid_point(h, water, inland, stood: set, gx: int, gz: int) -> float:
-    """One grid point's land height: Redguard's, or the sea floor/shoal where all four squares round it are sea."""
+def _grid_point(h, water, inland, gx: int, gz: int) -> float:
+    """One grid point's land height: Redguard's, or the sea floor where all four squares round it are sea."""
     sq = [(min(max(x, 0), WLD_SIZE - 1), min(max(z, 0), WLD_SIZE - 1)) for z in (gz - 1, gz) for x in (gx - 1, gx)]
     height = float(h[gz, gx])
     if not all(water[z, x] for x, z in sq):
@@ -113,28 +115,16 @@ def _grid_point(h, water, inland, stood: set, gx: int, gz: int) -> float:
     rim = gx <= 0 or gz <= 0 or gx >= WLD_SIZE - 1 or gz >= WLD_SIZE - 1
     if not rim and any(inland[z, x] for x, z in sq):
         return height
-    if rim or height >= INLAND:
-        return SEA_FLOOR
-    return min(height, -24.0) if (gx, gz) in stood else SEA_FLOOR
-
-
-def stood_on_water(library, scene: str) -> set:
-    """Grid points under big models standing on Redguard's water: their land keeps its height (StoodOnWater)."""
-    stood = set()
-    for _, origin, local in rigid_models(library, scene):
-        mn, mx = [min(axis) for axis in zip(*local)], [max(axis) for axis in zip(*local)]
-        if -160 <= origin[2] + mn[2] <= 96:
-            stood |= _footprint(origin, mn, mx)
-    return stood
+    return SEA_FLOOR
 
 
 def rigid_models(library, scene: str):
-    """(model, origin, turned points round it) of each big model a scene stands on its land, in Skyrim's axes; no boats
-    or scenery."""
+    """(model, origin, turned points round it) of each big model a scene stands on its land, in Skyrim's axes; nothing
+    afloat, no scenery."""
     data = library.scene(scene)
     for item in data.statics + [o for o in data.objects if o.kind == 1 and o.model]:
         name = item.model.split('.')[0].strip().upper()
-        model = None if name.startswith('BOAT') else library.model(scene, name)
+        model = None if name.startswith(AFLOAT) else library.model(scene, name)
         if model is None or not model.vertices:
             continue
         origin = to_skyrim_point(item.position)
@@ -142,14 +132,6 @@ def rigid_models(library, scene: str):
         mn, mx = [min(axis) for axis in zip(*local)], [max(axis) for axis in zip(*local)]
         if not name.startswith(SCENERY) and (max(mx[0] - mn[0], mx[1] - mn[1]) >= 200 or mx[2] - mn[2] >= 300):
             yield model, origin, local
-
-
-def _footprint(origin: tuple, mn: list, mx: list) -> set:
-    """The grid points under a model's footprint, 96 units around."""
-    gx0, gx1 = ((origin[0] + mn[0] - 96 + HALF) / WLD_CELL, (origin[0] + mx[0] + 96 + HALF) / WLD_CELL)
-    gz0, gz1 = ((HALF - (origin[1] + mx[1] + 96)) / WLD_CELL, (HALF - (origin[1] + mn[1] - 96)) / WLD_CELL)
-    return {(gx, gz) for gz in range(math.floor(gz0), math.ceil(gz1) + 1)
-            for gx in range(math.floor(gx0), math.ceil(gx1) + 1)}
 
 
 class WorldExport:
@@ -163,17 +145,16 @@ class WorldExport:
         self.cells, self.ltex = {}, {}
         world = run.library.world(entry.world)
         self.streams = Streams(world)
-        stood = stood_on_water(run.library, scene)
+        standing = [(model.faces, [[a + b for a, b in zip(origin, p)] for p in local])
+                    for model, origin, local in rigid_models(run.library, scene)]
         sea = sea_share(self.streams.water & ~self.streams.inland)
-        self.heights = self.streams.cut_bed(shape_shore(vertex_heights(grid_heights(world, stood)), sea, stood))
+        self.heights = self.streams.cut_bed(shape_shore(vertex_heights(grid_heights(world)), sea, shoals(standing)))
         mix = TileMix(world, run.library.bank(TERRAIN_BANK), run.library.palette(self.palette), self.usable)
         self.shares = ground_shares(mix, self.usable)
         self.grassy = {tile for palette, tile in run.grassy if palette == self.palette}
         under = self.streams.under_water(self.heights)
         lay_bed(self.shares, self.grassy, under)
-        self.cover = covered_vertices(((model.faces, [[a + b for a, b in zip(origin, p)] for p in local])
-                                       for model, origin, local in rigid_models(run.library, scene)
-                                       if self.grassy), self.heights)
+        self.cover = covered_vertices(standing if self.grassy else (), self.heights)
         trail = self._loosen(mix.mean, under)
         Crowding(self.shares, mix, rim_quadrants(self.shares, mix.mean), trail).run()
         self.details = Details(self.shares, mix.mean, self.heights, self.cover, self.grassy, trail)

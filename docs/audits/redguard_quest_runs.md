@@ -569,6 +569,11 @@ silence. Now Hello lines ([greetings](../commentary/tes4_export_redguard.md#gree
 greeting at every opening; 14 more people heard once each, the four pirates' generated lines among them.
 
 ## Open
+- `ngasta_back` (12-29) FIXED: Cyrus left at sea at x -17572, 4 of 6 runs. Traced: after `LoadWorld` the isle's boatman went on in the same
+  run, read flag 234 and fastened Cyrus to himself; when he did so last, the island's boat sailed without him. A script that sent the
+  player away now stops ([slaves](../commentary/tes4_export_redguard.md#slaves)). 6/6, `ngasta_boat` 3/3. Failed first: stopping only the next `OnUpdate` (1 of 2).
+- Sharks and tentacles under the breaking bridges (12-29) FIXED: the sea was 24 deep there ([shoals](../commentary/tes4_export_redguard.md#shoals)), and a sunken swimmer
+  was out of reach ([distance](../commentary/tes4_export_redguard.md#swimmer-distance)). Dead in 5 to 12 s under C, D, F, G and H; B and E have none within 1,024.
 - J'ffer's talk sometimes closes by itself at test speed (12-22: one tick after it opened in 3 of 8 talks, once just
   before his barter menu, which still opened, so `jffer_barter` failed its `bye` in 1 of 5 runs). In 2 of the 3 his
   greeting (`Say`, asked just before the talk) began 2-3 ticks after it opened; a line's voice file loads in real

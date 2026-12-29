@@ -13,7 +13,7 @@ from tes4_export.redguard_foam import Rock, stream_foam
 from tes4_export.redguard_formats import HEIGHT_TABLE, WLD_SIZE
 from tes4_export.redguard_ground import WATER_KEY, whole_shares
 from tes4_export.redguard_model import Face, Model
-from tes4_export.redguard_shore import SEA_FLOOR, sea_share, shape_shore, vertex_heights
+from tes4_export.redguard_shore import SEA_FLOOR, SHOAL, sea_share, shape_shore, shoals, vertex_heights
 from tes4_export.redguard_springs import LIP, spring
 from tes4_export.redguard_streams import DEEP, Streams, finer_land, ground_grid
 from tes4_export.redguard_water import BASIN, SAME_LEVEL, WaterExport, dry_model, lay_bed
@@ -251,10 +251,29 @@ def test_the_shore_crosses_the_sea_level_and_cliffs_stay():
     land = np.zeros((513, 513))
     land[:, 201:] = SEA_FLOOR
     land[300:, :201] = 480.0
-    shaped = shape_shore(land, sea_share(sea), set())
+    shaped = shape_shore(land, sea_share(sea), np.zeros(land.shape, bool))
     assert shaped[100, 198] > 0 > shaped[100, 202]
     assert shaped[100, 260] == SEA_FLOOR
     assert (shaped[300:, :201] == 480.0).all()
+
+
+def _box(x: float, y: float, size: float, bottom: float) -> tuple:
+    """(faces, points) of an upright square tube, its lower edge at `bottom`."""
+    ring = [(x, y), (x + size, y), (x + size, y + size), (x, y + size)]
+    points = [(*p, z) for z in (bottom, bottom + 300) for p in ring]
+    return [SimpleNamespace(vertices=[i, (i + 1) % 4, 4 + (i + 1) % 4, 4 + i]) for i in range(4)], points
+
+
+def test_the_sea_is_shallow_only_under_what_stands_in_it():
+    """A post lifts the floor of its own square, a rock all of its inside; a plank over the water or a fish in it, none."""
+    post, rock, plank = _box(32, 32, 64, 4), _box(2048, 0, 1000, 4), _box(-4096, 0, 64, 90)
+    under = shoals([post, rock, plank, _box(-8192, 0, 64, -900)])
+    assert under[256:258, 256:258].all() and under[:, 250:264].sum() == 4
+    assert under[256:264, 272:280].all()
+    assert not under[:, :250].any()
+    sea = np.ones((WLD_SIZE, WLD_SIZE), bool)
+    shaped = shape_shore(np.full(under.shape, SEA_FLOOR), sea_share(sea), under)
+    assert (shaped[under] == SHOAL).all() and (shaped[~under] == SEA_FLOOR).all()
 
 
 def test_painted_water_becomes_the_bank_ground():

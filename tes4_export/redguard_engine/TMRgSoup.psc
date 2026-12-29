@@ -116,6 +116,8 @@ Float _yield = 0.0
 Bool busy = False
 Bool loaded = False
 Bool afresh = False
+; It has sent the player to another place: nothing of it runs until he is back.
+Bool away = False
 Int myLocks = 0
 Bool activated = False
 Float activatedAt = 0.0
@@ -351,6 +353,7 @@ Function Begin()
   Talkable()
   If !loaded && !killed
     loaded = True
+    away = False
     If afresh
       afresh = False
       pc0 = EntryPoint
@@ -460,6 +463,12 @@ EndFunction
 
 Event OnUpdate()
   If !loaded || killed
+    Return
+  EndIf
+  If away
+    If !Leave()
+      RegisterForSingleUpdate(0.25)
+    EndIf
     Return
   EndIf
   ; A talker's script waits while it talks with Cyrus: Redguard ran the conversation in the script itself, so its
@@ -734,7 +743,7 @@ Function RunThread()
   _yield = 0.0
   _retried = False
   Int steps = 0
-  While _pc >= 0 && _yield == 0.0 && steps < 300 && !killed
+  While _pc >= 0 && _yield == 0.0 && steps < 300 && !killed && !away
     Who = Home()
     _cur = _pc
     Dispatch(_pc)
@@ -2691,7 +2700,13 @@ Int Function S_PlayerDistance()
     Float least = d - 23.0
     Float dx = Math.abs(p.GetPositionX() - Who.GetPositionX())
     Float dy = Math.abs(p.GetPositionY() - Who.GetPositionY())
-    d = dx + dy + Math.abs(p.GetPositionZ() - Who.GetPositionZ()) - 4.0
+    Float pz = p.GetPositionZ()
+    If pz < 0.0 && p.IsSwimming() && !p.IsInInterior()
+      ; Redguard's swimmer never leaves the surface; Skyrim's sinks out of a shark's reach.
+      pz = 0.0
+      least = 0.0
+    EndIf
+    d = dx + dy + Math.abs(pz - Who.GetPositionZ()) - 4.0
     If dx + dy > 1.0
       d -= 19.0 * (dx + dy) / Math.sqrt(dx * dx + dy * dy)
     EndIf
@@ -3839,6 +3854,7 @@ Int Function S_LoadWorld(Int slot)
     If Who == Self && Locations && !(Who as Actor)
       S_MoveToLocation(0, 0)
       afresh = True
+      away = Places[slot].GetWorldSpace() != GetWorldSpace()
     EndIf
   EndIf
   Return 0
