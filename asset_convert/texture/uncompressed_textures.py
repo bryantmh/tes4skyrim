@@ -2,16 +2,21 @@
 
 Oblivion reads 8-bit luminance (glow maps), 16-bit (X1R5G5B5, A4R4G4B4 normal maps) and 24-bit RGB, and
 tolerates a file shorter than its declared mip chain. Skyrim renders L8 red and refuses the rest
-("unsupported format", "invalid DDS file"). `repair_bytes` fixes one file's bytes as texture_repair
+("unsupported format", "invalid DDS file"), and a block-compressed one whose sides are not whole 4x4 blocks.
+`repair_bytes` fixes one file's bytes as texture_repair
 writes it; a repaired file is left alone on the next run.
 
 See: docs/commentary/asset_convert_texture.md#uncompressed-dds-formats
 """
 
+import io
 import struct
 from typing import NamedTuple
 
 import numpy as np
+from PIL import Image
+
+from asset_convert.texture.image_transcode import encode_dds
 
 #: DDS pixel-format flags.
 DDPF_ALPHAPIXELS = 0x1
@@ -39,6 +44,8 @@ _CAPS2_NOT_2D = 0x200 | 0x200000
 #: Bytes per 4x4 block of the block-compressed FourCCs whose chain length is checked.
 _BLOCK_BYTES = {b'DXT1': 8, b'DXT2': 16, b'DXT3': 16, b'DXT4': 16, b'DXT5': 16,
                 b'ATI1': 8, b'BC4U': 8, b'ATI2': 16, b'BC5U': 16}
+#: The block formats PIL decodes, resized to whole blocks when a side is not a multiple of 4.
+PIL_BLOCKS = (b'DXT1', b'DXT3', b'DXT5')
 #: Uncompressed bit counts Skyrim cannot read; 32-bit BGRA/RGBA it reads as it is.
 _FOREIGN_BITS = (8, 16, 24)
 
@@ -174,9 +181,12 @@ def repair_bytes(data: bytes) -> tuple:
     foreign = is_foreign(info)
     declared = len(level_dims(info.width, info.height, info.mips))
     sizes = whole_levels(info, len(data) - 128)
-    if not sizes or (not foreign and len(sizes) == declared):
+    partial = info.fourcc in PIL_BLOCKS and (info.width % 4 or info.height % 4)
+    if not sizes or (not foreign and not partial and len(sizes) == declared):
         return data, None
     body = data[128:128 + sum(sizes)]
+    if partial:
+        return encode_dds(Image.open(io.BytesIO(data)), coverage=False), 'transcoded'
     if foreign:
         return _bgra_header(data, info.width, len(sizes)) + decode_bgra(body, info), 'transcoded'
     hdr = bytearray(data[:128])

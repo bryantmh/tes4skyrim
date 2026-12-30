@@ -127,3 +127,12 @@ def test_hard_linked_copy_receives_the_fix(tmp_path):
     assert _repair(out) == 'transcoded'
     assert not ut.is_foreign(_info(deployed))
     assert os.stat(out).st_nlink == 2
+
+
+def test_a_texture_of_partial_blocks_is_resized(tmp_path):
+    """Nehrim's 2x16 lowres roof edging becomes 4x16, which D3D11 loads; whole blocks are left alone."""
+    block = struct.pack('<HHI', 0xF800, 0xF800, 0)
+    path = _write(tmp_path, 'roofedging01.dds', _dds(2, 16, 2, ut.DDPF_FOURCC, 0, (0, 0, 0, 0), block * 6, b'DXT1'))
+    assert _repair(path) == 'transcoded'
+    assert (_info(path).width, _info(path).height) == (4, 16)
+    assert _repair(path) is None

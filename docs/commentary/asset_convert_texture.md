@@ -1156,6 +1156,10 @@ up to the next multiple of 4 before encoding; meshes address it with
 normalized UVs, so the mapping is unchanged. Lower mips may be any size, which
 D3D11 accepts, and are still padded to whole blocks.
 
+A source file that already is DXT with such sides was copied as it stood. `repair_bytes` now resizes it the same way: 44 of
+Nehrim's 21,186 textures (2x16 trims, menu pictures), 2 of Oblivion's. Four of them were in the LOD, so Engine Fixes
+reported "4 textures failed to load" as the game closed.
+
 <a id="texture-repairs-write-in-place"></a>
 ## Texture repairs write in place, never by rename
 
