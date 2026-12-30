@@ -709,19 +709,23 @@ visible statics scattered through every interior.
 `TES4_MARKER_FORMID_TO_SKYRIM` already substitutes Skyrim.esm's invisible
 markers for the ones FO3/FNV share with Oblivion -- XMarker `0x3B`,
 XMarkerHeading `0x34`, MapMarker `0x10`, NorthMarker `0x03` all keep their
-Oblivion FormIDs. Six do not, counted from `export/FalloutNV.esm/REFR.txt`:
+Oblivion FormIDs. Eight do not, counted from `export/FalloutNV.esm/REFR.txt`:
 
 | EditorID | FormID | REFRs |
 |---|---|---:|
 | CollisionMarker | `0x21` | 2,761 |
+| PortalMarker | `0x20` | 851 |
 | RoomMarker | `0x1F` | 679 |
 | AudioMarker | `0x23` | 577 |
 | COCMarkerHeading | `0x32` | 135 |
 | RadiationMarker | `0x33` | 119 |
+| PlaneMarker | `0x17` | 71 |
 | MultiBoundMarker | `0x15` | 2 |
 
-4,273 references in all, `CollisionMarker` alone accounting for two thirds and
+5,195 references in all, `CollisionMarker` alone accounting for over half and
 concentrated in interiors.
+
+Rooms, portals and multibounds keep their base ([room data](#room-data)); the rest become an XMarker or XMarkerHeading.
 
 🛑 **These must never be merged into the shared TES4 table.** FO3/FNV reuse the
 low FormID space Oblivion fills with real content -- measured in both
@@ -736,6 +740,43 @@ Oblivion.esm and Nehrim.esm:
 
 Merging the two tables would turn Oblivion's flame nodes and a pair of trousers
 invisible. The FO3/FNV table is selected per source instead.
+
+## <a id="room-data"></a>Rooms, portals, occlusion planes and multibounds
+
+**Code:** `_emit_room_data` (`tes4_export/record_types/falloutnv.py`), `room_subrecords`, `assigned_room_subrecord`
+(`tes5_import/record_types/world_falloutnv.py`)
+
+Level designers cut an interior into rooms (a box each) and put a portal box in each opening; the engine then draws only
+what the camera's room can see. Multibounds group an area's objects, and occlusion planes hide what is behind them. Skyrim has the same system on the
+same four engine forms at the same ids: MultiBoundMarker `0x15`, PlaneMarker `0x17`, RoomMarker `0x1F`, PortalMarker
+`0x20`. Until 2026-12-30 all four became XMarkers (portals and planes for a few hours before that; earlier they named a
+record that did not exist, 922 xEdit errors in FalloutNV.esm and 774 in Fallout3.esm), so every room was drawn at once.
+
+Counted in the source files (2026-12-30):
+
+| | FalloutNV.esm | Fallout3.esm | Skyrim.esm |
+|---|---:|---:|---:|
+| RoomMarker (`XMBO` + `XPRM` box) | 679 | 672 | 3,561 |
+| ... with linked rooms (`XRMR` + `XLRM`) | 0 | 264 | 1,570 |
+| PortalMarker (`XPRM` portal box, `XPOD`) | 851 | 577 | 2,612 |
+| PlaneMarker (`XPRM` portal box) | 71 | 197 | 972 |
+| MultiBoundMarker (`XMBO` + `XPRM` box) | 2 | 90 | 0 |
+
+- **`XPRM`, `XMBO` and `XRMR` are copied as they are**: the same bytes. `XRMR`'s first byte is the count of `XLRM`; Skyrim
+  splits the second off as flags (image space, lighting template), always 0 in Fallout.
+- **`XPOD` is two rooms.** Either may be NULL, which is the rest of the cell outside any room: Fallout leaves the first
+  empty 98 times and Skyrim.esm only ever the second, but the loop that ties a portal to its rooms (1.6.1170 `0x2e4680`)
+  treats both slots alike.
+- ðŸ›‘ **Occlusion planes stay XMarkers.** Fallout's plane hides only multibound groups and distant actors
+  (`ProcessTargetIfEligible` 0x00b5bbe0, `HighActorCuller::Operate` 0x008d6d40 in `fnv_decomp`); Skyrim's hides every object
+  behind it. Converted as planes, the ruins seen through a breach in the wall by Chevy Chase's school yard turned to sky, from
+  a navmesh spot; with only the planes off, they were back. Skyrim has no plane limited to multibounds, so a plane's saving
+  is lost. `XOCP` and `XORD` (all zero) are not carried either.
+- **Checked in game 2026-12-30** against the same plugin with the markers switched off: 584 interior views from every room
+  of five interiors (two New Vegas, three Fallout 3), none of the enclosed ones with a hole. Views from inside walls do lose rooms.
+- **`XMBO` goes on rooms and multibounds only.** Fallout also writes it on portals, planes, collision markers, triggers and
+  acoustic spaces, where Skyrim.esm has none (two planes aside).
+- `XMBR` assigns a reference to a room by hand: 3 in Fallout 3.
 
 ## <a id="fnv-biped-slots"></a>FNV biped slots
 

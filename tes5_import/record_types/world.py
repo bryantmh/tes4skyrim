@@ -17,9 +17,9 @@ from ..base.constants import (
 from ..base.locations import WORLD_NAMES
 from ..base.scripted_locks import is_scripted_lock_door
 from ..base.equivalents import TES4_MARKER_FORMID_TO_SKYRIM
-from .world_falloutnv import (activate_parent_subrecords, is_fallout_source, marker_substitute, patrol_data_subrecords,
-                               terminal_lock_level,
-                              parent_use_flags, tes5_world_flags, world_map_offset)
+from .world_falloutnv import (activate_parent_subrecords, assigned_room_subrecord, is_fallout_source, marker_substitute,
+                              parent_use_flags, patrol_data_subrecords, room_subrecords, terminal_lock_level,
+                              tes5_world_flags, world_map_offset)
 from .world_morrowind import (actor_placement_z, held_light_vmad, is_tes3_source, lock_is_exit_only, placement_angles,
                               resting_refr_flags)
 from .vendor_stock_morrowind import stock_owner
@@ -986,14 +986,12 @@ def _refr_links(rec: dict) -> bytes:
 
 
 def _refr_head(rec: dict) -> bytes:
-    """EDID, NAME, the open-by-default XACT and the XPRM primitive of a REFR.
+    """EDID, NAME, the open-by-default XACT, and the XPRM primitive with its room data, of a REFR.
 
     An invisible-marker base is substituted with its Skyrim.esm equivalent so
     the ref points into index 0.  Oblivion.esm ships 6 refs on the MapMarker
     base with no XMRK data (campsite/battle position markers); the map code
     treats every 0x10-based ref as a map marker, so they ground to XMarker.
-    FO3/FNV trigger volumes are XPRM primitives, byte-identical to TES5's, so
-    the raw subrecord is copied through.
     See: docs/commentary/tes4_export_falloutnv.md#trigger-primitives
     """
     subs = b''
@@ -1013,10 +1011,7 @@ def _refr_head(rec: dict) -> bytes:
     if _refr_open_by_default(rec):
         subs += pack_subrecord('XACT', struct.pack(
             '<I', get_int(rec, 'XACT.ActionFlag', _REFR_ACTION_OPEN_BY_DEFAULT)))
-    primitive = get_str(rec, 'XPRM.Raw')
-    if primitive:
-        subs += pack_subrecord('XPRM', bytes.fromhex(primitive))
-    return subs
+    return subs + room_subrecords(rec)
 
 
 def convert_REFR(rec: dict) -> bytes:
@@ -1035,7 +1030,7 @@ def convert_REFR(rec: dict) -> bytes:
     See: docs/reference/tes5_import_architecture.md#object-scripts-import-is-deferred
     """
     subs = _refr_head(rec)
-    subs += _refr_xtel(rec)
+    subs += _refr_xtel(rec) + assigned_room_subrecord(rec)
 
     lock_bytes, barrier_door = _refr_xloc(rec)
     subs += lock_bytes

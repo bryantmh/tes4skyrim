@@ -126,6 +126,7 @@ def _emit_refr_deltas(lines: list, rec: Record):
         lines.append(f"XEMI.Emittance={get_formid_str(struct.unpack_from('<I', xemi.data, 0)[0])}")
 
     _emit_linked_ref(lines, rec)
+    _emit_room_data(lines, rec)
     emit_radiation(lines, rec)
     emit_radio(lines, rec)
     _emit_activate_parents(lines, rec)
@@ -136,6 +137,26 @@ def _emit_linked_ref(lines: list, rec: Record):
     xlkr = get_subrecord(rec, "XLKR")
     if xlkr and len(xlkr.data) >= 4:
         lines.append(f"XLKR.LinkedRef={get_formid_str(struct.unpack_from('<I', xlkr.data, 0)[0])}")
+
+
+def _emit_room_data(lines: list, rec: Record):
+    """A room's extents, header and linked rooms, a portal's two rooms, and the room a reference is assigned to.
+
+    See: docs/commentary/tes4_export_falloutnv.md#room-data
+    """
+    for sig in ("XMBO", "XRMR"):
+        sub = get_subrecord(rec, sig)
+        if sub:
+            emit_raw_hex(lines, f"{sig}.Raw", sub)
+    xpod = get_subrecord(rec, "XPOD")
+    if xpod and len(xpod.data) >= 8:
+        for i, room in enumerate(struct.unpack_from("<2I", xpod.data, 0)):
+            lines.append(f"XPOD.Room[{i}]={get_formid_str(room)}")
+    for i, sub in enumerate(get_all_subrecords(rec, "XLRM")):
+        lines.append(f"XLRM[{i}]={get_formid_str(struct.unpack_from('<I', sub.data, 0)[0])}")
+    xmbr = get_subrecord(rec, "XMBR")
+    if xmbr and len(xmbr.data) >= 4:
+        lines.append(f"XMBR.Room={get_formid_str(struct.unpack_from('<I', xmbr.data, 0)[0])}")
 
 
 def _emit_activate_parents(lines: list, rec: Record):

@@ -19,10 +19,13 @@ from .common import get_float, get_formid, get_int
 _XMARKER = 0x0000003B
 _XMARKER_HEADING = 0x00000034
 
+#: The markers whose culling Skyrim shares, engine forms with the same ids in Skyrim.esm.
+_MULTIBOUND, _ROOM, _PORTAL = 0x15, 0x1F, 0x20
+
 #: FO3/FNV marker base FormID -> the Skyrim.esm invisible marker to stand in.
 FALLOUT_MARKER_FORMID_TO_SKYRIM = {
-    0x00000015: _XMARKER,          # MultiBoundMarker
-    0x0000001F: _XMARKER,          # RoomMarker
+    **{fid: fid for fid in (_MULTIBOUND, _ROOM, _PORTAL)},
+    0x00000017: _XMARKER,          # PlaneMarker
     0x00000021: _XMARKER,          # CollisionMarker
     0x00000023: _XMARKER,          # AudioMarker
     0x00000032: _XMARKER_HEADING,  # COCMarkerHeading
@@ -110,6 +113,32 @@ def parent_use_flags(rec: dict):
     """
     flags = get_int(rec, 'PNAM.Flags', None)
     return None if flags is None else flags & TES5_PARENT_USE_MASK
+
+
+def room_subrecords(rec: dict) -> bytes:
+    """XMBO, XPRM, XPOD, XRMR and XLRM: a placement's primitive and, on the culling markers, their extents and links.
+
+    See: docs/commentary/tes4_export_falloutnv.md#room-data
+    """
+    base = int(rec.get('NAME') or '0', 16) if _IS_FALLOUT_SOURCE else 0
+    subs = b''
+    if base in (_ROOM, _MULTIBOUND) and rec.get('XMBO.Raw'):
+        subs += pack_subrecord('XMBO', bytes.fromhex(rec['XMBO.Raw']))
+    if rec.get('XPRM.Raw'):
+        subs += pack_subrecord('XPRM', bytes.fromhex(rec['XPRM.Raw']))
+    if base == _PORTAL and 'XPOD.Room[0]' in rec:
+        subs += pack_subrecord('XPOD', struct.pack('<2I', *(get_formid(rec, f'XPOD.Room[{i}]') for i in (0, 1))))
+    if base == _ROOM and rec.get('XRMR.Raw'):
+        links = [get_formid(rec, f'XLRM[{i}]') for i in range(bytes.fromhex(rec['XRMR.Raw'])[0])]
+        subs += pack_subrecord('XRMR', bytes.fromhex(rec['XRMR.Raw']))
+        subs += b''.join(pack_subrecord('XLRM', struct.pack('<I', room)) for room in links)
+    return subs
+
+
+def assigned_room_subrecord(rec: dict) -> bytes:
+    """XMBR: the room a reference is assigned to, or b''."""
+    room = get_formid(rec, 'XMBR.Room')
+    return pack_subrecord('XMBR', struct.pack('<I', room)) if room else b''
 
 
 def patrol_data_subrecords(rec: dict) -> bytes:
