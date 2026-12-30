@@ -7862,6 +7862,11 @@ skips those (the record is converted by `convert_MESG`), the converter emits
 becomes the consume-once `TES4_TakeMsgButton()` exactly as for Oblivion. A
 MESG without buttons keeps the row's plain `Show()`.
 
+**The prompt to press the VATS key is not shown** (`CrossRefGraph.vats_messages`: a MESG whose text holds
+`&sUActnVats;`, which is `CGTutorialVATS` in both games). Converted games have no VATS, so the tutorial scripts' wait for
+`bVATSOpened` never ended and "press V" popped up in every fight. Only the prompt is left out; texts that describe
+VATS (perks, loading screens, the help pages) are unchanged.
+
 ### <a id="furniture-use"></a>`IsCurrentFurnitureRef` / `IsCurrentFurnitureObj` read SKSE's GetFurnitureReference
 
 Both were dead `0`s. Skyrim's vanilla `GetSitState()` knows no reference,

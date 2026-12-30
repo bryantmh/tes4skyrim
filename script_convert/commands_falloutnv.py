@@ -169,10 +169,13 @@ def show_message(ctx, call):
 
     Declines (None) so the row renders a plain Show() unless the MESG is one
     of this script's planned button sites (message_menus.button_messages).
+    A prompt to press the VATS key is never shown: converted games have no VATS.
     See: docs/commentary/script_convert.md#fnv-showmessage-menus
     """
-    name = authored_site(ctx.message_menus, ctx.sc.edid,
-                         call.source(0).strip() if len(call) else '')
+    shown = call.source(0).strip() if len(call) else ''
+    if ctx.xref and shown.lower() in ctx.xref.vats_messages:
+        return ctx.note(f'NE: ShowMessage {shown} - there is no VATS to open')
+    name = authored_site(ctx.message_menus, ctx.sc.edid, shown)
     if not name:
         return None
     mesg = safe_property_name(name)

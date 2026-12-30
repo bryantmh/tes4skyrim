@@ -6596,6 +6596,18 @@ class TestFalloutShowMessageMenus:
         assert 'Int Function TES4_ShowMsg(Message TES4_akMsg, Float afArg1 = 0.0' in out
         assert 'Message Property VCG01ChooseSexMessage Auto' in out
 
+    def test_the_prompt_to_press_the_vats_key_is_not_shown(self, tmp_path):
+        """Found by its key token; the help page naming VATS and any other message still show."""
+        texts = {'CGTutorialVATS': 'To enter VATS, &sUActnVats;.', 'HelpVATS': 'Hold &-sUActnVats; to pause.'}
+        (tmp_path / 'MESG.txt').write_text(''.join(
+            f'---RECORD_BEGIN---\nSignature=MESG\nFormID=0000100{i}\nEditorID={edid}\nDESC={text}\n---RECORD_END---\n'
+            for i, (edid, text) in enumerate(texts.items())), encoding='utf-8')
+        xref = CrossRefGraph()
+        xref.load_from_export(str(tmp_path), workers=1)
+        converter = ScriptConverter(xref)
+        assert '.Show(' not in conv_line(converter, 'ShowMessage CGTutorialVATS', 'Quest')
+        assert conv_line(converter, 'ShowMessage HelpVATS', 'Quest').startswith('HelpVATS.Show(')
+
     def test_importer_writes_no_record_for_an_authored_site(self):
         """The MESG record is converted by convert_MESG; a synthesized twin
         would collide on the EDID."""

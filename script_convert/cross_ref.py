@@ -72,7 +72,7 @@ def _new_scan_out() -> dict:
         'record_parent': {},
         'quest_edids': set(), 'repeat_stage_quests': set(), 'npc_formids': set(), 'fragment_stages': {},
         'saying_stages': {},
-        'gate_scripts': set(), 'radio_scripts': set(),
+        'gate_scripts': set(), 'radio_scripts': set(), 'vats_messages': set(),
         'mgef_models': set(), 'spell_effects': {},
         'global_types': {}, 'global_values': {},
         'pack_type': {}, 'once_per_day_packs': set(), 'holding_packs': {}, 'actor_packages': {},
@@ -273,10 +273,16 @@ def _scan_activator(rec: dict, _formid: str, _edid: str, out: dict) -> None:
         out['radio_scripts'].add(rec['SCRI'].upper())
 
 
+def _scan_message(rec: dict, _formid: str, edid: str, out: dict) -> None:
+    """The EditorID (lowercased) of a message that tells the player to press the VATS key."""
+    if edid and '&sUActnVats;' in rec.get('DESC', ''):
+        out['vats_messages'].add(edid.lower())
+
+
 #: Signature -> the indexer for the fields only that record type carries.
 _SIG_SCANNERS = {'SCPT': _scan_scpt, 'CELL': _scan_cell, 'NPC_': _scan_actor,
                  'CREA': _scan_actor, 'PACK': scan_pack, 'QUST': _scan_qust, 'DOOR': _scan_door,
-                 'ACTI': _scan_activator}
+                 'ACTI': _scan_activator, 'MESG': _scan_message}
 
 
 #: The fields of a record that hold a FormID, beside its own and every `AIPackage[n]`.
@@ -482,6 +488,8 @@ class CrossRefGraph:
         """Tables about magic, globals, packages and movement."""
         #: MGEF EditorIDs (lower) with a model, which is what PlayMagicEffectVisuals plays.
         self.mgef_models: set[str] = set()
+        #: MESG EditorIDs (lower) that tell the player to press the VATS key.
+        self.vats_messages: set[str] = set()
         #: SPEL EditorID (lower) -> [(effect code, actor value int), ...], for IsSpellTarget.
         self.spell_effects: dict[str, list[tuple[str, int]]] = {}
         #: GLOB EditorID (lower) -> TES4 FNAM type char; a float global read needs no `as Int`.
@@ -590,6 +598,7 @@ class CrossRefGraph:
         self.saying_stages.update(out['saying_stages'])
         self.gate_scripts.update(out['gate_scripts'])
         self.radio_scripts.update(out['radio_scripts'])
+        self.vats_messages.update(out['vats_messages'])
         self.npc_formids.update(out['npc_formids'])
         self.mgef_models.update(out['mgef_models'])
         self.spell_effects.update(out['spell_effects'])
