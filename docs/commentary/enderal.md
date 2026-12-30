@@ -1,7 +1,8 @@
 # Converted games inside Enderal Special Edition
 
 **Code:** `core/gui/destinations.py`, `core/gui/enderal_nehrim.py`, `tools/release/enderal_files.py`, `tools/release/make_enderal_select_esp.py`,
-`tools/release/make_enderal_nehrim_esp.py`, `EnderalGameSelect/`, `EnderalNehrim/`
+`tools/release/make_enderal_nehrim_esp.py`, `tools/release/painted_map.py`, `tes_runtime/legacy/world_map.cpp`,
+`EnderalGameSelect/`, `EnderalNehrim/`
 
 Enderal replaces `Skyrim.esm` with its own file of the same name and adds `Enderal - Forgotten Stories.esm`. A converted
 plugin whose only master is `Skyrim.esm` therefore loads in both games, and one output serves both: only the folder the
@@ -15,6 +16,7 @@ mods are installed into, the start mod and the body patch differ.
 - [Enderal's prologue keeps the player's items](#prologue)
 - [Nehrim by Enderal's progression](#progression)
 - [Trainers or training books](#training)
+- [The world map](#world-map)
 
 **Tested 2026-12-26** on the headless instance (Enderal's data on the 1.6.1170 exe, new games):
 
@@ -167,3 +169,47 @@ A switch on the mod's MCM page ("Nehrim") picks one:
 - **Training books**: Nehrim's teachers stop, and its merchants who deal in books sell Enderal's learning and crafting
   books; each tier appears from a set player level (1, 10, 20, 30), a value of ours, not Enderal's. Each tier is a form
   list: `AddItem` with a leveled list set to "use all" put a single random book in the chest.
+
+## <a id="world-map"></a>The world map: Enderal's settings, Skyrim's, or a painting
+
+**Code:** `tes_runtime/legacy/world_map.cpp`, `tools/release/painted_map.py`. Tested 2026-12-30 on the headless instance
+(Enderal's data on the 1.6.1170 exe): Nehrim's painting and its 3D land, switched in one game, each opened and closed twice;
+Vyn's map unchanged.
+
+Enderal's map is a painting high over the land, seen straight from above. It is set up for every world:
+
+- **Ini** (`[MapMenu]`): only level-32 object LOD, no map overlay, no depth blur, pitch fixed at 90, and other pan speeds.
+- **`EnderalSE.dll`** (Flat Map Markers) replaces the call that places each marker on the screen and gives it the height
+  100000.15625. A converted world's map camera is at 50000 to 80000, so its markers were behind it (none seen, even after
+  `tmm 1`), and with no level-32 object tiles the land was bare.
+
+The runtime decides each time the engine asks which world the map shows, which comes before it uses any setting:
+
+| World | Map |
+|---|---|
+| Enderal's | Enderal's settings, untouched |
+| A converted game's | Skyrim's settings (read from its exe) and markers at their real heights |
+| One that a `<plugin>.worldmap.json` names | Its painting with Enderal's settings, or the land while the named global is not 0 |
+
+<a id="map-prepared-ahead"></a>**A switch has the map prepared again.** The engine loads the locked levels' trees and
+buildings ahead of time (`0x9883c0` on 1.6.1170), as a world loads, not as the map opens. Switched in the MCM, the map
+opened once with bare land, still bare 16 seconds later, and was whole from the second opening on. It
+prepares once per world, until `0x988380`, which it calls on leaving one. So a 250 ms tick calls both once the global no
+longer matches the map prepared.
+
+**Nehrim's painting** is its own map picture (WRLD `ICON`), laid over the cells its `MNAM` gives: 259 markers line up. The
+MCM page switches it (`NehrimEnderalLandMap`, 0 = painting). It ships with the Enderal files only, so `Nehrim.esm` and its
+LOD are the same in both games. The picture's labels are the ones in the converted texture.
+
+<a id="painted-tile"></a>**The tile.** One level-32 `.bto` holds the picture and Enderal's table top; every other square of
+the grid gets an empty tile. Nothing but Enderal's map shows that level. What a shape in it needs:
+
+- **Segments** (`BSSegmentedTriShape`). The map's exit walks every object LOD shape's segments; a plain `NiTriShape`
+  crashes it (`0x4fe9ba` on 1.6.1170, a null read).
+- **Tangents.** The lighting shader's setup (`0x14ad010`) hides for good (flag bit 0) any shape that has neither tangents nor the
+  model-space normals flag. Normals alone do not count. Nothing is logged for it, unlike for missing texture coordinates.
+- **Normals facing down**, so the sun does not wash the picture out, with a glow of 0.6: mean color 181 against 183 in the
+  source, the same at noon and at midnight.
+
+On SE 1.5.97 and VR the addresses are proven from the exes; the map was not played there. VR's map places its markers
+another way and Enderal's DLL has no VR address, so that one hook is left out on VR.

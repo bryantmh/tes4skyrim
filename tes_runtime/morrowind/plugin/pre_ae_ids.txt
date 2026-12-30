@@ -462,3 +462,14 @@ kPlayerRebuild
 # The marker of an alias filled after its quest started (tes_runtime/legacy/quest_markers.cpp). Quest.GetAlias reads the
 # aliases at +0x58 and their count at +0x68 on every build, BGSRefAlias's slot 2 the fill type at +0x20 and fill at +0x28.
 kPlayerRefreshQuestTargets
+
+# The world map inside Enderal (tes_runtime/legacy/world_map.cpp). A world's map offsets (+0x1a4 to +0x1b0) are read
+# alike by one 0x69-byte function on every build. VR has no kMapMarkersUpdate: its map never projects a marker to the
+# screen, and Enderal's DLL patches SE and AE only.
+kMapWorld
+kMapMarkersUpdate
+kWorldPtToScreen
+kCopyLodSettings
+kPrepareMap
+kForgetMap
+kIniSettings

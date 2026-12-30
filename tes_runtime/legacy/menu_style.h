@@ -33,4 +33,7 @@ void InstallMenuStyle();
 // Reads which game each loaded land is from, for the Automatic look; once the data is loaded.
 void ReadLandLooks();
 
+// Whether `place`, a worldspace or a cell, is a converted game's.
+bool ConvertedLand(void* place);
+
 }  // namespace tesruntime

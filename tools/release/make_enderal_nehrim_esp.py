@@ -2,12 +2,13 @@
 
 Installed into Enderal beside the converted Nehrim.esm, which it overrides nothing of. Records of its own:
 
-  GLOB   an always-0 switch in place of the one that starts Nehrim's leveling, and the MCM's choice
+  GLOB   an always-0 switch in place of the one that starts Nehrim's leveling, and the MCM's choices
   MISC   the mark of a stocked chest
   FLST   Enderal's training books, one list per tier; the chests of Nehrim's merchants who deal in books, and what those merchants buy and sell
   QUST   the progression quest and the MCM page
 
-Nehrim's FormIDs are read from the converted plugin by EditorID, Enderal's books from its Skyrim.esm.
+Nehrim's FormIDs are read from the converted plugin by EditorID, Enderal's books from its Skyrim.esm. Nehrim's painted
+map (painted_map.py) is written beside the plugin.
 
 Usage:
   python tools/release/make_enderal_nehrim_esp.py                    # -> output/Nehrim Enderal Progression/
@@ -21,18 +22,22 @@ import re
 import shutil
 import struct
 import sys
+from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 
+from asset_convert.lod.sibling_lod import LOD_DIR_NAME
 from output_layout import DATA_ROOT
 from script_convert.pipeline import build_vmad_quest_fragments
 from source_paths import load_config
+from tes5_import.base.text_reader import parse_export_file
 from tes5_import.base.writer import (count_records_and_groups, pack_formid_subrecord, pack_obnd, pack_record,
                                      pack_string_subrecord, pack_subrecord, pack_tes4_header, pack_top_group,
                                      pack_uint32_subrecord)
 from tools.esm.tes5_esm_reader import read_tes5_file
 from tools.release.enderal_files import compile_scripts, enderal_data
 from tools.release.make_game_select_esp import SGE_FLAGS, build_glob, player_alias, quest_dnam
+from tools.release.painted_map import PaintedWorld, write_painted_map
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 MOD_NAME = 'Nehrim Enderal Progression'
@@ -43,6 +48,10 @@ PROGRESSION, MCM = 'NehrimEnderalProgression', 'NehrimEnderalMCM'
 
 (FID_LEVELING_OFF, FID_TRAIN_BOOKS, FID_QUEST, FID_MCM, FID_BOOKS, FID_MARK, FID_CHESTS,
  FID_LISTS, FID_TIERS) = range(0x02000800, 0x02000809)
+#: The MCM's choice of map, after the four tiers' lists; NehrimEnderalMCM.psc looks it up by this id.
+FID_LAND_MAP = 0x0200080C
+#: Nehrim's overworld, the one world whose map picture Enderal shows, and where the converted pictures sit.
+WORLD, PICTURES = 'NehrimWorldspace', 'nehrim'
 #: Progression script property -> the EditorID of its record in the converted Nehrim.esm.
 NEHRIM_FORMS = {'EP': 'EP', 'EPLevelUp': 'EPLevelUp', 'NehrimPoints': 'Lernpunkte',
                 'PlayerScripts': 'TES4PlayerScripts', 'GeneralUpdate': 'AAGeneralUpdate',
@@ -132,7 +141,8 @@ def build_plugin(nehrim: list, enderal: list) -> bytes:
             + pack_subrecord('DATA', struct.pack('<If', 0, 0.0)))
     groups = [
         pack_top_group('GLOB', build_glob(FID_LEVELING_OFF, 'NehrimEnderalLevelingOff')
-                       + build_glob(FID_TRAIN_BOOKS, 'NehrimEnderalTrainBooks')),
+                       + build_glob(FID_TRAIN_BOOKS, 'NehrimEnderalTrainBooks')
+                       + build_glob(FID_LAND_MAP, 'NehrimEnderalLandMap')),
         pack_top_group('MISC', pack_record('MISC', FID_MARK, NON_PLAYABLE, mark)),
         pack_top_group('QUST', build_quest(FID_QUEST, PROGRESSION, 'Nehrim Progression', props, [])
                        + build_quest(FID_MCM, MCM, 'Nehrim Settings', {'TrainBooks': FID_TRAIN_BOOKS},
@@ -143,9 +153,22 @@ def build_plugin(nehrim: list, enderal: list) -> bytes:
                        + b''.join(build_list(fid, f'NehrimEnderalBooks{i + 1}', tier)
                                   for i, (fid, tier) in enumerate(zip(tiers, books))))]
     header = pack_tes4_header(['Skyrim.esm', 'Nehrim.esm'], num_records=sum(map(count_records_and_groups, groups)),
-                              next_object_id=(tiers[-1] + 1) & 0xFFFFFF, author='TESConversion', is_esm=False,
+                              next_object_id=(FID_LAND_MAP + 1) & 0xFFFFFF, author='TESConversion', is_esm=False,
                               description="Nehrim played by Enderal's progression")
     return header + b''.join(groups)
+
+
+def painted_world(nehrim: list, export: Path) -> PaintedWorld:
+    """Nehrim's overworld and its map picture; exits when `export`, its exported WRLD.txt, has none."""
+    form = next(r.form_id for r in nehrim if r.type == 'WRLD' and _edid(r) == WORLD)
+    source = next((r for r in parse_export_file(str(export)) if r.get('EditorID') == WORLD), {})
+    if not source.get('ICON'):
+        raise SystemExit(f'no map picture of {WORLD} in {export}; export Nehrim again')
+    mnam = tuple(int(source['MNAM.' + key]) for key in ('UsableDimX', 'UsableDimY', 'NWCellX', 'NWCellY',
+                                                        'SECellX', 'SECellY'))
+    icon = '/'.join([PICTURES, *source['ICON'].lower().split(chr(92))]).replace('//', '/')
+    return PaintedWorld(WORLD, icon, mnam, f'Nehrim.esm:{form & 0xFFFFFF:08X}',
+                        f'{PLUGIN_NAME}:{FID_LAND_MAP & 0xFFFFFF:08X}')
 
 
 def build(outdir: str, nehrim_esm: str = NEHRIM_ESM, compile_psc: bool = True) -> bool:
@@ -156,7 +179,7 @@ def build(outdir: str, nehrim_esm: str = NEHRIM_ESM, compile_psc: bool = True) -
     if not os.path.isfile(nehrim_esm):
         print(f'  ERROR: no converted Nehrim.esm at {nehrim_esm}; convert Nehrim first')
         return False
-    _h, nehrim, _l = read_tes5_file(nehrim_esm, parse_types={'GLOB', 'QUST', 'FACT', 'FLST', 'ACHR', 'MISC'})
+    _h, nehrim, _l = read_tes5_file(nehrim_esm, parse_types={'GLOB', 'QUST', 'FACT', 'FLST', 'ACHR', 'MISC', 'WRLD'})
     _h, enderal, _l = read_tes5_file(os.path.join(data, 'Skyrim.esm'), parse_types={'ALCH'})
     plugin = build_plugin(nehrim, enderal)
     os.makedirs(os.path.join(outdir, 'seq'), exist_ok=True)
@@ -164,6 +187,9 @@ def build(outdir: str, nehrim_esm: str = NEHRIM_ESM, compile_psc: bool = True) -
         f.write(plugin)
     with open(os.path.join(outdir, 'seq', PROGRESSION + '.seq'), 'wb') as f:
         f.write(struct.pack('<II', FID_QUEST, FID_MCM))
+    plugin_dir = Path(nehrim_esm).parent
+    write_painted_map(Path(outdir), plugin_dir, plugin_dir.with_name(LOD_DIR_NAME), PROGRESSION,
+                      painted_world(nehrim, DATA_ROOT / 'export' / 'Nehrim.esm' / 'WRLD.txt'))
     print(f'Wrote {PLUGIN_NAME} ({len(plugin)} bytes) into {outdir}')
     target = os.path.join(outdir, 'scripts', 'source')
     os.makedirs(target, exist_ok=True)

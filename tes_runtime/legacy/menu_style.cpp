@@ -68,11 +68,16 @@ void ReadLand(const std::string&, const Json& doc) {
     }
 }
 
+// The land whose plugin made `place`, a worldspace or a cell.
+std::unordered_map<std::string, LandLook>::const_iterator LandOf(void* place) {
+    return g_lands.find(place ? Lower(spellmaking::FileOf(place)) : std::string());
+}
+
 // The look of the land the player is in.
 const LandLook& Here() {
     void* player = mw::gamecalls::PlayerCell() ? mw::gamecalls::PlayerRef() : nullptr;
     void* place = player ? mw::gamecalls::PlaceOf(player) : nullptr;
-    const auto land = g_lands.find(place ? Lower(spellmaking::FileOf(place)) : std::string());
+    const auto land = LandOf(place);
     return land == g_lands.end() ? kSkyrim : land->second;
 }
 
@@ -174,5 +179,7 @@ void ReadLandLooks() {
     ForEachSidecar("land.json", ReadLand);
     Log("menus: %zu lands with a look of their own", g_lands.size());
 }
+
+bool ConvertedLand(void* place) { return LandOf(place) != g_lands.end(); }
 
 }  // namespace tesruntime

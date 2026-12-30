@@ -1,4 +1,4 @@
-"""Nehrim by Enderal's leveling: the files that install into Enderal with the converted Nehrim, as part of its mod.
+"""Nehrim by Enderal's leveling, with its painted map: the files that install into Enderal with the converted Nehrim, as part of its mod.
 
 They need Enderal's records, so Skyrim's share of the mod leaves them out. An install builds them when they are
 missing or out of date; there is nothing to choose. See: docs/commentary/enderal.md#progression
@@ -18,7 +18,7 @@ from output_layout import ledger_file
 #: The converted plugin the files are for, and the plugin among them.
 PLUGIN, PROGRESSION = "Nehrim.esm", "NehrimEnderalProgression.esp"
 #: Raise when tools/release/make_enderal_nehrim_esp.py writes something else from the same inputs.
-VERSION = 1
+VERSION = 2
 #: The ledger file naming what the files were built from.
 STAMP_NAME = "enderal_nehrim.txt"
 
@@ -31,10 +31,12 @@ def for_game(mod: Mod, game) -> Mod:
 
 
 def _inputs(mod: Mod) -> str:
-    """A fingerprint of what the files are built from: their sources and the converted Nehrim.esm."""
+    """A fingerprint of what the files are built from: their sources, the converted Nehrim.esm and its LOD's grid."""
     made = hashlib.sha1(str(VERSION).encode())
     for path in sorted((REPO_ROOT / "EnderalNehrim").rglob("*.psc")):
         made.update(path.read_bytes())
+    grid = mod.folder.with_name("AutoConvertLOD") / "LODSettings" / "NehrimWorldspace.lod"
+    made.update(grid.read_bytes() if grid.is_file() else b"")
     stat = (mod.folder / PLUGIN).stat()
     return f"{made.hexdigest()}:{stat.st_size}:{stat.st_mtime_ns}"
 

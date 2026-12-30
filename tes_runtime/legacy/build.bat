@@ -158,7 +158,7 @@ if errorlevel 1 (
 echo [build] compiling weapon condition, quest markers and limbs...
 cl %MWFLAGS% %MWINCLUDES% /I"%MWP%" /I"%RT%\legacy" ^
    condition.cpp condition_rules.cpp condition_math.cpp ^
-   gun_mods.cpp repair.cpp repair_menu.cpp quest_markers.cpp battle_music.cpp limbs.cpp test_sunk.cpp limb_page.cpp factions_page.cpp sheet_page.cpp sheet_view.cpp radio.cpp radio_talk.cpp radio_wave.cpp ^
+   gun_mods.cpp repair.cpp repair_menu.cpp quest_markers.cpp battle_music.cpp world_map.cpp limbs.cpp test_sunk.cpp limb_page.cpp factions_page.cpp sheet_page.cpp sheet_view.cpp radio.cpp radio_talk.cpp radio_wave.cpp ^
    /Fo:obj\morrowind\
 if errorlevel 1 (
     echo [build] ERROR: weapon condition, quest markers or limbs failed to compile

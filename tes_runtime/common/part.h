@@ -53,5 +53,6 @@ const Part& LockSpellsPart();
 const Part& QuestMarkersPart();
 const Part& PlayerVoicePart();
 const Part& BattleMusicPart();
+const Part& WorldMapPart();
 
 }  // namespace tesruntime

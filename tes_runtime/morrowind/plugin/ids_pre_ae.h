@@ -76,6 +76,7 @@ constexpr IdRva kBuild1597[] = {
     {27193, 0x3e11c0},  // kActorValueDescription
     {27284, 0x3e5250},  // kWeaponSkillValue
     {28644, 0x40e370},  // kFollowProcedureUpdate
+    {31859, 0x4b5cc0},  // kCopyLodSettings
     {34144, 0x542470},  // kActorCasterSpellCast
     {34145, 0x5427b0},  // kActorCasterCheckCast
     {34517, 0x5530d0},  // kMagicTargetHasMagicEffect
@@ -129,6 +130,10 @@ constexpr IdRva kBuild1597[] = {
     {52667, 0x8ce8e0},  // kTrainingMenuTrain
     {52847, 0x8d5530},  // kFadeOutGame
     {52939, 0x8da860},  // kPlayMenuSound
+    {53111, 0x8e6140},  // kMapMarkersUpdate
+    {53141, 0x8e8230},  // kForgetMap
+    {53142, 0x8e8270},  // kPrepareMap
+    {53150, 0x8e8ca0},  // kMapWorld
     {53966, 0x925f60},  // kVmContainerProcess
     {53967, 0x9263b0},  // kVmDeathProcess
     {53974, 0x9271e0},  // kVmHitProcess
@@ -261,6 +266,7 @@ constexpr IdRva kBuild1597[] = {
     {68552, 0xc11f30},  // kControlMapAllowTextInput
     {69161, 0xc28bf0},  // kBSFixedStringCtor
     {69161, 0xc28bf0},  // kFixedStringCtor
+    {70639, 0xc66530},  // kWorldPtToScreen
     {72463, 0xcc7cb0},  // kSequenceActivate
     {72464, 0xcc7df0},  // kSequenceDeactivate
     {75637, 0xd29680},  // kIoManagerCancel
@@ -326,6 +332,7 @@ constexpr IdRva kBuild1597[] = {
     {402775, 0x2f257a0},  // kGFxLoaderSingleton
     {403450, 0x2f26b20},  // kTesSingleton
     {410196, 0x2f6b930},  // kFrameTimer
+    {411155, 0x301d758},  // kIniSettings
     {411348, 0x3025f08},  // kD3dDevice
     {412058, 0x3032c50},  // kScaleformAllocator
 };
@@ -397,6 +404,7 @@ constexpr IdRva kBuildVR[] = {
     {27193, 0x3f0b70},  // kActorValueDescription
     {27284, 0x3f4da0},  // kWeaponSkillValue
     {28644, 0x41dec0},  // kFollowProcedureUpdate
+    {31859, 0x4c5da0},  // kCopyLodSettings
     {34144, 0x546260},  // kActorCasterSpellCast
     {34145, 0x5465a0},  // kActorCasterCheckCast
     {34517, 0x557380},  // kMagicTargetHasMagicEffect
@@ -447,6 +455,9 @@ constexpr IdRva kBuildVR[] = {
     {52667, 0x8fb9c0},  // kTrainingMenuTrain
     {52847, 0x903080},  // kFadeOutGame
     {52939, 0x90b1d0},  // kPlayMenuSound
+    {53141, 0x91af10},  // kForgetMap
+    {53142, 0x91af50},  // kPrepareMap
+    {53150, 0x91c0a0},  // kMapWorld
     {53966, 0x9609b0},  // kVmContainerProcess
     {53967, 0x960e00},  // kVmDeathProcess
     {53974, 0x961c30},  // kVmHitProcess
@@ -579,6 +590,7 @@ constexpr IdRva kBuildVR[] = {
     {68552, 0xc4e8d0},  // kControlMapAllowTextInput
     {69161, 0xc6db20},  // kBSFixedStringCtor
     {69161, 0xc6db20},  // kFixedStringCtor
+    {70639, 0xcac090},  // kWorldPtToScreen
     {72463, 0xd0e800},  // kSequenceActivate
     {72464, 0xd0e940},  // kSequenceDeactivate
     {75637, 0xd715a0},  // kIoManagerCancel
@@ -643,6 +655,7 @@ constexpr IdRva kBuildVR[] = {
     {402775, 0x2fea518},  // kGFxLoaderSingleton
     {403450, 0x2feb6f8},  // kTesSingleton
     {410196, 0x30c39f0},  // kFrameTimer
+    {411155, 0x3175fe0},  // kIniSettings
     {411348, 0x317e798},  // kD3dDevice
     {412058, 0x318ce40},  // kScaleformAllocator
 };

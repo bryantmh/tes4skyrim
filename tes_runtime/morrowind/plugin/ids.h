@@ -677,6 +677,22 @@ constexpr std::size_t kOffMapBuckets = 0x10;
 constexpr std::size_t kOffSettingValue = 0x08;
 constexpr std::size_t kOffSettingName = 0x10;
 
+// The world map (legacy/world_map.cpp). The world it shows: the player's topmost one, or the default when that has no
+// map (0x989170). The per-frame update of its markers (0x986360), whose one call to WorldPtToScreenPt3 (0xd2c5b0) places
+// each on the screen; Enderal's DLL patches that same call. The copy of the terrain LOD ini settings, the map's locked
+// levels among them, into the values the terrain manager reads (0x511db0). The map's preparation (0x9883c0, no arguments),
+// which every world load runs once: it queues the locked levels' tiles. What the engine calls on leaving a world so that
+// the next preparation runs (0x988380). The ini settings' collection (a pointer, 0x327e0e0, SKSE's g_iniSettingCollection).
+constexpr std::uint64_t kMapWorld = 53150;
+constexpr std::uint64_t kMapMarkersUpdate = 53111;
+constexpr std::size_t kMapMarkersProject = 0x21f;
+constexpr std::size_t kMapMarkersProjectSe = 0x22f;
+constexpr std::uint64_t kWorldPtToScreen = 70639;
+constexpr std::uint64_t kCopyLodSettings = 31859;
+constexpr std::uint64_t kPrepareMap = 53142;
+constexpr std::uint64_t kForgetMap = 53141;
+constexpr std::uint64_t kIniSettings = 411155;
+
 // Actor.Kill(Actor akKiller) (0x9e90c0 on 1.6.1170), the r9 of its one
 // registration beside 'Kill', between 54719 and ModActorValue 54721.
 constexpr std::uint64_t kActorKill = 54720;
