@@ -87,12 +87,16 @@ _DECK_OVER_LAND_Y = (_STOCK_HALF_EXTENT * 2.0) / _SKYRIM_LAND_Y   # 2.365
 
 _SOURCE_REL = 'meshes\\sky\\skyrimworldmapcloudbank.nif'
 
+#: The folder of cloud banks inside each game's namespace folder.
+CLOUD_FOLDER = 'worldmapclouds'
+
+
 def out_dir() -> str:
     """Where generated cloud banks go, relative to `meshes\\`.
 
     See: docs/commentary/asset_convert_texture.md#per-game-asset-namespace
     """
-    return current_namespace() + '\\worldmapclouds'
+    return current_namespace() + '\\' + CLOUD_FOLDER
 
 
 def cloud_model_path(editor_id: str) -> str:

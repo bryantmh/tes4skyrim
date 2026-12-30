@@ -190,9 +190,21 @@ def _bake_worldspace(job, ctx) -> bool:
     return ok
 
 
+def _write_clouds(job, ctx) -> bool:
+    """Write the world map's clouds of `job`'s worldspace; True when it has any.
+
+    See: docs/commentary/asset_convert_terrain.md#swept-clouds
+    """
+    edid, owner, contributors = job[0], job[1], job[4]
+    _use_owner_namespace(ctx['export_root'], owner)
+    cloud_rel = ctx['merge_cloud_bank'](ctx['out_root'], ctx['lod_dir'], edid, owner, contributors, ctx['export_root'])
+    print(f"  World-map cloud bank -> {cloud_rel}" if cloud_rel else f"  No world-map clouds for {edid}")
+    return bool(cloud_rel)
+
+
 def _generate_worldspace(job, ctx) -> bool:
     """Clear `job`'s old tiles, then run the object and terrain generators; True when both succeed."""
-    edid, owner, owner_esm, overlays, contributors, suppliers = job
+    edid, owner, owner_esm, overlays, _contributors, suppliers = job
     lod_dir, out_root, export_root = ctx['lod_dir'], ctx['out_root'], ctx['export_root']
     _use_owner_namespace(export_root, owner)
 
@@ -205,10 +217,7 @@ def _generate_worldspace(job, ctx) -> bool:
     overlay_dirs = ctx['supplier_overlay_dirs']([owner] + suppliers)
     texture_dirs = _all_plugin_dirs(out_root, lod_dir)
 
-    cloud_rel = ctx['merge_cloud_bank'](out_root, lod_dir, edid, owner,
-                                        contributors, export_root)
-    if cloud_rel:
-        print(f"  World-map cloud bank -> {cloud_rel}")
+    _write_clouds(job, ctx)
 
     print("  Generating object LOD...")
     ok = ctx['generate_lod'](
@@ -253,6 +262,8 @@ def _parse_args():
     ap.add_argument("--worldspaces", nargs="+", metavar="EDID",
                     help="Only generate these worldspaces (default: every "
                          "worldspace the source shipped LOD for)")
+    ap.add_argument("--clouds-only", action="store_true",
+                    help="Write only the world maps' clouds, for worlds baked before")
     ap.add_argument("--dry-run", action="store_true",
                     help="Print the plan and generate nothing")
     return ap.parse_args()
@@ -398,7 +409,8 @@ def main() -> int:
         'supplier_overlay_dirs': lambda names: _supplier_overlay_dirs(
             names, out_root, export_root, _out_root, record_dir),
     }
-    return _report(all([_bake_worldspace(job, ctx) for job in jobs]), lod_dir)
+    bake = _write_clouds if args.clouds_only else _bake_worldspace
+    return _report(all([bake(job, ctx) for job in jobs]), lod_dir)
 
 
 def _print_header(out_root, lod_dir, swept: int) -> None:

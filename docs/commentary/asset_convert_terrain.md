@@ -1763,6 +1763,16 @@ their `_n` normals shipped. They are named by `_lod.nif` meshes whose base
 rowhouse model is placed by **0 STAT records**; the satellite tripod by 2.
 Neither reaches a shipped tile, so the purple count stays 0.
 
+## <a id="swept-clouds"></a>The sweep keeps every game's world-map clouds
+
+**Code:** `_lod_mod_deliverables` in `asset_convert/lod/sibling_lod.py`, `_write_clouds` in `tools/release/create_lod.py`
+
+`drop_staged_meshes` runs at the start of every `create_lod.py`, a dry run included. Until 2026-12-30 it spared only the
+cloud folder of the current namespace, which is always `tes4` at that point, so each run deleted the clouds of Nehrim,
+Morrowind, Fallout and Redguard, and only the worlds baked in that run got theirs back. The map then had no clouds. It
+now spares `meshes/*/worldmapclouds`. `create_lod.py --clouds-only --worldspaces <EDID>...` writes back what older runs
+deleted, without baking.
+
 ## <a id="never-over-skyrims-textures"></a>LOD never ships a texture Skyrim ships
 
 **Code:** `_fill_missing_lod_textures`, `drop_skyrim_textures` in `asset_convert/lod/lod_gen.py`

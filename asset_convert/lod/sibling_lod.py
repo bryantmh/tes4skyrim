@@ -84,19 +84,14 @@ MERGED_DIR_NAME = "ZZZ Merged Sibling LOD"
 
 
 def _lod_mod_deliverables(lod_dir: Path) -> list:
-    """Mesh subtrees the LOD mod OWNS: the baked tiles and the cloud banks.
+    """Mesh subtrees the LOD mod OWNS: the baked tiles and every game's cloud banks.
 
-    Everything else under `meshes/` is scratch, EXCEPT a file carrying a
-    `.nif.generated` marker. One list, so a new generator writing here has one
-    place to register itself instead of the sweep eating its output.
     See: docs/commentary/asset_convert_terrain.md#generated-far-nif-belong-to-the-lod-mod
     """
-    from asset_convert.lod.worldmap_clouds import out_dir as _cloud_dir
+    from asset_convert.lod.worldmap_clouds import CLOUD_FOLDER
 
-    return [
-        lod_dir / 'meshes' / 'terrain',
-        lod_dir / 'meshes' / _cloud_dir().replace(chr(92), '/'),
-    ]
+    meshes = lod_dir / 'meshes'
+    return [meshes / 'terrain', *meshes.glob('*/' + CLOUD_FOLDER)]
 
 
 def _has_generated(d: Path) -> bool:
