@@ -22,7 +22,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from core.release_assets import CACHE_REPO, file_sha256
 from core.subprocess_flags import POPEN_FLAGS
 from output_layout import REPO_ROOT
-from tes4_export.redguard_pack import PARTS
+from tes4_export.redguard_pack import PARTS, PATCH
 
 #: The size every release file must stay under (GitHub).
 FILE_LIMIT = 2 << 30
@@ -40,6 +40,8 @@ class Pack:
     beside: tuple = ()
     #: The zip's folder, for packs that share one.
     folder: str = ''
+    #: Released for good: what its sources change later ships in a patch, whose pin follows them instead.
+    frozen: bool = False
 
     @property
     def pin(self) -> str:
@@ -52,9 +54,12 @@ class Pack:
         return REPO_ROOT / (self.folder or self.name) / f'{self.name}.zip'
 
 
+#: The overhaul's tools, which never change a model.
+OVERHAUL_BESIDE = ('pack.py', 'review.py', 'review_blender.py')
 PACKS = (
     *(Pack(part, 'assets/redguard/visual_overhaul', 'pack.py', f'Redguard visual overhaul, part {part[-1].upper()},',
-           ('pack.py', 'review.py', 'review_blender.py'), 'redguard_overhaul') for part in PARTS),
+           OVERHAUL_BESIDE, 'redguard_overhaul', frozen=True) for part in PARTS),
+    Pack(PATCH, 'assets/redguard/visual_overhaul', 'pack.py', 'Redguard visual overhaul, patch', OVERHAUL_BESIDE, 'redguard_overhaul'),
     Pack('redguard_voices', 'assets/redguard/guard_voices', 'build.py', 'Redguard guard voices'),
     Pack('redguard_her_voices', 'assets/redguard/her_voices', 'build.py', 'Redguard lines said to a woman'),
     Pack('redguard_treble', 'assets/redguard/voice_treble', 'build.py', 'Redguard voice treble'),
@@ -132,7 +137,7 @@ def committed_pin(pack: Pack, sha: str):
 def owed(pack: Pack, pin: dict, sha: str):
     """Whether the pack still has to be uploaded, and to a release that exists; RuntimeError when it cannot be."""
     again = f'run python {pack.source}/{pack.script} and commit {pack.pin}'
-    if pin.get('source') != committed_source(pack, sha):
+    if not pack.frozen and pin.get('source') != committed_source(pack, sha):
         raise RuntimeError(f'{pack.source} changed since its pack was made. Build what changed, then {again}.')
     there = released_digest(pack, pin['release'])
     if there == pin['sha256']:

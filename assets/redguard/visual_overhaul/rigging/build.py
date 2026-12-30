@@ -128,9 +128,9 @@ def cupboard(shell):
 
 def uprights(shell):
     """The two dark ropes a goblin gate is drawn up on."""
-    model = Joiner(seed=5)
+    model, (low, high) = Joiner(seed=5), (shell.points[:, 2].min(), shell.points[:, 2].max())
     for x in (-152.0, 152.0):
-        model.add("tarred", sweep([(x, -105.2, z) for z in np.linspace(0, 256, 9)], 5.2, 9, (1.0, 5.2 * LAY)))
+        model.add("tarred", sweep([(x, -105.2, z) for z in np.linspace(low, high, 9)], 5.2, 9, (1.0, 5.2 * LAY)))
     return model
 
 

@@ -1,4 +1,4 @@
-"""Build Clavicus Vile's realm: the arched stone bridge, the mossy door sill over its water, and the glowing Oblivion sign."""
+"""Build Clavicus Vile's realm: the arched stone bridge, the mossy doorway filled with water, and the glowing Oblivion sign."""
 from functools import partial
 from pathlib import Path
 import sys
@@ -11,7 +11,7 @@ sys.path[:0] = [str(SOURCE.parents[3]), str(SOURCE.parent), str(SOURCE)]
 from building import settled
 from joinery import material, shaped
 from plated import Drawing, carve
-from refine import chains, crosses, unit
+from refine import Shell, chains, crosses, unit
 from relief import Layer, box, carved, every, less, oval, rim, stroke, within
 from remodel import Family, Look, Model, run
 from scans import Stuff, surface
@@ -21,6 +21,10 @@ STONE = Stuff("Rock030", relief=2.6, contrast=1.1, gloss=.14, hue=.2)
 MOSS, WATER = Stuff("Rock058", relief=3.0, contrast=1.1, gloss=.12, hue=.3), Stuff("Concrete034", .8, relief=.6, contrast=.6, gloss=.8, hue=.1)
 #: The middle of the bridge's arch on its page, and the radius of its outer edge.
 MIDDLE, OUTER = (128, 146), 146
+#: How far the water in the doorway reaches into the stone around it, and stands in from its back, to close the worn edges.
+TUCK, INSET = 5.0, 3.0
+#: How deep the baked shadows are.
+SHADE = .6
 
 
 # ---------------------------------------------------------------------------
@@ -49,14 +53,22 @@ def bridge(shell):
 
 
 # ---------------------------------------------------------------------------
-# The sill and the sign
+# The doorway and the sign
 # ---------------------------------------------------------------------------
 
-def sill(shell):
-    """The door's mossy sill, its corners worn, and the water that stands in it."""
-    model, shell = Model(), boxed(boxed(shell, ("291_0",), "291_0", 150.0), ("290_0",), "290_0", 128.0)
-    add_faces(model, shell.on("291_0").split(14).softened(1, .35, 40), 40)
-    add_faces(model, shell.on("290_0"), 30, 0)
+def tucked(pane):
+    """The upright water `pane` run a little into the posts and the lintel, its picture staying where the source has it."""
+    flat, points = pane.points * (1, 0, 1) + (0, 1, 0), pane.points.copy()
+    picture = np.linalg.lstsq(flat[pane.faces.ravel()], pane.uv.reshape(-1, 2), rcond=None)[0]
+    points += np.column_stack([np.sign(points[:, 0]) * TUCK, np.full(len(points), -INSET), (points[:, 2] > 1) * TUCK])
+    return Shell(points, pane.faces, ((points * (1, 0, 1) + (0, 1, 0)) @ picture)[pane.faces], pane.page)
+
+
+def doorway(shell):
+    """The door's mossy posts and lintel, their corners worn, and the water that shines between them, in no shadow."""
+    model = Model()
+    add_faces(model, boxed(shell.on("291_0"), ("291_0",), "291_0", 150.0).split(14).softened(1, .35, 40), 40)
+    model.add("290_0", tucked(shell.on("290_0")).rows(30), 1 / (1 - SHADE))
     return model
 
 
@@ -87,9 +99,9 @@ def drawn(page):
 SKINS = {page: partial(drawn, page) for page in LAYERS} | {
     "280_10": partial(surface, "280_10", STONE, blur=3.0, form=1.0), "291_0": partial(surface, "291_0", MOSS, blur=9.0, form=1.0),
     "290_0": partial(surface, "290_0", WATER, blur=.8, form=.3), "291_1": partial(material, WATER, (0, 84, 130), 3, 512, .05)}
-FAMILY = Family("vile_realm", {"vr_bridg": bridge, "vr_door": sill, "vr_oht": sign}, SKINS,
+FAMILY = Family("vile_realm", {"vr_bridg": bridge, "vr_door": doorway, "vr_oht": sign}, SKINS,
                 {**{page: Look(True, glossiness=16, specular=.3) for page in SKINS}, "290_0": Look(True, glossiness=80, specular=.9, glow=.8), "291_1": Look(glossiness=70, specular=.8, glow=.9)},
-                reach=30.0, shade=.6)
+                reach=30.0, shade=SHADE)
 
 if __name__ == "__main__":
     run(FAMILY, __doc__)

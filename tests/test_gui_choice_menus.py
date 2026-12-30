@@ -191,6 +191,13 @@ def test_redguards_download_runs_before_the_answer_is_saved(menus, monkeypatch):
     assert cfg[redguard.MODELS_KEY] == redguard.MODELS_OVERHAUL
 
 
+def test_a_small_patch_is_offered_in_megabytes(monkeypatch):
+    """A patch of 76 KB is no "0.0 GB download"."""
+    monkeypatch.setattr(redguard, "owed_bytes", lambda: 76_285)
+    monkeypatch.setattr(redguard, "may_download", lambda: True)
+    assert "0.1 MB download" in [row["need"] for row in redguard.mode_options({})]
+
+
 def test_redguard_remastered_is_recommended():
     """Redguard's remodels are offered as Redguard Remastered and marked Recommended; Vanilla is not."""
     tags = {row["name"]: row["tag"] for row in redguard.mode_options({})}

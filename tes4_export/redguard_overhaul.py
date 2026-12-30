@@ -1,6 +1,6 @@
 """Which models Stros M'Kai is built with: Redguard's own, or the remodels of the visual overhaul.
 
-The overhaul (`assets/redguard/visual_overhaul/`) is downloaded finished, in PARTS, and unpacked into a mod of its
+The overhaul (`assets/redguard/visual_overhaul/`) is downloaded finished, in PARTS and a PATCH, and unpacked into a mod of its
 own, whose archives win over Redguard.bsa. Redguard's Meshes step puts it there, or takes it away for the original models.
 See: docs/commentary/assets_redguard_visual_overhaul.md#choosing
 """
@@ -29,6 +29,8 @@ from .redguard_wardrobe import FOLDER, write_made_for, write_wardrobe
 
 #: A pack's member naming the textures held once for several paths: {path: member of any of the packs}.
 REPEATS = 'repeats.json'
+#: The patch's member listing the files of the other packs that are no longer part of the overhaul.
+REMOVED = 'removed.json'
 #: The folder Redguard's models have in the converted meshes.
 NAMESPACE = 'redguard'
 #: What people wear, creatures' bodies, the grasses and the added scenery are in no scene, so the pack's own paths hold.
@@ -59,6 +61,17 @@ def repeats(archive) -> dict:
     return json.loads(archive.read(REPEATS)) if REPEATS in archive.namelist() else {}
 
 
+def contents(archives, models: Path) -> tuple:
+    """({path in the mod: pack member}, {pack member: its archive}) of the open packs; a later pack's file wins.
+
+    See: docs/commentary/assets_redguard_visual_overhaul.md#patch
+    """
+    held = {name: archive for archive in archives for name in archive.namelist()}
+    gone = set(json.loads(held[REMOVED].read(REMOVED))) if REMOVED in held else set()
+    listed = {path: member for archive in archives for path, member in repeats(archive).items() if path not in gone}
+    return listed | placed([name for name in held if name not in gone], models), held
+
+
 def remove_overhaul(folder: Path) -> int:
     """Delete the files a pack put in `folder`, and the folders that empties; how many files went."""
     listed = read_record(folder)['files']
@@ -82,10 +95,7 @@ def unpack_overhaul(folder: Path, models: Path) -> bool:
         return False
     with ExitStack() as opened:
         archives = [opened.enter_context(zipfile.ZipFile(path)) for path in paths]
-        held = {name: archive for archive in archives for name in archive.namelist()}
-        wanted = placed(held, models)
-        for archive in archives:
-            wanted |= repeats(archive)
+        wanted, held = contents(archives, models)
         record = read_record(folder)
         if (is_current(folder) and set(wanted) <= set(record['files'])
                 and all(output_files.exists(folder / rel) for rel in wanted)):

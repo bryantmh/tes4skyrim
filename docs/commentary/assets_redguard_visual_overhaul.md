@@ -305,7 +305,7 @@ Users never build the remodels: that takes Blender and an already converted Redg
 Redguard Remastered (`redguardModels` in `conversion_config.json`; `--redguard-models` for one run), and Redguard's Meshes
 step then does the work:
 
-- **Overhaul:** downloads the [four packs](#parts), each from the release its pin in `tes4_export/` names, into
+- **Overhaul:** downloads the [four packs](#parts) and the [patch](#patch), each from the release its pin in `tes4_export/` names, into
   `redguard_overhaul/`, checks each SHA-256, and unpacks them into `output/Redguard Visual Overhaul`. Each model goes to every
   folder this export holds it in ([paths](#paths)). When a pack cannot be had, the step fails and stays owed, rather
   than passing Redguard's own models off as the overhaul. Choosing the overhaul is the consent to download, so the
@@ -317,12 +317,23 @@ step then does the work:
 
 <a id="parts"></a>**Four packs** (`PARTS`: `redguard_overhaul_a.zip` to `_d.zip`). GitHub takes no release file of 2 GiB or
 more, and on 2026-12-25 the overhaul in one zip would have been about 3 GiB. A file's part is the CRC-32 of its family's
-folder modulo four (`part_of`), so a family stays in one part and a change to it is one new download, not all of them.
+folder modulo four (`part_of`), so a family stays in one part.
 A texture held once for several paths may lie in another part than the path that repeats it. `record_pack` refuses a pack at
 the limit; raising the number of parts moves families, so everyone then downloads all of them again.
 
-After a family changes, build it, run `python assets/redguard/visual_overhaul/pack.py`, and commit the pins with the
-sources. Pushing that commit to master uploads the packs that changed ([pack releases](core_gui.md#pack-releases)).
+<a id="patch"></a>**Later changes go in a patch** (`PATCH`: `redguard_overhaul_patch.zip`). The four parts (3.3 GB) stay as
+released on 2026-12-29, so a user who has them downloads only the patch. Its first changes are the full-height door of
+Clavicus Vile's realm, the observatory's spikes and the goblin gate's ropes, about 0.1 MB together. The patch always
+holds every difference from the parts, never from the last patch, so one is enough whichever version a user comes from.
+
+- `pack.py` compares each built file with the parts by size and CRC-32 and zips what differs. A path that repeats a changed
+  texture goes in too, since its member would now give the new picture. `removed.json` names the parts' files that are gone.
+- The unpack reads the packs in order, the patch last, and its files win over the parts' files and their `repeats.json`.
+- `pack.py --whole` makes the parts anew and empties the patch. Everyone then downloads all of it again, so it is for a
+  patch grown near the size of a part.
+
+After a family changes, build it, run `python assets/redguard/visual_overhaul/pack.py`, and commit the patch's pin with the
+sources. Pushing that commit to master uploads the patch ([pack releases](core_gui.md#pack-releases)).
 
 The first from-scratch models (`Harbor Boats.blend`, `Redguard Palms.blend`, `Hunding Statue.blend`, 77 MB) are ignored by
 git: no build reads them.

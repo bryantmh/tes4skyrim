@@ -1372,7 +1372,7 @@ lets master through. `--sha HEAD --dry-run` builds and writes the notes without 
 
 **Code:** `tools/release/release_packs.py`; the downloads are `core/release_assets.py` (`pinned_pack`).
 
-Redguard's visual overhaul ([in four parts](assets_redguard_visual_overhaul.md#parts)), guard voices and voice treble are built on the developer's machine and downloaded by users. Each has a pin in
+Redguard's visual overhaul ([in four parts](assets_redguard_visual_overhaul.md#parts) and [a patch](assets_redguard_visual_overhaul.md#patch)), guard voices and voice treble are built on the developer's machine and downloaded by users. Each has a pin in
 `tes4_export/` (release name, SHA-256, size, and `source`, one hash of the git blobs of the files it is built from), and
 a zip in a folder git ignores. The build scripts (`assets/redguard/visual_overhaul/pack.py`, `assets/redguard/guard_voices/build.py`,
 `assets/redguard/voice_treble/build.py`) write
@@ -1385,7 +1385,7 @@ release, never on Discord, and its tag is not a version number, so no version ch
 before any is uploaded. The push is blocked when:
 
 - the committed sources no longer match the pin's `source` (changed without packing; Markdown and the review tools
-  do not count);
+  do not count; the overhaul's four released parts are `frozen`, so only its patch is held to this);
 - the release already carries a different zip of that name;
 - the zip on this machine is missing or is not the pinned one.
 

@@ -2,6 +2,7 @@
 
 See: docs/commentary/core_gui.md#pack-releases
 """
+import dataclasses
 import hashlib
 import json
 import subprocess
@@ -119,6 +120,15 @@ def test_sources_changed_without_packing_block_the_push(repo):
     with pytest.raises(RuntimeError, match='changed since its pack was made'):
         release_packs.publish_packs(commit())
     assert not github
+
+
+def test_a_frozen_pack_stays_as_released_when_its_sources_change(repo, monkeypatch):
+    """What changed ships in the patch, whose pin follows the sources; the parts are never uploaded again."""
+    root, _github = repo
+    monkeypatch.setattr(release_packs, 'PACKS', (dataclasses.replace(PACK, frozen=True),))
+    release_packs.publish_packs(pack_and_commit())
+    (root / PACK.source / 'model.py').write_text('two\n')
+    assert release_packs.publish_packs(commit()) == 0
 
 
 @pytest.mark.parametrize('zip_bytes', [None, b'another build'])

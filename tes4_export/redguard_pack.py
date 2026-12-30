@@ -13,8 +13,10 @@ from output_layout import DATA_ROOT, ledger_file
 MOD_NAME = 'Redguard Visual Overhaul'
 #: The packs the overhaul is split into, since a release file must stay under 2 GiB.
 PARTS = tuple(f'redguard_overhaul_{letter}' for letter in 'abcd')
-#: The packs a conversion accepts: the release, SHA-256 and size of each (written by the overhaul's pack.py).
-PACK_PINS = tuple(Path(__file__).with_name(f'{part}.json') for part in PARTS)
+#: The pack of every file changed since PARTS were released; its files win, so a change is one small download.
+PATCH = 'redguard_overhaul_patch'
+#: The packs a conversion takes, the patch last: release, SHA-256 and size of each (written by the overhaul's pack.py).
+PACK_PINS = tuple(Path(__file__).with_name(f'{part}.json') for part in (*PARTS, PATCH))
 #: The bookkeeping file naming the packs unpacked into the mod's folder and every file it put there.
 RECORD = 'overhaul_pack.json'
 
@@ -70,11 +72,11 @@ def add_files(folder, files) -> None:
     ledger_file(folder, RECORD).write_text(json.dumps(record, indent=1), 'utf-8')
 
 
-def fetch_packs() -> list:
-    """The path of every pinned pack, downloaded where absent; [] when one cannot be had."""
-    paths = []
-    for place, pin in enumerate(PACK_PINS, 1):
-        label = f'Redguard Remastered, part {place} of {len(PACK_PINS)}'
+def fetch_packs(pins=None) -> list:
+    """The path of the pack each of `pins` (all of PACK_PINS) names, downloaded where absent; [] when one cannot be had."""
+    paths, pins = [], pins or PACK_PINS
+    for place, pin in enumerate(pins, 1):
+        label = f'Redguard Remastered, part {place} of {len(pins)}'
         paths.append(pinned_pack(pin, pack_path(pin), label, may_download()))
         if paths[-1] is None:
             return []

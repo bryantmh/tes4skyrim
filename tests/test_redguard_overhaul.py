@@ -86,6 +86,25 @@ def test_overhaul_downloads_and_goes_to_every_folder_holding_the_model(pack):
                            'textures/redguard/palm_remodel/bark.dds': b'bark', REPEATED: b'bark'}
 
 
+def test_a_patch_is_all_that_is_downloaded_and_its_files_win(pack, monkeypatch):
+    """The packs already here stay. The patch's bark wins over the old pack's repeat of it, and a file it calls gone goes."""
+    choose(pack, overhaul.MODELS_OVERHAUL)
+    raw, pin = pack.served.parent / 'patch.zip', pack.served.parent / 'patch.json'
+    with zipfile.ZipFile(raw, 'w') as archive:
+        archive.writestr('meshes/redguard/island/palm.nif', b'new palm')
+        archive.writestr(REPEATED, b'new bark')
+        archive.writestr(overhaul.REMOVED, json.dumps(['meshes/landscape/grass/redguard_fern.nif']))
+    pin.write_text(json.dumps({'release': 'p1', 'sha256': hashlib.sha256(raw.read_bytes()).hexdigest(), 'bytes': raw.stat().st_size}))
+    pack.served.unlink()
+    monkeypatch.setattr(packs, 'PACK_PINS', (*packs.PACK_PINS, pin))
+    assert packs.owed_bytes() == raw.stat().st_size
+    assert choose(pack, overhaul.MODELS_OVERHAUL)
+    assert files(pack) == {'meshes/redguard/island/palm.nif': b'new palm', 'meshes/redguard/redcave/palm.nif': b'new palm',
+                           'meshes/redguard/island/palm_actorzone.nif': b'palm twin',
+                           'meshes/redguard/redcave/palm_actorzone.nif': b'palm twin',
+                           'textures/redguard/palm_remodel/bark.dds': b'bark', REPEATED: b'new bark'}
+
+
 def test_vanilla_removes_only_what_the_pack_put_there(pack):
     """A file the user added survives; without one the whole folder goes."""
     choose(pack, overhaul.MODELS_OVERHAUL)

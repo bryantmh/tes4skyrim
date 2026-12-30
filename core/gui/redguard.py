@@ -67,8 +67,8 @@ def fetch(log) -> None:
 def mode_options(_cfg: dict, asking: bool = False) -> list:
     """Each choice as a ModeOpt row; the overhaul says what it downloads, and needs downloads or the file."""
     owed, paths = owed_bytes(), [pack_path(pin) for pin in PACK_PINS]
-    ready = not owed
-    overhaul = ("" if ready else f"{owed / 1e9:.1f} GB download" if may_download() else
+    ready, size = not owed, f"{owed / 1e9:.1f} GB" if owed >= 1e9 else f"{owed / 1e6:.1f} MB"
+    overhaul = ("" if ready else f"{size} download" if may_download() else
                 f"Downloads are off; put {', '.join(path.name for path in paths)} in {paths[0].parent}")
     return [{"key": k, "name": n, "lines": lines, "need": overhaul if k == MODELS_OVERHAUL else "",
              "ok": k != MODELS_OVERHAUL or ready or may_download(),

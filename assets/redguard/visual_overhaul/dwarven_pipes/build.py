@@ -42,9 +42,9 @@ def spikes(shell):
     model = Joiner(seed=3, vary=.06)
     ring = np.array(((-1, -.7), (-.7, -1), (.7, -1), (1, -.7), (1, .7), (.7, 1), (-.7, 1), (-1, .7)))
     for y in (-64, -34, -2, 30, 62):
-        shaft = ((24, 1.75), (3, 1.75), (1.5, 1.95), (0, 1.8), (-8, 1.42), (-16, .85), (-22, .3), (-24, .04))
-        model.lay("bronze", loft, [np.column_stack([np.full(8, x), y + size * ring[:, 0], 2 + size * ring[:, 1] + .9 * max(0, -x / 24)]) for x, size in shaft], crease=30.0, tile=50)
-        for x in (3.4, 21.2):
+        shaft = ((24, 1.75), (-21, 1.75), (-22.5, 1.95), (-24, 1.8), (-32, 1.42), (-40, .85), (-46, .3), (-48, .04))
+        model.lay("bronze", loft, [np.column_stack([np.full(8, x), y + size * ring[:, 0], 2 + size * ring[:, 1] + .9 * max(0, -x / 24 - 1)]) for x, size in shaft], crease=30.0, tile=50)
+        for x in (-20.6, 21.2):
             model.lay("dark", loft, [np.column_stack([np.full(8, x + at), y + size * ring[:, 0], 2 + size * ring[:, 1]]) for at, size in ((-1.4, 1.7), (-1.1, 2), (1.1, 2), (1.4, 1.7))], crease=30.0, tile=50)
     return model
 
