@@ -324,9 +324,10 @@ def directory_for(export_dir, plugin: str):
 
     The selected folder when it holds `plugin`, else the plugin's home, else
     the first registered folder holding it -- so a second copy elsewhere
-    never wins by registration order.
+    never wins by registration order. A mod read in place has no Data folder,
+    even when an earlier run gave the plugin a home.
     """
-    if not plugin:
+    if not plugin or (get(export_dir, plugin) or {}).get('in_place'):
         return None
     candidates = [getattr(_READING, 'path', None) or os.environ.get(SELECTED_DIR_ENV),
                   home_directory(export_dir, plugin)]

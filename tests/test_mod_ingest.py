@@ -714,6 +714,19 @@ def test_directory_for_resolves_plugin_to_its_own_install(tmp_path):
     assert source_registry.directory_for(export, 'Missing.esp') is None
 
 
+def test_a_mod_read_in_place_outranks_the_data_folder_copy(tmp_path):
+    """A plugin converted from a Data folder, then added as a mod, reads the mod's files."""
+    export = tmp_path / 'export'
+    ne = _fake_install(tmp_path, 'Nehrim', ['Translation.esp'])
+    source_registry.add_directory(export, str(ne))
+    source_registry.claim_home(export, 'Translation.esp')
+    data = source_registry.load(export)
+    data['sources']['Translation.esp'] = {'plugin': 'Translation.esp', 'in_place': True}
+    source_registry.save(export, data)
+
+    assert source_registry.directory_for(export, 'Translation.esp') is None
+
+
 def test_all_sources_lists_directories_then_mods(tmp_path):
     export = tmp_path / 'export'
     ob = _fake_install(tmp_path, 'Oblivion', ['Oblivion.esm'])

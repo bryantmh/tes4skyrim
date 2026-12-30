@@ -769,6 +769,10 @@ records. They are different plugins that share a name.
 A tool run outside `convert.py` has no selected folder, so it resolves every
 plugin to its home copy.
 
+A mod read in place has no Data folder, so it outranks a home: Translation.esp,
+converted from Nehrim's Data and then added as a zip of 2,494 recordings, was
+still read from Data and none were converted.
+
 <a id="update-bsa"></a>**`Update.bsa` is FNV's official patch archive** and
 the last entry of the game's `SArchiveList`; its 86 files override the base
 archives. It holds `characters\_1stperson\1hpaim.kf`, the only
