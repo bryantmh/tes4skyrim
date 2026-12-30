@@ -125,7 +125,7 @@ jobs:
           #     download therefore knows its own version with no commit at all.
           #   * The steps table is gone entirely -- the checklist inside THESE
           #     NOTES is the only copy, read back from the release body below.
-          git tag -a "$next_tag" -F "$RUNNER_TEMP/notes.txt"
+          git tag -a "$next_tag" --cleanup=whitespace -F "$RUNNER_TEMP/notes.txt"
           git push origin "$next_tag"
 
           echo "created=$next_tag" >> "$GITHUB_OUTPUT"

@@ -191,6 +191,21 @@ them: `build_notes` puts the checklist (and any unmapped paths) in an HTML
 comment, which GitHub does not show and `discord_release_notify.strip_comments`
 removes. It must stay in the release body, where every installed build reads it.
 
+### <a id="written-notes"></a>Hand-written notes
+
+Commit `docs/releases/after_<previous tag>.md` and the next release opens with
+it, with the commit list folded into a `<details>` dropdown under it. The name is
+the previous release's, since the new number is known only at the push, so the
+file can never be used for a later release. Without the file, the notes are the
+commit list as before. Every release gives its lines added and removed first.
+Discord has no dropdowns: its post leaves the commits out and shows the written
+notes as markdown, cut at a line near 3,800 characters.
+
+The notes are also the tag's message, and `git tag -F` drops every line that
+starts with `#`. Both places that tag pass `--cleanup=whitespace`; without it a
+release retried after tagging, which reads its notes back from the tag, would
+lose every heading.
+
 ### <a id="update-size"></a>How long updating takes, in one line
 
 In the checklist's place the notes say what an update costs as a percentage of

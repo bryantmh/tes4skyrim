@@ -222,6 +222,15 @@ A dated sweep over a corpus, with counts. Frozen once written; a re-audit is a N
 | [worn_armor_sweep_2026-12-22.md](audits/worn_armor_sweep_2026-12-22.md) | Every worn mesh of five games checked for holes and skin poke-through, before and after |
 | [worldspace_havok_range.md](audits/worldspace_havok_range.md) | Worldspace extents vs the Havok ±64-cell band; why recentering does not help |
 
+## `releases/`
+
+Hand-written release notes, one file for the release after each named version
+([how they are used](commentary/version_upgrade_planning.md#written-notes)).
+
+| Doc | What it holds |
+|---|---|
+| [after_0.699.md](releases/after_0.699.md) | The Redguard release |
+
 ## `assets/`
 
 Non-prose files. `banner.png` and `favicon.ico` are loaded at RUNTIME by `gui.py`.

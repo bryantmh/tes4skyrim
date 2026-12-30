@@ -90,17 +90,22 @@ def strip_comments(notes: str) -> str:
     return re.sub(r"<!--.*?-->", "", notes, flags=re.S)
 
 
+def strip_dropdowns(notes: str) -> str:
+    """`notes` without their <details> blocks: Discord has no dropdowns, and the release page holds the commits."""
+    return re.sub(r"<details>.*?</details>\n*", "", notes, flags=re.S)
+
+
 def build_payload(notes: str, tag: str, repo: str | None) -> dict:
     """Discord webhook JSON for one release.
 
-    The notes go in a code fence: release_notes.py emits plain text aligned
-    with two-space indents, and Discord's markdown would reflow the
-    indented commit lines.
+    A plain commit list goes in a code fence, since Discord's markdown would reflow its indented lines.
+    Hand-written notes are markdown, and only they fold the commits into a dropdown.
     """
-    body = truncate(strip_comments(strip_title_line(notes, tag)).strip())
+    shown = strip_dropdowns(notes)
+    body = truncate(strip_comments(strip_title_line(shown, tag)).strip())
     embed = {
         "title": f"Release {tag}",
-        "description": "```\n" + body + "\n```",
+        "description": body if shown != notes else "```\n" + body + "\n```",
         "color": EMBED_COLOR,
     }
     if repo:

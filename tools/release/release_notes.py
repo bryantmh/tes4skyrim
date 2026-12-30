@@ -174,6 +174,9 @@ PHASE_STEPS: dict[str, list[str]] = {
     "phase_pack_zip":           [],
 }
 
+#: The hand-written notes of the release after `{}`. See: docs/commentary/version_upgrade_planning.md#written-notes
+WRITTEN_NOTES = "docs/releases/after_{}.md"
+
 #: The unit holding a file's top-level code that is not a def, class, assignment or import.
 MODULE_UNIT = "<module>"
 
@@ -465,6 +468,27 @@ def _commit_lines(rev_from: str | None, commits: list[tuple[str, str]]) -> list[
     return [head, "", *body, ""]
 
 
+def lines_changed(rev_from: str | None, rev_to: str) -> list[str]:
+    """The notes' block counting the lines added and removed since `rev_from`; empty for the first release."""
+    if not rev_from:
+        return []
+    stat = _run(["diff", "--shortstat", rev_from, rev_to])
+    files, added, removed = (int(m[1]) if (m := re.search(rf"(\d+) {word}", stat)) else 0
+                             for word in ("file", "insertion", "deletion"))
+    return [f"Lines added: {added:,}. Lines removed: {removed:,}. Files changed: {files:,}.", ""]
+
+
+def written_notes(rev_from: str | None, rev_to: str) -> str | None:
+    """The hand-written notes committed at `rev_to` for the release after `rev_from`; None when there are none."""
+    return _source_at(rev_to, WRITTEN_NOTES.format(rev_from))
+
+
+def _folded(lines: list[str]) -> list[str]:
+    """A block of `_commit_lines` as a dropdown under its first line, which GitHub shows closed."""
+    head, _blank, *body, _end = lines
+    return ["<details>", f"<summary>{head.rstrip(':')}</summary>", "", "```", *body, "```", "", "</details>", ""]
+
+
 def _percent(steps: list[str], plugin: str = "") -> int:
     """The share of a full conversion that `steps` cost `plugin` ("": a plugin no step is scoped to)."""
     return sum(SHARES.get(label, 0) for label, only in map(split_label, steps) if not only or plugin in only)
@@ -513,14 +537,18 @@ def _live_changes(rev_from: str | None, rev_to: str) -> tuple[list[str], list[st
 
 
 def build_notes(tag: str | None, rev_from: str | None, rev_to: str) -> str:
-    """The full tag message: title, commits, how long updating takes, and, in an HTML comment, the app's checklist.
+    """The full tag message: title, lines changed, commits, how long updating takes, and the app's hidden checklist.
 
+    With written notes, those come first and the commits fold into a dropdown.
     See: docs/commentary/version_upgrade_planning.md#hidden-checklist
     """
     paths, convert_steps = _live_changes(rev_from, rev_to)
     steps, unmatched, _gui_only = steps_for_paths(paths, convert_steps)
     lines = [f"Release {tag}" if tag else "Release notes", ""]
-    lines += _commit_lines(rev_from, commits_between(rev_from, rev_to))
+    lines += lines_changed(rev_from, rev_to)
+    commits = _commit_lines(rev_from, commits_between(rev_from, rev_to))
+    written = written_notes(rev_from, rev_to)
+    lines += [written.strip(), "", *_folded(commits)] if written else commits
     lines += [size_line(steps), "", "<!--", *_step_lines(steps, all_steps_causes(paths, convert_steps)),
               *_unmatched_lines(unmatched), "-->"]
     return "\n".join(lines) + "\n"

@@ -150,7 +150,7 @@ def release(sha: str, remote: str, dry_run: bool = False) -> bool:
         print(f"release: --dry-run, nothing published. Built {windows}; notes in {notes}")
         return True
     if tag == fresh:
-        git("tag", "-a", tag, sha, "-F", str(notes))
+        git("tag", "-a", tag, sha, "--cleanup=whitespace", "-F", str(notes))
     publish(remote, tag, [f"{windows}#TESRACT {tag} (Windows)"], notes)
     print(f"release: published {tag}", flush=True)
     return True

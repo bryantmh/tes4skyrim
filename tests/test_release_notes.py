@@ -426,8 +426,23 @@ def test_the_checklist_is_hidden_from_people_and_read_by_the_app(monkeypatch):
     """GitHub hides the comment, Discord's post drops it, and version.py still reads every step out of it."""
     monkeypatch.setattr(rn, "_live_changes", lambda a, b: (["navmesh_pins/Nehrim.esm.json", "gone/x.py"], []))
     monkeypatch.setattr(rn, "commits_between", lambda a, b: [("abc1234", "fix: a door")])
+    monkeypatch.setattr(rn, "written_notes", lambda a, b: None)
     notes = rn.build_notes("0.700", "0.699", "HEAD")
     shown = discord_release_notify.build_payload(notes, "0.700", None)["embeds"][0]["description"]
     assert "fix: a door" in shown and "full conversion" in shown
     assert "Import" not in shown and "Unmapped" not in shown and "<!--" not in shown
+    assert version.steps_from_tag_message(notes) == ["5. Import (for Nehrim.esm)"]
+
+
+def test_written_notes_come_first_and_fold_the_commits(monkeypatch):
+    """GitHub gets the notes and a dropdown of commits, Discord the notes as markdown, and the app its checklist."""
+    monkeypatch.setattr(rn, "_live_changes", lambda a, b: (["navmesh_pins/Nehrim.esm.json"], []))
+    monkeypatch.setattr(rn, "commits_between", lambda a, b: [("abc1234", "fix: a door")])
+    monkeypatch.setattr(rn, "written_notes", lambda a, b: "# Big news\n\n- A thing\n")
+    monkeypatch.setattr(rn, "_run", lambda args: " 3 files changed, 1200 insertions(+), 1 deletion(-)")
+    notes = rn.build_notes("0.700", "0.699", "HEAD")
+    assert notes.startswith("Release 0.700\n\nLines added: 1,200. Lines removed: 1. Files changed: 3.\n\n# Big news")
+    assert "<summary>Changes since 0.699 (1 commit)</summary>\n\n```\n  abc1234  fix: a door\n```" in notes
+    shown = discord_release_notify.build_payload(notes, "0.700", None)["embeds"][0]["description"]
+    assert "# Big news" in shown and "fix: a door" not in shown and "```" not in shown and "Import" not in shown
     assert version.steps_from_tag_message(notes) == ["5. Import (for Nehrim.esm)"]
