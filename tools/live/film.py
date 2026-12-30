@@ -96,12 +96,21 @@ def pose_at(view: dict, at: float) -> tuple:
     return look.facing_point(tuple(point[:3]), tuple(point[3:]))
 
 
+def answer_boxes(bridge: Bridge) -> None:
+    """Answers message boxes until none has opened for two seconds: one holds the sky still and darkens the picture."""
+    quiet = 0
+    while quiet < 4:
+        quiet = 0 if test_instance.dismiss_popups(bridge) else quiet + 1
+        time.sleep(0.5)
+
+
 def go(bridge: Bridge, view: dict) -> None:
     """Loads the view's place, sets its hour and weather, frees the camera from the player and keeps blood off it."""
     look.release(bridge)
     x, y, z = view['stand']
     bridge.console('cow %s %d %d' % (view['world'], x // CELL, y // CELL))
     bridge.wait_ready(60000)
+    answer_boxes(bridge)
     test_instance.god_mode_on(bridge)
     lines = ['setini "bBloodSplatterEnabled:ScreenSplatter" 0', 'set timescale to 0', 'set gamehour to %s' % view['hour'],
              'player.setpos x %s' % x, 'player.setpos y %s' % y, 'player.setpos z %s' % z]

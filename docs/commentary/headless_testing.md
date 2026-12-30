@@ -1939,6 +1939,8 @@ There is no sound.
 - Its frame generation must be off: it presents frames the game never drew.
 - A view's `setup` console lines run after the settle wait: a ship turned before its model had loaded kept its old heading.
 - Filming turns the game's screen blood off, since a nearby fight leaves spots on the lens.
+- Filming answers every message box first. New Vegas opens a row of them (its pre-order packs); hidden by `tm`, one held the sky at
+  dusk whatever hour was set, and laid a gray haze over the picture (2026-12-29).
 
 ## <a id="video-review"></a>Reviewing a cut
 

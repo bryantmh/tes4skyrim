@@ -1,0 +1,206 @@
+[center][img]https://raw.githubusercontent.com/bryantmh/tes4skyrim/master/docs/assets/banner.png[/img]
+
+[size=4][b]Play Redguard, Morrowind, Oblivion, Nehrim, Fallout 3 and New Vegas inside Skyrim Special Edition.[/b][/size]
+
+[img]https://raw.githubusercontent.com/bryantmh/tes4skyrim/master/docs/assets/readme_collage.jpg[/img][/center]
+
+TESRACT is a Windows program that converts games you already own into Skyrim mods, on your own PC. Point it at a game, let it run, and install the result into Mod Organizer 2 or Vortex.
+
+It converts nearly everything: the world, quests, scripts, voices, sounds, radio, characters, creatures, spells, weapons, guns, clothing, trees and more. The goal is a complete, faithful conversion of each game.
+
+[b]No Bethesda assets are included.[/b] You need your own copy of each game you convert. Please do not share or upload converted games.
+
+[b]TESRACT is in beta, so expect bugs.[/b] See "How much has been tested" below before you start a long playthrough.
+
+[line]
+[size=5][b]What you can convert[/b][/size]
+
+[list]
+[*][b]Redguard[/b]
+[*][b]Morrowind[/b], with Tribunal, Bloodmoon, Tamriel Rebuilt, Arktwend and Myar Aranath
+[*][b]Oblivion[/b], with Shivering Isles, Nehrim and Morroblivion
+[*][b]Fallout 3[/b]
+[*][b]Fallout: New Vegas[/b], including Tale of Two Wastelands
+[*]DLC and mods made for any of these games
+[/list]
+
+[line]
+[size=5][b]New beyond the original games[/b][/size]
+
+[center][img]https://raw.githubusercontent.com/bryantmh/tes4skyrim/master/docs/assets/readme_features.jpg[/img][/center]
+
+[size=4][b]All the games together[/b][/size]
+[list]
+[*][b]One save, every world.[/b] A new game asks which world to begin in, and an Elder Scroll takes the same character between them.
+[*][b]Shared menus.[/b] One character sheet, level-up screen, repair window and spellmaking window serve every game, in your choice of Morrowind, Oblivion, Skyrim or Fallout designs.
+[*][b]Attributes, classes and birthsigns.[/b]
+[*][b]New skills.[/b] Guns, Energy Weapons, Explosives, Science, Medicine and Unarmored each have their own perk tree.
+[*][b]Spellmaking.[/b] Combine any effects you know, whichever game or mod they came from.
+[*][b]Mix and match armor.[/b] Greaves, pauldrons and single gauntlets are worn as separate pieces, and they fit alongside Skyrim's armor without clipping.
+[*][b]Wear and repair.[/b] Gear degrades and can be repaired. You can turn this on for Skyrim's gear too.
+[*][b]Optional quest markers[/b] for Redguard and the Morrowind-based games, which never had them.
+[*][b]MCM.[/b] Change many of these settings in game.
+[/list]
+
+[size=4][b]Remastered models[/b][/size]
+[list]
+[*][b]Oblivion Remastered items.[/b] If you own the remaster, selected models can replace the originals in Oblivion and Nehrim.
+[*][b]Redguard Remastered.[/b] An optional download with more than 1,500 rebuilt models in high detail, plus new clothing and scenery.
+[*][b]Hybrid and Morroblivion modes.[/b] Play Morrowind with a reviewed selection of Morroblivion's models, or convert Morroblivion itself and run Morrowind mods on top of it.
+[/list]
+
+[size=4][b]Fallout[/b][/size]
+[list]
+[*][b]Dual wielding.[/b] Fire a gun in each hand.
+[*][b]Dismemberment.[/b] With a Fallout game installed, people in every game can be crippled and dismembered.
+[/list]
+
+[size=4][b]Redguard[/b][/size]
+[list]
+[*][b]Rope climbing.[/b] Climb and swing all over Stros M'Kai with new animations.
+[*][b]Restored voices.[/b] Nearly 3,900 muffled recordings from 1998 now sound far clearer.
+[*][b]A living economy.[/b] Four merchants use Skyrim's barter menu, a fence takes stolen goods, and guards arrest anyone who breaks the law.
+[*][b]Crafting and loot.[/b] Forge, improve, smelt, tan and enchant around the island, and search hundreds of crates and barrels.
+[*][b]Play as anyone.[/b] Choose any race, male or female, with or without the original protagonist's voice.
+[/list]
+
+[size=4][b]Under the hood[/b][/size]
+[list]
+[*][b]Morrowind's real dialogue and scripts.[/b] Topics, disposition, persuasion and Morrowind's scripting language run natively, on a port of [url=https://openmw.org/]OpenMW[/url]'s engine.
+[*][b]Generated navmesh.[/b] TESRACT builds the navmesh that Redguard, Morrowind and Oblivion lack, so people can find their way around. A built-in editor lets you fix a bad spot yourself.
+[*][b]Enderal support.[/b] Play Nehrim inside Enderal Special Edition, with Enderal's leveling system.
+[*][b]Large worlds.[/b] An included plugin keeps Skyrim's physics working far from the center of a map, for lands the size of Tamriel Rebuilt.
+[/list]
+
+[line]
+[size=5][b]Requirements[/b][/size]
+
+[list]
+[*]Skyrim Special Edition 1.6, 1.7 or 1.5.97, or Skyrim VR
+[*]Your own copy of each game you want to convert
+[*][url=https://store.steampowered.com/app/1946180/]Creation Kit[/url], free on Steam (used for scripts and lip sync)
+[*][url=https://skse.silverlock.org/]SKSE[/url]
+[*][url=https://www.nexusmods.com/skyrimspecialedition/mods/32444]Address Library for SKSE Plugins[/url]
+[/list]
+
+[b]Recommended[/b]
+[list]
+[*][url=https://www.nexusmods.com/skyrimspecialedition/mods/17230]SSE Engine Fixes[/url] stops big games like Fallout 3 from freezing on a loading screen
+[*][url=https://www.nexusmods.com/skyrimspecialedition/mods/42441]Face Discoloration Fix[/url] stops faces from turning dark
+[*][url=https://www.nexusmods.com/skyrimspecialedition/mods/12604]SkyUI[/url]
+[/list]
+
+[b]Skyrim 1.5.97 also needs[/b] [url=https://www.nexusmods.com/skyrimspecialedition/mods/106441]Backported Extended ESL Support[/url].
+
+[b]Skyrim VR also needs[/b] [url=https://www.nexusmods.com/skyrimspecialedition/mods/106712]Skyrim VR ESL Support[/url], and uses [url=https://skse.silverlock.org/]SKSEVR[/url] and the [url=https://www.nexusmods.com/skyrimspecialedition/mods/58101]VR Address Library[/url] in place of the regular versions.
+
+[b]Your PC:[/b] converting is heavy work. A big game like Oblivion takes 15 to 30 minutes and around 10-12 GB of RAM on a fast 16-core processor. A slower processor takes longer and uses somewhat less RAM.
+
+[line]
+[size=5][b]Installation[/b][/size]
+
+[b]This is a program, not a regular mod. Download it manually and do not install the zip with your mod manager.[/b]
+
+[list=1]
+[*]Download the zip and unzip it to a folder of its own.
+[*]Run [b]TESRACT.exe[/b]. It tells you if anything is missing, and asks to download a free Microsoft tool for voice lines. Say yes.
+[*][b]Settings:[/b] pick the menu design and the optional features you want.
+[*][b]Choose:[/b] pick a game and its plugins. Use [b]Add a game[/b] for any that TESRACT did not find.
+[*][b]Convert:[/b] let it run.
+[*][b]Shared mods:[/b] press [b]Build ready[/b] to make the mods that every converted game needs.
+[*][b]Install & play:[/b] install everything into Mod Organizer 2 or Vortex, or make zip files to install by hand.
+[*]Keep [b]Body Slots Patch[/b] last in your load order.
+[*]Start Skyrim through SKSE, begin a [b]new game[/b] and pick your world.
+[/list]
+
+[center][img]https://raw.githubusercontent.com/bryantmh/tes4skyrim/master/docs/assets/readme_choose.jpg[/img]
+
+[img]https://raw.githubusercontent.com/bryantmh/tes4skyrim/master/docs/assets/readme_window.jpg[/img][/center]
+
+[b]Notes for each game[/b]
+[list]
+[*][b]Morrowind:[/b] Hybrid mode is recommended. Hybrid and Morroblivion modes need Morrowind_ob.esm from [url=https://morroblivion.com/]Morroblivion[/url]. Vanilla mode does not.
+[*][b]Redguard:[/b] pick its install folder or its install disc image (.cue/.bin). Keep the play disc image beside it to get the movies. The recommended creatures need Oblivion converted first.
+[*][b]Nehrim:[/b] playing it inside Enderal is recommended.
+[/list]
+
+[line]
+[size=5][b]How much has been tested[/b][/size]
+
+Automated tests play quests in the running game. So far they cover 413 of 3,308 quests. An untested quest is not necessarily broken; it just has not been checked yet.
+
+[b]Main quests that pass from start to finish:[/b]
+[list]
+[*]Redguard
+[*]Morrowind, Tribunal and Bloodmoon
+[*]Arktwend
+[*]Oblivion and Shivering Isles
+[*]Nehrim
+[*]Fallout 3
+[/list]
+
+[b]Other questlines that pass from start to finish:[/b]
+[list]
+[*]Morrowind: Great House Hlaalu, Thieves Guild, Tribunal Temple, Daedric shrines and vampire clans
+[*]Bloodmoon: Raven Rock
+[*]Tamriel Rebuilt: Great House Telvanni
+[/list]
+
+[b]Barely tested so far:[/b] Fallout: New Vegas (4 of 123 quests) and Morroblivion (1 of 599).
+
+The full table is on [url=https://github.com/bryantmh/tes4skyrim#tested-questlines]GitHub[/url].
+
+[line]
+[size=5][b]Questions[/b][/size]
+
+[b]Can you upload the converted games?[/b]
+No. They contain Bethesda's assets, so everyone has to convert their own copy.
+
+[b]Can I convert mods for these games?[/b]
+Yes. Drop a .zip, .7z, .rar or a mod folder on the Choose page. Nothing is written to your game install.
+
+[b]Can I use replacement textures and models?[/b]
+Yes. Copy their meshes and textures folders into export/<plugin name>/ before converting.
+
+[b]Can I play in Enderal?[/b]
+Yes, though it is recommended for Nehrim only. Set the game's [b]Play in[/b] menu on the Choose page. Starting, leveling and traveling are tested, but a whole playthrough is not.
+
+[b]Does it work with other alternate-start mods?[/b]
+No. Live Another Life, Skyrim Unbound and Alternate Perspective conflict with the new-game menu. Use one at a time.
+
+[b]How do I update?[/b]
+TESRACT shows [b]Update available[/b] and can update itself. Your conversions are kept, and only the steps that changed need to run again. During the beta an update can still break saves made in converted games, so back them up first and be ready to start a new game.
+
+[b]Where are the settings and keys?[/b]
+In game, under Mod Configuration > Legacy Runtime. Guns reload with mouse button 4 and aim with the right mouse button unless you change them.
+
+[line]
+[size=5][b]Reporting a bug[/b][/size]
+
+Post on [url=https://discord.gg/NTkCDfYUru]Discord[/url] or open an issue on [url=https://github.com/bryantmh/tes4skyrim/issues]GitHub[/url]. Please attach:
+[list]
+[*][b]For a problem in game:[/b] LegacyRuntime.log from Documents\My Games\Skyrim Special Edition\SKSE
+[*][b]For a failed conversion:[/b] the newest file in TESRACT's logs folder
+[/list]
+
+[line]
+[size=5][b]Credits[/b][/size]
+
+Thank you to all the wonderful people I used to know on the Morroblivion forum, and to those still working hard on Skyblivion and Skywind all these years later. You are an inspiration.
+
+[list]
+[*][url=https://github.com/TES5Edit/TES5Edit]xEdit[/url] and all its contributors: file format definitions and LODGen
+[*]Zilav: the Oblivion to Skyrim xEdit scripts that inspired this project
+[*][url=https://openmw.org/]OpenMW[/url]: the Morrowind dialogue engine and script interpreter
+[*][url=https://github.com/BadDogSkyrim/PyNifly]Bad Dog[/url]: PyNifly, the heart of creature animation conversion
+[*][url=https://github.com/niftools/nifskope]NifSkope[/url] contributors: NIF format documentation
+[*]Ormin: [url=https://github.com/Ormin/skyblivion-NIFConverter]NIFConverter[/url] and [url=https://github.com/Ormin/skyblivion-ScriptConverter]ScriptConverter[/url], used as references
+[*][url=https://github.com/russo-2025/papyrus-compiler]russo-2025[/url]: papyrus-compiler
+[*][url=https://www.nexusmods.com/skyrimspecialedition/mods/183399]LvxMagick[/url]: DovahNifWorkbench's Mopp Bridge
+[*][url=https://github.com/figment/hkxcmd]figment[/url]: hkxcmd
+[*][url=https://github.com/Monitor221hz/HKX2-Enhanced-Library]Monitor221hz[/url], ret2end, katalash, krenyy and JKAnderson: the HKX2 library and the code it is built on
+[*][url=https://github.com/microsoft/mimalloc]Microsoft mimalloc[/url], [url=https://www.7-zip.org/]7-Zip[/url] and [url=https://ffmpeg.org/]FFmpeg[/url]
+[*][url=https://webbtelescope.org/]NASA, ESA, CSA, STScI[/url]: "Cosmic Cliffs in the Carina Nebula", the sky behind the Unarmored perk tree
+[/list]
+
+TESRACT is open source. Its own code is under the MIT License, and LegacyRuntime.dll is GPL-3.0 because it includes OpenMW. Source code and full license details are on [url=https://github.com/bryantmh/tes4skyrim]GitHub[/url]. Contributions are very welcome.
