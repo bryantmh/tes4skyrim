@@ -234,6 +234,21 @@ Nord whatever its vertices do, with the `Age50` detail map's lines on top.
 - **Eyes.** The iris of the NPC's own eye texture replaces the one in Skyrim's; the eyeball is shifted and sized with its lids.
   Oblivion's irises are drawn at 0.6: its default averages 95 of 255, Skyrim's lightest 57, and at full strength they glowed.
 
+## <a id="shared-by-siblings"></a>Purple faces: one plugin's bake deleted another's skins
+
+**Code:** `face_stage.prune_shared`
+
+The plugins of an imported mod share one output folder, and with it `characters/faces`, the skins and eyes their faces
+share. Each bake ended by deleting every shared texture it had not made itself, so converting a mod's second plugin took
+the skins of the first one's faces, and the game draws a missing skin purple. Measured on Better Cities (Resources.esm, then
+Full.esp): 580 of 1,802 faces. A plugin alone in its folder was hit only where an NPC it no longer writes kept its
+old face over the master's good one (3 in Tale of Two Wastelands: Jonas twice, the Pit's arena announcer).
+
+The cleanup now runs after the bake and keeps what any face in the folder names; faces of the plugin just baked are known,
+the others are read. An older face whose shared texture is already gone is dropped, so the master's face shows or the game
+builds one. A mod converted before this fix needs the import of each of its plugins again to get its own faces back: the
+deleted textures are in no other file.
+
 ## <a id="face-memory"></a>The faces stay under the import's own memory peak
 
 **Code:** `convert_pipeline.phase_faces`, `face_stage._run`, `face_skin.lay_out`.

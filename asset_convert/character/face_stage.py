@@ -9,7 +9,7 @@ See: docs/commentary/asset_convert_facegen.md#baked-faces
 import struct
 from concurrent.futures import ProcessPoolExecutor, as_completed
 from dataclasses import replace
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 
 import numpy as np
 
@@ -20,6 +20,7 @@ from asset_convert.character.facegen_shape import HeadTransfer
 from asset_convert.character.hair_plan import iter_records
 from asset_convert.sources import output_files
 from asset_convert.sources.skyrim_assets import find_skyrim_data
+from asset_convert.texture.texture_prune import texture_refs_in
 from core.plugin_masters import master_dirs, masters_from_export_header
 from core.worker_budget import free_memory_mb, memory_workers, worker_count
 from output_layout import paths
@@ -404,8 +405,8 @@ def _run(work, jobs: list, share: int, each: int, what: str = ''):
             print(f'  {done}/{len(jobs)} {what}', flush=True)
 
 
-def _share_textures(jobs: list, dest: Path, prune: bool) -> None:
-    """Write the skins and eyes the jobs share; with `prune`, drop those an earlier bake left that none uses."""
+def _share_textures(jobs: list, dest: Path) -> set:
+    """Write the skins and eyes the jobs share; their file names without extension."""
     heads, eyes = {}, sorted({job['eyes'] for job in jobs if job['eyes']}, key=str)
     for skin in sorted({job['skin'] for job in jobs if job['skin']}, key=str):
         heads.setdefault(skin.head, []).append(skin)
@@ -417,11 +418,41 @@ def _share_textures(jobs: list, dest: Path, prune: bool) -> None:
         print(f'  Painting {total} face skins...', flush=True)
     done = [*_run(face_paint.make_shared, skins, 1, _SKIN_MB, 'groups of face skins'),
             *_run(face_paint.make_eyes, [(eye, str(dest)) for eye in eyes], 8, _FACE_MB)]
-    made = {Path(stem).name for stems in done for stem in stems}
-    folder = dest / 'textures' / face_paint.shared_folder()
-    for name in output_files.files_under(folder) if prune else ():
-        if Path(name).stem.removesuffix('_n') not in made:
+    return {Path(stem).name for stems in done for stem in stems}
+
+
+def prune_shared(dest: Path, made: set, baked: set) -> None:
+    """Drop the shared textures under `dest` that no face there uses, and the older faces whose own is gone.
+
+    Faces `baked` just now (paths under the FaceGeom folder) use those `made`; the rest are a sibling plugin's.
+    See: docs/commentary/asset_convert_facegen.md#shared-by-siblings
+    """
+    output_files.forget(dest)
+    folder, heads = dest / 'textures' / face_paint.shared_folder(), dest / 'meshes' / _FACE_DIR / 'facegeom'
+    held, used = {name: _shared_name(name) for name in output_files.files_under(folder)}, set(made)
+    for rel, src in output_files.files_under(heads, '.nif').items():
+        if rel in baked:
+            continue
+        worn = {_shared_name(ref) for ref in _shared_refs(output_files.read_source(src))}
+        if worn <= set(held.values()):
+            used |= worn
+            continue
+        output_files.discard(heads / rel)
+        output_files.discard(dest / 'textures' / _FACE_DIR / 'facetint' / (rel[:-4] + '.dds'))
+    for name, stem in held.items():
+        if stem not in used:
             output_files.discard(folder / name)
+
+
+def _shared_refs(nif: bytes) -> list:
+    """The shared face textures a baked head names."""
+    paths = (ref.decode('latin-1').lower().replace(chr(92), '/') for ref in texture_refs_in(nif))
+    return [path for path in paths if f'{face_paint.shared_folder()}/'.lower() in path]
+
+
+def _shared_name(path: str) -> str:
+    """The name a shared texture's color and normal map have in common, lowercase."""
+    return PureWindowsPath(path.lower()).stem.removesuffix('_n')
 
 
 def bake_faces(export_dir, plugin, out_root, export_root=None, dest=None, only=None) -> dict:
@@ -434,7 +465,7 @@ def bake_faces(export_dir, plugin, out_root, export_root=None, dest=None, only=N
     if only is not None:
         faces, jobs = {fid: f for fid, f in faces.items() if fid[1] in only}, [j for j in jobs if j['id'][1] in only]
     stats = {'baked': 0, 'skipped': {fid: 'no converted head' for fid in set(faces) - {j['id'] for j in jobs}}}
-    _share_textures(jobs, dest, prune=only is None)
+    made, baked = _share_textures(jobs, dest), set()
     print(f'  Baking {len(jobs)} faces...', flush=True)
     for fid, nif, tint in _run(_bake, sorted(jobs, key=lambda job: (str(job['skin']), job['id'])), 8, _FACE_MB, 'faces'):
         if tint is None:
@@ -443,5 +474,8 @@ def bake_faces(export_dir, plugin, out_root, export_root=None, dest=None, only=N
         for kind, ext, data in (('meshes', 'facegeom', nif), ('textures', 'facetint', tint)):
             name = '%08x.%s' % (fid[1], 'nif' if kind == 'meshes' else 'dds')
             output_files.write_output(dest / kind / _FACE_DIR / ext / (fid[0] or plugin.name.lower()) / name, data)
-        stats['baked'] += 1
+        baked.add(output_files.rel_key(f'{fid[0] or plugin.name}/{fid[1]:08x}.nif'))
+    stats['baked'] = len(baked)
+    if only is None:
+        prune_shared(dest, made, baked)
     return stats

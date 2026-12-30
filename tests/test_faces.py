@@ -194,6 +194,21 @@ def test_an_esp_measures_faces_against_its_masters_and_keeps_an_overrides_owner(
     assert {who: face[2][1][0] for who, face in faces.items()} == {('', 0x200): 3.0, ('base.esm', 0x100): -1.0}
 
 
+def test_a_bake_keeps_the_skins_a_sibling_plugins_faces_wear(tmp_path):
+    """Plugins of one mod share a folder: a texture no face there names is dropped, and a face whose texture is gone."""
+    shared = tmp_path / 'textures' / face_stage.face_paint.shared_folder()
+    heads = tmp_path / 'meshes/actors/character/facegendata/facegeom/first.esm'
+    for folder in (shared, heads):
+        folder.mkdir(parents=True)
+    for name in ('head_new', 'head_new_n', 'head_sibling', 'head_sibling_n', 'head_old', 'head_old_n'):
+        (shared / f'{name}.dds').write_bytes(b'')
+    for number, worn in ((1, 'head_sibling'), (2, 'head_old'), (3, 'head_gone')):
+        (heads / f'{number:08x}.nif').write_bytes(f'|{face_stage.face_paint.shared_folder()}/{worn}.dds|'.encode())
+    face_stage.prune_shared(tmp_path, {'head_new'}, {'first.esm\\00000002.nif'})
+    assert {p.stem for p in shared.iterdir()} == {'head_new', 'head_new_n', 'head_sibling', 'head_sibling_n'}
+    assert {p.stem for p in heads.iterdir()} == {'00000001', '00000002'}
+
+
 def test_a_strand_layer_covers_the_hair_by_its_alpha():
     """Where the layer is opaque it shows, elsewhere the diffuse does; transparency stays the diffuse's."""
     layer = Image.fromarray(np.array([[[200, 100, 50, 255], [200, 100, 50, 0]]], dtype=np.uint8), 'RGBA')
