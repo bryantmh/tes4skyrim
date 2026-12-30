@@ -1229,21 +1229,22 @@ built over Skyrim.esm alone (`body_patch_for`), since the game loads no plugin w
 
 ### <a id="forearm-slots"></a>Each arm has its own forearm slot
 
-**Code:** `body_slots.split_arms` and `split_sleeves`, `tools/creature/patch_sleeves.py`, `ARMA_BODY_COVERAGE_EXTRA`,
+**Code:** `body_slots.split_arms`, `ARMA_BODY_COVERAGE_EXTRA`,
 `morrowind_coverage.PART_PARTITIONS`.
 
-Skyrim has one forearm slot (34) for both arms. A left gauntlet claiming it bared the right wrist, and one leaving it
-alone let the sleeves of Skyrim's clothes poke through the gauntlet (fine clothes under split iron gauntlets). Now 34 is
+Skyrim has one forearm slot (34) for both arms, so a left gauntlet claiming it bared the right wrist. Now 34 is
 the left forearm and 60 the right, as 33 and 59 are for the hands. Nothing in vanilla or a converted plugin used 60 but
 Fallout's Body AddOn 3 (one addon each in FO3 and FNV), which moved to 54.
 
 - The body's forearm ring is cut by the side of the bones, like the hands. The torso addon claims both slots.
 - A gauntlet claims the forearm of each hand it covers; cuirasses claim both. Races gain 60 so it draws in first person.
-- Skyrim's own sleeves are one partition for both arms, so the body patch ships a copy of every sleeved model of the load
-  order with only its partitions changed, and points the addon at it. Shapes, vertex order and body-morph files stay as
-  they were. Vanilla: 366 of 424 forearm-claiming models, 137 MB. After such a model is rebuilt (BodySlide), the patch
-  needs building again.
-- Converted clothes and cuirasses need no copy: their sleeves lie in the torso partition.
+- <a id="no-clothing-copies"></a>**Skyrim's clothing models are never copied or changed** (user, 2026-12-30: the gauntlet
+  option touches gauntlets alone, and the patch changes nothing else). Their sleeves stay one partition, 34, for both arms:
+  a left gauntlet worn alone hides both sleeve ends, and a right one worn alone leaves its sleeve showing.
+  **REVERTED:** from 2026-12-25 to 12-30 the patch shipped a copy of every sleeved model with its forearms apart. Partitions
+  were rebuilt at 18 bones, which cut the `_0` and `_1` files of `farmclothes03/farmerrobef` and both Briarheart torsos into
+  different pieces; the engine blends the two files, and Gerdur's dress tore open.
+- Converted clothes and cuirasses keep their sleeves in the torso partition.
 
 ## <a id="split-pair-gauntlets"></a>Two-handed wearables split into left and right halves
 

@@ -53,10 +53,8 @@ from tes5_import.base.writer import (
 )
 from tools.creature.formid_layout import formid_tops, remap
 from tools.creature.patch_gauntlets import GauntletSplit, LoadOrder
-from tools.creature.patch_models import WORN
 from tools.creature.patch_records import (PATCH_LOCAL, Source, biped_flags, header_masters, load_string_tables, localized,
                                          master_map,                                         merged_id, merged_refs, with_biped_flags, zstring)
-from tools.creature.patch_sleeves import split_sleeve_models
 
 #: Letters of plugin names the patch's description holds; a field ends at 65,535 bytes.
 LONGEST_LIST = 4000
@@ -329,8 +327,8 @@ class _Patch:
             patched.add(fid)
         return patched
 
-    def extend_items(self, skip: set, sleeves: dict) -> int:
-        """Give every record its `EXTRAS`, skins aside, and an addon its models in `sleeves`; how many changed.
+    def extend_items(self, skip: set) -> int:
+        """Give every record its `EXTRAS`, skins aside; how many changed. No model is touched.
 
         See: docs/commentary/asset_convert_armor.md#body-slot-layout
         """
@@ -340,11 +338,9 @@ class _Patch:
             new = flags if fid in skip or flags is None else extended(flags, EXTRAS[src.rec.type])
             if new == flags:
                 continue
-            models = {sig: model.encode('cp1252') + b'\x00' for sig, model in sleeves.get(fid, {}).items()}
-            stale = {WORN[sig][0] for sig in models}
-            subs = b''.join(pack_subrecord(s.type, with_biped_flags(s, new) if s is bod else models.get(s.type, d))
+            subs = b''.join(pack_subrecord(s.type, with_biped_flags(s, new) if s is bod else d)
                             for s in src.rec.subrecords
-                            if s.type not in stale and (d := localized(s, src, self.warnings)) is not None)
+                            if (d := localized(s, src, self.warnings)) is not None)
             self.emit(src, src.rec.form_id, subs)
             changed += 1
         return changed
@@ -419,9 +415,9 @@ def patch_plugins(input_paths: list, output_path: str, language: str = 'english'
                   gauntlets: bool = False, folders: list = None) -> int:
     """Write ONE body-slot patch over `input_paths` (load order); how many records it holds.
 
-    `meshes_root`: the folder the sleeves' and gauntlets' models are written under, neither split without it. A patch
-    that splits the `gauntlets` is never light: a light plugin has too few ids for its records to keep theirs in every
-    rebuild. `folders`: where the game's files are, winner first (default: the first plugin's folder).
+    `meshes_root`: the folder the halves of split `gauntlets` are written under. A patch that splits them is never
+    light: a light plugin has too few ids for its records to keep theirs in every rebuild. `folders`: where the
+    game's files are, winner first (default: the first plugin's folder).
     """
     plugins = _patched_plugins(input_paths)
     presets = _added_presets(input_paths)
@@ -432,13 +428,13 @@ def patch_plugins(input_paths: list, output_path: str, language: str = 'english'
     added = patch.split_skins()
     rearmatured = patch.rearmature(added)
     done = _skin_parts(resolved, skins) | set(added) | rearmatured
-    files = folders or os.path.dirname(input_paths[0]), [os.path.basename(path) for path in input_paths], meshes_root
     if gauntlets:
         split = GauntletSplit(patch, LoadOrder(plugins, merged, language))
-        split.choose(done, *files)
+        split.choose(done, folders or os.path.dirname(input_paths[0]), [os.path.basename(path) for path in input_paths],
+                     meshes_root)
         split.run()
         done |= set(split.items)
-    items = patch.extend_items(done, split_sleeve_models(resolved, done, *files) if meshes_root else {})
+    items = patch.extend_items(done)
     for warning in patch.warnings[:20]:
         print(f'  WARNING: {warning}')
     total = len(patch.every_record())
@@ -469,7 +465,7 @@ def main():
     parser.add_argument('-o', '--output', default=None,
                         help=f'patch path (default: output/<finished mods>/{BODY_SLOTS_PATCH}.esp)')
     parser.add_argument('--meshes-root', default=None,
-                        help='also write the split skin meshes, and sleeves with their arms apart, under this folder')
+                        help='also write the split skin meshes under this folder')
     parser.add_argument('--language', default='english',
                         help='string-table language for localized masters (default: english)')
     parser.add_argument('--no-esl', action='store_true', help='do not flag the patch ESL')

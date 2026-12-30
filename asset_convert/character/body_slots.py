@@ -225,23 +225,6 @@ def split_arms(ss: SlotShape) -> SlotShape:
     return ss._replace(parts=parts)
 
 
-def split_sleeves(raw: bytes):
-    """A worn model's file with its right forearm in the right arm's body part, its geometry untouched; None without one.
-
-    See: docs/commentary/asset_convert_armor.md#forearm-slots
-    """
-    data = read_nif(raw)
-    shapes = [shape for shape, _skel in iter_skinned_geoms(data)]
-    if not any(part.body_part == SBP_34_FOREARMS for shape in shapes for part in getattr(shape.skin_instance, 'partitions', ())):
-        return None
-    split = [split_arms(_slot_shape(shape)).parts if hasattr(shape.skin_instance, 'partitions') else None for shape in shapes]
-    if not any(parts is not None and (parts == SBP_60_RIGHT_FOREARM).any() for parts in split):
-        return None
-    for shape, parts in zip(shapes, split):
-        _partition(shape, parts)
-    return nif_bytes(data)
-
-
 def write_hand_side(source, target, right: bool) -> bool:
     """Write one hand of the two-handed skinned wearable `source` to `target`; False if that hand is empty.
 
