@@ -54,13 +54,27 @@ def framed(bridge: Bridge, path: str, subject: tuple) -> str:
         look.show_body(bridge, subject[0], False)
 
 
-def burst(bridge: Bridge, stem: str, count: int, every: float) -> list:
-    """`count` frames `every` seconds apart as `<stem>_<i>.png`; their paths."""
+def burst(bridge: Bridge, stem: str, count: int, every: float, subject: tuple = None) -> list:
+    """`count` frames `every` seconds apart as `<stem>_<i>.png`, the camera on `subject` (ref, view, dist) when
+    given (the world runs); their paths."""
     paths = []
-    for i in range(count):
-        started = time.time()
-        paths.append(frame(bridge, '%s_%d.png' % (stem, i)))
-        time.sleep(max(0.0, every - (time.time() - started)))
+    if subject:
+        look.show_body(bridge, subject[0], True)
+        look.free_camera(bridge, freeze=False)
+    try:
+        if subject:
+            look.aim(bridge, *subject)
+            frame(bridge, stem + '_0.png')
+        for i in range(count):
+            started = time.time()
+            if subject:
+                look.aim(bridge, *subject)
+            paths.append(frame(bridge, '%s_%d.png' % (stem, i)))
+            time.sleep(max(0.0, every - (time.time() - started)))
+    finally:
+        if subject:
+            look.release(bridge)
+            look.show_body(bridge, subject[0], False)
     return paths
 
 

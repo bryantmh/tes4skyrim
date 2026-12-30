@@ -152,7 +152,7 @@ def shot(args) -> int:
     set_off(bridge, args)
     if args.burst > 1:
         stem = os.path.splitext(path)[0] + '_burst'
-        paths = proof_capture.burst(bridge, stem, args.burst, args.every)
+        paths = proof_capture.burst(bridge, stem, args.burst, args.every, subject(args))
         with open(stem + '.json', 'w', encoding='utf-8') as f:
             json.dump({'fingerprint': fingerprint, 'shows': args.shows}, f)
         print('burst of %d:\n  %s\nRead them, then: proof pick --task %s --phase %s --name %s --index <i>'

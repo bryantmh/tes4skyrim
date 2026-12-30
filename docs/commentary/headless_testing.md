@@ -1937,6 +1937,16 @@ There is no sound.
   waved far too fast (user, 2026-12-28).
 - **Community Shaders needs `CrashLogger.dll`** beside it (1.4.11), or it logs the missing file and does nothing.
 - Its frame generation must be off: it presents frames the game never drew.
+- A view's `setup` console lines run after the settle wait: a ship turned before its model had loaded kept its old heading.
+- Filming turns the game's screen blood off, since a nearby fight leaves spots on the lens.
+
+## <a id="video-review"></a>Reviewing a cut
+
+**Code:** `tools/misc/video_review.py`, `tools/misc/video_review.html`
+
+A local page for the user to scrub a video and comment at exact frames; read the comments from `<video>.comments.json`. A published
+page cannot hold a file of this size. The page plays a light SDR copy (a key frame every 15 frames), since the HDR HEVC file seeks
+slowly. The edit script writes the timeline JSON (its lanes: each source, voice, game sound, music, text).
 
 ## Known limits
 

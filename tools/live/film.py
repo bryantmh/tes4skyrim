@@ -10,8 +10,8 @@ Usage:
     python -m tools.live.film take --instance N --token T --view VIEW.json --out clip.mp4
 
 VIEW.json: {"world": "RGISLAND", "hour": 10, "weather": "0123ABCD" (optional), "seconds": 8, "fov": 75,
-"stand": [x, y, z] (where the unseen player waits), "keys": [[ex, ey, ez, tx, ty, tz], ...]}: the eye and what it
-looks at, in world units, at even times through the move.
+"stand": [x, y, z] (where the unseen player waits), "setup": [[console line, its reference], ...] (optional),
+"keys": [[ex, ey, ez, tx, ty, tz], ...]}: the eye and what it looks at, in world units, at even times through the move.
 
 See: docs/commentary/headless_testing.md#filming
 """
@@ -97,14 +97,14 @@ def pose_at(view: dict, at: float) -> tuple:
 
 
 def go(bridge: Bridge, view: dict) -> None:
-    """Loads the view's place, sets its hour and weather, and frees the camera from the player."""
+    """Loads the view's place, sets its hour and weather, frees the camera from the player and keeps blood off it."""
     look.release(bridge)
     x, y, z = view['stand']
     bridge.console('cow %s %d %d' % (view['world'], x // CELL, y // CELL))
     bridge.wait_ready(60000)
     test_instance.god_mode_on(bridge)
-    lines = ['set timescale to 0', 'set gamehour to %s' % view['hour'], 'player.setpos x %s' % x,
-             'player.setpos y %s' % y, 'player.setpos z %s' % z]
+    lines = ['setini "bBloodSplatterEnabled:ScreenSplatter" 0', 'set timescale to 0', 'set gamehour to %s' % view['hour'],
+             'player.setpos x %s' % x, 'player.setpos y %s' % y, 'player.setpos z %s' % z]
     if view.get('weather'):
         lines.append('fw %s' % view['weather'])
     for line in lines:
@@ -179,6 +179,8 @@ def main() -> None:
     if not args.stay:
         go(bridge, view)
         time.sleep(view.get('settle', 5))
+    for line, ref in view.get('setup', []):
+        bridge.console(line, ref=ref)
     hide_hud(bridge)
     if args.cmd == 'take':
         take(bridge, view, args.out, size, args.pixels)
