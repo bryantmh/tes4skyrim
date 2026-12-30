@@ -32,7 +32,9 @@ from tes5_import.base.writer import (pack_record, pack_subrecord, pack_tes4_head
                                 count_records_and_groups)
 from tes5_import.base.conditions import build_ctda, build_or_chain
 from script_convert.pipeline import build_vmad_object_script, build_vmad_quest_fragments
-from tools.esm.tes5_esm_reader import read_tes5_file
+from core.skyrim_language import language
+from tools.creature.patch_records import load_string_tables
+from tools.esm.tes5_esm_reader import Sub, read_tes5_file
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 PLUGIN_NAME = 'TESGameSelect.esp'
@@ -95,6 +97,8 @@ MQ101_RETARGETS = {(0, 0): ('Fragment_2', 'RunTakeover'),
                    (10, 0): ('Fragment_4', 'RunOpening')}
 MQ101_TAKEOVER_STAGE = 0
 MQ101_VANILLA_STAGE0_ENTRIES = 5
+#: MQ101's texts, which Skyrim.esm stores as ids -> the string table of each.
+MQ101_TEXTS = {'FULL': 'strings', 'CNAM': 'dlstrings', 'NNAM': 'strings'}
 MQ101_VANILLA_FRAGMENT_SCRIPT = 'QF_MQ101_0003372B'
 
 #: QUST DNAM flags StartGameEnabled | StartsEnabled.
@@ -475,14 +479,32 @@ def pack_script_entry(name: str, object_props: dict) -> bytes:
     return out
 
 
+def _with_text(sub, tables: dict):
+    """An MQ101 subrecord with its string id replaced by the text: the start mod has no string tables."""
+    table = MQ101_TEXTS.get(sub.type)
+    if table is None:
+        return sub
+    text = tables[table].get(struct.unpack('<I', sub.data)[0])
+    if not text:
+        raise SystemExit(f"MQ101 {sub.type} {sub.data.hex()} is not in Skyrim.esm's {table}")
+    return Sub(sub.type, text + bytes(1))
+
+
 def vanilla_records(skyrim_esm: str) -> dict:
-    """{(type, FormID): record} for the vanilla records the plugin copies from."""
+    """{(type, FormID): record} for the vanilla records the plugin copies from, MQ101 with its texts in it.
+
+    See: docs/commentary/tesgameselect.md#mq101-takeover
+    """
     wanted = {('QUST', FID_MQ101), ('BOOK', FID_ELDER_SCROLL)}
-    _hdr, recs, _loc = read_tes5_file(skyrim_esm)
+    _hdr, recs, localized = read_tes5_file(skyrim_esm)
     found = {(r.type, r.form_id): r for r in recs if (r.type, r.form_id) in wanted}
     missing = wanted - set(found)
     if missing:
         raise SystemExit(f'{sorted(missing)} not found in {skyrim_esm}')
+    if localized:
+        tables = load_string_tables(skyrim_esm, language())
+        quest = found[('QUST', FID_MQ101)]
+        quest.subrecords = [_with_text(sub, tables) for sub in quest.subrecords]
     return found
 
 

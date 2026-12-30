@@ -527,3 +527,12 @@ def test_no_two_records_share_a_formid(built):
     others = [fid for sig, fid in built[2] if sig != 'MESG' and fid >> 24 == 1]
     for block in blocks:
         assert not [f for f in others if f in block]
+
+
+def test_unbound_carries_its_texts_not_string_ids(built):
+    """The plugin has no string tables, so MQ101's name, objectives and journal must be text."""
+    subs = built[2][('QUST', FID_MQ101)]
+    texts = [data.rstrip(bytes(1)).decode('cp1252') for sig, data in subs if sig in ('FULL', 'NNAM', 'CNAM')]
+    assert texts[0] == 'Unbound'
+    assert 'Escape Helgen' in texts
+    assert len(texts) == 11 and all(len(text) > 6 and text.isprintable() for text in texts)

@@ -34,6 +34,11 @@ The override is vanilla MQ101 read out of the installed Skyrim.esm, with our
 script appended and two fragments retargeted. Nothing else changes: 54 aliases,
 every other fragment and every log entry survive byte-identical.
 
+**Its 11 texts are written in as text** (`MQ101_TEXTS`: the name, 3 journal entries, 7 objectives). Skyrim.esm
+is localized and stores a 4-byte string id in each; our plugin is not, so until 2026-12-30 the game printed the ids'
+bytes and Unbound showed unreadable glyphs. The mod is built on the player's PC, so the text is in the
+language their Skyrim runs in (`core/skyrim_language.py`). Enderal's MQ101 has no text.
+
 - **Stage 0, entry 0** (`Fragment_2`, gated `GetGlobalValue(MQQuickstart) == 0`,
   the real new-game path) runs `RunTakeover`. An earlier build APPENDED an
   unconditional entry instead; it ran alongside `Fragment_2`, so stage 10 still
