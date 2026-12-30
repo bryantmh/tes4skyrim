@@ -460,6 +460,20 @@ def remove_mod(plugins: list, out_root, log) -> None:
         version_info.forget_plugin(name)
 
 
+def masters_of(owed: dict, rows: dict) -> dict:
+    """{plugin: masters} of the `owed` plugins, `rows` being the game's by name; a mod without a plugin builds on the
+    game's base plugins, which are recorded for the converter."""
+    bases, out = [name for name, row in rows.items() if row["base"]], {}
+    for name in owed:
+        mod = rows[name]["mod"]
+        if mod is not None and mod["asset_only"]:
+            mods.record_bases(mod, bases)
+            out[name] = bases
+        else:
+            out[name] = mods.plugin_masters(rows[name]["path"])
+    return out
+
+
 def masters_first(owed: dict, masters: dict) -> dict:
     """`owed` ({plugin: steps}) reordered so every plugin comes after its masters among it; otherwise as given."""
     by_lower = {name.lower(): name for name in owed}

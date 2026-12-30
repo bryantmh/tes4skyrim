@@ -72,7 +72,7 @@ from tools.esm.make_master import flag_imported
 from source_paths import (get_paths, is_asset_only,
                           load_config, resolve_plugin_path)
 from asset_convert.lod.sibling_lod import converted_plugin_files
-from asset_convert.sources import hybrid_assets, output_files, source_registry, source_view
+from asset_convert.sources import base_plugins, hybrid_assets, output_files, source_registry, source_view
 from asset_convert.sources.mod_pack import pack_companions, pack_remaster
 from asset_convert.sources.source_registry import companion_name
 from asset_convert.sources.referenced_sounds import fill_missing_sounds
@@ -365,11 +365,7 @@ def _write_base_plugins(export_dir, name, bases):
     """
     if not bases:
         return
-    from asset_convert.nif.shaders import BASE_PLUGINS_FILE
-    d = Path(export_dir) / name / '_source'
-    d.mkdir(parents=True, exist_ok=True)
-    (d / BASE_PLUGINS_FILE).write_text('\n'.join(bases) + '\n',
-                                       encoding='utf-8')
+    base_plugins.record(Path(export_dir) / name, bases)
     print(f"  Base: {', '.join(bases)} (textures resolve through these)")
 
 

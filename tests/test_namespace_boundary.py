@@ -12,6 +12,7 @@ import sys
 
 import pytest
 
+from asset_convert.sources import base_plugins
 from asset_convert.game_paths import (DEFAULT_NAMESPACE, NAMESPACE_ENV,
                                       current_namespace, namespace_for,
                                       owns_namespace, set_namespace)
@@ -110,6 +111,13 @@ class TestNamespaceOwnership:
         _plugin(tmp_path, 'Oblivion.esm')
         assert not owns_namespace(
             _plugin(tmp_path, 'Knights.esp', ['Oblivion.esm']))
+
+    def test_a_mod_without_a_plugin_joins_its_recorded_base(self, tmp_path):
+        """Its files replace the base's, so they take the base's folder and own nothing in it."""
+        _plugin(tmp_path, 'Morrowind.esm')
+        mod = tmp_path / 'Better Swords'
+        base_plugins.record(mod, ['Morrowind.esm'])
+        assert namespace_for(mod) == 'morrowind' and not owns_namespace(mod)
 
     def test_a_companion_root_does_not(self, tmp_path):
         """A COMPANION_ROOTS plugin is masterless but only JOINS tes4."""

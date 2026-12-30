@@ -20,7 +20,8 @@ import os
 import unicodedata
 from pathlib import Path
 
-from core.plugin_masters import is_redguard_export, master_dir, masters_from_export_header
+from core.plugin_masters import is_redguard_export, master_dir
+from asset_convert.sources.base_plugins import names_for
 from asset_convert.sources.hybrid_assets import NAMESPACE as HYBRID_NAMESPACE, asset_key, borrowed_keys, owner_dirs, owner_roots
 
 __all__ = ["win_join", "find_nocase", "folder_names", "DEFAULT_NAMESPACE",
@@ -54,7 +55,7 @@ def _chain_root(export_dir: Path) -> Path:
     cur = export_dir
     while cur is not None and cur.name.lower() not in seen:
         seen.add(cur.name.lower())
-        masters = masters_from_export_header(str(cur))
+        masters = names_for(cur)
         if not masters or is_redguard_export(str(cur)):
             break
         dirs = [Path(master_dir(cur, m)) for m in masters]
@@ -69,7 +70,8 @@ def _chain_root(export_dir: Path) -> Path:
 def namespace_for(export_dir) -> str:
     """The asset namespace a plugin's converted files belong under.
 
-    Named after the masterless plugin rooting the master chain, so one game's
+    Named after the masterless plugin rooting the master chain, or the recorded
+    base of a mod without a plugin, so one game's
     family shares a namespace and unrelated games cannot collide. Oblivion
     keeps `tes4` so its existing output stays valid, and a `COMPANION_ROOTS`
     plugin joins that family rather than claiming one of its own.

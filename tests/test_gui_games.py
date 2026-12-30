@@ -9,8 +9,8 @@ import json
 import pytest
 
 import version
-from asset_convert.sources import bsa_write
-from core.gui import games, runner
+from asset_convert.sources import base_plugins, bsa_write
+from core.gui import games, mods, runner
 from source_paths import is_source_plugin
 
 
@@ -236,3 +236,17 @@ def test_idle_steps_read_only_group_headers_and_archive_folders(tmp_path, monkey
     assert games.idle_steps("Missing.esp") == set()
 
 
+
+
+def test_a_mod_without_a_plugin_builds_on_its_games_base_plugins(tmp_path, monkeypatch):
+    """It converts after them, and their names are recorded once, never over a base already named."""
+    monkeypatch.setattr(mods, "asset_root", lambda _export, plugin: tmp_path / plugin)
+    row = {"mod": None, "base": True, "path": ""}
+    rows = {"Morrowind.esm": row, "Bloodmoon.esm": row, "Other.esp": {**row, "base": False}}
+    for name in ("Better Weapons", "Named"):
+        rows[name] = {"mod": {"plugins": [name], "asset_only": True}, "base": False, "path": ""}
+    base_plugins.record(tmp_path / "Named", ["Tribunal.esm"])
+    masters = games.masters_of({"Better Weapons": [], "Named": [], "Morrowind.esm": []}, rows)
+    assert masters["Better Weapons"] == ["Morrowind.esm", "Bloodmoon.esm"] and masters["Morrowind.esm"] == []
+    assert base_plugins.names_for(tmp_path / "Better Weapons") == ["Morrowind.esm", "Bloodmoon.esm"]
+    assert base_plugins.names_for(tmp_path / "Named") == ["Tribunal.esm"]

@@ -394,7 +394,7 @@ class ChooseView:
         self._aim_install()
         owed = {p: s for p, s in self.owed().items() if s}
         rows = {r["name"]: r for r in self.current_rows()}
-        masters = {p: mods.plugin_masters(rows[p]["path"]) for p in owed}
+        masters = games.masters_of(owed, rows)
         groups = runner.group_plugins(self.ctx.session, games.masters_first(owed, masters), masters)
         self.run.start_conversion(groups, self.game["name"], set(owed) - {r["name"] for r in self.current_rows()
                                                                             if r["status"] != "new"},

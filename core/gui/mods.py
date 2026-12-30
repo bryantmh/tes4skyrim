@@ -11,10 +11,10 @@ import tempfile
 from pathlib import Path
 
 from asset_convert.sources import archive as archive_io
-from asset_convert.sources import mod_ingest, source_registry
+from asset_convert.sources import base_plugins, mod_ingest, source_registry
 from core.gui.config import EXPORT_DIR, scan_plugins
 from core.plugin_masters import get_masters_from_binary
-from output_layout import record_dir
+from output_layout import asset_root, record_dir
 from source_paths import is_skyrim_plugin, resolve_plugin_path
 
 #: Missing masters named in the warning before it says "and N more".
@@ -217,6 +217,16 @@ def mod_masters(mod: dict) -> list:
     """The masters an added mod's plugins need from outside the mod."""
     own = {p.lower() for p in mod["plugins"]}
     return [m for path in plugin_paths(mod) for m in plugin_masters(path) if m.lower() not in own]
+
+
+def record_bases(mod: dict, bases: list) -> None:
+    """Name the game an added mod without a plugin builds on, unless `--base` already did.
+
+    See: docs/commentary/tes5_import_mod_merge.md#part-2-base-resolution
+    """
+    folder = asset_root(EXPORT_DIR, mod["plugins"][0])
+    if bases and not base_plugins.names_for(folder):
+        base_plugins.record(folder, bases)
 
 
 def parts_of(plugin: str) -> tuple:

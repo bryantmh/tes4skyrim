@@ -106,7 +106,21 @@ Two carriers, because a mod declares its base two different ways:
 
 * a **plugin** mod names its masters in `_HEADER.txt`;
 * an **asset-only** mod has no plugin and no header, so the base is recorded at
-  import time — `--base Nehrim.esm`, into `_source/.base_plugins`.
+  import time — `--base Nehrim.esm`, into `_source/.base_plugins`. The window
+  records it as it starts converting (`games.masters_of`, `mods.record_bases`):
+  the base plugins of the game the mod was added to, which it also converts first.
+  Until 2026-12-30 it recorded nothing, so a weapon mesh replacer converted without
+  its sheath tags (0 in its plan), into a folder of its own name that nothing in the
+  game reads. Its files now go to the base's asset folder (`game_paths.namespace_for`),
+  loose, so they replace the base's archived ones.
+
+### <a id="nested-record-folders"></a>A mod with several plugins finds its masters from a nested folder
+
+Its records sit at `export/<mod>/<plugin>/`, so the parent is not the export root. `export_dirs`
+took it for the root until 2026-12-30 and looked for Morrowind.esm inside the mod: every master was
+lost to all four consumers below. A weapon the mod replaces without a record of its own got no `Prn`,
+and hung from the actor's root, between the legs (reported for Morrowind Rebirth, which ships several
+plugins). `core.plugin_masters.export_root` finds the root by its `sources.json`.
 
 Four consumers, all previously blind:
 

@@ -298,6 +298,17 @@ class TestWearablePlanThroughTheBase:
         mod = _tree(tmp_path, 'Merge', base=['Base.esm'])
         assert wp.build_plan(mod) == wp.build_plan(base)
 
+    def test_a_plugin_nested_in_its_mod_inherits_its_masters_plan(self, tmp_path):
+        """A mod with several plugins keeps each one's records a folder deeper."""
+        from asset_convert.character import wearable_plan as wp
+        (tmp_path / 'sources.json').write_text('{}', encoding='utf-8')
+        base = _tree(tmp_path, 'Base.esm')
+        self._armo(base, 'armor/iron/cuirass.nif')
+        nested = tmp_path / 'Big Mod' / 'Big Mod.esp'
+        nested.mkdir(parents=True)
+        (nested / '_HEADER.txt').write_text('Master[0]=Base.esm\n', encoding='utf-8')
+        assert wp.build_plan(nested) == wp.build_plan(base)
+
     def test_without_a_base_it_stays_empty(self, tmp_path):
         from asset_convert.character import wearable_plan as wp
         base = _tree(tmp_path, 'Base.esm')
