@@ -1763,6 +1763,21 @@ their `_n` normals shipped. They are named by `_lod.nif` meshes whose base
 rowhouse model is placed by **0 STAT records**; the satellite tripod by 2.
 Neither reaches a shipped tile, so the purple count stays 0.
 
+## <a id="never-over-skyrims-textures"></a>LOD never ships a texture Skyrim ships
+
+**Code:** `_fill_missing_lod_textures`, `drop_skyrim_textures` in `asset_convert/lod/lod_gen.py`
+
+A tile may name one of Skyrim's textures (a converted mesh that uses it, or its `default_n.dds`). Until 2026-12-30
+only the plugin and its masters were searched for it, so a normal map found in neither was "missing" and a flat 512 px
+one was written at Skyrim's path, replacing it in the whole game. The LOD mod built on 2026-12-29 held five:
+`default_n.dds`, `landscape/dirt02_n.dds`, `landscape/rocks01_n.dds` and `landscape/mountains/mountainslab01_n.dds`
+and `mountainslab02_n.dds`, which flattened Skyrim's dirt, rocks and cliffs. A texture in Skyrim's archives now counts as
+present, and each bake deletes such files an older build left (terrain tiles are skipped: they have worldspace names).
+
+A master's textures are left alone for the same reason: a tile names a texture by path, and Data holds one file per
+path. Morrowind_ob bakes Oblivion's architecture into its worldspace, and Oblivion's output already ships those
+textures; copying them would only duplicate them (828 files, 165 MB for ElsweyrAnequina).
+
 ## Planning a create-LOD run before anything bakes
 <a id="create-lod-run-planning"></a>
 

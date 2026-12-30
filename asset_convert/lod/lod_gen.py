@@ -20,7 +20,7 @@ from collections import Counter, namedtuple
 from pathlib import Path
 
 from asset_convert.game_paths import win_join
-from asset_convert.sources import output_files
+from asset_convert.sources import output_files, skyrim_assets
 from output_layout import ledger_file
 from asset_convert.lod.esm_scan import (FLAG_DISTANT_LOD,
                                         FLAG_INITIALLY_DISABLED, parse_esm,
@@ -1659,29 +1659,35 @@ def _synth_lod_normal(rel: str, dest: Path, tex_root: Path,
         return False
 
 
+def drop_skyrim_textures(tex_root: Path) -> list:
+    """Delete the textures an older build left at paths Skyrim ships (terrain tiles aside); their names.
+
+    See: docs/commentary/asset_convert_terrain.md#never-over-skyrims-textures
+    """
+    loose = [tex for top in tex_root.glob('*') if top.name.lower() != 'terrain'
+             for tex in ([top] if top.is_file() else top.rglob('*.dds'))]
+    over = [tex for tex in loose if skyrim_assets.has_asset(f'textures/{tex.relative_to(tex_root).as_posix()}')]
+    for tex in over:
+        tex.unlink()
+    return [tex.relative_to(tex_root).as_posix() for tex in over]
+
+
 def _fill_missing_lod_textures(bto_dir: Path, tex_root: Path,
                                master_tex_roots=None):
-    """Create the LOD textures the .bto tiles reference but that don't exist.
+    """Create the LOD textures the .bto tiles reference but nothing ships.
 
-    Mostly NORMAL maps (`_synth_lod_normal`): LODGen writes each atlas diffuse
-    but no matching atlas normal, and object LOD renders unlit against a
-    missing _n.  A missing DIFFUSE is an FO3/FNV `_lod` texture Bethesda
-    dropped from its BSAs, recovered by `_copy_lod_destem`.
-
-    A plugin can also bake a MASTER's models into its own LOD (Morrowind_ob
-    places Oblivion architecture in its worldspace), and those diffuse textures
-    live only in the master's output.  A .bto references a texture by PATH, and
-    Data holds exactly ONE file per path — the master already ships that path,
-    so the child's tiles resolve against the master's copy.  Copying it in
-    would duplicate the master's asset byte-for-byte (828 files, 165 MB for
-    ElsweyrAnequina) to gain nothing, so a texture a master already ships is
-    left to the master and only genuinely absent ones are handled here.
+    Mostly normal maps (`_synth_lod_normal`): LODGen writes no normal for an atlas, and object LOD renders
+    unlit without one. A missing diffuse is an FO3/FNV `_lod` texture (`_copy_lod_destem`). A texture a
+    master or Skyrim ships is left to it.
+    See: docs/commentary/asset_convert_terrain.md#never-over-skyrims-textures
     """
-    def _in_master(rel):
-        return any(output_files.exists(_win_join(mr, rel)) for mr in (master_tex_roots or []))
+    def _shipped(rel):
+        """Whether a master or Skyrim itself ships the texture."""
+        return (any(output_files.exists(_win_join(mr, rel)) for mr in (master_tex_roots or []))
+                or skyrim_assets.has_asset(f'textures/{rel}'))
 
     missing = sorted(r for r in _bto_texture_refs(bto_dir)
-                     if not _win_join(tex_root, r).exists() and not _in_master(r))
+                     if not _win_join(tex_root, r).exists() and not _shipped(r))
     if not missing:
         return
 

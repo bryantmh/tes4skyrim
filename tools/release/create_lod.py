@@ -334,7 +334,7 @@ def main() -> int:
     """
     args = _parse_args()
 
-    from asset_convert.lod.lod_gen import (generate_lod,
+    from asset_convert.lod.lod_gen import (drop_skyrim_textures, generate_lod,
                                        textures_root as _lod_textures_root)
     from asset_convert.lod.terrain_lod import generate_terrain_lod
     from asset_convert.lod.sibling_lod import (_out_root, record_dir,
@@ -384,6 +384,7 @@ def main() -> int:
     hold_heavy_lock("create_lod.py " + " ".join(sys.argv[1:]),
                     {'plugins': plugins, 'steps': ['lod'],
                      'scope': {'worldspaces': wanted}, 'same': [str(out_root)]})
+    _print_dropped(drop_skyrim_textures(_lod_textures_root(lod_dir)))
 
     ctx = {
         'lod_dir': lod_dir, 'out_root': out_root, 'export_root': export_root,
@@ -409,6 +410,12 @@ def _print_header(out_root, lod_dir, swept: int) -> None:
     print(f"  LOD mod:    {lod_dir}")
     if swept:
         print(f"  Swept {swept} stale staged mesh file(s) from the LOD mod")
+
+
+def _print_dropped(names: list) -> None:
+    """The textures of an older build that lay over Skyrim's and are gone now."""
+    if names:
+        print(f"  DEPRECATED: removed {len(names)} texture(s) laid over Skyrim's: {', '.join(names)}")
 
 
 def _print_scope(plugins: list, wanted: list) -> None:
