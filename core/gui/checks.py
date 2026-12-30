@@ -167,10 +167,10 @@ def missing_tools() -> dict:
     return out
 
 
-def tool_items() -> list:
-    """xWMAEncode first (it can't be bundled), then anything else missing, else "all found"."""
-    missing = missing_tools()
-    xwma = missing.pop("xWMAEncode.exe", None)
+def tool_items(missing: dict) -> list:
+    """The lines of `missing_tools`: xWMAEncode first (it can't be bundled), then the rest, else "all found"."""
+    missing = dict(missing)
+    xwma = missing.pop(XWMA_TARGET.name, None)
     out = [item("xwma", "xWMAEncode", "", "Missing", "warn", "Download", "Locate xWMAEncode.exe", highlight=True,
                 why="Converts voice lines") if xwma else item("xwma", "xWMAEncode", "", "Found", "good")]
     for name, (purpose, how, steps) in sorted(missing.items()):

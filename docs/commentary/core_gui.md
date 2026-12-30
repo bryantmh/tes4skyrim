@@ -314,6 +314,11 @@ Library is missing. Every build has full support: 1.6 and 1.7, and SE 1.5.97
 and VR 1.4.15, where it adds a line for the ESL-support mod they need to load converted plugins
 ([older builds](core_setup_check.md#older-skyrim)); a missing one is a problem, not a blocker.
 
+<a id="missing-tools"></a>**A missing tool stops Convert** (`DependenciesView.lacks`): the go bar names the step and the
+tool, for the steps that would run. Before 2026-12-30 the run started and `_preflight` ended it at that step's
+convert.py. **xWMAEncode**, the one tool that can't be bundled, is also offered once (`offer_xwma`): on the first start
+after the games question, on an older install at the next start. Download runs beside the pages; after Not now, Dependencies still offers it.
+
 When the output folder is on a different drive than Mod Organizer 2's mods folder or Vortex's staging
 folder (`install.drive_notice`, from the paths found above), a notice at the top of "Output and mod
 manager" says installing will copy instead of hardlink and which drive the output folder should be on.

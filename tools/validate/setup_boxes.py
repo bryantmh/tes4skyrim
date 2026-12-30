@@ -81,6 +81,9 @@ class Box:
         (self.game / "Small Mod.esp").write_bytes(plugin_bytes([(b"WRLD", 40)], ["Oblivion.esm"]))
         self.settings = {"tes4DataPath": str(self.game), "gamesAsked": True, "itemModels": "original",
                          "mo2Path": str(self.mo2)}
+        xwma = self.data / "external" / "xwmaencode" / "xWMAEncode.exe"
+        xwma.parent.mkdir(parents=True)
+        xwma.write_bytes(b"")
         self.save()
 
     def save(self, **changes) -> None:

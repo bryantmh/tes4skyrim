@@ -5,11 +5,13 @@ missing; a button under the steps opens it, and says how much there is to fix.
 See: docs/commentary/core_gui.md#dependencies
 """
 
+import preflight
 import version as version_info
 import slint
 
 from asset_convert.sources.skyrim_assets import set_skyrim_data
-from core.gui import checks, exe_update, install, native
+from core.gui import checks, exe_update, games, install, native
+from core.gui.config import step_names
 from core.gui.destinations import ENDERAL, SKYRIM, enderal_data
 from core.gui.window import model
 from core.mo2 import find_mo2
@@ -17,6 +19,8 @@ from source_paths import data_folder
 
 #: Lines whose problems make the window open here.
 BLOCKING = frozenset({"skyrim", "skse", "addresslib"})
+#: Setting: the question whether to download xWMAEncode was asked.
+XWMA_ASKED_KEY = "xwmaAsked"
 #: Folder line -> (the setting it is saved as, what the folder picker asks for).
 FOLDERS = {"skyrim": ("tes5DataPath", "Skyrim Special Edition's folder"),
            "enderal": ("enderalDataPath", "Enderal Special Edition's folder"),
@@ -37,6 +41,7 @@ class DependenciesView:
         self.mo2_enderal = None
         self.enderal = ""
         self.vortex = ""
+        self.missing = {}
         ui = ctx.ui
         ui.dependency_act = self._act
         ui.dependencies_done = lambda: ctx.go("menus" if ctx.screens["menus"].due else "choose")
@@ -57,10 +62,11 @@ class DependenciesView:
         staging = install.vortex_staging(session.cfg.get("vortex.staging", "")) if vortex else ""
         targets = [("Mod Organizer 2's mods folder", str(mo2.mods) if mo2 else ""), ("Vortex's staging folder", staging)]
         places = checks.place_items(session, mo2, vortex)
+        missing = checks.missing_tools()
         if enderal:
             places += checks.enderal_places(session, mo2_enderal, vortex)
         return {"skyrim": checks.skyrim_items(session, mo2) + [checks.enderal_item(enderal, mo2_enderal)],
-                "tools": checks.tool_items(), "places": places, "mo2": mo2, "vortex": vortex,
+                "tools": checks.tool_items(missing), "missing": missing, "places": places, "mo2": mo2, "vortex": vortex,
                 "enderal": enderal, "mo2_enderal": mo2_enderal,
                 "drive": install.drive_notice(session.out_root(), targets)}
 
@@ -68,7 +74,7 @@ class DependenciesView:
         """Show what was found."""
         ui = self.ctx.ui
         self.mo2, self.vortex = found["mo2"], found["vortex"]
-        self.enderal, self.mo2_enderal = found["enderal"], found["mo2_enderal"]
+        self.enderal, self.mo2_enderal, self.missing = found["enderal"], found["mo2_enderal"], found["missing"]
         ui.drive_notice = found["drive"]
         ui.skyrim_checks = model(found["skyrim"])
         ui.tool_checks = model(found["tools"])
@@ -82,6 +88,28 @@ class DependenciesView:
             self.ctx.screens[screen].pc_checked()
         if first:
             self.ctx.go("dependencies" if blocked else "choose")
+            if self.ctx.session.cfg.get(games.GAMES_ASKED_KEY):
+                self.offer_xwma()
+
+    def lacks(self, steps) -> str:
+        """The go bar's line naming a tool one of the step keys `steps` needs and this PC lacks, or ""."""
+        for tool, (_purpose, _how, labels) in sorted(self.missing.items()):
+            step = next((key for key in steps if preflight.PHASE_LABELS.get(key.rstrip("_")) in labels), None)
+            if step:
+                return f"{step_names([step])} needs {tool}: see Dependencies"
+        return ""
+
+    def offer_xwma(self) -> None:
+        """Ask once whether to download a missing xWMAEncode, beside the pages; Dependencies keeps offering it."""
+        session = self.ctx.session
+        if checks.XWMA_TARGET.name not in self.missing or session.cfg.get(XWMA_ASKED_KEY):
+            return
+        session.save(XWMA_ASKED_KEY, True)
+        run = self.ctx.screens["convert"]
+        self.ctx.confirm("Download xWMAEncode?", "Voice lines are converted with Microsoft's xWMAEncode, which can't be "
+                         f"included with TESRACT. It comes in a {checks.DXSDK_SIZE // 2 ** 20} MB download from Microsoft, "
+                         "of which only xWMAEncode is kept.", "Download", "Not now",
+                         lambda: run.start_task("Getting xWMAEncode", checks.fetch_xwma, lambda _r: self.refresh()))
 
     def _act(self, key: str, button: int) -> None:
         """A button on a line was pressed (1 is the right-hand one, 2 the one beside it)."""

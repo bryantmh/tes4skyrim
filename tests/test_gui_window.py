@@ -74,13 +74,15 @@ def test_the_first_start_goes_on_to_the_menus(monkeypatch):
 
     monkeypatch.setattr(choose_view.games, "keep_game_dirs", lambda *_: None)
     for answer, view, opened in (("accept", "choose", ["menus"]), ("cancel", "choose", ["menus"]), ("accept", "dependencies", [])):
-        went, saved = [], []
+        went, saved, offered = [], [], []
         ctx = SimpleNamespace(ui=SimpleNamespace(dialog="pick", view=view), go=went.append,
-                              session=SimpleNamespace(save=lambda *pair, to=saved: to.append(pair)))
+                              session=SimpleNamespace(save=lambda *pair, to=saved: to.append(pair)),
+                              screens={"dependencies": SimpleNamespace(offer_xwma=lambda to=offered: to.append(1))})
         owner = SimpleNamespace(ctx=ctx, reload=lambda: None)
         owner.games_asked = lambda view=owner: choose_view.ChooseView.games_asked(view)
         getattr(choose_view.FoundGames(owner, ["C:/Game/Data"]), answer)(ctx)
         assert went == opened and saved == [(choose_view.games.GAMES_ASKED_KEY, True)] and ctx.ui.dialog == ""
+        assert offered == [1]
 
 
 def test_the_sheets_tabs_open_in_the_preview():

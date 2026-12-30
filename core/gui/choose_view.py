@@ -105,6 +105,7 @@ class ChooseView:
         self.ctx.session.save(games.GAMES_ASKED_KEY, True)
         if self.ctx.ui.view == "choose":
             self.ctx.go("menus")
+        self.ctx.screens["dependencies"].offer_xwma()
 
     def reload(self, keep=None) -> None:
         """Read every game and its plugins on a worker, then show `keep` (or the last game)."""
@@ -353,6 +354,9 @@ class ChooseView:
 
     def _blocker(self) -> str:
         """Why the ticked plugins can't be converted right now, or ""."""
+        lacking = self.ctx.screens["dependencies"].lacks(self.current_steps())
+        if lacking:
+            return lacking
         g = self.game
         if g is None or not g["tes3"]:
             return ""
