@@ -3349,3 +3349,13 @@ mesh in the corpus.
 This is distinct from Patch 8, which adds SSE *geometry* (`BSTriShape`) read
 support and leaves the Havok blocks alone — a mesh can parse its geometry
 perfectly and still lose every collision shape here.
+
+## <a id="a-child-linked-twice"></a>A child linked twice under one node
+
+A source node may list the same child twice (Nehrim's `farmhouse01_far.nif` and `farmhouse01snow_far.nif`; 2 of its 300
+far meshes, 0 of Oblivion's 157, 0 of Morrowind_ob's 97). The source game draws it twice in one place, so nothing shows.
+LODGen does not: it clears the shared shader's texture set after the first pass (`ShapeDesc.cs`, `SetTextureSet(-1)`), and
+bakes the second pass with `Default.dds`, drawn purple exactly over the good copy. `_compact_children` keeps the first
+link only. After the rebake Nehrim's tiles name `Default.dds` 0 times, where they did 25 times.
+
+**`Default.dds` in a baked tile is a purple shape, never a harmless leftover.** Count it after a bake.

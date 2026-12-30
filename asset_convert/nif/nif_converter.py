@@ -459,12 +459,13 @@ def _string_palette(node):
 
 
 def _compact_children(node):
-    """Drop the None slots stripped nodes left behind.
+    """Drop the None slots stripped nodes left behind, and repeated links to one child.
 
     pyffi writes a None ref as -1, but a non-zero num_children with null slots
-    can confuse Skyrim.
+    can confuse Skyrim. A child linked twice is converted and drawn twice.
+    See: docs/commentary/asset_convert_nif.md#a-child-linked-twice
     """
-    keep = [c for c in node.children if c is not None]
+    keep = list({id(c): c for c in node.children if c is not None}.values())
     if len(keep) >= node.num_children:
         return
     node.num_children = len(keep)
@@ -484,6 +485,7 @@ def _walk_ninode(node, fix_textures, stats):
                   NifFormat.NiControllerManager):
         process_controller_manager(node, _string_palette(node))
 
+    _compact_children(node)
     for i in range(len(node.children)):
         result = walk_node(node, node.children[i], fix_textures, stats)
         if isinstance(result, NifFormat.NiBillboardNode):
@@ -646,6 +648,7 @@ def _walk_root_children(root, fix_textures, stats):
     """Convert every child of the root, then compact the stripped slots."""
     if not hasattr(root, 'children'):
         return
+    _compact_children(root)
     for j in range(len(root.children)):
         res = walk_node(root, root.children[j], fix_textures, stats)
         if isinstance(res, NifFormat.NiBillboardNode):
