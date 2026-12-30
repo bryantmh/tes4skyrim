@@ -503,6 +503,12 @@ constexpr std::uint64_t kQuestGetAlias = 56723;
 constexpr std::uint64_t kAliasForceRefTo = 55288;
 constexpr std::uint64_t kAliasClear = 55286;
 constexpr std::uint64_t kAliasGetReference = 55287;
+
+// void (PlayerCharacter*, TESObjectREFR* ref) (0x738150 on 1.6.1170): finds the way again to every shown quest target
+// that is `ref`, as the engine does when a script moves one. ForceRefTo leaves the target's old way standing.
+// See: docs/commentary/tes_runtime_quest_markers.md#running-quests
+constexpr std::uint64_t kPlayerRefreshQuestTargets = 40512;
+
 constexpr std::uint64_t kActorCurrentPackage = 54681;
 // Actor.EvaluatePackage() (0x9e81b0 on 1.6.1170, 0x989500 on 1.6.659), the
 // function its 'EvaluatePackage' registration stores.

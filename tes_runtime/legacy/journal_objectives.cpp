@@ -172,6 +172,8 @@ void ResetJournalPoll() {
     g_lastTail = nullptr;
 }
 
+}  // namespace
+
 std::vector<ShownObjective> ShownObjectives() {
     std::vector<ShownObjective> shown;
     std::uint32_t count = 0;
@@ -195,6 +197,8 @@ std::vector<ShownObjective> ShownObjectives() {
     }
     return shown;
 }
+
+namespace {
 
 // The journal text row `row` of (`formId`, `instance`) was shown with, or ""
 // with `why` naming the step that found nothing.

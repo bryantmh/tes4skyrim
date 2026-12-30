@@ -458,3 +458,7 @@ kPerksAngle
 # The player's tint layers from a face preset, and his bodies made anew (tes_runtime/legacy/redguard_look.cpp).
 kPlayerWearTints
 kPlayerRebuild
+
+# The marker of an alias filled after its quest started (tes_runtime/legacy/quest_markers.cpp). Quest.GetAlias reads the
+# aliases at +0x58 and their count at +0x68 on every build, BGSRefAlias's slot 2 the fill type at +0x20 and fill at +0x28.
+kPlayerRefreshQuestTargets

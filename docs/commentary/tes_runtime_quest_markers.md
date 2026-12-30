@@ -17,7 +17,25 @@ setting global cannot be the gate: converted plugins do not master it. `<plugin>
 names the global, and the runtime writes the setting into every one loaded: at data load, on a new
 game, after each load, and when the MCM changes it. Without the runtime the markers stay off.
 
-An alias fills when its quest starts, so a quest already running in an older save shows no marker.
+## <a id="running-quests"></a>Quests already running in an older save
+
+The engine fills aliases only as a quest starts, and a load restores what the save held. A journal started before
+its plugin had markers therefore keeps empty aliases, and shows none with the setting on. After each load
+`FillRunningQuests` walks the running quests the player has an objective of and gives every `Marker_` alias the
+reference its record names (`BGSRefAlias` +0x28, a handle, with fill type 1 at +0x20) through
+`ReferenceAlias.ForceRefTo`. One that holds another reference, as the old Quest Markers mod could leave behind,
+is corrected too; one already right is skipped, so a save made afterwards fills nothing again.
+
+The player keeps the way to each shown target (`PlayerCharacter` +0x5a8 on 1.6.1170, by quest) and finds it again
+only when the target's conditions change, its reference moves, or the player changes place. A load finds the ways
+while the aliases are still empty, and `ForceRefTo` does not disturb them, so on the first load after a launch a
+filled alias alone showed nothing until the setting was switched off and on. Each fill therefore calls
+`kPlayerRefreshQuestTargets` with the reference, as the engine does when a script moves one. Test this on a fresh
+launch: a second load in the same session, tracking a quest or changing cell hides the fault.
+
+Measured 2026-12-30 on `mwtest_a2_4_orders`, saved 2026-12-19: 44 aliases of 12 quests filled, the compass markers
+at the same headings as when the engine starts the quest itself, and nothing refilled after a save and load.
+Redguard's aliases carry other names and are not covered.
 
 ## <a id="old-mod"></a>The Quest Markers mod it replaced
 

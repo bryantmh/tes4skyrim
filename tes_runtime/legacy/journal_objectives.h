@@ -15,7 +15,9 @@
 
 #include <cstdint>
 #include <string>
+#include <vector>
 
+#include "../tes/journal_log.h"
 #include "skse_abi.h"
 
 namespace tesruntime {
@@ -26,6 +28,9 @@ bool InstallJournal();
 
 // After DataLoaded: starts the poll on the game's main thread.
 void StartJournalTick();
+
+// Every objective the player has been shown, finished ones included. Main thread.
+std::vector<ShownObjective> ShownObjectives();
 
 // The recorded objectives in the co-save: written, taken back from a record
 // (false for a record of another type, or a version this build does not

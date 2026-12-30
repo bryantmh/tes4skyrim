@@ -106,6 +106,7 @@ constexpr IdRva kBuild1597[] = {
     {40443, 0x69d2c0},  // kPlayerCanSleepHere
     {40488, 0x6a2540},  // kPlayerAdvanceSkill
     {40501, 0x6a2fc0},  // kIsGodMode
+    {40512, 0x6a3940},  // kPlayerRefreshQuestTargets
     {40621, 0x6b0570},  // kUpdateCrosshairs
     {40697, 0x6b51a0},  // kPlayerWearTints
     {41559, 0x6e6130},  // kSkillProgress
@@ -426,6 +427,7 @@ constexpr IdRva kBuildVR[] = {
     {40443, 0x6bd770},  // kPlayerCanSleepHere
     {40488, 0x6c30b0},  // kPlayerAdvanceSkill
     {40501, 0x6c38a0},  // kIsGodMode
+    {40512, 0x6c4250},  // kPlayerRefreshQuestTargets
     {40621, 0x6d31c0},  // kUpdateCrosshairs
     {40697, 0x6d8480},  // kPlayerWearTints
     {41559, 0x70d020},  // kSkillProgress
