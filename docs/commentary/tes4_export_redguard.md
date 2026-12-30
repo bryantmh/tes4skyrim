@@ -30,6 +30,17 @@ disc's image:
 subfolder), the install disc's `.cue` or `.bin`, or a bare `DATA1.CAB`.
 Readers only call `read('maps/ISLAND.RGM')`; lookups are case-insensitive.
 
+<a id="gog"></a>**A GOG install has no `3dart` folder** ([Redguard Preservation](https://michidk.github.io/redguard-preservation/)):
+its models, palettes and textures are all in `fxart/`, the 3dfx renderer's copies, which the CD's cabinet holds too. The
+library reads models and palettes from `3dart` when it has ROB files, else from `fxart` (`art_folder`), and a texture bank
+from `TEXTURE.###`, else from `TEXBSI.###`. A copy with neither folder stops the export with the reason. Before 2026-12-30
+only `3dart` was read: such a copy lost every model in silence, until the first [shelf](#shelves) asked for a texture and
+crashed (Discord report). A single image that is missing is now drawn in the palette's first color, with a warning.
+The movies and music are in the install's `game.gog`, looked for in the picked folder, its `Redguard` subfolder, the
+folders beside it and the one above (`movie_images`). Checked on a real GOG install (2026-12-30): all 755 `fxart` files and
+every map match the CD's, every record count is the CD export's, and 185 of 1,899 meshes differ, most by rounding. The
+3dfx palms are other models, and their leaf (bank 357) has dark green where the CD's is clear.
+
 The CD release keeps the whole install (504 MB, 1,666 files; 1,664 distinct
 paths: `rg.pif` and `rg3dfx.pif` appear twice) in an InstallShield 5 cabinet,
 `DATA1.CAB`, on disc 1. The disc image is MODE1/2352: 2,352-byte raw sectors
@@ -67,6 +78,12 @@ a copy inflated whole by a separate one-off extractor.
   as TamrielMerge does, they come out sheared under dotted diagonal lines, and
   five of those banks do not parse at all. Banks 000 and 001, "Solid Colors
   A/B", hold no images (faces under bank 2 are flat palette colors).
+- <a id="texbsi"></a>**TEXBSI banks** (`fxart\TEXBSI.###`, `load_texbsi`): image records until a zero byte. A record is a
+  9-byte name (the image index is its digits 4 to 6), a little-endian u32 size, then subrecords with big-endian sizes. `BHDR`
+  has the width and height at 4 and the encoding at 24: 0 is plain rows, 4 (an animation) starts with a u32 offset for
+  each row of each frame. Against the CD's `3dart` banks (2026-12-30): 5,526 of 5,540 stills and 54 of 55 animations have the
+  same pixels; the others are other pictures, 12 of them bank 385. An animation's own color map is not used, as
+  `3dart` draws the same pixels through the scene's palette.
 - **WLD** (`load_world`): a 1,184-byte header, then four 128 x 128 quarters, each
   holding a height map and a tile map. A height is `HEIGHT_TABLE[byte & 0x7F]`.
   A tile is TEXTURE.302 image `byte & 0x3F`, turned by its top two bits.
@@ -105,8 +122,14 @@ on 28 (measured 2026-12-17). Four were millions of units across: `efcta001`,
 wrong or shredded pose, among them `bmana001`, `flaga01`, `verma001`, `vr_door`
 and `dr_spike`. `efcta001` alone, 7.4 million units wide, took away N'Gasta's
 tower's whole navmesh. Now all 4,866 models in `3dart` read, 151 with frames.
-The `fxart/` (3dfx) v4.0 copies are no reference: each holds one pose, frame 0 for
-`efcta001` and frame 1 for `ogrea001`.
+The `fxart/` (3dfx) v4.0 copies hold the same frames another way:
+
+<a id="v4-frames"></a>**Frames of a v4.0 model** (`_v4_frames`): 0x14 points at a 16-byte record for each frame (vertices,
+normals, 0, encoding), and the first record's encoding holds for all. With 2, the later frames are i16 deltas subtracted from
+the first; with 4 or 0 they are whole poses. Measured 2026-12-30 against `3dart`: every frame after the first agrees, in
+149 of 150 models (`roboa003`'s deltas overflow in some frames). In 30 models the first record is the software copy's
+reference pose, not its frame 0. Nothing in the game is missing: scripts name the frames they show, and none of those
+models' groups shows its frame 0 but the bat's and those of Vile's dog ([idle pose](#idle-pose), [the gremlin](#gremlin-rest)).
 
 UVs, from TamrielMerge's measurements:
 
@@ -203,6 +226,12 @@ clips move its points and whether each version's model moves.
   opened by its script (`lighthouse_signal` 3/3, which counts the flashes the clips now lengthen by 0.33 s).
 
 The overhaul's builders read the converted models as their source, so `overhaul_build.at_rest` takes the frames off again.
+
+<a id="idle-pose"></a>**An actor's body rests in the pose it idles in** (`idle_pose`, 2026-12-30). Between animations an
+object shows the group its idle attribute names, seldom frame 0. Until then these props stood in frame 0: Vile's two doors
+stayed 64 high in the ground, though their script shows them, plays the rise and idles in frame 5, 232 higher; the spike
+trap and the caverns' rope were 24 and 28 off. In a GOG copy, whose first record is another pose, the spikes stood right out.
+With the idle frame both copies give the same poses. A model that waves or performs (below) keeps its own frames.
 
 <a id="one-copy"></a>**One copy of what draws alike.** A model is drawn
 through the palette of every scene that places it, and doors, items and
@@ -2480,6 +2509,14 @@ three, each aimed better than the last). With the shelf the leap is
 about 620.
 
 A shelf is a model of its own name, so the [visual overhaul](assets_redguard_visual_overhaul.md#how) remodels it.
+
+### <a id="gremlin-rest"></a>The gremlin's rest pose in a GOG copy
+
+**Code:** `redguard_gremlin.at_rest`, `redguard_gremlin_rest.json`
+
+His skeleton is fitted to frame 0, arms and legs straight, which no script shows and the [3dfx copy](#v4-frames) lacks: his
+legs came out bent and his first-person arms empty. There the frame he idles in (92) is carried back to it by a turn and a
+shift for each of his 20 bones, measured on the CD's model. It comes back 0.1 off on average and 0.9 at most, of 33.7 high.
 
 ### <a id="any-hand"></a>Objects take any hand
 

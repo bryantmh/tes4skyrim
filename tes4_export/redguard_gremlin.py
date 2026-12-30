@@ -3,7 +3,8 @@
 Skyrim's player animations move him as they move anyone; what is his is the size of each bone.
 See: docs/commentary/tes4_export_redguard.md#gremlin
 """
-from dataclasses import dataclass
+import json
+from dataclasses import dataclass, replace
 from functools import lru_cache
 from pathlib import Path
 
@@ -19,11 +20,17 @@ from asset_convert.nif.sse_nif import read_nif
 from asset_convert.sources.skyrim_assets import get_asset_bytes
 
 from .redguard_additions import jump_effect
+from .redguard_library import FX_ART
 from .redguard_nif import model_shapes
 from .redguard_scene import to_skyrim_dir
 
 #: The scene his model is read from, and the model.
 SCENE, MODEL = 'MGUILD', 'GREMA001'
+#: The frame he idles in, and what carries each bone's points from it to the rest pose: three rows of a turn, and a shift.
+IDLES_IN = 92
+TO_REST = json.loads(Path(__file__).with_name('redguard_gremlin_rest.json').read_text(encoding='utf-8'))
+#: How often the points' bones are found anew as they near the rest pose.
+SETTLING = 4
 EDITOR_ID, NAME = 'RGGremlinRace', 'Gremlin'
 #: The race he is a copy of (RedguardRace), whose behavior and first person he keeps.
 COPIED = '00013748'
@@ -159,10 +166,10 @@ def posed(points, shares: dict) -> np.ndarray:
     return out
 
 
-def weights(points) -> dict:
-    """{bone: share} of points of the model's rest pose, by the nearest stretch of him."""
+def weights(points, stretches: dict = None) -> dict:
+    """{bone: share} of the model's points by the nearest stretch of him: `stretches`, else those of his rest pose."""
     thick = {'NPC Head [Head]': 4.0, 'NPC Spine1 [Spn1]': 2.6, 'NPC Spine [Spn0]': 3.0, 'NPC Pelvis [Pelv]': 3.0, 'NPC Spine2 [Spn2]': 1.8}
-    return nearest_shares(points, {bone: (*ends, thick.get(bone, .9)) for bone, ends in segments().items()}, 6.0)
+    return nearest_shares(points, {bone: (*ends, thick.get(bone, .9)) for bone, ends in (stretches or segments()).items()}, 6.0)
 
 
 def body_nif(parts) -> bytes:
@@ -216,9 +223,26 @@ def drawn(shape, points, triangles) -> tuple:
     return used, build_shape(shape.name.decode('latin1'), payload, lighting(texture.parent, texture.stem, True, 20, .1))
 
 
+def at_rest(library):
+    """His model in its rest pose, which the 3dfx copy lacks: there his idle pose is carried back to it, bone by bone.
+
+    See: docs/commentary/tes4_export_redguard.md#gremlin-rest
+    """
+    model = library.model(SCENE, MODEL)
+    if library.art != FX_ART:
+        return model
+    idle = np.array([(*to_skyrim_dir(v), 1.0) for v in model.frames[IDLES_IN - 1]])
+    shares = weights(idle[:, :3], {bone: tuple((end - TO_REST[bone][3]) @ np.transpose(TO_REST[bone][:3]) for end in ends)
+                                   for bone, ends in segments().items()})
+    for _ in range(SETTLING):
+        points = sum((share / sum(shares.values()))[:, None] * (idle @ TO_REST[bone]) for bone, share in shares.items())
+        shares = weights(points)
+    return replace(model, vertices=[(x, -z, y) for x, y, z in points.tolist()])
+
+
 def own_body(run) -> tuple:
     """Redguard's own gremlin on his bones, and his arms in first person: what is seen without the visual overhaul."""
-    model = run.library.model(SCENE, MODEL)
+    model = at_rest(run.library)
     low = min(to_skyrim_dir(v)[2] for v in model.vertices)
     parts, arms = [], []
     for shape in model_shapes(model, run.library.scene_palette(SCENE), run.textures):

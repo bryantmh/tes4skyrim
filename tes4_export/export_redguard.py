@@ -23,14 +23,14 @@ from core.redguard_options import REDGUARD_NAME, SOURCE_KEY
 from .derived_formids import derive_unique
 from .export_morrowind import write_export, write_header
 from .record_types.common import escape_value
-from .redguard_library import RedguardLibrary
+from .redguard_library import ART, FX_ART, RedguardLibrary, art_folder
 from .redguard_media import open_redguard
 from .redguard_nif import TextureWriter, living_only, model_nif, performing_nif, waving_nif
 from .redguard_additions import export_additions
 from .redguard_armor import export_armor
 from .redguard_armory import export_armory
 from .redguard_act_clips import export_act_clips
-from .redguard_actors import ACTOR_KIND, export_people, listed, person_doubles, scene_actors
+from .redguard_actors import ACTOR_KIND, export_people, idle_pose, listed, person_doubles, scene_actors
 from .redguard_remarks import remarks
 from .redguard_weapons import load_table
 from .redguard_weather import export_climate
@@ -114,12 +114,17 @@ class RedguardExport:
         key = FORM_ID.sub(lambda m: f'00{m[1]}' if m[0] in self.taken else m[0], key)
         return derive_unique(key, len(self.masters), self.taken, self.derived)
 
-    def static_for(self, scene: str, palette: str, name: str):
-        """The STAT FormID for a model drawn through `palette`, writing its NIF once; None if absent."""
+    def static_for(self, scene: str, palette: str, name: str, script: str = ''):
+        """The STAT FormID for a model drawn through `palette`, writing its NIF once; None if absent.
+
+        An actor's body rests in the pose its `script` idles in. See: docs/commentary/tes4_export_redguard.md#idle-pose
+        """
         key = (palette.upper(), name.upper())
         if key not in self.statics:
             model = self.library.model(scene, name)
             drawn = dry_model(model) if model and scene in self.terrain else model
+            if drawn and script and name.upper() not in {*self.table['waves'], *PERFORMERS}:
+                drawn = idle_pose(self.library, scene, script, drawn)
             self.statics[key] = drawn and self.add_static(drawn, palette, name)
             if model is None:
                 self.missing.add(name.upper())
@@ -248,7 +253,8 @@ def place_scene(run: RedguardExport, scene: str, site: Site) -> None:
     for kind, placed in (('mpso', data.statics), ('mpob', data.objects)):
         for index, item in enumerate(placed):
             model = without_bodies(run.table, body_model(item, bodies))
-            _place_model(run, scene, palette, site, f'{scene}:{kind}:{index}', model)
+            script = item.script.upper() if model.model != item.model else ''
+            _place_model(run, scene, palette, site, f'{scene}:{kind}:{index}', model, script)
             if kind == 'mpob':
                 make_bouncer(run, scene, f'{scene}:{kind}:{index}', model)
             if kind == 'mpob' and item.kind == LOCAL_LIGHT:
@@ -279,13 +285,13 @@ def body_model(item, bodies: dict):
     return replace(item, model=f'{body}.3DC') if body else item
 
 
-def _place_model(run: RedguardExport, scene: str, palette: str, site: Site, key: str, item) -> None:
-    """A placed static or object, as a reference to its model's STAT."""
+def _place_model(run: RedguardExport, scene: str, palette: str, site: Site, key: str, item, script: str) -> None:
+    """A placed static or object, as a reference to its model's STAT; `script` names the actor whose body it is, if any."""
     name = item.model.split('.')[0]
     if scene in RELIT and burns(run.library.scene(scene), item):
         base = lit_static(run, scene, palette)
     else:
-        base = name and run.static_for(scene, palette, name)
+        base = name and run.static_for(scene, palette, name, script)
     if base:
         run.out['REFR'].append((run.form_id(key), ref_lines(base, site, item.position, item.rotation)))
 
@@ -354,16 +360,28 @@ def _open_run(files, config: dict, export_dir: str, assets: Path) -> RedguardExp
     return run
 
 
-def run_redguard_export(export_dir: str, config: dict) -> bool:
-    """Export Redguard from `config[SOURCE_KEY]`; False (with the reason printed) on failure."""
-    source = config.get(SOURCE_KEY)
+def _open_source(source: str):
+    """Redguard's files at `source`; None, with the reason printed, when there is no game there to export."""
     if not source or not Path(source).exists():
         print(f'[{REDGUARD_NAME}] ERROR: set "{SOURCE_KEY}" in conversion_config.json to the Redguard '
               f'install folder or install disc (.cue); got {source!r}')
+        return None
+    files = open_redguard(source)
+    if art_folder(files) is None:
+        print(f'[{REDGUARD_NAME}] ERROR: {source} has no models: neither a {ART} nor an {FX_ART} folder with .ROB files')
+        files.close()
+        return None
+    return files
+
+
+def run_redguard_export(export_dir: str, config: dict) -> bool:
+    """Export Redguard from `config[SOURCE_KEY]`; False (with the reason printed) on failure."""
+    source = _open_source(config.get(SOURCE_KEY))
+    if source is None:
         return False
     assets = asset_root(export_dir, REDGUARD_NAME) / GENERATED
     shutil.rmtree(assets, ignore_errors=True)
-    with open_redguard(source) as files:
+    with source as files:
         run = _open_run(files, config, export_dir, assets)
         interiors, worlds = scenes_by_kind(run.library)
         drop_old_law(run.library, [*interiors, *worlds])

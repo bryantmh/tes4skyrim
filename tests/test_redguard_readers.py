@@ -8,12 +8,14 @@ import math
 import os
 import struct
 import zlib
+from pathlib import Path
 
 import pytest
 
-from tes4_export.redguard_formats import (HEIGHT_TABLE, WLD_SIZE, load_rob, load_texture_bank,
+from tes4_export.redguard_formats import (HEIGHT_TABLE, WLD_SIZE, load_rob, load_texbsi, load_texture_bank,
                                           load_world, load_world_ini)
-from tes4_export.redguard_media import RAW_SECTOR, SECTOR_DATA, SECTOR_HEADER, Cabinet, PlainFile, RawTrack
+from tes4_export.redguard_library import RedguardLibrary, art_folder
+from tes4_export.redguard_media import RAW_SECTOR, SECTOR_DATA, SECTOR_HEADER, Cabinet, PlainFile, RawTrack, RedguardFiles, movie_images
 from tes4_export.redguard_model import load_model, map_like, unwrap
 from tes4_export.redguard_scene import (grid_point_to_skyrim, load_scene, skyrim_matrix,
                                         to_skyrim_point, transform)
@@ -91,6 +93,69 @@ def test_v26_without_3dc_marker_reads_plain_frame_records():
     assert len(model.frames) == 1
 
 
+def _animated_v40(encoding: int, later: bytes) -> bytes:
+    """A v4.0 model of the quad with two frames: the quad itself, then `later` as its records' encoding stores it."""
+    face = struct.pack('<BBI4x', 4, 0, 0xFFF00000) + b''.join(struct.pack('<Ihh', k, 0, 0) for k in range(4))
+    base = b''.join(struct.pack('<3i', *(c * 256 for c in v)) for v in _QUAD)
+    at = 64 + len(face)
+    header = bytearray(64)
+    header[:4] = b'v4.0'
+    struct.pack_into('<ii', header, 4, 4, 1)
+    struct.pack_into('<ii', header, 0x10, 2, at + len(base) + len(later))
+    struct.pack_into('<i', header, 0x30, at)
+    struct.pack_into('<i', header, 0x3C, 64)
+    return bytes(header) + face + base + later + struct.pack('<8i', at, 0, 0, encoding, at + len(base), 0, 0, 0)
+
+
+def test_v40_delta_frames_are_taken_from_the_first():
+    """Encoding 2: a later frame's i16 deltas are subtracted from the first frame."""
+    model = load_model(_animated_v40(2, struct.pack('<12h', *([256, 0, -512] * 4))))
+    assert model.vertices == [tuple(float(c) for c in v) for v in _QUAD]
+    assert model.frames == [[(x - 1.0, float(y), z + 2.0) for x, y, z in _QUAD]]
+
+
+def test_v40_whole_frames_are_read_as_stored():
+    """Encoding 4: a later frame is a whole pose, not a change to the first."""
+    model = load_model(_animated_v40(4, struct.pack('<12i', *([256, 512, 768] * 4))))
+    assert model.frames == [[(1.0, 2.0, 3.0)] * 4]
+
+
+def _texbsi(index: int, width: int, height: int, encoding: int, data: bytes) -> bytes:
+    """One image record of a TEXBSI bank."""
+    header = struct.pack('<4H6x4H2xH', 0, 0, width, height, 1, 0, 0, 0, encoding).ljust(26, b'\0')
+    header = header[:24] + struct.pack('<H', encoding)
+    body = b'BSIF' + bytes(4) + b'BHDR' + struct.pack('>I', 26) + header + b'DATA' + struct.pack('>I', len(data)) + data
+    body += b'END ' + bytes(4)
+    return b'B60%03d' % index + bytes(3) + struct.pack('<I', len(body)) + body
+
+
+def test_texbsi_bank_reads_stills_and_first_frames():
+    """A still is plain rows; an animation starts with a table naming where each row of each frame lies."""
+    rows = struct.pack('<2I', 10, 8) + bytes([3, 4, 1, 2])
+    bank = load_texbsi(_texbsi(1, 2, 2, 0, bytes([5, 6, 7, 8])) + _texbsi(12, 2, 2, 4, rows) + bytes(9))
+    assert {i: (m.width, m.height, m.pixels) for i, m in bank.items()} == {
+        1: (2, 2, bytes([5, 6, 7, 8])), 12: (2, 2, bytes([1, 2, 3, 4]))}
+
+
+@pytest.mark.parametrize('held', ['', 'Redguard'])
+@pytest.mark.parametrize('picked', ['', 'Redguard'])
+def test_the_movie_image_is_found_wherever_the_install_keeps_it(tmp_path, held, picked):
+    """game.gog may lie beside the game's folder or in it, and the user may pick either folder."""
+    root = tmp_path / 'GOG'
+    (root / 'Redguard').mkdir(parents=True)
+    (root / held / 'game.gog').touch()
+    assert str(root / held / 'game.gog') in {str(Path(p)) for p in movie_images(str(root / picked))}
+
+
+def test_a_copy_with_only_the_3dfx_art_is_read_from_it():
+    """A GOG install has no 3dart folder: its models, palettes and textures come from fxart."""
+    held = {'world.ini': b'', 'fxart/island.rob': b'', 'fxart/island.col': bytes(8) + bytes([9, 8, 7]) * 256,
+            'fxart/texbsi.160': _texbsi(1, 1, 1, 0, bytes([5])) + bytes(9)}
+    lib = RedguardLibrary(RedguardFiles('gog', held, lambda data: data))
+    assert lib.image_rgba(160, 1, 'ISLAND') == (1, 1, bytes([9, 8, 7, 255]))
+    assert art_folder(RedguardFiles('none', {'world.ini': b''}, None)) is None
+
+
 def test_model_v26_quad_uvs_follow_first_three_corners():
     """Corners past the third take the affine plane of the first three, not their stored value."""
     model = load_model(_model_v26([(0, 0), (16 * 64, 0), (0, 16 * 64), (999, 999)]))
@@ -147,7 +212,7 @@ def test_texture_bank_band_stride():
     struct.pack_into('<I', rec, 14, 28)
     pixels = bytes([1, 2]) + bytes(254) + bytes([3, 4])
     img = load_texture_bank(bytes(head) + bytes(rec) + pixels)[0]
-    assert (img.width, img.height, img.pixels, img.average) == (2, 2, bytes([1, 2, 3, 4]), 9)
+    assert (img.width, img.height, img.pixels) == (2, 2, bytes([1, 2, 3, 4]))
 
 
 def test_texture_bank_animation_is_its_first_frame():

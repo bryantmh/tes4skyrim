@@ -10,7 +10,7 @@ See: docs/commentary/tes4_export_redguard.md#people
 """
 
 import struct
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import partial
 from statistics import median
 
@@ -129,6 +129,14 @@ def animation_frames(library, scene: str, script: str) -> list:
     models = [library.model(scene, name) for name in
               animation_models(library.files.read(f'maps/{scene}.RGM'), library.scene(scene).sections, script)]
     return [pose for model in models if model for pose in (model.vertices, *model.frames)]
+
+
+def idle_pose(library, scene: str, script: str, model):
+    """`model`, the body of the scene's actor `script`, in the first frame of the group that actor idles in."""
+    shown, poses = idle_frames(library, scene, script)[:1], animation_frames(library, scene, script)
+    if not shown or shown[0] >= len(poses) or len(poses[shown[0]]) != len(model.vertices):
+        return model
+    return replace(model, vertices=poses[shown[0]])
 
 
 def _lowest(library, scene: str, script: str) -> float:

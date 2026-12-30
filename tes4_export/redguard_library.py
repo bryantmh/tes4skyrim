@@ -3,12 +3,15 @@
 One `RedguardLibrary` per run caches what it parses, so every reader asks it
 instead of re-reading archives. A scene's model name resolves as Redguard does:
 the scene's own .ROB segment (embedded, or naming a loose .3DC), else a loose
-3dart .3D/.3DC file. See: docs/commentary/tes4_export_redguard.md#library
+.3D/.3DC file. The art is the software renderer's (3dart) where the copy has it,
+else the 3dfx renderer's (fxart), all a GOG install holds.
+
+See: docs/commentary/tes4_export_redguard.md#library
 """
 
 import numpy as np
 
-from .redguard_formats import (ROB_EXTERNAL, load_palette, load_rob,
+from .redguard_formats import (ROB_EXTERNAL, load_palette, load_rob, load_texbsi,
                                load_texture_bank, load_world, load_world_ini)
 from .redguard_model import load_model, map_like
 from .redguard_scene import load_scene
@@ -16,9 +19,14 @@ from .redguard_script import flag_table, function_names, load_rtx
 from .redguard_soup import load_programs
 from .redguard_treble import line_wav
 
-ART = '3dart'
-#: The 3dfx renderer's copies of the models, v4.0.
-FX_ART = 'fxart'
+#: The software renderer's art, and the 3dfx renderer's: models of v4.0 and v5.0, TEXBSI texture banks.
+ART, FX_ART = '3dart', 'fxart'
+
+
+def art_folder(files) -> str | None:
+    """The folder a copy of the game keeps its models and palettes in; None when it has neither."""
+    held = {name.split('/')[0] for name in files.names() if name.endswith('.rob')}
+    return next((folder for folder in (ART, FX_ART) if folder in held), None)
 
 
 class RedguardLibrary:
@@ -27,15 +35,16 @@ class RedguardLibrary:
     def __init__(self, files, treble=None):
         """Wrap `files` (see redguard_media.open_redguard); `treble` restores the recordings (redguard_treble.Treble)."""
         self.files, self._treble = files, treble
+        self.art = art_folder(files) or ART
         self._robs, self._models, self._palettes, self._banks, self._scenes = {}, {}, {}, {}, {}
         self.world_ini = load_world_ini(files.read('WORLD.INI').decode('latin1'))
         self._scripts, self._rtx, self._rtx_bytes, self._functions = {}, None, None, None
 
     def rob(self, scene: str) -> tuple:
-        """(segments by upper name, archive bytes) of 3dart/<scene>.ROB; ({}, b'') when absent."""
+        """(segments by upper name, archive bytes) of the art's <scene>.ROB; ({}, b'') when absent."""
         key = scene.upper()
         if key not in self._robs:
-            path = f'{ART}/{key}.ROB'
+            path = f'{self.art}/{key}.ROB'
             data = self.files.read(path) if self.files.exists(path) else b''
             self._robs[key] = ({s.name.upper(): s for s in load_rob(data)}, data)
         return self._robs[key]
@@ -53,7 +62,7 @@ class RedguardLibrary:
         See: docs/commentary/tes4_export_redguard.md#animated-uvs
         """
         model = self._art_model(scene, name)
-        if model is not None and model.frames and self.files.exists(f'{FX_ART}/{name}.3DC'):
+        if self.art == ART and model is not None and model.frames and self.files.exists(f'{FX_ART}/{name}.3DC'):
             map_like(model, load_model(self.files.read(f'{FX_ART}/{name}.3DC')))
         return model
 
@@ -64,23 +73,24 @@ class RedguardLibrary:
         if segment is not None and segment.kind != ROB_EXTERNAL:
             return load_model(data, segment.offset)
         for ext in ('.3DC', '.3D'):
-            path = f'{ART}/{name}{ext}'
+            path = f'{self.art}/{name}{ext}'
             if self.files.exists(path):
                 return load_model(self.files.read(path))
         return None
 
     def palette(self, name: str) -> list:
-        """The 256 (r, g, b) of 3dart/<name>.COL."""
+        """The 256 (r, g, b) of the art's <name>.COL."""
         key = name.upper()
         if key not in self._palettes:
-            self._palettes[key] = load_palette(self.files.read(f'{ART}/{key}.COL'))
+            self._palettes[key] = load_palette(self.files.read(f'{self.art}/{key}.COL'))
         return self._palettes[key]
 
     def bank(self, bank_id: int) -> dict:
-        """{image: BankImage} of 3dart/TEXTURE.<id>; {} when the bank does not exist."""
+        """{image: BankImage} of 3dart/TEXTURE.<id>, else of fxart/TEXBSI.<id>; {} when neither exists."""
         if bank_id not in self._banks:
-            path = f'{ART}/TEXTURE.{bank_id:03d}'
-            self._banks[bank_id] = load_texture_bank(self.files.read(path)) if self.files.exists(path) else {}
+            readers = {f'{ART}/TEXTURE.{bank_id:03d}': load_texture_bank, f'{FX_ART}/TEXBSI.{bank_id:03d}': load_texbsi}
+            self._banks[bank_id] = next((load(self.files.read(path)) for path, load in readers.items()
+                                         if self.files.exists(path)), {})
         return self._banks[bank_id]
 
     def image_rgba(self, bank_id: int, image: int, palette: str):

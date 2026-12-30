@@ -6,6 +6,7 @@ from asset_convert.nif.nif_converter_morrowind import root_flag_extras
 from asset_convert.nif.nifcore import NifFormat
 from asset_convert.nif.timeline_morrowind import groups, text_keys
 from asset_convert.nif.trigger_volume import LAYER_ACTOR_ZONE, LIVING_ONLY_EXTRA, stops_the_living_nif, twin_path, write_living_only_twin
+from tes4_export import redguard_actors
 from tes4_export.export_redguard import RedguardExport, adding_light
 from tes4_export.redguard_groups import FRAME_RATE, Clip
 from tes4_export.redguard_model import Face, Model
@@ -58,6 +59,23 @@ def test_pixel_identical_textures_are_written_once(tmp_path):
     assert run.textures.image('NECRO', 5, 1)[0] == 'island\\5_1.dds'
     assert run.textures.image('SUNSET', 5, 1)[0] == 'sunset\\5_1.dds'
     assert len(list(tmp_path.rglob('*.dds'))) == 2
+
+
+def test_an_actors_body_rests_in_its_idle_pose(monkeypatch):
+    """A prop stands in the first frame of the group its script idles in; one past the frames it has is left as it is."""
+    model = Model('v4.0', [(0, 0, 0)], frames=[[(1, 0, 0)], [(2, 0, 0)]])
+    monkeypatch.setattr(redguard_actors, 'animation_frames', lambda *_: [model.vertices, *model.frames])
+    for idle, stands in (((2, 1), (2, 0, 0)), ((), (0, 0, 0)), ((9,), (0, 0, 0))):
+        monkeypatch.setattr(redguard_actors, 'idle_frames', lambda *_, idle=idle: idle)
+        assert redguard_actors.idle_pose(None, 'VILE', 'VR_DOOR', model).vertices == [stands]
+
+
+def test_a_missing_texture_is_drawn_plain(tmp_path, capsys):
+    """A copy that lacks an image gets the palette's first color instead, and one warning for that image."""
+    library = SimpleNamespace(image_rgba=lambda *_: None, palette=lambda _name: [(1, 2, 3)])
+    textures = TextureWriter(library, tmp_path)
+    assert [textures.image_or_plain(p, 164, 1)[0] for p in ('REDCAVE', 'ISLAND')] == ['solid\\010203.dds'] * 2
+    assert capsys.readouterr().out.count('texture 164, image 1 is missing') == 1
 
 
 def test_neighbor_routes_drop_a_route_with_a_shorter_detour():

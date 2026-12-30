@@ -81,7 +81,7 @@ class TextureWriter:
     def __init__(self, library, textures_root: Path):
         """`library` is a RedguardLibrary; files go under `textures_root`."""
         self.library, self.root = library, Path(textures_root)
-        self.known, self.written = {}, {}
+        self.known, self.written, self.missing = {}, {}, set()
 
     def image(self, palette: str, bank: int, image: int):
         """(rel path, width, height, has alpha) of a bank image, written on first use; None if absent."""
@@ -97,12 +97,22 @@ class TextureWriter:
                 self.known[rel] = (self._write(rel, _bleed(rgba) if alpha else rgba), w, h, alpha)
         return self.known[rel]
 
+    def image_or_plain(self, palette: str, bank: int, image: int):
+        """`image`, or the palette's first color, flat, when the copy of the game lacks the image; the lack is printed."""
+        found = self.image(palette, bank, image)
+        if found is None:
+            if (bank, image) not in self.missing:
+                print(f'  WARNING: texture {bank}, image {image} is missing from this copy of Redguard; a plain color is used')
+            self.missing.add((bank, image))
+            found = self.solid(self.library.palette(palette)[0])
+        return found
+
     def twin(self, palette: str, bank: int, image: int, name: str) -> str:
         """The rel path of a copy of a bank image under a name of its own, so a texture pack can give it another look."""
         rel = texture_rel(palette, bank, image).replace('.dds', f'{name}.dds')
         path = self.root / rel.replace(chr(92), '/')
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_bytes((self.root / self.image(palette, bank, image)[0].replace(chr(92), '/')).read_bytes())
+        path.write_bytes((self.root / self.image_or_plain(palette, bank, image)[0].replace(chr(92), '/')).read_bytes())
         return rel
 
     def solid(self, rgb: tuple):
@@ -162,10 +172,10 @@ def _group_faces(model, palette: str, textures: TextureWriter) -> dict:
     for fi, face in enumerate(model.faces):
         if len(face.vertices) < 3:
             continue
-        tex = None if face.solid else textures.image(palette, face.bank, face.image)
-        if tex is None:
-            tex = textures.solid(colors[face.color & 0xFF] if face.solid else colors[0])
+        if face.solid:
+            tex = textures.solid(colors[face.color & 0xFF])
         else:
+            tex = textures.image_or_plain(palette, face.bank, face.image)
             unwrap(model, face, tex[1], tex[2])
         groups.setdefault((fi // model.piece if model.piece else 0, tex), []).append(fi)
     return groups

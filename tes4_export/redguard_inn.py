@@ -92,7 +92,7 @@ def _walls(run) -> str:
     boxes = [box for wall in ROOMS['walls'] for box in wall_boxes(wall)]
     shapes = []
     for bank, image in sorted({box[0] for box in boxes}):
-        rel, width, height, _ = run.textures.image(PALETTE, bank, image)
+        rel, width, height, _ = run.textures.image_or_plain(PALETTE, bank, image)
         corners = [c for texture, low, high in boxes if texture == (bank, image)
                    for c in box_corners(low, high, (width, height))]
         if (bank, image) == FRAME:

@@ -70,7 +70,7 @@ def _shelf_nif(run, palette: str, shelf: Shelf) -> bytes:
         normals += [normal] * 4
         uvs += [tuple(p[k] / TEXTURE_SPAN for k in range(3) if k != flat) for p in quad]
         triangles += [(first, first + 1, first + 2), (first, first + 2, first + 3)]
-    texture = run.textures.image(palette, *shelf.texture)[0]
+    texture = run.textures.image_or_plain(palette, *shelf.texture)[0]
     return nif_bytes([textured_shape('RGShelf', texture, False, points, normals, uvs, triangles)])
 
 

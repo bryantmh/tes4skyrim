@@ -201,9 +201,14 @@ def open_redguard(path: str) -> RedguardFiles:
     return _from_disc(path)
 
 
+def _game_folders(root: str) -> tuple:
+    """Where an install at `root` may keep its files: there, or in its Redguard subfolder."""
+    return root, os.path.join(root, 'Redguard'), os.path.join(root, 'Redguard', 'Redguard')
+
+
 def _from_folder(root: str) -> RedguardFiles:
     """An installed copy: the folder holding WORLD.INI, or its Redguard subfolder."""
-    for candidate in (root, os.path.join(root, 'Redguard'), os.path.join(root, 'Redguard', 'Redguard')):
+    for candidate in _game_folders(root):
         if os.path.isfile(os.path.join(candidate, MARKER)):
             lookup = {}
             for folder, _, names in os.walk(candidate):
@@ -231,12 +236,12 @@ def _from_disc(bin_path: str) -> RedguardFiles:
     return RedguardFiles(bin_path, cab.members, cab.read, (track.close,))
 
 
-def _movie_images(source: str):
-    """Yield the disc images that may hold the movies: in the source's folder, then in the folders beside it."""
+def movie_images(source: str):
+    """Yield the disc images that may hold the movies: in the source's folder, its game folder, those beside it and the one above."""
     home = os.path.abspath(source if os.path.isdir(source) else os.path.dirname(source))
     parent = os.path.dirname(home)
     beside = [os.path.join(parent, name) for name in sorted(os.listdir(parent))]
-    for folder in [home, *(f for f in beside if os.path.isdir(f) and f != home)]:
+    for folder in [home, *_game_folders(home)[1:], *(f for f in beside if os.path.isdir(f) and f != home), parent]:
         try:
             names = sorted(os.listdir(folder))
         except OSError:
@@ -257,7 +262,7 @@ def _open_volume(path: str):
 
 def _play_disc(source: str):
     """(image path, track, files) of the disc image near `source` that holds the movies, or None."""
-    for image in _movie_images(source):
+    for image in movie_images(source):
         volume = _open_volume(image)
         if volume is None:
             continue

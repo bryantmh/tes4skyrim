@@ -12,6 +12,8 @@ from dataclasses import dataclass, field
 
 #: A ROB segment of this type names an external .3DC instead of embedding a model.
 ROB_EXTERNAL = 512
+#: The TEXBSI data encoding that starts with a table of row offsets, frame by frame.
+TEXBSI_ANIMATED = 4
 WLD_SIZE = 256
 #: Redguard units per WLD grid square.
 WLD_CELL = 256
@@ -68,7 +70,6 @@ class BankImage:
     width: int
     height: int
     pixels: bytes
-    average: int
 
 
 def _first_frame(d: bytes, table: int) -> tuple:
@@ -101,15 +102,45 @@ def load_texture_bank(d: bytes) -> dict:
         data = record + struct.unpack_from('<I', d, record + 14)[0]
         if struct.unpack_from('<H', d, record + 20)[0] > 1:
             width, height, pixels = _first_frame(d, data)
-            images[e] = BankImage(e, width, height, pixels, d[o])
+            images[e] = BankImage(e, width, height, pixels)
             continue
         width, height = struct.unpack_from('<HH', d, record + 4)
         stride = 256 if band_end else width
         if not (0 < width <= 1024 and 0 < height <= 1024) or data + (height - 1) * stride + width > len(d):
             return {}
         pixels = b''.join(d[data + y * stride:data + y * stride + width] for y in range(height))
-        images[e] = BankImage(e, width, height, pixels, d[o])
+        images[e] = BankImage(e, width, height, pixels)
     return images
+
+
+def load_texbsi(d: bytes) -> dict:
+    """{image index: BankImage} of an fxart TEXBSI.### bank, an animation by its first frame.
+
+    See: docs/commentary/tes4_export_redguard.md#texbsi
+    """
+    images, at = {}, 0
+    while at + 13 <= len(d) and d[at]:
+        index = int(d[at + 3:at + 6])
+        end = at + 13 + struct.unpack_from('<I', d, at + 9)[0]
+        parts = _texbsi_parts(d[at + 13:end])
+        header, data = parts[b'BHDR'], parts[b'DATA']
+        width, height = struct.unpack_from('<HH', header, 4)
+        rows = range(0, width * height, width)
+        if struct.unpack_from('<H', header, 24)[0] == TEXBSI_ANIMATED:
+            rows = struct.unpack_from(f'<{height}I', data)
+        images[index] = BankImage(index, width, height, b''.join(data[o:o + width] for o in rows))
+        at = end
+    return images
+
+
+def _texbsi_parts(d: bytes) -> dict:
+    """{tag: payload} of one TEXBSI image's subrecords; their sizes are big-endian."""
+    parts, at = {}, 0
+    while at + 8 <= len(d) and d[at:at + 4] != b'END ':
+        size = struct.unpack_from('>I', d, at + 4)[0]
+        parts[d[at:at + 4]] = d[at + 8:at + 8 + size]
+        at += 8 + size
+    return parts
 
 
 @dataclass

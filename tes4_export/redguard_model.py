@@ -16,6 +16,8 @@ from dataclasses import dataclass, field
 _MAX_COUNT = 100_000
 #: First three corners closer to a line than this share of their spans give no plane.
 _FLAT_RATIO = 1e-3
+#: The v4.0 frame encoding whose later frames are i16 deltas taken from the first; any other holds whole poses.
+V4_DELTAS = 2
 
 
 @dataclass
@@ -61,7 +63,7 @@ def load_model(b: bytes, at: int = 0):
         return None
     animation = _animation(b, at) if v2 else None
     frames = (_v2_frames(b, at, n_vertices, animation) if animation
-              else _i32_frames(b, [at + _i32(b, at + 0x30)], n_vertices))
+              else _i32_frames(b, [at + _i32(b, at + 0x30)], n_vertices) if v2 else _v4_frames(b, at, n_vertices))
     if not frames or any(not 0 <= i < n_vertices for f in model.faces for i in f.vertices):
         return None
     model.vertices, *model.frames = [[tuple(c / 256 for c in v) for v in frame] for frame in frames]
@@ -166,6 +168,25 @@ def _v2_frames(b: bytes, at: int, n: int, anim: _Animation):
                       [tuple(_wrap(base[0][i][k] + (deltas[i * 3 + k] << anim.shift)) for k in range(3))
                        for i in range(n)])
     return frames
+
+
+def _v4_frames(b: bytes, at: int, n: int):
+    """Every frame of a v4.0/v5.0 model, from 16-byte records (vertices, normals, 0, encoding); None when out of the data.
+
+    See: docs/commentary/tes4_export_redguard.md#v4-frames
+    """
+    count, table = _i32(b, at + 0x10), at + _i32(b, at + 0x14)
+    if count <= 1:
+        return _i32_frames(b, [at + _i32(b, at + 0x30)], n)
+    if table <= at or table + count * 16 > len(b):
+        return None
+    offsets = [at + _i32(b, table + f * 16) for f in range(count)]
+    if _i32(b, table + 12) & 0xF != V4_DELTAS:
+        return _i32_frames(b, offsets, n)
+    base = _i32_frames(b, offsets[:1], n)
+    if base is None or any(o < 0 or o + n * 6 > len(b) for o in offsets):
+        return None
+    return base + [[_sub(v, d) for v, d in zip(base[0], struct.iter_unpack('<3h', b[o:o + n * 6]))] for o in offsets[1:]]
 
 
 def _sub(a, b):
