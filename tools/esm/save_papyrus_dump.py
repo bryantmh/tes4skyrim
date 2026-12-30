@@ -28,7 +28,7 @@ from tools.esm.save_formid_scan import formid_array, location_table, read_body
 PAPYRUS_TYPE = 1001
 
 
-class _Cursor:
+class Cursor:
     """Sequential little-endian reader over the save body."""
 
     def __init__(self, data, pos, wide=False):
@@ -113,7 +113,9 @@ def variable(cur, strings):
     if kind == 2:
         return repr(strings[cur.sref()])
     if kind == 11:
-        return f'{strings[cur.sref()]}[] array {cur.take("<I")}'
+        return f'{strings[cur.sref()]}[] array {cur.take("<Q"):#x}'
+    if kind > 11:
+        return f'array({kind}) {cur.take("<Q"):#x}'
     raw = cur.take('<I')
     if kind == 3:
         return str(struct.unpack('<i', struct.pack('<I', raw))[0])
@@ -121,7 +123,7 @@ def variable(cur, strings):
         return str(struct.unpack('<f', struct.pack('<I', raw))[0])
     if kind == 5:
         return str(bool(raw))
-    return 'None' if kind == 0 else f'array({kind}) {raw}'
+    return 'None'
 
 
 def instance_data(body, start, sid, names, strings, wide):
@@ -129,7 +131,7 @@ def instance_data(body, start, sid, names, strings, wide):
     key = struct.pack('<Q', sid)
     at = body.find(key, start)
     while at != -1:
-        cur = _Cursor(body, at + 8, wide)
+        cur = Cursor(body, at + 8, wide)
         try:
             flag = cur.take('<B')
             cur.sref()
@@ -145,7 +147,7 @@ def instance_data(body, start, sid, names, strings, wide):
 def dump(path, needle):
     """Print every matching instance of the save at `path`."""
     body, shot_end = read_body(path)
-    cur = _Cursor(body, papyrus_offset(body, shot_end) + 2)
+    cur = Cursor(body, papyrus_offset(body, shot_end) + 2)
     count = cur.take('<I')
     strings = [cur.wstring() for _ in range(count)]
     table = cur.pos

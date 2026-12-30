@@ -49,6 +49,7 @@ from asset_convert import paths
 from asset_convert.sources import output_files, source_files
 from asset_convert.audio.lip_convert import skyrim_lip
 from asset_convert.audio.lipgen import LipWorker, build_lipgen_pool
+from asset_convert.audio.master_voices import overridden_lines
 from asset_convert.audio.voice_takes import authored_prefixes, take_rank
 from asset_convert.audio.xwma_loop import XwmaEncoder, encoder_pool
 from source_paths import find_game_path, load_config
@@ -373,6 +374,8 @@ def convert_sounds(
         lip_text=find_lip_text(output_dir, source_name),
         voice_source=voice_source,
         voice_copies=find_voice_copies(output_dir, source_name),
+        master_lines={master: (lines, find_voice_map(output_dir, master), find_voice_copies(output_dir, master))
+                      for master, lines in overridden_lines(record_dir(extract_dir, source_name)).items()},
     )
 
     # ── Non-voice sounds: keep .wav, transcode only .mp3 ────────────────────
@@ -888,11 +891,7 @@ def _own_voice_dirs(voice_root: Path, plugin_name) -> list:
     dirs = _subdirs(voice_root)
     if not plugin_name:
         return dirs
-    own = [d for d in dirs if d.name.casefold() == plugin_name.casefold()]
-    if len(own) < len(dirs):
-        print(f'  Voice folders of other plugins left out: '
-              f'{", ".join(sorted(d.name for d in dirs if d not in own))}')
-    return own
+    return [d for d in dirs if d.name.casefold() == plugin_name.casefold()]
 
 
 def _voice_folders(voice_root: Path, source_dir: Path, plugin_name, race_voices,
@@ -987,9 +986,10 @@ def _plan_voice_folder(folder: Path, out_dir: Path, voice_type: str,
                        plan: dict, maps: tuple, tools: tuple) -> None:
     """Queue every recording in one source race/gender folder into *plan*; a recording's own .lip goes with it.
 
+    `maps` ends with the INFO ids wanted, None for all.
     See: docs/commentary/asset_convert_audio.md#source-lip-conversion
     """
-    voice_map, lip_text, authored = maps
+    voice_map, lip_text, authored, wanted = maps
     ffmpeg, _, lipgenerator = tools
     names = source_files.listdir(folder)
     lips = {name[:-4].lower(): folder / name for name in names if name.lower().endswith('.lip')}
@@ -1003,6 +1003,8 @@ def _plan_voice_folder(folder: Path, out_dir: Path, voice_type: str,
             continue
         if not m:
             plan['stats']['no_match'] += 1
+            continue
+        if wanted is not None and int(m.group(2), 16) & 0xFFFFFF not in wanted:
             continue
         dst_name, owned, text, lip_src = voice_destination(
             m, voice_map, voice_type, lip_text, ffmpeg, lipgenerator, lips.get(audio_file.stem.lower()))
@@ -1051,6 +1053,30 @@ def _finish_voice_run(plan: dict, unmapped_races: set, prune: bool) -> dict:
     return {**stats, 'pruned': len(pruned), 'unmapped_races': unmapped_races}
 
 
+def _plan_owner(owner, trees: tuple, races: tuple, plan: dict, maps: tuple, tools: tuple) -> None:
+    """Queue the recordings in the voice folder of plugin `owner` (every folder for None); `trees` is
+    (voice root, source folder, output folder), `races` (race voices, the unmapped ones found)."""
+    voice_root, source_dir, dest_dir = trees
+    for plugin, voice_type, folder in _voice_folders(voice_root, source_dir, owner, *races):
+        out_dir = dest_dir / 'sound' / 'Voice' / plugin / voice_type
+        out_dir.mkdir(parents=True, exist_ok=True)
+        plan['roots'].add(out_dir.parent)
+        _plan_voice_folder(folder, out_dir, voice_type, plan, maps, tools)
+
+
+def _plan_master_lines(master_lines: dict, trees: tuple, races: tuple, plan: dict, authored: dict, tools: tuple) -> None:
+    """Queue the recordings shipped for the master lines the plugin overrides, named as the master's import names them.
+
+    See: docs/commentary/asset_convert_audio.md#master-voices
+    """
+    for master, (lines, voice_map, copies) in master_lines.items():
+        if _own_voice_dirs(trees[0], master):
+            print(f'  Lines of {master} this plugin overrides:')
+            plan['shared'] = copies
+            maps = (_normalized_voice_map(voice_map), lines, authored, {fid24 for fid24, _response in lines})
+            _plan_owner(master, trees, races, plan, maps, tools)
+
+
 def organize_voice_files(
     source_dir,
     dest_dir,
@@ -1066,13 +1092,14 @@ def organize_voice_files(
     prune: bool = True,
     voice_source: str = '',
     voice_copies: 'dict | None' = None,
+    master_lines: 'dict | None' = None,
 ) -> dict:
     """Reorganise extracted TES4 voice files into the TES5 directory layout.
 
     `<source>/sound/Voice/<plugin>/<Race>/<Gender>/<topic>_<infoFID>_<idx>.mp3`
     becomes `<dest>/Sound/Voice/<plugin>/<VoiceType>/<prefix>_<infoFID>_<idx>.fuz`.
-    `voice_map` / `lip_text` are the importer's maps or their paths; tools
-    are auto-detected when None; `copy=False` moves. Returns the stats.
+    `voice_map` / `lip_text` are the importer's maps or their paths; `master_lines` is
+    {master: (its lines the plugin overrides, its voicemap, its copies)}. Returns the stats.
 
     See: docs/commentary/asset_convert_audio.md#voice-file-naming-prefix
     and docs/commentary/asset_convert_audio.md#pruning-stale-voice-output
@@ -1087,7 +1114,7 @@ def organize_voice_files(
         return {'organized': 0, 'skipped': 0, 'no_match': 0, 'errors': 0,
                 'unmapped_races': set()}
     tools = _find_voice_tools(convert_audio, voice_root, ffmpeg_path,
-                              xwmaencode_path, lipgenerator_path, lip_text)
+                              xwmaencode_path, lipgenerator_path, lip_text or master_lines)
     version_file = ledger_file(dest_dir, (plugin_name or 'voice') + VOICE_VERSION_SUFFIX)
     version = _voice_version(voice_source)
     plan = {'stats': {'organized': 0, 'skipped': 0, 'no_match': 0, 'errors': 0},
@@ -1098,13 +1125,9 @@ def organize_voice_files(
     if race_voices:
         print(f'  Plugin races: {len(race_voices.keys)} voice identities '
               f'from {len(race_voices.by_race_edid)} RACE records')
-    maps = (voice_map, lip_text, authored_prefixes(source_dir))
-    for plugin, voice_type, folder in _voice_folders(
-            voice_root, source_dir, plugin_name, race_voices, unmapped_races):
-        out_dir = dest_dir / 'sound' / 'Voice' / plugin / voice_type
-        out_dir.mkdir(parents=True, exist_ok=True)
-        plan['roots'].add(out_dir.parent)
-        _plan_voice_folder(folder, out_dir, voice_type, plan, maps, tools)
+    authored, trees, races = authored_prefixes(source_dir), (voice_root, source_dir, dest_dir), (race_voices, unmapped_races)
+    _plan_owner(plugin_name, trees, races, plan, (voice_map, lip_text, authored, None), tools)
+    _plan_master_lines(master_lines or {}, trees, races, plan, authored, tools)
     for song, line in radio_songs(source_dir, dest_dir, plugin_name or ''):
         _queue_voice_file(song, line, (None, None), plan, (0,))
     jobs = _pick_takes(plan)

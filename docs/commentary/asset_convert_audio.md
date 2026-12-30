@@ -796,6 +796,17 @@ copy written last won; now the plugin's own copy does.
 Lines are not borrowed from other folders by voicemap id: the voicemap is keyed
 on the 24-bit INFO id, so a master's line can share a patch INFO's low bits.
 
+### <a id="master-voices"></a>Recordings for a master's lines
+
+**Code:** `asset_convert/audio/master_voices.py`, `_plan_master_lines` in `audio_converter.py`
+
+An English patch (Nehrim's Translation.esp) overrides its master's lines and may ship new recordings of them. The game
+looks a line up under the plugin that defines it, so they are in `sound/Voice/<master>/`, in the source and in the
+output. Of that folder a plugin's run converts only the INFO ids whose record the plugin itself overrides (its
+`INFO.txt`, by the master index of the FormID), so a patch that shares its master's tree still copies none of the
+master's library. Names, voice types and ambient copies come from the master's own voicemap, as its import wrote it; the
+lip text is the patch's words, not the master's.
+
 ## Race identity spans the masters
 <a id="race-identity-spans-the-masters"></a>
 

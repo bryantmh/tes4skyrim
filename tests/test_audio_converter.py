@@ -30,6 +30,7 @@ from asset_convert.audio.audio_converter import (
 )
 from asset_convert.audio.lip_convert import skyrim_lip
 from asset_convert.audio.lipgen import FONIX_MUTEX_NAME, LipWorker, build_lipgen_pool
+from asset_convert.audio.master_voices import overridden_lines
 from asset_convert.audio.voice_races import load_race_voices
 from asset_convert.sources import output_files
 from asset_convert.game_paths import namespace_for
@@ -598,6 +599,30 @@ def test_organize_voice_files_takes_only_the_plugins_own_folder(tmp_path):
     assert result['errors'] == 0 and result['organized'] == 1
     written = sorted(p.name for p in (tmp_path / 'output').rglob('*.xwm'))
     assert written == ['bye_0000c3d4_0.xwm']
+
+
+@needs_ffmpeg
+def test_a_patch_brings_recordings_for_the_master_lines_it_overrides(tmp_path):
+    """They land in the master's folder under the master's names; its other lines there stay out."""
+    voice = tmp_path / 'extract' / 'sound' / 'voice' / 'master.esm' / 'Nord' / 'M'
+    voice.mkdir(parents=True)
+    for name in ('old_hello_0000a1b2_1.wav', 'old_other_0000c3d4_1.wav'):
+        _make_wav(voice / name)
+    (tmp_path / 'extract' / '_HEADER.txt').write_text('Master[0]=Master.esm\n', 'utf-8')
+    (tmp_path / 'extract' / 'INFO.txt').write_text(
+        '---RECORD_BEGIN---\nFormID=0000A1B2\nResponseCount=1\nResponse[0].ResponseNumber=1\n'
+        'Response[0].ResponseText=Hello.\n---RECORD_END---\n'
+        '---RECORD_BEGIN---\nFormID=0100C3D4\nResponseCount=0\n---RECORD_END---\n', 'utf-8')
+
+    lines = overridden_lines(tmp_path / 'extract')
+    assert lines == {'Master.esm': {(0xA1B2, 1): 'Hello.'}}
+    result = organize_voice_files(
+        source_dir=str(tmp_path / 'extract'), dest_dir=str(tmp_path / 'output'), plugin_name='Patch.esp', ffmpeg_path=FFMPEG,
+        lipgenerator_path='', master_lines={'Master.esm': (lines['Master.esm'], {0xA1B2: 'quest_hello'}, {})})
+    assert result['errors'] == 0 and result['organized'] == 1
+    written = [p.relative_to(tmp_path / 'output' / 'sound' / 'Voice') for p in (tmp_path / 'output' / 'sound').rglob('*.*')
+               if p.is_file()]
+    assert [(p.parts[0], p.stem) for p in written] == [('Master.esm', 'quest_hello_0000a1b2_1')]
 
 
 @needs_ffmpeg
