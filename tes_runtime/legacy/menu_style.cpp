@@ -10,6 +10,7 @@
 #include "custom_menu.h"
 #include "engine.h"
 #include "game_calls_internal.h"
+#include "hero_menu.h"
 #include "json.h"
 #include "log.h"
 #include "paths.h"
@@ -40,6 +41,10 @@ constexpr LandLook kLands[] = {{"morrowind", 0, 0}, {"oblivion", 1, 1}, {"fallou
                                {"falloutnv", 4, 2}, {"redguard", 2, 3}};
 // Skyrim's own land, and any place no converted game made.
 constexpr LandLook kSkyrim{"", 2, 3};
+
+// The Skyrim look of a menu opened over Enderal's Hero Menu, which fills that menu's frame.
+// See: docs/commentary/enderal.md#hero-menu
+constexpr const char* kHeroLook = "enderal";
 
 // A menu every package has in each look, and one it has in each icon set.
 constexpr const char* kLookMovie = "morrowind_dialogue";
@@ -110,6 +115,10 @@ int Concrete(int chosen, int here, int fallback, int shipped) {
 std::string MovieFor(const char* movie) {
     const int style = Concrete(g_style, Here().style, DefaultMenuStyle(), MenuStylesShipped());
     const int icons = Concrete(g_icons, Here().icons, DefaultMenuIcons(), MenuIconsShipped());
+    if (style == kSkyrim.style && mw::HeroMenuOpen()) {
+        const std::string hero = std::string(movie) + "-" + kHeroLook + "-" + kIcons[icons];
+        if (Shipped(hero)) return hero;
+    }
     const std::string pair = Pair(movie, style, icons);
     if (Shipped(pair)) return pair;
     const std::string look = Look(movie, style);

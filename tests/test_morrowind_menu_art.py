@@ -28,7 +28,7 @@ from asset_convert.ui.morrowind_menu_art import (BORDER, BOX_BORDER,
 from tools.generators import gen_morrowind_chargen_swf as chargen_swf
 from tools.generators import gen_morrowind_stats_swf as stats_swf
 from tools.generators import menu_preview
-from tools.generators.gen_sheet_swf import sheet_movie
+from tools.generators.gen_sheet_swf import HERO_LOOK, HERO_MARKER, hero_sheet_movie, sheet_movie
 from tools.generators.gen_morrowind_menu_swf import (
     SPRITE_MODAL, STYLE_MARKERS, dialogue_window, persuasion_window)
 from tools.release import package_runtime_dll as pkg
@@ -442,3 +442,21 @@ def test_text_wraps_inside_the_width_it_is_given():
             'sail. What is your destination? The winds are strong, at least.')
     for line in mwfont.wrap(font, text, 300):
         assert font.measure(line) <= 300
+
+
+def test_the_sheet_over_enderals_hero_menu_has_no_frame_of_its_own():
+    """It fills that menu's frame and tells the plugin so; the sheet of its own window carries neither.
+
+    See: docs/commentary/enderal.md#hero-menu
+    """
+    art, marker = SkyrimArt(NoIcons()), HERO_MARKER.encode() + bytes(1)
+    hero, window = hero_sheet_movie(art).tags, sheet_movie(art).tags
+    assert any(tag.code == 26 and marker in tag.data for tag in hero)
+    assert not any(tag.code == 26 and marker in tag.data for tag in window)
+    assert not any(tag.code == 26 and b'Window_mc' in tag.data for tag in hero)
+
+
+def test_each_icon_set_ships_a_sheet_for_the_hero_menu(tmp_path):
+    """The Skyrim look is packaged for the Hero Menu too, once per icon set."""
+    built = {arc.name for arc, _data in pkg.menus_in(tmp_path, 'skyrim', ('skyrim', 'skyrim_blue'), {})}
+    assert {f'morrowind_stats-{HERO_LOOK}-{icons}.swf' for icons in ('skyrim', 'skyrim_blue')} <= built

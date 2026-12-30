@@ -80,6 +80,6 @@ def wave_tags(char: int, style: str, at: tuple, depth: int) -> list:
             place_object2(depth=depth, character_id=char + 4, name=SPRITE, translate=at)]
 
 
-def layout_lines(at: tuple) -> list:
-    """The waveform's geometry for the plugin, its box's corner at `at` on the stage."""
-    return [f'constexpr int kWaveX = {at[0]};', f'constexpr double kWaveTextureW = {WAVE_W * ACROSS:.3f};']
+def layout_lines() -> list:
+    """The waveform's geometry for the plugin."""
+    return [f'constexpr double kWaveTextureW = {WAVE_W * ACROSS:.3f};']

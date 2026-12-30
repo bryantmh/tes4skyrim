@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "custom_menu.h"
+#include "sheet_layout.h"
 
 namespace tesruntime::mw::sheet {
 
@@ -55,6 +56,9 @@ CarriedItem Carried(void* form);
 
 // Uses an item as from the inventory. UI thread.
 void UseItem(void* form);
+
+// Where the parts of the open sheet stand.
+const sheet_layout::Layout& Placed();
 
 // ------------------------------------------------------- what the features add ----
 

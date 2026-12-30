@@ -105,7 +105,7 @@ void DrawLimb(CustomMenu& menu, int limb, bool shown) {
     menu.SetNumber(Path("Broken", limb, "._visible").c_str(), shown && left <= 0);
     menu.SetNumber(Path("Bar", limb, "._visible").c_str(), shown && left > 0);
     menu.SetNumber(Path("BarCover", limb, "._visible").c_str(), shown && left > 0 && gone > 0);
-    menu.SetNumber(Path("BarCover", limb, "._x").c_str(), bar[0] + bar[2] - 2 - gone);
+    menu.SetNumber(Path("BarCover", limb, "._x").c_str(), Placed().doll.x + bar[0] + bar[2] - 2 - gone);
     menu.SetNumber(Path("BarCover", limb, "._width").c_str(), gone);
     menu.SetText(Path("Crippled", limb, ".text").c_str(), shown && left <= 0 ? "CRIPPLED" : "");
 }
@@ -117,7 +117,7 @@ bool Treatable(int limb) { return Left(limb) < 100 && Chosen(MedicineCarried());
 int TargetAt(double x, double y) {
     for (const int limb : kClickOrder) {
         const int* box = sl::kLimbBoxes[limb];
-        if (Rect{box[0], box[1], box[2], box[3]}.Contains(x, y) && Treatable(limb)) return limb;
+        if (Rect{Placed().doll.x + box[0], Placed().doll.y + box[1], box[2], box[3]}.Contains(x, y) && Treatable(limb)) return limb;
     }
     return -1;
 }

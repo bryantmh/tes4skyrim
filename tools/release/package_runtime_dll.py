@@ -41,7 +41,7 @@ SCRIPT_DIR = Path(__file__).resolve().parent.parent.parent
 sys.path.insert(0, str(SCRIPT_DIR))
 
 from asset_convert.ui.menu_art import (CHARGEN_MENUS_KEY, CHARGEN_OFF, ICON_SETS, MENU_ICONS_KEY, MENU_STYLE_KEY,
-                                       STYLES, buildable, effect_icons, fallout_tint, menu_art, resolve)
+                                       STYLE_SKYRIM, STYLES, buildable, effect_icons, fallout_tint, menu_art, resolve)
 from asset_convert.ui.menu_art_fallout import TINTS
 from asset_convert.ui.morrowind_menu_art import MissingArtError
 from asset_convert.ui.item_glyphs import glyphs
@@ -63,7 +63,7 @@ from tools.generators.gen_morrowind_menu_swf import dialogue_window, persuasion_
 from tools.generators.gen_morrowind_repair_swf import REPAIR_MOVIE, repair_window
 from tools.generators.gen_morrowind_spellmaking_swf import SPELLMAKING_MOVIE, spellmaking_window
 from tools.generators.gen_rope_prompt_swf import MOVIE as ROPE_MOVIE, rope_prompt_movie
-from tools.generators.gen_sheet_swf import MOVIE as SHEET_MOVIE, sheet_movie
+from tools.generators.gen_sheet_swf import HERO_LOOK, MOVIE as SHEET_MOVIE, hero_sheet_movie, sheet_movie
 from tools.release.make_runtime_mcm import mcm_files
 from tools.release.sign_spells import sign_spells
 from tools.release.more_perks import config_files
@@ -135,6 +135,8 @@ def menus_in(export_root: Path, style: str, icon_sets: tuple, effects: dict) -> 
     for icons, art in arts.items():
         menus += [(variant(arc, style, icons), build(art)) for arc, build in ICON_MENUS]
         menus.append((variant(BIRTH_MENU, style, icons), birth_window(art, effects)))
+        if style == STYLE_SKYRIM:
+            menus.append((variant(Path("Interface") / SHEET_MOVIE, HERO_LOOK, icons), hero_sheet_movie(art)))
     return [(arc, movie.serialize(compress=True)) for arc, movie in menus]
 
 

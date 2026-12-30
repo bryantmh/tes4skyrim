@@ -11,6 +11,7 @@
 
 #include "actor_stats.h"
 #include "dialogue_state.h"
+#include "hero_menu.h"
 #include "leveling.h"
 #include "menu_widgets.h"
 #include "script_tables.h"
@@ -40,11 +41,6 @@ constexpr double kFaint = 40.0;
 constexpr unsigned kRaised = 0x6fdc6a;
 constexpr unsigned kLowered = 0xff7a66;
 
-constexpr Rect kPage{sl::kPageX, sl::kPageY, sl::kPageW, sl::kPageH};
-constexpr Rect kScroll{sl::kPageScrollX, sl::kPageScrollY, sl::kPageScrollW, sl::kPageScrollH};
-constexpr Rect kAttributes{sl::kAttrRowX, sl::kAttrRowY, sl::kAttrRowW, sl::kAttrRowH* sl::kAttributeRows};
-constexpr Rect kLevel{sl::kInfoRowX, sl::kInfoRowY, sl::kInfoRowW, sl::kInfoRowH};
-
 // The part the highlight is in, for the arrow keys and the controller.
 enum class Pane { kNone, kAttributes, kPage };
 
@@ -63,6 +59,10 @@ struct View {
     ThumbDrag drag;
 };
 View g_view;
+
+// The layout of the movie that is open, and whether Enderal's Hero Menu, which tells the level, is under it.
+const sl::Layout* g_at = &sl::kWindow;
+bool g_overHero = false;
 
 StatTip& Tip() {
     static StatTip tip(*g_view.menu);
@@ -93,9 +93,9 @@ int Indent() { return WithVaultBoy() ? sl::kDollW : 0; }
 bool WithWaveform() { return static_cast<Topic>(g_view.topic) == Topic::kRadio && RadioShown(); }
 
 // Where the page's rows end, short of the waveform when it is there.
-int RowsEnd() { return WithWaveform() ? sl::kWaveX : sl::kPageRowX + sl::kPageRowW; }
+int RowsEnd() { return WithWaveform() ? g_at->wave.x : g_at->rows.x + g_at->rows.w; }
 
-int Range() { return std::max(0, static_cast<int>(g_view.lines.size()) - sl::kPageRows); }
+int Range() { return std::max(0, static_cast<int>(g_view.lines.size()) - g_at->pageRows); }
 
 // ------------------------------------------------------------------- the left ----
 
@@ -115,9 +115,10 @@ void DrawAttribute(int i) {
 
 // Level, class and birthsign; a name without a value is left out.
 void DrawInfo() {
-    std::vector<StatisticRow> rows = {
-        {GmstText("sLevel", "Level"), std::to_string(Hooks().playerLevel ? Hooks().playerLevel() : 1)}};
+    std::vector<StatisticRow> rows;
+    if (!g_overHero) rows.push_back({GmstText("sLevel", "Level"), std::to_string(Hooks().playerLevel ? Hooks().playerLevel() : 1)});
     for (const StatisticRow& row : IdentityRows()) rows.push_back(row);
+    Show("InfoLine", -1, !rows.empty());
     rows.resize(sl::kInfoRows);
     for (int i = 0; i < sl::kInfoRows; ++i) {
         Text("InfoName", i, rows[i].name);
@@ -138,7 +139,7 @@ std::vector<int> Shown() {
 // Where the first of `count` tabs stands so that all are centered over the page.
 int FirstTab(std::size_t count) {
     const int wide = static_cast<int>(count) * sl::kTabStep - (sl::kTabStep - sl::kTabW);
-    return sl::kPageX + (sl::kPageW - wide) / 2;
+    return g_at->tabs.x + (g_at->tabs.w - wide) / 2;
 }
 
 void DrawTabs(const std::vector<int>& topics) {
@@ -159,7 +160,7 @@ void DrawTabs(const std::vector<int>& topics) {
 
 const Line* LineIn(int row) {
     const std::size_t at = static_cast<std::size_t>(g_view.top + row);
-    return row >= 0 && row < sl::kPageRows && at < g_view.lines.size() ? &g_view.lines[at] : nullptr;
+    return row >= 0 && row < g_at->pageRows && at < g_view.lines.size() ? &g_view.lines[at] : nullptr;
 }
 
 void DrawRow(int row, int left) {
@@ -167,7 +168,7 @@ void DrawRow(int row, int left) {
     for (const char* part : {"RowName", "RowValue"}) Show(part, row, line != nullptr);
     Show("RowLine", row, line && line->heading);
     if (!line) return;
-    const int y = sl::kPageRowY + row * sl::kRowH;
+    const int y = g_at->rows.y + row * sl::kRowH;
     Text("RowName", row, line->name);
     Text("RowValue", row, line->value);
     Number("RowName", row, "._x", left + sl::kTextX + (line->lit ? sl::kMark + sl::kTextX / 2 : 0));
@@ -191,16 +192,16 @@ void DrawRow(int row, int left) {
 void DrawPage() {
     g_view.top = std::clamp(g_view.top, 0, Range());
     bool lit = false, metered = false;
-    for (int row = 0; row < sl::kPageRows; ++row) {
+    for (int row = 0; row < g_at->pageRows; ++row) {
         const Line* line = LineIn(row);
         lit |= line && line->lit;
         metered |= line && line->meter >= 0.0f;
-        DrawRow(row, sl::kPageRowX + Indent());
+        DrawRow(row, g_at->rows.x + Indent());
     }
     Show("Mark", -1, lit);
     for (const char* part : {"PageTrack", "PageFill"}) Show(part, -1, metered);
     const int range = Range();
-    PushScrollbar(*g_view.menu, kScroll, "_root.PageScroll", "_root.PageThumb", range > 0,
+    PushScrollbar(*g_view.menu, g_at->scroll, "_root.PageScroll", "_root.PageThumb", range > 0,
                   range > 0 ? static_cast<double>(g_view.top) / range : 0);
     DrawVaultBoy(*g_view.menu, WithVaultBoy());
     DrawWaveform(*g_view.menu, WithWaveform());
@@ -212,13 +213,13 @@ void DrawHighlight() {
     const bool shown = (attribute && HasAttributes()) || (line && (line->click || !line->tip.empty()));
     Show("Highlight", -1, shown);
     if (!shown) return;
-    const int left = attribute ? sl::kAttrRowX : sl::kPageRowX + Indent();
+    const int left = attribute ? g_at->attrs.x : g_at->rows.x + Indent();
     const int row = attribute ? sl::kAttrRowH : sl::kRowH;
     // A heading's own line stays clear of it.
     const int height = line && line->heading ? sl::kLineDy : row;
     Number("Highlight", -1, "._x", left);
-    Number("Highlight", -1, "._y", (attribute ? sl::kAttrRowY : sl::kPageRowY) + g_view.row * row);
-    Number("Highlight", -1, "._width", (attribute ? sl::kAttrRowX + sl::kAttrRowW : RowsEnd()) - left);
+    Number("Highlight", -1, "._y", (attribute ? g_at->attrs.y : g_at->rows.y) + g_view.row * row);
+    Number("Highlight", -1, "._width", (attribute ? g_at->attrs.x + g_at->attrs.w : RowsEnd()) - left);
     Number("Highlight", -1, "._height", height);
 }
 
@@ -273,7 +274,7 @@ void Explain(double x, double y) {
     const Line* line = g_view.pane == Pane::kPage ? LineIn(g_view.row) : nullptr;
     if (g_view.pane == Pane::kAttributes && HasAttributes()) {
         Tip().HoverAttribute(g_view.row, x, y);
-    } else if (kLevel.Contains(x, y)) {
+    } else if (!g_overHero && g_at->info.Contains(x, y)) {
         Tip().HoverLevel(true, x, y);
     } else if (line && !line->tip.empty()) {
         const std::string title = HtmlColored(line->name, Colors().header) + HtmlColored("\n" + line->value + "\n\n", Colors().normal);
@@ -287,18 +288,18 @@ void PointAt(double x, double y) {
     const Pane before = g_view.pane;
     const int row = g_view.row;
     g_view.pane = Pane::kNone;
-    if (kAttributes.Contains(x, y)) {
+    if (g_at->attrs.Contains(x, y)) {
         g_view.pane = Pane::kAttributes;
-        g_view.row = (static_cast<int>(y) - kAttributes.y) / sl::kAttrRowH;
-    } else if (kPage.Contains(x, y) && x >= sl::kPageRowX + Indent() && x < RowsEnd() && y >= sl::kPageRowY) {
+        g_view.row = (static_cast<int>(y) - g_at->attrs.y) / sl::kAttrRowH;
+    } else if (g_at->page.Contains(x, y) && x >= g_at->rows.x + Indent() && x < RowsEnd() && y >= g_at->rows.y) {
         g_view.pane = Pane::kPage;
-        g_view.row = (static_cast<int>(y) - sl::kPageRowY) / sl::kRowH;
+        g_view.row = (static_cast<int>(y) - g_at->rows.y) / sl::kRowH;
     }
     if (g_view.pane != before || g_view.row != row) DrawHighlight();
 }
 
 bool ClickTab(double x, double y) {
-    if (y < sl::kTabY || y >= sl::kTabY + sl::kTabH) return false;
+    if (y < g_at->tabs.y || y >= g_at->tabs.y + g_at->tabs.h) return false;
     const std::vector<int> topics = Shown();
     const int from = static_cast<int>(x) - FirstTab(topics.size());
     const std::size_t at = static_cast<std::size_t>(from / sl::kTabStep);
@@ -309,9 +310,9 @@ bool ClickTab(double x, double y) {
 
 bool ClickScroll(double x, double y) {
     const int range = Range();
-    if (range <= 0 || !kScroll.Contains(x, y)) return false;
+    if (range <= 0 || !g_at->scroll.Contains(x, y)) return false;
     const double fraction = static_cast<double>(g_view.top) / range;
-    if (!g_view.drag.Begin(kScroll, x, y, fraction)) ScrollTo(g_view.top + ScrollClick(kScroll, y, fraction, sl::kPageRows));
+    if (!g_view.drag.Begin(g_at->scroll, x, y, fraction)) ScrollTo(g_view.top + ScrollClick(g_at->scroll, y, fraction, g_at->pageRows));
     return true;
 }
 
@@ -331,15 +332,15 @@ void MoveTo(Pane pane, int row) {
     g_view.byKeys = true;
     g_view.pane = pane;
     g_view.row = row;
-    if (pane == Pane::kPage && (row < 0 || row >= sl::kPageRows)) {
-        ScrollTo(g_view.top + (row < 0 ? row : row - sl::kPageRows + 1));
-        g_view.row = std::clamp(row, 0, sl::kPageRows - 1);
+    if (pane == Pane::kPage && (row < 0 || row >= g_at->pageRows)) {
+        ScrollTo(g_view.top + (row < 0 ? row : row - g_at->pageRows + 1));
+        g_view.row = std::clamp(row, 0, g_at->pageRows - 1);
     }
     DrawHighlight();
     const bool attribute = pane == Pane::kAttributes;
     const int height = attribute ? sl::kAttrRowH : sl::kRowH;
-    Explain((attribute ? sl::kAttrRowX : sl::kPageRowX + Indent()) + 4 * height,
-            (attribute ? sl::kAttrRowY : sl::kPageRowY) + (g_view.row + 1) * height - height / 2.0);
+    Explain((attribute ? g_at->attrs.x : g_at->rows.x + Indent()) + 4 * height,
+            (attribute ? g_at->attrs.y : g_at->rows.y) + (g_view.row + 1) * height - height / 2.0);
 }
 
 // The next row up or down that does or tells something.
@@ -375,7 +376,12 @@ void Turn(int by) {
 
 }  // namespace
 
+const sl::Layout& Placed() { return *g_at; }
+
 void Open(CustomMenu& menu) {
+    double x = 0;
+    g_at = menu.GetNumber(sl::kHeroMarker, &x) ? &sl::kHeroWindow : &sl::kWindow;
+    g_overHero = HeroMenuOpen();
     g_view.menu = &menu;
     g_view.pane = Pane::kNone;
     PickColors(menu);
@@ -423,7 +429,7 @@ void Click(double x, double y) {
 void Release() { g_view.drag.End(); }
 
 void Wheel(double x, double y, double delta) {
-    if (!kPage.Contains(x, y)) return;
+    if (!g_at->page.Contains(x, y)) return;
     ScrollTo(g_view.top - static_cast<int>(delta) * kWheelRows);
     Explain(x, y);
 }

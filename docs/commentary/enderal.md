@@ -119,6 +119,12 @@ our button and hotkey never showed. Now the CHARACTER button and C work over the
   `_root.heromenu_mc`. Another mod's custom menu gets no button.
 - **Esc and H close one window at a time.** Enderal's hook on MenuControls' input closes the Hero Menu on either, whatever
   lies over it. Ours is put over it the first time the Hero Menu opens, and takes the press while our window is open.
+- **In the Skyrim design it fills the Hero Menu's frame** (`morrowind_stats-enderal-<icons>.swf`, `gen_sheet_swf.HERO_WINDOW`).
+  It has no frame of its own: black panes cover what is inside that menu's frame and leave its divider showing. The movie
+  holds an empty clip, `HeroFrame`, by which the runtime picks the second layout in `sheet_layout.h`. The other designs
+  keep their own window over the Hero Menu.
+- **No level there**, in any design: the Hero Menu shows it. Class and birthsign appear only once chosen, and with
+  Nehrim's Enderal progression there is no class to choose.
 - **Skill names are the running game's.** The window reads each skill's AVIF name (Skyrim.esm 0x44C to 0x45D), so Illusion
   is Psionics in Enderal. A renamed skill shows no description: Skyrim's would describe another skill, and some of
   Enderal's own are German in its English files. Its records and its Hero Menu differ on a few names (Smithing, Handicraft).

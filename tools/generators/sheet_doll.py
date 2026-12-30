@@ -105,14 +105,14 @@ def crippled_rects() -> list:
     return [scaled((x - (CRIPPLED_W - BAR_SIZE[0]) // 2, y - 7), (CRIPPLED_W, 24)) for x, y in BARS]
 
 
-def _table(name: str, rects: list, at: tuple) -> str:
-    """One C++ table of stage rects."""
-    rows = ', '.join('{%d, %d, %d, %d}' % (x + at[0], y + at[1], w, h) for x, y, w, h in rects)
+def _table(name: str, rects: list) -> str:
+    """One C++ table of rects."""
+    rows = ', '.join('{%d, %d, %d, %d}' % rect for rect in rects)
     return f'constexpr int {name}[][4] = {{{rows}}};'
 
 
-def layout_lines(at: tuple) -> list:
-    """The figure's geometry for the plugin, his corner at `at` on the stage."""
+def layout_lines() -> list:
+    """The figure's geometry for the plugin, from his corner."""
     return [f'constexpr int kFaces = {len(FACES)};', f'constexpr int kDollW = {SIZE[0]};',
-            _table('kLimbBoxes', [scaled(a, s) for _n, a, s in PIECES], at),
-            _table('kLimbBars', [scaled(a, BAR_SIZE) for a in BARS], at)]
+            _table('kLimbBoxes', [scaled(a, s) for _n, a, s in PIECES]),
+            _table('kLimbBars', [scaled(a, BAR_SIZE) for a in BARS])]

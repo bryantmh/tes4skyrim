@@ -283,7 +283,7 @@ std::string Utf8(char32_t c) {
 // Adds `piece` to the custom name while the name still fits beside its label
 // in the stats window; a leading space is not taken.
 void AppendToName(const std::string& piece) {
-    const double room = sheet_layout::kInfoRowW - 2 * sheet_layout::kTextX - TextWidth(GmstText("sClass", "Class")) - kNameGap;
+    const double room = sheet_layout::kWindow.info.w - 2 * sheet_layout::kTextX - TextWidth(GmstText("sClass", "Class")) - kNameGap;
     if ((piece == " " && g_customName.empty()) || TextWidth(g_customName + piece) > room) return;
     g_customName += piece;
 }

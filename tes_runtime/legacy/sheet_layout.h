@@ -3,53 +3,36 @@
 
 #pragma once
 
+#include "menu_widgets.h"
+
 namespace tesruntime::mw::sheet_layout {
 
 constexpr int kAttributeRows = 8;
+constexpr int kAttrRowH = 38;
 constexpr int kInfoRows = 3;
 constexpr int kRowH = 30;
 constexpr int kLineDy = 29;
 constexpr int kTabs = 4;
+constexpr int kTabW = 132;
 constexpr int kTabStep = 140;
-constexpr int kPageRows = 12;
 constexpr int kTextX = 10;
 constexpr int kPageMeterW = 150;
 constexpr int kMeterW = 86;
 constexpr int kMeterH = 6;
 constexpr int kMark = 9;
-constexpr int kSheetX = 110;
-constexpr int kSheetY = 160;
-constexpr int kSheetW = 1060;
-constexpr int kSheetH = 440;
-constexpr int kAttrRowX = 124;
-constexpr int kAttrRowY = 174;
-constexpr int kAttrRowW = 318;
-constexpr int kAttrRowH = 38;
-constexpr int kInfoRowX = 124;
-constexpr int kInfoRowY = 484;
-constexpr int kInfoRowW = 318;
-constexpr int kInfoRowH = 30;
-constexpr int kTabX = 454;
-constexpr int kTabY = 172;
-constexpr int kTabW = 132;
-constexpr int kTabH = 32;
-constexpr int kPageX = 454;
-constexpr int kPageY = 212;
-constexpr int kPageW = 708;
-constexpr int kPageH = 380;
-constexpr int kPageRowX = 460;
-constexpr int kPageRowY = 218;
-constexpr int kPageRowW = 678;
-constexpr int kPageRowH = 30;
-constexpr int kPageScrollX = 1142;
-constexpr int kPageScrollY = 218;
-constexpr int kPageScrollW = 14;
-constexpr int kPageScrollH = 360;
-constexpr int kWaveX = 838;
 constexpr double kWaveTextureW = 2365.714;
 constexpr int kFaces = 6;
 constexpr int kDollW = 354;
-constexpr int kLimbBoxes[][4] = {{598, 248, 85, 92}, {584, 334, 102, 128}, {674, 334, 100, 52}, {496, 329, 96, 54}, {631, 420, 72, 112}, {547, 417, 84, 112}};
-constexpr int kLimbBars[][4] = {{600, 233, 80, 10}, {596, 370, 80, 10}, {723, 313, 80, 10}, {478, 308, 80, 10}, {688, 460, 80, 10}, {466, 460, 80, 10}};
+constexpr int kLimbBoxes[][4] = {{138, 18, 85, 92}, {124, 104, 102, 128}, {214, 104, 100, 52}, {36, 99, 96, 54}, {171, 190, 72, 112}, {87, 187, 84, 112}};
+constexpr int kLimbBars[][4] = {{140, 3, 80, 10}, {136, 140, 80, 10}, {263, 83, 80, 10}, {18, 78, 80, 10}, {228, 230, 80, 10}, {6, 230, 80, 10}};
+
+// What differs between the sheet in a window of its own and the one filling the Hero Menu's frame.
+struct Layout {
+    int pageRows;
+    Rect attrs, info, tabs, page, rows, scroll, wave, doll;
+};
+constexpr Layout kWindow{12, {124, 174, 318, 304}, {124, 484, 318, 30}, {454, 172, 708, 32}, {454, 212, 708, 380}, {460, 218, 678, 360}, {1142, 218, 14, 360}, {838, 252, 300, 300}, {460, 230, 354, 304}};
+constexpr Layout kHeroWindow{15, {96, 120, 330, 304}, {96, 430, 330, 30}, {454, 118, 739, 32}, {454, 158, 739, 473}, {460, 164, 709, 450}, {1173, 164, 14, 450}, {869, 244, 300, 300}, {460, 176, 354, 304}};
+constexpr const char* kHeroMarker = "_root.HeroFrame._x";
 
 }  // namespace tesruntime::mw::sheet_layout
