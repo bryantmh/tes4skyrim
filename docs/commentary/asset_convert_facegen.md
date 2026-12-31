@@ -424,10 +424,18 @@ A mouth slot's model is worn if most of it shows with the mouth shut: a ray forw
 the race's head. The five beards score 0.86 to 0.96; every mouth, tooth and tongue of the two games scores 0.35
 or less (the Orc's tusks). Alpha says nothing, as teeth are blended and Sheogorath's beard is not, and nor does lying outside
 the skin, as teeth do too. Each such model and texture becomes a facial hair HDPT (`TES4race_beard`), named by the
-NPCs of the race, not playable, and seated and bent like a Fallout beard. The texture is the RACE's (`beard04.nif` is
-drawn with `beard03.dds`). The source does not tint a mouth part, so it keeps its own color.
+NPCs of the race, not playable, and seated and bent like a Fallout beard. The source does not tint a mouth part, so it
+keeps the color of its texture.
 
 Nehrim ships no `mustache01.nif`: Taranor and Elward have none there either.
+
+<a id="beard-texture"></a>**A beard is drawn with the texture its mesh names, not the race's.** Code: `head_parts._dress`.
+This departs from the source on purpose. Oblivion's engine puts the race's texture on every face part
+(`BSFaceGenManager::CreateFaceGenHead`), and Nehrim's race `Alemanne1Gabor` (`00206C09`, 8 NPCs, Gabor among them) names
+`beard03.dds` on `beard04.nif`. That is a mistake in Nehrim's data: the mesh was unwrapped for `beard04.dds`, which ships.
+With the other texture its clear edges fall across the jaw, and neck and shoulder showed through a hole there. The race's
+texture is still used where the mesh's is not shipped. The other beards name the same file in both places. The part keeps
+its name (`race_beard04_beard03`), so no id moves.
 
 ## <a id="age-and-dirt"></a>Age, dirt and the head texture set
 

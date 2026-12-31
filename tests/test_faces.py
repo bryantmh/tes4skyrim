@@ -11,7 +11,7 @@ import numpy as np
 import pytest
 from PIL import Image
 
-from asset_convert.character import ear_cover, face_bake, face_skin, face_stage, facegen_shape, hair_layers, race_parts
+from asset_convert.character import ear_cover, face_bake, face_skin, face_stage, facegen_shape, hair_layers, head_parts, race_parts
 from asset_convert.character.facegen_ctl import read_age_axis
 from asset_convert.character.facegen_egt import own_texture_tint
 from asset_convert.character.race_skin_falloutnv import own_skin_folder
@@ -313,6 +313,17 @@ def test_a_part_that_shows_with_the_mouth_shut_is_worn(tmp_path, monkeypatch):
     (tmp_path / 'RACE.txt').write_text(chr(10).join(lines))
     assert race_parts.worn_parts(tmp_path) == {
         0x5308E: [race_parts.RacePart('TES4race_beard04_beard03', 'a/beard04.nif', 'a/beard03.dds', 'race_beard04_beard03')]}
+
+
+@pytest.mark.parametrize('shipped, drawn', [(True, 'beard04'), (False, 'beard03')])
+def test_a_beard_wears_the_texture_it_was_modeled_for(monkeypatch, shipped, drawn):
+    """The mesh's own texture is drawn where the game ships it, the race's where it does not."""
+    prop = head_parts.NifFormat.NiTexturingProperty()
+    prop.has_base_texture, prop.base_texture.source = True, head_parts.NifFormat.NiSourceTexture()
+    prop.base_texture.source.file_name = PureWindowsPath('Program Files/Data/textures/hair/Beard04.dds').__bytes__()
+    monkeypatch.setattr(head_parts.face_heads, 'ships', lambda *_a: shipped)
+    head_parts._dress(SimpleNamespace(properties=[prop]), 'export', 'hair/beard03.dds')
+    assert PureWindowsPath(prop.base_texture.source.file_name.decode()) == PureWindowsPath(f'textures/hair/{drawn}.dds')
 
 
 def test_gear_hides_the_ears_only_where_it_covers_them(monkeypatch):

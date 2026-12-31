@@ -18,6 +18,7 @@ from asset_convert.character.hair_pipeline import emit_variant
 from asset_convert.character.hair_plan import iter_records, norm_model, out_rel_dir
 from asset_convert.character.wrap_mesh import read_nif
 from asset_convert.nif.nifcore import NifFormat
+from asset_convert.nif.tex_paths import texture_rel_path
 from asset_convert.sources import source_files
 from core.plugin_masters import master_dirs
 from core.worker_budget import worker_count
@@ -59,11 +60,16 @@ def _expressions(transfer, verts: np.ndarray, shape) -> bytes:
     return tri.to_bytes()
 
 
-def _dress(shape, texture: str) -> None:
-    """Draw a shape with the texture its race names."""
+def _dress(shape, folder: str, texture: str) -> None:
+    """Draw a shape with the texture it was modeled for, or with the race's `texture` where the game ships no such file.
+
+    See: docs/commentary/asset_convert_facegen.md#beard-texture
+    """
     for prop in shape.properties:
         if isinstance(prop, NifFormat.NiTexturingProperty) and prop.base_texture.source:
-            prop.base_texture.source.file_name = ('textures/' + texture).replace('/', chr(92)).encode('latin-1')
+            own = texture_rel_path(prop.base_texture.source.file_name).replace(chr(92), '/').lower()
+            drawn = own if own and face_heads.ships(folder, 'textures', own) else texture
+            prop.base_texture.source.file_name = ('textures/' + drawn).replace('/', chr(92)).encode('latin-1')
 
 
 def _has_shape(path: str) -> bool:
@@ -81,7 +87,7 @@ def _convert(job: tuple) -> tuple:
     data.read(io.BytesIO(source_files.read_bytes(src)))
     shape = next(b for b in data.roots[0].tree() if isinstance(b, NifFormat.NiTriBasedGeom))
     if texture:
-        _dress(shape, texture)
+        _dress(shape, folder, texture)
     verts = np.array([(p.x, p.y, p.z) for p in shape.data.vertices], dtype=np.float64)
     head = _modeled_on(verts, heads)
     transfer = face_heads.head_transfer(*head, _SKYRIM_HEADS[head[2]], '')
