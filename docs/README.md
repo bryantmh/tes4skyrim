@@ -231,6 +231,7 @@ Hand-written release notes, one file for the release after each named version
 | Doc | What it holds |
 |---|---|
 | [after_0.699.md](releases/after_0.699.md) | The Redguard release |
+| [after_0.700.md](releases/after_0.700.md) | Fixes after the Redguard release |
 
 ## `assets/`
 
