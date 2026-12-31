@@ -655,36 +655,18 @@ def _sort_land_first(by_path: dict) -> None:
             bodies.sort(key=lambda b: b[:4] != b'LAND')
 
 
-def _build_emitted_at(by_path: dict, master_index) -> dict:
+def _build_emitted_at(by_path: dict) -> dict:
     """{path -> {FormID}} of records serving as their own anchor at that path.
 
-    Also backfills the master's LAND (at index 0) into any type-9 group this
-    plugin emits without one, MUTATING `by_path`: a children group REPLACES
-    the master's rather than merging, so overriding one REFR would otherwise
-    delete the terrain under it.
+    A group without a LAND stays without one: a copy of the master's would undo another mod's terrain.
 
-    See: docs/commentary/tes5_import_override.md#nested-override-emission-passes
+    See: docs/commentary/tes5_import_override.md#unchanged-land-shadowing
     """
     emitted_at = {}
     for path, bodies in by_path.items():
         for body in bodies:
             emitted_at.setdefault(path, set()).add(
                 struct.unpack_from('<I', body, 12)[0])
-
-    land_of = getattr(master_index, 'land', None)
-    if not callable(land_of):
-        return emitted_at
-
-    for path in list(by_path):
-        if not path or path[-1][0] != 9 or len(path[-1][1]) != 4:
-            continue
-        if any(b[:4] == b'LAND' for b in by_path[path]):
-            continue
-        land_fid = land_of(struct.unpack('<I', path[-1][1])[0])
-        land_rec = master_index.record(land_fid) if land_fid else b''
-        if land_rec:
-            by_path[path].insert(0, land_rec)
-            emitted_at.setdefault(path, set()).add(land_fid)
     return emitted_at
 
 
@@ -786,7 +768,7 @@ def emit_nested_overrides(records: list, writer: PluginWriter,
         by_path.setdefault(path, []).append(record_bytes)
 
     _sort_land_first(by_path)
-    emitted_at = _build_emitted_at(by_path, master_index)
+    emitted_at = _build_emitted_at(by_path)
     if anchored_fids is None:
         anchored_fids = set()
     anchored = _emit_paths(by_path, writer, master_index, emitted_at,

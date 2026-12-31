@@ -461,20 +461,27 @@ NPCs.
   and the land was still missing in-game. Symptom throughout: blank, missing
   terrain with the cell's placed references still rendering, reported at cell
   (-7,-32). Guarded by `tests/test_null_formid_land.py`.
-- <a id="unchanged-land-shadowing"></a>**An emitted children group must carry
-  the master's LAND when the plugin ships none of its own.** A cell's child
-  GRUP REPLACES the master's rather than merging, so overriding a single REFR
-  in an otherwise-untouched cell DELETES the terrain under it. The land is
-  dropped precisely *because* it is unchanged — `diff_records` correctly
-  reports no authored difference once the VHGT pad is normalized — so nothing
-  upstream knows the cell still needs it. Measured on ElsweyrAnequina.esp: 8
-  cells emitted a type-9 group holding one REFR or ACHR and no LAND.
-  `emit_nested_overrides` now pulls the master's LAND in via
-  `MasterIndex.land(cell_fid)`, a structural lookup (a cell owns at most one
-  LAND, and the type-6 GRUP label names the cell) — necessary because a LAND's
-  own FormID is NOT recoverable by arithmetic: the master's conversion
-  reallocates land ids, and **0 of 3,999 sampled Oblivion.esm source ids
-  resolve to a real output LAND** by the load-order shift.
+- <a id="unchanged-land-shadowing"></a>**A cell this plugin touches never
+  carries a copy of the master's LAND.** Skyrim MERGES a cell's children groups
+  over all plugins: a group without a LAND leaves the terrain as the last plugin
+  that has one made it. Measured in game (2026-12-30, AE 1.6.1170): with a last,
+  unflagged plugin holding one REFR and no LAND in each of 51 Imperial City
+  squares, the ground stayed Better Imperial City's (Arboretum fountain 3,368);
+  a master-flagged Unique Landscapes without its 877 unauthored LAND kept
+  Oblivion.esm's ground too (Tamriel (18,12): 1,616), as long as those LAND also
+  left its ONAM list. A LAND that ONAM names and the file lacks DOES delete the
+  terrain (the same square fell to 1,343).
+  - Until 2026-12-30 `_build_emitted_at` copied the master's LAND into every
+    such group, on the belief that groups replace each other (8 blank
+    ElsweyrAnequina.esp cells, whose holes the LAND-first rule above explains).
+    The copy was unedited vanilla ground, so a plugin that only moved an object
+    undid the terrain of every mod loaded before it. Reported as people buried to
+    the waist and paving under cobbles in the Arena and Arboretum districts with
+    Better Imperial City, which lowers Tamriel's ground there by up to 304.
+  - Not the same as the districts' own unfinished land
+    ([PNAM](tes4_export_falloutnv.md#child-worldspaces)): that sinks the ground
+    about 550 and floods it.
+  - Guarded by `tests/test_land_group_order.py`.
 - <a id="master-index-routing"></a>**WITH TWO OR MORE TES4 MASTERS, A FORMID
   MUST BE ROUTED BY ITS INDEX BYTE — never by "which master file contains that
   integer".** Every converted master renumbers into its OWN FormID space, so
@@ -1358,12 +1365,8 @@ order it had, because those decide emission order and FormID allocation.**
   the Tamriel (-7,-32) symptom. The sort is **stable**: only the LAND moves,
   every other body keeps its relative order.
 - **`_build_emitted_at`.** A record already being emitted at a path serves as
-  its own anchor, so it is never pulled from the master a second time. The same
-  pass backfills the master's LAND into a type-9 group this plugin emits
-  without one — measured on ElsweyrAnequina.esp, **8 cells** emitted a type-9
-  group holding one REFR or ACHR and no LAND and rendered as blank ground with
-  the references still floating. The backfill `insert(0, ...)`s so the LAND
-  still leads. Full reasoning: [unchanged LAND shadowing](#unchanged-land-shadowing).
+  its own anchor, so it is never pulled from the master a second time. A group
+  without a LAND stays without one: [why](#unchanged-land-shadowing).
 - **`_emit_paths`.** The anchoring walk. A record's own children group must
   directly FOLLOW that record (`CELL, GRUP(6, cell), CELL, GRUP(6, cell)`), so
   the records and their owned groups are interleaved rather than emitted in two

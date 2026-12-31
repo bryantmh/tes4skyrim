@@ -35,6 +35,21 @@ class _Writer:
         self.groups.append((label, body))
 
 
+class _MasterWithLand:
+    """A master index whose every cell holds one LAND."""
+
+    LAND = 0x01000009
+
+    def land(self, cell_fid):
+        return self.LAND
+
+    def record(self, fid):
+        return _rec(b'LAND' if fid == self.LAND else b'CELL', fid)
+
+    def group_path(self, fid):
+        return ()
+
+
 def _order_in_group(body):
     """Signatures of the records inside the innermost type-9 group."""
     out, i = [], 0
@@ -58,12 +73,12 @@ class TestLandIsFirstInTemporaryGroup:
 
     CELL = 0x0100DAEA
 
-    def _emit(self, records):
+    def _emit(self, records, master_index=None):
         writer = _Writer()
         path = ((0, b'WRLD'), (1, b'\x3c\x00\x00\x01'), (9,
                 struct.pack('<I', self.CELL)))
         emit_nested_overrides(
-            [(fid, blob, path) for fid, blob in records], writer, None)
+            [(fid, blob, path) for fid, blob in records], writer, master_index)
         assert writer.groups, 'nothing was emitted'
         return _order_in_group(writer.groups[0][1])
 
@@ -91,6 +106,14 @@ class TestLandIsFirstInTemporaryGroup:
         recs = [(1, _rec(b'REFR', 1)), (2, _rec(b'ACHR', 2))]
         order = self._emit(recs)
         assert order == [b'REFR', b'ACHR'], order
+
+    def test_the_masters_land_is_never_copied_in(self):
+        """A plugin that edits no terrain carries none: the copy would undo another mod's.
+
+        See: docs/commentary/tes5_import_override.md#unchanged-land-shadowing
+        """
+        order = self._emit([(1, _rec(b'REFR', 1))], _MasterWithLand())
+        assert b'REFR' in order and b'LAND' not in order, order
 
 
 if __name__ == '__main__':

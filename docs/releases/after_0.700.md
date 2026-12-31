@@ -38,6 +38,7 @@
 - **Character sheet:** in the Skyrim design, it fits inside the Hero Menu instead of covering part of it.
 
 ## Mods
+- **Ground:** a mod that only moves objects no longer undoes the terrain of the mods loaded before it. With Better Imperial City, people in the Arena and Arboretum districts could be buried to the waist.
 - **Faces:** converting a mod's second plugin no longer deletes the first one's skins. In Better Cities, 580 of 1,802 faces were purple.
 - **Weapons:** weapons that a mod replaces, as in Morrowind Rebirth, are sheathed on the hip and back instead of between the legs.
 - **Added archives:** a mod added as an archive is read from that archive, even if its plugin was converted from a Data folder before. New voices in it were being skipped.
