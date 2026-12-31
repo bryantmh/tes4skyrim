@@ -170,28 +170,32 @@ class Packer:
         """Write one conversation's quest, scene and scene topics; returns the quest FormID."""
         quest = self.writer.derive_formid('AMBIENT_QUST', conv.key)
         scene = self.writer.derive_formid('AMBIENT_SCEN', conv.key)
-        lines = {ln.fid: (ln, node.state) for node in walk.nodes
-                 for o in node.options for p in o.parts for ln in p.lines}
+        lines = {ln.fid: ln for node in walk.nodes for o in node.options for p in o.parts for ln in p.lines}
         topics = self._scene_topics(conv, quest, phases, lines)
         self.writer.add_record('QUST', self._quest(conv, quest, opening.clauses))
         self.writer.add_record('SCEN', _scene(conv.edid, scene, quest, phases, topics))
         return quest
 
     def _scene_topics(self, conv, quest: int, phases: list, lines: dict) -> dict:
-        """{phase topic key: DIAL FormID}, each written once with its reference INFOs."""
-        out = {}
+        """{phase topic key: DIAL FormID}: one topic per speaker, lines and conditions, whatever else the states hold.
+
+        See: docs/commentary/tes5_import_ambient_conversations.md#one-topic-for-equal-conditions
+        """
+        out, made, idents = {}, {}, set()
         for phase in phases:
-            key = phase.topic
-            if key in out:
-                continue
-            speaker, _state, fids = key
-            ident = f'{conv.key}|{speaker}|{",".join(f"{f:08X}" for f in fids)}'
-            fid = self.writer.derive_formid('AMBIENT_DIAL', ident)
-            infos = [self._reference(ident, lines[f][0], lines[f][1], speaker) for f in fids]
-            source = self.graph.topic_edid.get(lines[fids[0]][0].topic, '')
-            self._write_topic(fid, f'{conv.edid}_{len(out)}', source, quest,
-                              _SCENE_TOPIC, infos)
-            out[key] = fid
+            speaker, state, fids = phase.topic
+            state = dict(state)
+            reads = speaker, tuple(self.compiler.w.translator.state_read(lines[f], state) for f in fids)
+            if reads not in made:
+                ident = f'{conv.key}|{speaker}|{",".join(f"{f:08X}" for f in fids)}'
+                if ident in idents:
+                    ident += f'|{reads[1]}'
+                idents.add(ident)
+                made[reads] = self.writer.derive_formid('AMBIENT_DIAL', ident)
+                self._write_topic(made[reads], f'{conv.edid}_{len(out)}',
+                                  self.graph.topic_edid.get(lines[fids[0]].topic, ''), quest, _SCENE_TOPIC,
+                                  [self._reference(ident, lines[f], state, speaker) for f in fids])
+            out[phase.topic] = made[reads]
         return out
 
     def _reference(self, ident: str, line, state: dict, speaker: int) -> bytes:

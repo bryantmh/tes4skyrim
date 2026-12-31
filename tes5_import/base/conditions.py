@@ -515,6 +515,15 @@ def _convert_params(func_idx: int, param1: int, param2: int,
 _PLAYER_GLOBALS = {**dict(enumerate(PLAYER_ATTRIBUTE_GLOBALS)), 38: 'TES4Fame', 39: 'TES4Infamy'}
 
 
+#: TES4 GetPCFame and GetPCInfamy -> the same globals; TES5 reuses the first number and lacks the second.
+_STANDING_GLOBALS = {249: 'TES4Fame', 251: 'TES4Infamy'}
+
+
+def _standing_global(func_idx: int) -> int:
+    """The global a TES4 GetPCFame or GetPCInfamy reads, or 0."""
+    return WELL_KNOWN_PROPERTIES.get(_STANDING_GLOBALS.get(func_idx, ''), 0)
+
+
 def _player_global(raw: bytes, type_byte: int, func_idx: int, param1: int, offset: int) -> 'tuple | None':
     """(type byte, GetGlobalValue, global FormID) for a PLAYER attribute, Fame, Infamy or Fallout note read.
 
@@ -528,6 +537,7 @@ def _player_global(raw: bytes, type_byte: int, func_idx: int, param1: int, offse
     """
     flag = fallout_global(func_idx, struct.unpack_from('<II', raw, 12), _remap_formid(param1, offset),
                           func_idx in _AV_PARAM_FUNCS)
+    flag = flag or (0 if len(raw) == FALLOUT_CTDA_SIZE else _standing_global(func_idx))
     if flag:
         return type_byte & ~CTDA_RUN_ON_TARGET, FUNC_GET_GLOBAL_VALUE, flag
     edid = _PLAYER_GLOBALS.get(param1)
@@ -658,7 +668,8 @@ def _ctda_head(raw: bytes, offset: int, in_speak_as_topic: bool):
     if in_speak_as_topic and not (type_byte & CTDA_RUN_ON_TARGET) and (
             func_idx in NON_ACTOR_SPEAKER_DROP):
         return None
-    if func_idx in (_VM_VAR_FUNCS if fallout else _FUNC_DROP) and not _owned_read(func_idx):
+    if func_idx in (_VM_VAR_FUNCS if fallout else _FUNC_DROP) and not (
+            _owned_read(func_idx) or not fallout and _standing_global(func_idx)):
         return None
     if not fallout and func_idx == _FUNC_IS_PLAYER_IN_JAIL:
         return _jail_ctda(type_byte, comp_raw)

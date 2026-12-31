@@ -2259,6 +2259,21 @@ every (owner quest, subtype) -> output DIAL is recorded so the NPC-conversation
 driver can Say a bark-grouped hop (a chain's GOODBYE line lives in its quest's
 GBYE group, not at the source GOODBYE DIAL's FormID).
 
+### <a id="bark-triggers"></a>Each engine bark needs its own trigger
+
+`_EDID_SUBTYPE` names the Skyrim trigger of each source bark. A Combat topic it
+lacks becomes an Attack bark (`ATCK`) and a Detection topic a notice bark
+(`NOTA`). Until 2026-12-31 that caught 16 topics Skyrim has under the same name,
+over a thousand lines in each Fallout and 60 in Oblivion: lines for giving up a
+search (`AlertToNormal`, `LostToNormal`) played on first notice, and an accepted
+surrender (`AcceptYield`) as an attack shout. `MurderNoCrime` and `AvoidThreat`
+also lost the id scripts name them by, so `Say` got None.
+
+Every one but `AVTH` has a vanilla topic with that tag. Fallout topics Skyrim has
+no such name for (`FireExplosive`, `GuardTrespass`, `DeathResponse`,
+`HealthQuarter` and the other companion states) still fall back. A changed row
+renames its lines' voice files, so the sound stage is rebuilt with the import.
+
 ### <a id="bark-group-context"></a>Per-group INFO context
 
 Voice types are pooled from THIS group's INFOs (a generic bark line inherits its

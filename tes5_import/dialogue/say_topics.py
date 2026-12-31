@@ -76,9 +76,10 @@ def build_say_topic_dispositions(by_type: dict,
 
 def collect_script_texts(by_type: dict, dialogue: bool = True) -> list:
     """Every script body that can hold a call site: SCPT sources, INFO result scripts, FO3/FNV package
-    sections and (with `dialogue`) Dialogue topics, and each QUST stage log's result script."""
+    sections and (with `dialogue`) Dialogue topics, terminal items, and each QUST stage log's result script."""
     texts = [get_str(r, 'SCTX') or '' for r in by_type.get('SCPT', [])]
     texts += package_texts(by_type, dialogue=dialogue)
+    texts += [v for r in by_type.get('TERM', []) for k, v in r.items() if k.startswith('Item[') and k.endswith('.Script')]
     for r in by_type.get('INFO', []):
         texts.append(info_result_script(r))
     for r in by_type.get('QUST', []):

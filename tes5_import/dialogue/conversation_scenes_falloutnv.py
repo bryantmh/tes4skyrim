@@ -371,12 +371,18 @@ def _line_body(line: dict, body: bytes, conv: Conversation, role: int) -> bytes:
     return packed + (pack_formid_subrecord('ANAM', min(voices)) if role == TARGET and voices else b'')
 
 
-def _copies(writer, conv: Conversation, role: int, lines: list) -> list:
-    """Shared copies of a step's captured lines, keyed on the package and the source INFO."""
+def _copies(writer, conv: Conversation, role: int, lines: list, step: str, said: set) -> list:
+    """Shared copies of a step's captured lines, keyed on the package and the source INFO.
+
+    A line an earlier step already copied (`said`) is keyed on its `step` too, so no id is written twice.
+    """
     out = []
     for line in lines:
+        key = f'{conv.pack}|{line["FormID"].upper()}'
+        key += f'|{step}' if key in said else ''
+        said.add(key)
         for fid, flags, body in info_records(_CAPTURED.get(get_formid(line, 'FormID'), b'')):
-            copy = writer.derive_formid('CONV_LINE', f'{conv.pack}|{line["FormID"].upper()}')
+            copy = writer.derive_formid('CONV_LINE', key)
             out.append(shared_copy(_line_body(line, body, conv, role), fid, copy, flags))
     return out
 
@@ -428,11 +434,12 @@ def _build(writer, conv: Conversation) -> bytes:
     actions = [package_action(1, cast[SPEAKER], 0, 0, stand), package_action(2, cast[SPEAKER], 1, last + 1, stand)]
     if conv.actor_target:
         actions.append(package_action(3, cast[TARGET], 1, last + 1, _listen_package(writer, conv)))
-    content = b''
+    content, said = b'', set()
     for n, (dial, role, lines, prev, counted) in enumerate(conv.steps, 1):
-        topic = writer.derive_formid('CONV_TOPIC', f'{conv.pack}|{prev:08X}|{dial["FormID"].upper()}|{role}{counted}')
+        step = f'{prev:08X}|{dial["FormID"].upper()}|{role}{counted}'
+        topic = writer.derive_formid('CONV_TOPIC', f'{conv.pack}|{step}')
         content += topic_record(dial, topic, f'{conv.edid}_{n}', conv.quest, SCENE_TOPIC,
-                                _copies(writer, conv, role, lines))
+                                _copies(writer, conv, role, lines, step, said))
         actions.append(dialogue_action(len(actions) + 1, cast[role], n, topic, cast[TARGET - role], FACE_TARGET))
     waits = {0: target_near(cast[SPEAKER], conv.target, conv.reach)} if conv.place or conv.trigger else {}
     if conv.trigger:

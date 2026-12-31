@@ -192,6 +192,12 @@ class TestCTDAConversion:
         assert build_say_topic_dispositions(by_type, frozenset({0xDC})) == {
             0xDC: ENGINE_TARGET}
 
+    def test_a_terminal_item_speaks_its_topic(self):
+        """Locking Philippe in the pantry from the terminal says a Conversation topic, which must survive."""
+        by_type = {'DIAL': [{'FormID': '0011A20A', 'EditorID': 'VMS18PhilippeTrapped'}],
+                   'TERM': [{'Item[0].Script': 'VMS18PhilippeREF.SayTo player VMS18PhilippeTrapped'}]}
+        assert build_say_topic_dispositions(by_type) == {0x11A20A: ('ref', 0x14)}
+
     def test_identity_is_never_retargeted_onto_a_reference(self):
         """GetIsID must never land on RunOn=Reference (the 667-GREETING
         regression).  Aimed at the player, it is settled to a constant."""
@@ -380,6 +386,20 @@ class TestCTDAConversion:
         assert (player[0], struct.unpack_from('<HxxI', player, 8)) == (0x60, (74, 0x01000ABC))
         speaker = convert_ctda(_tes4_ctda(type_byte=0x60, comp=0x42480000, func=14, p1=39), offset=1)
         assert struct.unpack_from('<HxxI', speaker, 8) == (14, 61)
+
+    def test_fame_and_infamy_functions_read_the_scripts_globals(self, monkeypatch):
+        """GetPCFame >= 5 and GetPCInfamy == 0 ask about the player whoever they run on; unowned, they drop."""
+        from tes5_import.base import owned_records
+        fame = _tes4_ctda(type_byte=0x60, comp=0x40A00000, func=249)
+        infamy = _tes4_ctda(type_byte=0x02, func=251)
+        for name in ('TES4Fame', 'TES4Infamy'):
+            monkeypatch.delitem(owned_records.WELL_KNOWN_PROPERTIES, name, raising=False)
+        assert convert_ctda(fame, offset=1) is convert_ctda(infamy, offset=1) is None
+        monkeypatch.setitem(owned_records.WELL_KNOWN_PROPERTIES, 'TES4Fame', 0x01000ABD)
+        monkeypatch.setitem(owned_records.WELL_KNOWN_PROPERTIES, 'TES4Infamy', 0x01000ABC)
+        read = [convert_ctda(raw, offset=1) for raw in (fame, infamy)]
+        assert [(c[0], *struct.unpack_from('<HxxI', c, 8)) for c in read] == [
+            (0x60, 74, 0x01000ABD), (0x00, 74, 0x01000ABC)]
 
     def test_npc_attribute_conditions_dropped(self):
         """An NPC's own attribute has no Skyrim value or global, so its gate drops (fails open).
@@ -682,6 +702,12 @@ class TestDIAL:
             'Trespass': (3, 43, b'TRES'),
             'Seen':     (5, 51, b'NOTA'),
             'Lost':     (5, 57, b'LOTN'),
+            'AcceptYield':     (3, 34, b'ACYI'),
+            'MurderNoCrime':   (3, 39, b'MUNC'),
+            'TrespassNoCrime': (3, 42, b'TRAN'),
+            'AlertIdle':       (5, 49, b'ALIL'),
+            'AlertToNormal':   (5, 54, b'ALTN'),
+            'LostToCombat':    (5, 58, b'LOTC'),
         }
         for edid, (cat, sub, snam) in expected.items():
             c, s, sn, bark = classify_topic(edid, DIAL_TYPE_TOPIC)

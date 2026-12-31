@@ -12,8 +12,8 @@ from tes5_import.actors import creature_body_parts, creature_races
 from tes5_import.base.text_reader import parse_export_file
 from tes5_import.record_types.bodypart_falloutnv import (
     BPND_EXPLODABLE, BPND_SEVERABLE, DEFAULT_BODY_PART_DATA, bptd_sidecar, chance_settings,
-    debris_models, debris_sidecar, limb_models, limb_static, weapon_hits,
-    write_body_part_aliases, write_sidecar)
+    debris_models, debris_sidecar, limb_models, limb_static, limb_statics,
+    weapon_hits, write_body_part_aliases, write_sidecar)
 from tes5_import.record_types.impact_falloutnv import SPLATTER_MATERIALS, gore_sprays
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -216,6 +216,14 @@ class _Writer:
     def add_record(self, sig, data):
         """Records what was added."""
         self.added.append((sig, data))
+
+
+def test_a_mesh_spelled_two_ways_is_one_static():
+    """Both spellings name the one record written for the mesh."""
+    writer = _Writer()
+    forms = limb_statics(writer, ['Gore\\Bit01.NIF', 'gore\\bit01.nif', 'Gore\\Bit02.NIF'])
+    assert forms['Gore\\Bit01.NIF'] == forms['gore\\bit01.nif'] != forms['Gore\\Bit02.NIF']
+    assert len(writer.added) == 2
 
 
 class TestCreatureBodyParts:

@@ -377,7 +377,10 @@ Infamy actor values (60, 61) exist, but nothing in vanilla reads or writes them
 A **run-on-target** `GetActorValue Fame/Infamy` (the player, 10 of Oblivion.esm's
 14) becomes `GetGlobalValue` on the global (`_fame_global`). A **subject** test
 stays on the actor value: those 4 are guard greetings testing the guard's own
-Infamy, which read 0 in Oblivion too. FO3/FNV conditions are left alone; their
+Infamy, which read 0 in Oblivion too. `GetPCFame` (249) and `GetPCInfamy` (251)
+always mean the player and read the same globals; until 2026-12-31 they were
+dropped, so petitioners who wait for fame 5 and Knights' infamy checks did not
+wait (9 conditions in Oblivion.esm, 22 in Knights.esp). FO3/FNV conditions are left alone; their
 indices 38 and 39 are Melee Weapons and Repair
 ([Fallout's table](#fallout-actor-values)).
 

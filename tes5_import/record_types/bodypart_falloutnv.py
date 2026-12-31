@@ -114,6 +114,17 @@ def limb_static(writer, model: str) -> tuple:
     return fid, pack_record('MSTT', fid, 0, subs)
 
 
+def limb_statics(writer, models) -> dict:
+    """{model as spelled: MSTT FormID}, one record written per mesh however its path is spelled."""
+    out, written = {}, set()
+    for model in sorted(set(models), key=lambda m: (m.lower(), m)):
+        out[model], record = limb_static(writer, model)
+        if out[model] not in written:
+            written.add(out[model])
+            writer.add_record('MSTT', record)
+    return out
+
+
 def source_file(fid: int, plugin_name: str, masters) -> str:
     """The file a converted FormID belongs to: `masters[index]`, Skyrim.esm for index 0 without them."""
     index = fid >> 24
@@ -330,11 +341,7 @@ def write_falloutnv_sidecars(by_type: dict, writer, output_path: str, export_dir
     from .impact_falloutnv import gore_sprays
     bptd, weapons, debris = (by_type.get(t, []) for t in ('BPTD', 'WEAP', 'DEBR'))
     if bptd or weapons or debris:
-        limb_forms = {}
-        for model in sorted(set(limb_models(bptd) + debris_models(debris)), key=lambda m: (m.lower(), m)):
-            fid, rec_bytes = limb_static(writer, model)
-            writer.add_record('MSTT', rec_bytes)
-            limb_forms[model] = fid
+        limb_forms = limb_statics(writer, limb_models(bptd) + debris_models(debris))
         sprays = gore_sprays(by_type, impact_sets(bptd), writer, lambda fid: form_ref(fid, plugin, writer.masters))
         side = write_sidecar(bptd, out_dir, plugin, limb_forms, weapons, debris, writer.masters,
                              by_type.get('GMST', []), by_type.get('RACE', []), sprays,

@@ -130,6 +130,24 @@ def test_any_of_holds_exactly_when_an_alternative_does(seed):
     assert not any(a < b for a in clauses for b in clauses)
 
 
+def test_topics_are_shared_exactly_when_their_conditions_are_equal(monkeypatch):
+    """Two states a line does not test share one topic; two it does test get a topic, and conditions, each."""
+    written, asked = [], []
+    ids = {}
+    translator = SimpleNamespace(state_read=lambda ln, state: (ln.fid, state.get('tested', 0)))
+    compiler = SimpleNamespace(w=SimpleNamespace(translator=translator, voices={}))
+    writer = SimpleNamespace(derive_formid=lambda site, key: ids.setdefault((site, key), 0x800 + len(ids)))
+    packer = Packer(writer, compiler, SimpleNamespace(topic_edid={}))
+    monkeypatch.setattr(packer, '_write_topic', lambda fid, *rest: written.append(fid))
+    monkeypatch.setattr(packer, '_reference', lambda ident, ln, state, speaker: asked.append(state.get('tested', 0)))
+    keys = [(0, (('other', n), ('tested', t)), (0xA1,)) for n, t in ((1, 0), (2, 0), (1, 5))]
+    topics = packer._scene_topics(SimpleNamespace(key='k', edid='TES4AC'), 1,
+                                  [SimpleNamespace(topic=k) for k in keys], {0xA1: SimpleNamespace(fid=0xA1, topic=7)})
+    assert topics[keys[0]] == topics[keys[1]] != topics[keys[2]]
+    assert len(written) == len(set(written)) == 2
+    assert asked == [0, 5]
+
+
 def test_only_a_partner_within_reach_starts_the_conversation():
     """The Partner alias asks for GetDistance(Starter) < 200, the engine's own test for letting the scene begin."""
     subs = Packer._quest(SimpleNamespace(edid='TES4AC', name='Talk'), 0x01000800, [])

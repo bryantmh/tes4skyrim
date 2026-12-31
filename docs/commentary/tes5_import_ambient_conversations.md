@@ -261,6 +261,18 @@ Measured on Oblivion.esm: 407 quests (305 rumor, 59 unpaired, 43 family), 3,567
 shared lines, scenes of 3-53 phases, 0 dangling references, and 15,050 voice
 copies made by the sound stage.
 
+### <a id="one-topic-for-equal-conditions"></a>One topic for equal conditions
+
+A phase is keyed by its speaker, its lines and the whole state of the walk. Two
+phases often differ only in state none of their lines test, so they need the same
+topic: `_scene_topics` shares one whenever `state_read` is equal for every line.
+A topic whose lines do test the difference gets a FormID of its own, keyed by what
+they read, and conditions from that phase's state.
+
+Until 2026-12-31 the cache compared the whole state while the FormID was made from
+the speaker and lines alone, so Oblivion.esm carried 920 DIAL and 76,478 INFO
+records written again under an id already used.
+
 ### <a id="a-pair-on-a-stair"></a>A pair on a stair
 
 **Code:** `records.py` (`_within_reach`).
