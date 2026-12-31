@@ -305,6 +305,7 @@ def apply_hair_shader(data, tint=None, spec_strength=None):
         if isinstance(block, NifFormat.NiAlphaProperty):
             block.flags = HAIR_ALPHA_FLAGS
             block.threshold = HAIR_ALPHA_THRESHOLD
+    _gray_vertex_colors(data)
 
     n = 0
     for block in data.blocks:
@@ -407,6 +408,17 @@ def _stop_glow(prop) -> None:
     prop.emissive_multiple = 1.0
     if prop.texture_set:
         prop.texture_set.textures[2] = b''
+
+
+def _gray_vertex_colors(data) -> None:
+    """Give every vertex color the gray of its green channel, the tint weight and the only one the source games read.
+
+    See: docs/commentary/asset_convert_facegen.md#hair-vertex-colors
+    """
+    for block in data.blocks:
+        if isinstance(block, NifFormat.NiTriBasedGeomData) and block.has_vertex_colors:
+            for color in block.vertex_colors:
+                color.r = color.b = color.g
 
 
 def _bake_one(job):

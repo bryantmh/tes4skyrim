@@ -443,3 +443,16 @@ Skyrim's hair shader has the doubled tint and the vertex weight but no layer slo
 layer into the diffuse. Fallout's shader has no specular term at all, so
 Fallout hair gets a specular strength of 0. Its meshes name the layer in slot 2, which Skyrim reads as a glow map: the
 hair glowed at full strength, and Butch's and Dad's looked silver. The hair pass empties the slot and the emission. Oblivion's `_hh.dds` (a parallax height) is not used.
+
+## <a id="hair-vertex-colors"></a>Green hair under Community Shaders
+
+**Code:** `hair_pipeline._gray_vertex_colors`
+
+Oblivion's and Fallout's hair shaders read only the green channel of a hair's vertex color, as the tint weight
+([above](#hair-strand-layer)). The other channels hold anything: `BretonTonsure` averages (0.03, 1, 1), and 1,284 of
+Nehrim's 2,937 baked hair shapes are not white. Skyrim's shader reads only green too, so they looked right there.
+
+Community Shaders 2.x with its Hair Specular feature multiplies the hair by the whole vertex color (`Lighting.hlsl`,
+`hairVertexColor`; black still means untinted), so Duras, authored orange (140, 70, 0), had bright green hair. Skyrim's
+meshes allow that: all 225 hair-tinted shapes with vertex colors in a sample of 261 files are gray. Ours are now the gray of the green
+channel, which Skyrim's shader draws exactly as before.

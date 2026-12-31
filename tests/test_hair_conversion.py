@@ -9,6 +9,7 @@ that bake.
 
 import os
 import struct
+from types import SimpleNamespace
 
 import pytest
 
@@ -283,6 +284,21 @@ def _subrecords(blob):
         out[sig] = blob[off + 6:off + 6 + ln]
         off += 6 + ln
     return out
+
+
+def test_hair_vertex_colors_become_the_gray_of_their_green():
+    """Only green is read by the source games; Community Shaders multiplies the hair by all three channels."""
+    from asset_convert.character.hair_pipeline import apply_hair_shader
+
+    shape = NifFormat.NiTriShapeData()
+    shape.num_vertices = 2
+    shape.has_vertex_colors = True
+    shape.vertex_colors.update_size()
+    for color, (r, g, b) in zip(shape.vertex_colors, [(0.0, 1.0, 1.0), (1.0, 0.25, 0.5)]):
+        color.r, color.g, color.b, color.a = r, g, b, 0.75
+
+    apply_hair_shader(SimpleNamespace(blocks=[shape]))
+    assert [(c.r, c.g, c.b, c.a) for c in shape.vertex_colors] == [(1.0, 1.0, 1.0, 0.75), (0.25, 0.25, 0.25, 0.75)]
 
 
 def test_generated_clfm_carries_the_authored_rgb_exactly():
