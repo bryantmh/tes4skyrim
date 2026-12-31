@@ -12,6 +12,7 @@ import pytest
 from PIL import Image
 
 from asset_convert.character import ear_cover, face_bake, face_skin, face_stage, facegen_shape, hair_layers, head_parts, race_parts
+from asset_convert.character.face_stage_falloutnv import resolved_people
 from asset_convert.character.facegen_ctl import read_age_axis
 from asset_convert.character.facegen_egt import own_texture_tint
 from asset_convert.character.race_skin_falloutnv import own_skin_folder
@@ -255,6 +256,28 @@ def test_an_esp_measures_faces_against_its_masters_and_keeps_an_overrides_owner(
     (tmp_path / 'Base.esm' / 'RACE.txt').write_text(race, encoding='utf-8')
     faces = face_stage.source_faces(tmp_path / 'Add.esp')
     assert {who: face[2][1][0] for who, face in faces.items()} == {('', 0x200): 3.0, ('base.esm', 0x100): -1.0}
+
+
+def test_a_fallout_stub_wears_its_templates_face(tmp_path):
+    """A mod's stub reaches its master's raider through a list: that face, race and sex, not its placeholder's.
+
+    See: docs/commentary/tes5_import_falloutnv_actors.md#a-claimed-category-is-never-the-stubs
+    """
+    def record(sig, fid, *lines):
+        """One export record."""
+        return '\n'.join(['---RECORD_BEGIN---', f'Signature={sig}', f'FormID={fid}', *lines, ''])
+    texts = {'sources.json': '{}',
+             'Base.esm/_HEADER.txt': record('TES4', '00000000'),
+             'Base.esm/NPC_.txt': record('NPC_', '00000100', 'RNAM.Race=0000BF72', 'FGGS=AA', 'ACBS.Flags=1'),
+             'Base.esm/LVLN.txt': record('LVLN', '00000200', 'Entry[0].FormID=00000100'),
+             'Add.esp/_HEADER.txt': record('TES4', '00000000', 'Master[0]=Base.esm'),
+             'Add.esp/NPC_.txt': record('NPC_', '01000300', 'RNAM.Race=00000019', 'FGGS=BB', 'ACBS.Flags=8',
+                                        'ACBS.TemplateFlags=65', 'TPLT.Template=00000200')}
+    for name, text in texts.items():
+        (tmp_path / name).parent.mkdir(exist_ok=True)
+        (tmp_path / name).write_text(text, encoding='utf-8')
+    stub, = resolved_people(tmp_path / 'Add.esp')
+    assert (stub['RNAM.Race'], stub['FGGS'], stub['ACBS.Flags']) == ('0000BF72', 'AA', '9')
 
 
 def test_a_bake_keeps_the_skins_a_sibling_plugins_faces_wear(tmp_path):

@@ -15,6 +15,7 @@ import numpy as np
 
 from asset_convert.character import face_bake, face_paint, race_parts
 from asset_convert.character.face_heads import converted_mesh, has_face, head_transfer, ships, target_head, uv_box, worn_shapes
+from asset_convert.character.face_stage_falloutnv import resolved_people
 from asset_convert.character.facegen_ctl import load_age_axis
 from asset_convert.character.facegen_shape import HeadTransfer
 from asset_convert.character.hair_plan import ENDS, iter_records
@@ -25,6 +26,7 @@ from core.plugin_masters import master_dirs, masters_from_export_header
 from core.worker_budget import free_memory_mb, memory_workers, worker_count
 from output_layout import paths
 from tes5_import.base.tes5_reader import masters, records, zstr
+from tes5_import.record_types.world_falloutnv import is_fallout_export_dir
 
 MODES = 80
 _FACE_DIR = 'actors/character/facegendata'
@@ -116,7 +118,8 @@ def _worn(rec: dict, wardrobe: tuple) -> dict:
 def _people(export_dir, races: dict, wardrobe: tuple = ({}, {}, {}, {})) -> list:
     """[(NPC (owning plugin, low id), race entry, female, shape, tone, worn)] of one export; the plugin itself is ''."""
     load, out = [*map(str.lower, masters_from_export_header(str(export_dir))), ''], []
-    for rec in iter_records(str(Path(export_dir) / 'NPC_.txt')):
+    fallout = is_fallout_export_dir(str(export_dir))
+    for rec in resolved_people(export_dir) if fallout else iter_records(str(Path(export_dir) / 'NPC_.txt')):
         own, race, fid = _vector(rec), races.get(_low(rec.get('RNAM.Race'))), int(rec['FormID'], 16)
         if own is not None and race is not None:
             owner = load[min(fid >> 24, len(load) - 1)]

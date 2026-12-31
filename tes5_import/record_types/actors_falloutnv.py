@@ -31,7 +31,7 @@ _MAX_DEPTH = 8
 #: Inherited with Model/Animation, and read by the creature race builder.
 _MODEL_KEYS = ('Model.MODL', 'Model.MODB', 'Model.MODT', 'HNAM.Hair',
                'LNAM.HairLength', 'ENAM.Eyes', 'HCLR.R', 'HCLR.G', 'HCLR.B',
-               'FGGS', 'FGGA', 'FGTS', 'NIFT.Size', 'PNAM.BodyPartData')
+               'FGGS', 'FGGA', 'FGTS', 'NIFT.Size', 'PNAM.BodyPartData', 'CSCR.InheritSound')
 
 #: Inherited with AI Data; Aggression and Confidence drive the combat tiers.
 _AIDT_KEYS = ('AIDT.Aggression', 'AIDT.Confidence', 'AIDT.EnergyLevel',
@@ -43,15 +43,14 @@ _AIDT_KEYS = ('AIDT.Aggression', 'AIDT.Confidence', 'AIDT.EnergyLevel',
 #: Inherited with Traits: race, voice, class and the rest of an actor's identity.
 _TRAIT_KEYS = ('RNAM.Race', 'VTCK.Voice', 'CNAM.Class', 'ZNAM.CombatStyle',
                'INAM.DeathItem', 'ACBS.Karma', 'ACBS.Disposition',
-               'BNAM.BaseScale', 'TNAM.TurningSpeed', 'WNAM.FootWeight',
-               'RNAM.AttackReach', 'CSCR.InheritSound')
+               'RNAM.AttackReach', 'DATA.CreatureType')
 
 #: Inherited with Stats: level, the ACBS scaling band and the DATA attributes.
 _STAT_KEYS = ('ACBS.Level', 'ACBS.CalcMin', 'ACBS.CalcMax', 'ACBS.Fatigue',
               'ACBS.SpeedMultiplier', 'DATA.Health', 'DATA.BaseHealth', 'DATA.AttackDamage',
               'DATA.Strength', 'DATA.Perception', 'DATA.Endurance',
               'DATA.Charisma', 'DATA.Intelligence', 'DATA.Agility',
-              'DATA.Luck')
+              'DATA.Luck', 'BNAM.BaseScale', 'TNAM.TurningSpeed', 'WNAM.FootWeight')
 
 #: Scalar categories: a Template Flags bit and the keys it carries verbatim.
 _CATEGORIES = ((_USE_MODEL, _MODEL_KEYS),
@@ -68,10 +67,19 @@ _ARRAY_CATEGORIES = (
     (_USE_PACKAGES, 'AIPackageCount', ('AIPackage[%d]',)),
     (_USE_EFFECTS, 'SpellCount', ('Spell[%d]',)),
     (_USE_MODEL, 'KFFZCount', ('KFFZ[%d]',)),
-    (_USE_TRAITS, 'SoundTypeCount', ('SoundType[%d].Type',
+    (_USE_MODEL, 'NIFZCount', ('NIFZ[%d]',)),
+    (_USE_MODEL, 'SoundTypeCount', ('SoundType[%d].Type',
                                      'SoundType[%d].Sound',
                                      'SoundType[%d].Sound.Chance')),
 )
+
+#: Every Template Flags bit read here.
+_ALL_CATEGORIES = (_USE_TRAITS, _USE_STATS, _USE_FACTIONS, _USE_EFFECTS, _USE_AI_DATA, _USE_PACKAGES, _USE_MODEL,
+                   _USE_BASE_DATA, _USE_INVENTORY, _USE_SCRIPT)
+
+#: The `ACBS.Flags` bits each category carries (`CopyFromTemplateForm` @fnv 0x005fb450 and 0x00604ba0).
+_ACBS_FLAG_MASKS = {'CREA': ((_USE_BASE_DATA, 0x1070220A), (_USE_MODEL, 0x4B8F8071), (_USE_STATS, 0x80)),
+                    'NPC_': ((_USE_BASE_DATA, 0x1060A20A), (_USE_TRAITS, 0x01), (_USE_STATS, 0x90))}
 
 
 #: Highest legal TES5 tier: wbAggressionEnum is 0-3, wbConfidenceEnum 0-4, wbAssistanceEnum 0-2.
@@ -123,109 +131,96 @@ def npc_health(rec: dict) -> int:
             + max(level - 1, 0) * _HEALTH_PER_LEVEL)
 
 
+#: The FormID fields a template chain follows.
+TEMPLATE_KEYS = ('FormID', 'TPLT.Template', 'Entry[0].FormID')
+
 #: Types a TPLT chain can pass through. FO3/FNV has LVLN as well as LVLC.
-_TEMPLATE_SIGS = ('CREA', 'NPC_', 'LVLC', 'LVLN')
+TEMPLATE_SIGS = ('CREA', 'NPC_', 'LVLC', 'LVLN')
 
 
 def _index_actors(by_type: dict, master_export: dict) -> dict:
     """FormID -> record for every actor and leveled actor list in scope."""
     index = {}
     sources = [master_export.values()] if master_export else []
-    sources.extend(by_type.get(sig, []) for sig in _TEMPLATE_SIGS)
+    sources.extend(by_type.get(sig, []) for sig in TEMPLATE_SIGS)
     for group in sources:
         for rec in group:
-            if get_str(rec, 'Signature') in _TEMPLATE_SIGS:
+            if get_str(rec, 'Signature') in TEMPLATE_SIGS:
                 index[get_formid(rec, 'FormID')] = rec
     return index
 
 
-def _donor(rec: dict, index: dict, bit: int, owns) -> dict:
-    """The actor ``rec`` takes category ``bit`` from, or None.
+def _owner(rec: dict, index: dict, bit: int):
+    """The actor whose category `bit` ``rec`` shows in game, or None when the chain breaks off.
 
-    One path down the template chain: a leveled list stands for its FIRST entry,
-    the same one for every category, so a stub never mixes two creatures. The
-    first actor that ``owns`` the data donates it; an actor that does not itself
-    inherit ``bit`` owns that category even empty, and the walk ends there.
+    An actor that claims `bit` never shows its own values, so the walk goes on to the first that does not. A
+    leveled list stands for its FIRST entry, the same one for every category, so a stub never mixes two creatures.
 
-    See: docs/commentary/tes5_import_falloutnv_actors.md#one-entry-for-every-category
+    See: docs/commentary/tes5_import_falloutnv_actors.md#a-claimed-category-is-never-the-stubs
     """
     node = rec
     for _depth in range(_MAX_DEPTH):
-        if node is not rec and get_str(node, 'Signature') in ('CREA', 'NPC_'):
-            if owns(node):
+        nxt = get_formid(node, 'Entry[0].FormID')
+        if get_str(node, 'Signature') in ('CREA', 'NPC_'):
+            nxt = get_formid(node, 'TPLT.Template') if get_int(node, 'ACBS.TemplateFlags') & bit else 0
+            if not nxt:
                 return node
-            if not get_int(node, 'ACBS.TemplateFlags') & bit:
-                return None
-        nxt = get_formid(node, 'TPLT.Template') or get_formid(node, 'Entry[0].FormID')
         if nxt not in index:
             return None
         node = index[nxt]
     return None
 
 
-def _copy_array(rec: dict, donor: dict, count_key: str, templates) -> bool:
-    """Copy one counted array down from ``donor``, entry by entry.
-
-    Every entry is taken: a partial list is worse than none, since the engine
-    reads the count and would index past what was copied.
-    """
-    count = get_int(donor, count_key, 0)
-    if not count:
-        return False
-    for i in range(count):
+def _take_array(rec: dict, owner: dict, count_key: str, templates) -> None:
+    """Replace one counted array of ``rec`` with the ``owner``'s, every entry of it."""
+    for i in range(get_int(rec, count_key)):
         for tmpl in templates:
-            key = tmpl % i
-            if key in donor:
-                rec[key] = donor[key]
+            rec.pop(tmpl % i, None)
+    count = get_int(owner, count_key)
+    _take_keys(rec, owner, [tmpl % i for i in range(count) for tmpl in templates])
     rec[count_key] = str(count)
-    return True
+
+
+def _take_keys(rec: dict, owner: dict, keys) -> None:
+    """Give ``rec`` the ``owner``'s value of each key, and none where the owner has none."""
+    for key in keys:
+        if key in owner:
+            rec[key] = owner[key]
+        else:
+            rec.pop(key, None)
 
 
 def _flatten_one(rec: dict, index: dict) -> bool:
-    """Copy every category ``rec``'s flags claim down from its template.
+    """Replace every category ``rec``'s flags claim with its owner's, `ACBS.Flags` bits included.
 
-    A category is skipped when the stub already owns its lead key, so a stub
-    that overrides one of them keeps its own. Counted arrays (inventory,
-    factions, packages, spells) are carried whole.
-
-    See: docs/commentary/tes5_import_falloutnv_actors.md#every-category-flattens
+    See: docs/commentary/tes5_import_falloutnv_actors.md#a-claimed-category-is-never-the-stubs
     """
-    flags = get_int(rec, 'ACBS.TemplateFlags')
-    filled = False
+    claimed = get_int(rec, 'ACBS.TemplateFlags')
+    flag_masks = _ACBS_FLAG_MASKS[get_str(rec, 'Signature')]
+    owners = {bit: owner for bit in _ALL_CATEGORIES if claimed & bit
+              and (owner := _owner(rec, index, bit)) is not None and owner is not rec}
     for bit, keys in _CATEGORIES:
-        if not flags & bit or get_str(rec, keys[0]):
-            continue
-        donor = _donor(rec, index, bit, lambda n, k=keys[0]: get_str(n, k))
-        if donor is None:
-            continue
-        for key in keys:
-            if get_str(donor, key):
-                rec[key] = donor[key]
-        if bit == _USE_MODEL:
-            _copy_nifz(rec, donor)
-        filled = True
-
+        if bit in owners:
+            _take_keys(rec, owners[bit], keys)
+    if _USE_MODEL in owners:
+        _take_keys(rec, owners[_USE_MODEL], [key for key in {**rec, **owners[_USE_MODEL]} if key.startswith('HeadPart[')])
     for bit, count_key, templates in _ARRAY_CATEGORIES:
-        if not flags & bit or get_int(rec, count_key, 0) > 0:
-            continue
-        donor = _donor(rec, index, bit, lambda n, k=count_key: get_int(n, k, 0) > 0)
-        if donor is not None and _copy_array(rec, donor, count_key, templates):
-            filled = True
-    return filled
+        if bit in owners:
+            _take_array(rec, owners[bit], count_key, templates)
+    for bit, mask in flag_masks:
+        if bit in owners:
+            own = get_int(rec, 'ACBS.Flags') & ~mask
+            rec['ACBS.Flags'] = str(own | get_int(owners[bit], 'ACBS.Flags') & mask)
+    return bool(owners)
 
 
-def _copy_nifz(rec: dict, donor: dict) -> None:
-    """Carry the donor's NIFZ model list across; the body-set lookup keys off it."""
-    count = get_int(donor, 'NIFZCount', 0)
-    if not count:
-        return
-    rec['NIFZCount'] = str(count)
-    for i in range(count):
-        rec[f'NIFZ[{i}]'] = donor[f'NIFZ[{i}]']
+def borrows_face(rec: dict) -> bool:
+    """Whether an actor's face is its template's: one more copy of a face, never a face of its own."""
+    return bool(get_int(rec, 'ACBS.TemplateFlags') & _USE_MODEL and get_formid(rec, 'TPLT.Template'))
 
 
 def flatten_actor_templates(by_type: dict, master_export: dict = None) -> int:
-    """Copy each FO3/FNV stub's inherited categories down from its template.
+    """Give each FO3/FNV stub the categories it takes from its template.
 
     Mutates the record dicts in ``by_type``, so it must run before the creature
     race builder and any actor conversion. Returns the number flattened.

@@ -33,10 +33,39 @@ whose entries are a dog, a robot-army list, radscorpions, a yao guai and a "toug
 array was empty, gave the stub a Protectron's hand and head lasers from two lists down, so the dog race's
 equipment bits named a gun.
 
-So the walk is one path: the first actor that has the data donates it, and an actor that does not itself
-inherit the category owns it even when it is empty, which ends the walk with nothing. An actor that inherits
-a category but authors it anyway (FNV `0014F401` carries its own FULL and MODL with Use Model set) still
-donates what it holds.
+So the walk is one path, and it ends at the first actor that does not itself inherit the category. That actor
+owns it even when it is empty.
+
+## <a id="a-claimed-category-is-never-the-stubs"></a>A claimed category is never the stub's
+
+**Code:** `_owner`, `_flatten_one`
+
+The engine copies a category from the template whenever its flag is set, without looking at what the actor holds
+(`TESCreature::CopyFromTemplateForm` @fnv 0x005fb450, `TESNPC::CopyFromTemplateForm` @fnv 0x00604ba0). What a stub
+holds under a set flag is what the GECK left there: `marker_creature.nif`, Aggression 0, level 1.
+
+Until 2026-12-31 a stub that held a category's first field kept its own values, and Aggression, Level and Model are
+always written. Reported in GitHub issue 140 for Fallout 3:
+
+| Stub | Flag | It kept | Its owner has | In game |
+|---|---|---|---|---|
+| `RHSSuperMutantBoss` | Model | `marker_creature.nif` | `SMSpineBreaker` | no race for the marker, so Skyrim's `SkeletonRace` |
+| `LvlRaiderGun` | AI Data | Aggression 0 | 2 | raiders watch the player and never attack |
+
+`ACBS.Flags` is split between the categories too: sex goes with Traits, the PC level multiplier with Stats (without it
+a level of 750, meaning 0.75 times the player's, would be read as level 750), essential and respawn with Base Data.
+A creature's scale, turning speed and foot weight belong to Stats and its sounds to Model (xEdit
+`wbDefinitionsFO3.pas` and the same two functions); they were listed under Traits.
+
+Two readers of the raw export follow the same owners. The faces step bakes a stub's face from its template
+(`face_stage_falloutnv.resolved_people`, which numbers a master's records as the plugin does). The average skin every
+tint is measured against counts a face once (`npc_face_mapper._measure_usual_skin`, `borrows_face`): Fallout 3's stubs
+hold the race Hispanic, 235 of them, so Hispanic was taken for the commonest people and everyone's tint was off. It is
+Caucasian now, as New Vegas always had it.
+
+Fallout3.esm: 1,927 of 2,199 actors change (1,527 a new skin tint), 48 stop being Skyrim skeletons, 330 grow more
+aggressive (249 from 0 to 2) and 15 less. By the export, FalloutNV.esm: 33 marker creatures become 1, 652 people grow
+more aggressive and 43 less.
 
 ## Why this became a Skyrim giant
 

@@ -36,6 +36,7 @@ from . import hair_variants
 from ..base.vanilla_races import LINED_AGE, NORD_CHILD, REDGUARD, child_tint, face_options, head_texture, is_human, within_tones
 from ..base.text_reader import get_formid, get_int, get_str
 from ..base.writer import pack_formid_subrecord, pack_subrecord
+from ..record_types.actors_falloutnv import borrows_face
 from ..record_types.race_falloutnv import fallout_race, races
 from ..record_types.race_parts import race_part_subs
 
@@ -231,7 +232,7 @@ def _plain_skin(gender: str) -> tuple:
 
 
 def _measure_usual_skin(people: list) -> None:
-    """Set the average skin of each race's NPCs by gender, the commonest race's also under None.
+    """Set the average skin of each race's NPCs by gender, the commonest race's also under None. A face counts once.
 
     See: docs/commentary/asset_convert_facegen.md#skin-tint-blend
     """
@@ -239,7 +240,7 @@ def _measure_usual_skin(people: list) -> None:
     tones, counts = {}, Counter()
     for rec in people:
         race, gender = get_formid(rec, 'RNAM.Race') & 0x00FFFFFF, 'Female' if get_int(rec, 'ACBS.Flags') & 1 else 'Male'
-        if race in _RACE_EDID and _first(rec, 'FGTS'):
+        if race in _RACE_EDID and _first(rec, 'FGTS') and not borrows_face(rec):
             counts[race] += 1
             tones.setdefault((race, gender), []).append(_npc_tone(rec, _pick_skin_tone(_RACE_EDID[race], gender), gender))
     for (race, gender), found in tones.items():
