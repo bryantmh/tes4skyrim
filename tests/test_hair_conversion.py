@@ -31,6 +31,10 @@ _needs_source = pytest.mark.skipif(not _HAS_SOURCE,
                                    reason='Oblivion hair export not present')
 
 
+# ---------------------------------------------------------------------------
+# Source meshes
+# ---------------------------------------------------------------------------
+
 def _tri(name):
     return TriFile.from_bytes(source_files.read_bytes(os.path.join(_HAIR_DIR, name + '.tri')))
 
@@ -654,6 +658,19 @@ def test_hair_variant_formid_contract():
 
     # female-only hair: the female bucket-0 IS the source record
     assert hair_variant_formid(w, src, 0, True, base_female=True) == src
+
+
+def test_a_hair_names_an_extra_part_for_its_ends():
+    """The hair's HNAM is a Misc extra part with the same mesh and a name of its own, which a helmet hides with it."""
+    from tes5_import.record_types.npc import convert_HAIR
+
+    w = _FakeWriter()
+    hair = _subrecords(convert_HAIR({'FormID': '000C4821', 'EditorID': 'Mane', 'Model.MODL': 'Characters/Hair/Mane.NIF', 'DATA.Flags': '1'}, writer=w))
+    parts = {struct.unpack_from('<I', blob, 12)[0]: _subrecords(blob) for sig, blob in w.records if sig == 'HDPT'}
+    ends = parts[struct.unpack('<I', hair['HNAM'])[0]]
+    assert ends['EDID'] == hair['EDID'].rstrip(b'\0') + b'Ends\0' and ends['MODL'] == hair['MODL']
+    assert struct.unpack('<I', ends['PNAM'])[0] == 0 and ends['DATA'][0] == hair['DATA'][0] | 8
+    assert 'HNAM' not in ends
 
 
 def test_race_hair_is_fitted_to_its_own_heads():

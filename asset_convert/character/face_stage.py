@@ -17,7 +17,7 @@ from asset_convert.character import face_bake, face_paint, race_parts
 from asset_convert.character.face_heads import converted_mesh, has_face, head_transfer, ships, target_head, uv_box, worn_shapes
 from asset_convert.character.facegen_ctl import load_age_axis
 from asset_convert.character.facegen_shape import HeadTransfer
-from asset_convert.character.hair_plan import iter_records
+from asset_convert.character.hair_plan import ENDS, iter_records
 from asset_convert.sources import output_files
 from asset_convert.sources.skyrim_assets import find_skyrim_data
 from asset_convert.texture.texture_prune import texture_refs_in
@@ -251,7 +251,7 @@ def head_offsets(transfer: HeadTransfer, job: dict) -> np.ndarray:
 
 def _stands(job: dict, transfer: HeadTransfer, edid: str, kind: int, moved: np.ndarray) -> list:
     """[(UVs, vertices)] where the source face wears a part; on a head that keeps its own skin, moved as that skin is."""
-    model = job['worn'].get(kind if kind == face_bake.HAIR else edid.lower())
+    model = job['worn'].get(kind if kind == face_bake.HAIR else edid.removesuffix(ENDS).lower())
     if not model:
         return []
     shapes = worn_shapes(job['source'][0], model, job['face'] * job['whole'], job['length'], job['source'][1:3])
@@ -260,13 +260,23 @@ def _stands(job: dict, transfer: HeadTransfer, edid: str, kind: int, moved: np.n
     return [(uvs, transfer.seated(verts, moved)) for uvs, verts in shapes]
 
 
+def _layers(parts: list) -> list:
+    """[(part, `Part.ends`)]: a hair or beard whose extra part repeats its mesh is drawn as two.
+
+    See: docs/commentary/asset_convert_facegen.md#hair-layers
+    """
+    extra = {part[2] for part in parts if part[1] == face_bake.EXTRA}
+    twice = {part[2]: part[1] for part in parts if part[1] in (face_bake.HAIR, face_bake.BEARD) and part[2] in extra}
+    return [((part[0], twice[part[2]], *part[2:]), part[1] == face_bake.EXTRA) if part[2] in twice else (part, None) for part in parts]
+
+
 def _bake(job: dict) -> tuple:
     """(NPC id, FaceGeom bytes, FaceTint bytes), or (NPC id, reason, None) when it cannot be built."""
     transfer = head_transfer(*job['source'])
     if transfer is None:
         return job['id'], 'no FaceGen face in ' + job['source'][1], None
     parts, moved = [], head_offsets(transfer, job)
-    for edid, kind, model, race_tri, textures in job['parts']:
+    for (edid, kind, model, race_tri, textures), ends in _layers(job['parts']):
         mesh = converted_mesh(model, job['out'])
         if kind == face_bake.HEAD and job['skin']:
             textures = {**textures, **job['skin'].textures()}
@@ -276,7 +286,7 @@ def _bake(job: dict) -> tuple:
             textures = {**textures, **face_paint.hair_textures(job['strands'], job['out'])}
         if mesh:
             morph = target_head(race_tri, job['out']).moved.get(job['race']) if race_tri else None
-            parts.append(face_bake.Part(edid, kind, mesh, morph, textures, _stands(job, transfer, edid, kind, moved)))
+            parts.append(face_bake.Part(edid, kind, mesh, morph, textures, _stands(job, transfer, edid, kind, moved), ends))
     look = face_bake.Look(job['tint'], job['hair'], *((transfer.own, job['painted']) if job['whole'] else ()))
     nif = face_bake.bake_head('%08X.NIF' % job['id'][1], parts, moved, look)
     tint = face_paint.face_tint(job['skin'], job['tone'], job['body']) if job['skin'] else face_bake.flat_tint(job['body'])

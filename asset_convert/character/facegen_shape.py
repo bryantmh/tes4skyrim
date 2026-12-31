@@ -16,6 +16,8 @@ import struct
 
 import numpy as np
 from scipy.interpolate import RBFInterpolator
+from scipy.sparse import coo_matrix
+from scipy.sparse.csgraph import connected_components
 from scipy.spatial import cKDTree
 
 _TRI_HEADER = 64
@@ -26,6 +28,9 @@ _LANDMARK_MORPHS = ('blinkleft', 'blinkright', 'browupleft', 'browupright', 'bmp
 
 #: Height above the neck's lowest vertex where offsets start, and the height over which they reach full strength.
 _NECK_HOLD, _NECK_RAMP = 1.0, 6.0
+
+#: Distance from the neck's edge, which the body meets, over which offsets reach full strength.
+_SEAM_RAMP = 3.0
 
 #: Places on a triangle tested against the skin: corners, edge middles, center.
 _SPOTS = np.array([[1, 0, 0], [0, 1, 0], [0, 0, 1], [.5, .5, 0], [0, .5, .5], [.5, 0, .5], [1 / 3, 1 / 3, 1 / 3]])
@@ -307,6 +312,20 @@ def _touching_lips(tri: Tri) -> tuple:
     return upper[apart < _TOUCH], lower[twin[apart < _TOUCH]]
 
 
+def neck_edge(tri: Tri) -> np.ndarray:
+    """The vertex ids of a head's open edge at the neck: the one its lowest open vertex is on.
+
+    See: docs/commentary/asset_convert_facegen.md#neck-seam
+    """
+    first, group = np.unique(tri.verts.round(3), axis=0, return_index=True, return_inverse=True)[1:]
+    group = group.ravel()
+    sides, shared = np.unique(np.sort(group[tri.faces[:, [[0, 1], [1, 2], [2, 0]]]].reshape(-1, 2), axis=1), axis=0, return_counts=True)
+    a, b = sides[shared == 1].T
+    ring = connected_components(coo_matrix((np.ones(len(a)), (a, b)), shape=(len(first),) * 2), directed=False)[1]
+    lowest = a[tri.verts[first[a], 2].argmin()]
+    return np.flatnonzero(ring[group] == ring[lowest])
+
+
 class HeadTransfer:
     """One source head's offsets on one Skyrim head; `base` is the plain head a variant (old, ghoul) departs from."""
 
@@ -320,6 +339,7 @@ class HeadTransfer:
         self.modes = self._carried(modes[:, :len(source.verts)])
         self.variant = self._carried((source.verts - plain.verts)[None])[0]
         rise = np.clip((target.verts[:, 2] - target.verts[:, 2].min() - _NECK_HOLD) / _NECK_RAMP, 0, 1)
+        rise = np.minimum(rise, cKDTree(target.verts[neck_edge(target)]).query(target.verts)[0] / _SEAM_RAMP)
         self.strength = (rise * rise * (3 - 2 * rise))[:, None]
         self.target, self.lips = target, _touching_lips(target)
         spots, goal = landmarks(plain), landmarks(target)

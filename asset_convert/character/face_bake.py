@@ -15,6 +15,7 @@ import numpy as np
 from PIL import Image
 from scipy.spatial import cKDTree
 
+from asset_convert.character.body_slots import keep_triangles, slot_shape
 from asset_convert.character.facegen_shape import clear_of_skin, nearest_on, vertex_normals
 from asset_convert.nif.nifcore import NifFormat
 from asset_convert.nif.sse_nif import read_nif
@@ -22,6 +23,9 @@ from asset_convert.texture.image_transcode import encode_dds
 
 #: HDPT part types.
 MOUTH, HEAD, EYES, HAIR, BEARD, SCAR, BROWS = range(7)
+
+#: The type a mouth shares with a hair's extra part.
+EXTRA = MOUTH
 
 #: Texture slots of a FaceGeom head's normal map and its own tint.
 _NORMAL_SLOT, _TINT_SLOT = 1, 6
@@ -50,8 +54,17 @@ _SAME_UV = 0.01
 #: Alpha flags of vanilla's beards and brows: blended, not cut.
 _SOFT_ALPHA = 0x10ED
 
-#: The alpha flag that blends, which a hair's soft edge needs beside its test.
-_BLENDS = 1
+#: Alpha flags of vanilla's hair: cut, not blended.
+_CUT_ALPHA = 0x12EC
+
+#: The alpha flag that blends, and the opacity (of 255) from which hair is drawn solid.
+_BLENDS, _SOLID = 1, 128
+
+#: How far beneath the solid hair its see-through ends lie, so that they never cover it.
+_BENEATH = 0.03
+
+#: Hair farther than this from the skin hangs free and has no see-through ends.
+_ON_SKIN = 1.0
 
 #: How many head vertices each vertex of a mouth moves with.
 _MOUTH_SKIN = 40
@@ -62,8 +75,9 @@ TINT_SIZE = 16
 
 @dataclass
 class Part:
-    """A head part: HDPT EditorID, type, mesh bytes, race morph offsets if any, {texture slot: path} it swaps in, and
-    [(UVs, vertices)] where the source game itself puts its shapes."""
+    """A head part: HDPT EditorID, type, mesh bytes, race morph offsets if any, {texture slot: path} it swaps in,
+    [(UVs, vertices)] where the source game itself puts its shapes, and on a hair drawn twice whether this is its
+    see-through ends (True) or the solid hair over them (False)."""
 
     edid: str
     kind: int
@@ -71,6 +85,7 @@ class Part:
     race_offsets: np.ndarray = None
     textures: dict = field(default_factory=dict)
     stands: list = ()
+    ends: bool = None
 
 
 @dataclass
@@ -94,6 +109,11 @@ def _shapes(root) -> list:
 def positions(shape) -> np.ndarray:
     """(V,3) vertices of a shape."""
     return np.array([(p.x, p.y, p.z) for p in shape.data.vertices], dtype=np.float64)
+
+
+def _normals(shape) -> np.ndarray:
+    """(V,3) unit normals of a shape's surface."""
+    return vertex_normals(positions(shape), np.array(shape.data.get_triangles(), dtype=np.int64))
 
 
 def _move(shape, offsets: np.ndarray) -> None:
@@ -166,6 +186,8 @@ def _paint(shape, part: Part, look: Look) -> None:
             prop.flags = _SOFT_ALPHA
         elif isinstance(prop, NifFormat.NiAlphaProperty) and part.kind == HAIR:
             prop.flags |= _BLENDS
+        if isinstance(prop, NifFormat.NiAlphaProperty) and part.ends is False:
+            prop.flags, prop.threshold = _CUT_ALPHA, _SOLID
         if not isinstance(prop, NifFormat.BSLightingShaderProperty):
             continue
         slots = {**part.textures, _TINT_SLOT: look.tint} if part.kind == HEAD else part.textures
@@ -181,7 +203,7 @@ def _paint(shape, part: Part, look: Look) -> None:
 
 def _smooth(shape) -> None:
     """Give a shape the normals and tangents of its moved surface, which a surface normal map needs."""
-    normals = vertex_normals(positions(shape), np.array(shape.data.get_triangles(), dtype=np.int64))
+    normals = _normals(shape)
     shape.data.has_normals = True
     shape.data.normals.update_size()
     for normal, (x, y, z) in zip(shape.data.normals, normals.tolist()):
@@ -236,7 +258,21 @@ def _offsets(shape, part: Part, skin: tuple, look: Look) -> np.ndarray:
     if part.kind in _STAND_OFF:
         own = np.array(shape.data.get_triangles(), dtype=np.int64)
         offsets = clear_of_skin(verts + offsets, own, head + moved, faces, _STAND_OFF[part.kind]) - verts
-    return offsets
+    return offsets - _BENEATH * _normals(shape) if part.ends else offsets
+
+
+def _ends_on_skin(shape, skin: tuple) -> bool:
+    """Cut a hair's see-through ends down to those that lie on the skin; False if none do.
+
+    See: docs/commentary/asset_convert_facegen.md#hair-layers
+    """
+    if not any(isinstance(p, NifFormat.NiAlphaProperty) for p in shape.bs_properties):
+        return False
+    verts, (head, faces, moved) = positions(shape), skin
+    ids, weights = nearest_on(verts, head + moved, faces)
+    away = np.linalg.norm(verts - np.einsum('vk,vkc->vc', weights, (head + moved)[ids]), axis=1)
+    cut = slot_shape(shape)
+    return keep_triangles(cut, away[cut.tris].max(axis=1) < _ON_SKIN)
 
 
 def bake_head(name: str, parts: list, moved: np.ndarray, look: Look) -> bytes:
@@ -249,6 +285,8 @@ def bake_head(name: str, parts: list, moved: np.ndarray, look: Look) -> bytes:
             if part.kind == HEAD:
                 skin = positions(shape), np.array(shape.data.get_triangles(), dtype=np.int64), moved
             _move(shape, _offsets(shape, part, skin, look))
+            if part.ends and not _ends_on_skin(shape, skin):
+                continue
             _paint(shape, part, look)
             shape.name = part.edid.encode('latin-1')
             shape.flags |= _HIDDEN * (part.kind in look.painted)

@@ -5,7 +5,7 @@
 ## Contents
 
 - [Baked faces](#baked-faces), [age and dirt](#age-and-dirt)
-- [Fallout head parts](#fallout-head-parts), [race beards](#race-beards), [the Ghoul's skin](#own-skin), [flat hair](#hair-normal-maps), [the neck and weight](#neck-weight), [the shipped faces](#shipped-faces), [the skin](#face-skin), [hair and beard shapes](#worn-parts)
+- [Fallout head parts](#fallout-head-parts), [race beards](#race-beards), [the Ghoul's skin](#own-skin), [flat hair](#hair-normal-maps), [the neck and weight](#neck-weight), [the shipped faces](#shipped-faces), [the skin](#face-skin), [hair and beard shapes](#worn-parts), [solid hair and its ends](#hair-layers), [the neck's edge](#neck-seam)
 - [The .egt texture basis](#egt-facegen-texture-basis), [the skin tint blend](#skin-tint-blend)
 - [History: dark skin](#symptom), [the old census mechanism](#old-mechanism-why-failed)
 - [Where the color lives](#where-color-actually-lives), [ruled out](#ruled-out-measurement)
@@ -313,8 +313,8 @@ drift toward one stern face. Oblivion's dark Redguard forehead is the source's (
 Every hair, beard, brow and eye mesh ships an `.egm` (`HairWavyNoHat.egm` and `HairWavyHat.egm` for a hair's two shapes) that
 the engine applies with the same coefficients, and a hair's `HairMorph` by the NPC's `LNAM`. On a head that is the
 source's own, the converted part is put exactly there, matched to its source shape by UVs. Fallout's beards and brows
-are drawn blended (0x10ED), as vanilla Skyrim's are; cut at a threshold they were slabs. Hair blends beside its alpha test
-(0x12ED at 16), or a crew cut ends in a hard line. Hair records can share a mesh and differ in `ICON` alone (three on
+are drawn blended (0x10ED), as vanilla Skyrim's are; cut at a threshold they were slabs. Hair is drawn
+[solid, with its ends blended](#hair-layers). Hair records can share a mesh and differ in `ICON` alone (three on
 `HairBaseOld.nif`), so the baked head names the record's own texture.
 
 Nehrim's `Ren` hairs ship no `.egm`; such a part takes the modes of the source skin under it, or it sinks into the scalp of a
@@ -322,6 +322,36 @@ face that is bent much. The iris is found by the UVs of the race's own eyeball m
 all of it. An elf's race morph lengthens Skyrim's ear after the bake places it, so the ear is sized with that morph in place.
 An NPC without a hair record is [bald](#bald). A head that keeps Skyrim's
 skin (beasts, Orcs) wears its hair by `HeadTransfer.seated`, each vertex at the source's own stand-off from the skin.
+
+## <a id="hair-layers"></a>See-through hair and beards: the solid part and its ends are two head parts
+
+**Code:** `npc._hair_hdpt`, `race_parts._write_part`, `face_stage._layers`, `face_bake._paint`, `face_bake._ends_on_skin`
+
+Until 2026-12-30 the sky and the edge of a tree showed through Helene's hair (Nehrim, `002092ff`). Hair was one shape that
+blended and wrote depth (0x12ED at 16). Its triangles are drawn in file order, so a faint fringe drawn first kept the solid
+hair behind it from being drawn, and blended hair is not in the G-buffer that Community Shaders lights from. Drawing three
+heads that way, 9.8% (Helene), 18.2% (Andrusch) and 1.5% (Antoinette) of the pixels with solid hair in them let the
+background through. Vanilla hair does not blend at all (0x12EC), but a crew cut then ends in a hard line.
+
+So hair is drawn solid where it is at least half opaque (0x12EC at 128), and once more, 0.03 units beneath, blended as before
+for the soft ends: 0% let the background through.
+
+**Only hair within 1 unit of the skin gets soft ends.** Under Community Shaders a blended strand with the sky behind it comes
+out paler than the sky (the tips of Helene's top tuft); turning its depth writing off changed nothing, hiding it cured it.
+Hair that hangs free is therefore cut, as all of vanilla's is. A crew cut lies wholly within 1 unit (`HairCropped`, at most
+0.9), a ponytail or loose hair 27 to 60%.
+
+**The second shape needs a head part of its own.** A helmet hides the hair by the name of its head part, and only the first
+shape with that name: with both shapes named alike, Andrusch's hair stood out through an iron helmet. The importer
+gives every hair and race beard an extra part (`HNAM`, `<EditorID>Ends`: type Misc, flag 8, the same mesh), as vanilla's
+hairlines are written. The bake knows the ends by that: an extra part that repeats its hair's mesh. A hair without one (an older
+converted master, Skyrim's own) is drawn as before. An iron helmet and a converted mage hood hide both layers, on NPCs and
+on a player given a converted hair.
+
+**Beards of the Oblivion engine** are drawn the same way. Blended alone (0x10ED), the wall showed through the long beard of
+`00005533` (`beard02`, which hangs up to 12 units off the skin). Their meshes are authored like hair (0x12ED) and 82 to 94%
+of their surface is at least half opaque. Fallout's beards are authored blended (0x10ED), lie on the skin and are 13 to 72%
+solid at that cut, so they stay blended.
 
 ## <a id="fallout-head-parts"></a>Fallout beards, brows and the eyepatch (HDPT)
 
@@ -363,6 +393,23 @@ fitted less well than 40; holding the lining under the skin in every pose was as
 
 **An Orc's mouth shows on purpose:** those are his tusks (782 pixels at rest on Skyrim's own Orc, 680 now). The push had
 hidden them. Khajiit and Argonians are as Skyrim's own to within 8%, or a few pixels.
+
+## <a id="neck-seam"></a>The neck's edge stays on the body
+
+**Code:** `facegen_shape.neck_edge`, `HeadTransfer.strength`
+
+Until 2026-12-30 dark slits stood open at the sides of the neck where head and body meet (Andrusch, Nehrim, `001fd944`).
+Skyrim's head and body meet exactly there, on an edge that is 5.5 units higher at the back than in front. A face's own shape
+was held off the neck by height alone, over the lowest 1 to 7 units, so at the sides and the back it moved the edge.
+
+Now the shape also fades out over the 3 units before that edge, found as the head's open edge that its lowest open vertex
+is on. Largest gap to the body, in units:
+
+| Head | Before | After |
+|---|---|---|
+| Andrusch | 1.49 | 0.02 |
+| Narathzul | 1.14 | 0.02 |
+| Antoinette, Kim, Helene | 0.45 | 0.01 |
 
 ## <a id="race-beards"></a>A beard in the tongue's slot
 

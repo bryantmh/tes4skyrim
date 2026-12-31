@@ -6,8 +6,9 @@ See: docs/commentary/tes5_import_actors.md
 """
 
 import struct
+from functools import partial
 
-from asset_convert.character.hair_plan import (mesh_name_family, output_model_path,
+from asset_convert.character.hair_plan import (ENDS, mesh_name_family, output_model_path,
                                                output_tri_path, variant_edid,
                                                variant_tag)
 from ..base.master_export import values_of
@@ -396,11 +397,13 @@ def convert_EYES(rec: dict) -> bytes:
 
 #: HDPT.PNAM 'Type' enum (xEdit wbDefinitionsTES5): 3 = Hair.
 HDPT_TYPE_HAIR = 3
+HDPT_TYPE_MISC = 0
 
 #: HDPT.DATA bits: 0 Playable, 1 Male, 2 Female, 3 IsExtraPart, 4 UseSolidTint.
 HDPT_FLAG_PLAYABLE = 0x01
 HDPT_FLAG_MALE = 0x02
 HDPT_FLAG_FEMALE = 0x04
+HDPT_FLAG_EXTRA = 0x08
 
 #: HDPT.NAM0 Part Type 1 (Tri); the engine ignores a races-tri on hair.
 HDPT_PART_TRI = 1
@@ -522,7 +525,7 @@ def convert_HAIR(rec: dict, *, writer=None) -> bytes:
     e = hair_variants.entry_for(rec)
     if writer is not None:
         emit_hair_variants(rec, e, writer)
-    return _hair_hdpt(rec, e, e['base'], 0)
+    return _hair_hdpt(rec, e, e['base'], 0, writer)
 
 
 def emit_hair_variants(rec: dict, e: dict, writer) -> int:
@@ -532,7 +535,7 @@ def emit_hair_variants(rec: dict, e: dict, writer) -> int:
     for v in extra:
         vid = hair_variant_formid(writer, fid, v.bucket, v.female,
                                   e['base'].female, variant_tag(v, e))
-        writer.add_record('HDPT', _hair_hdpt(rec, e, v, vid))
+        writer.add_record('HDPT', _hair_hdpt(rec, e, v, vid, writer))
     return len(extra)
 
 
@@ -544,28 +547,37 @@ def emit_master_hair_variants(writer, master_export) -> int:
                for fid, e in hair_variants.master_extras().items() if fid in recs)
 
 
-def _hair_hdpt(rec: dict, e: dict, v, fid: int) -> bytes:
-    """Pack the HDPT of one planned hair variant (fid 0 keeps the source FormID)."""
+def _hair_hdpt(rec: dict, e: dict, v, fid: int, writer=None) -> bytes:
+    """Pack the HDPT of one planned hair variant (fid 0 keeps the source FormID).
+
+    With a `writer`, also adds the extra part that draws the hair's see-through ends.
+    See: docs/commentary/asset_convert_facegen.md#hair-layers
+    """
     mesh = mesh_name_family(v, e)
     home = v.family == e['home']
     model = e['model']
-    return _build_hdpt(
-        rec,
+    edid = variant_edid(e['edid'], v.bucket, v.female, None if home else v.family)
+    build = partial(
+        _build_hdpt, rec,
         model_override=(output_model_path(model, v.bucket, v.female, mesh)
                         if model else ''),
         tri_path=(output_tri_path(model, v.bucket, v.female, mesh)
                   if model and e['has_tri'] else ''),
-        edid_override=variant_edid(e['edid'], v.bucket, v.female,
-                                   None if home else v.family),
-        fid_override=fid, female=v.female,
+        female=v.female,
         rnam_override=0 if home and not e['generic'] else FAMILY_RNAM[v.family])
+    ends = 0
+    if writer is not None and model:
+        ends = writer.derive_formid('HDPT_HAIR_ENDS', (get_formid(rec, 'FormID') & 0x00FFFFFF, v.bucket,
+                                                       'F' if v.female else 'M', variant_tag(v, e)))
+        writer.add_record('HDPT', build(edid_override=edid + ENDS, fid_override=ends, extra=True))
+    return build(edid_override=edid, fid_override=fid, ends=ends)
 
 
 def _build_hdpt(rec: dict, *, model_override: str = '',
                 tri_path: str = '', edid_override: str = '',
                 fid_override: int = 0, female: bool = False,
-                rnam_override: int = 0) -> bytes:
-    """Pack one HDPT (Type 3 / Hair).
+                rnam_override: int = 0, ends: int = 0, extra: bool = False) -> bytes:
+    """Pack one HDPT: a hair whose extra part is `ends`, or with `extra` such a part.
 
     `tri_path` names the emitted Skyrim .tri, the SkinnyMorph slot the engine
     reads for head parts. Each variant's mesh is fitted to ONE gender's head,
@@ -591,10 +603,12 @@ def _build_hdpt(rec: dict, *, model_override: str = '',
         subs += pack_subrecord('MODT', struct.pack('<III', 2, 0, 0))
 
     flags = HDPT_FLAG_PLAYABLE | (
-        HDPT_FLAG_FEMALE if female else HDPT_FLAG_MALE)
+        HDPT_FLAG_FEMALE if female else HDPT_FLAG_MALE) | HDPT_FLAG_EXTRA * extra
     subs += pack_uint8_subrecord('DATA', flags)
 
-    subs += pack_uint32_subrecord('PNAM', HDPT_TYPE_HAIR)
+    subs += pack_uint32_subrecord('PNAM', HDPT_TYPE_MISC if extra else HDPT_TYPE_HAIR)
+    if ends:
+        subs += pack_formid_subrecord('HNAM', ends)
 
     if tri_path:
         subs += pack_uint32_subrecord('NAM0', HDPT_PART_TRI)

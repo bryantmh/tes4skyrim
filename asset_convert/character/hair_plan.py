@@ -39,6 +39,9 @@ FIT_ARGS = {'human': (None, None), 'elves': (None, 'elves'), 'orc': (None, 'orc'
             'khajiit': ('khajiit', None), 'argonian': ('argonian', None),
             CHILD: (CHILD, None)}
 
+#: EditorID suffix of the extra part that draws the see-through ends of a hair or a beard.
+ENDS = 'Ends'
+
 #: Mesh filename suffix of a family's variant when it is not the hair's home family.
 FAMILY_SUFFIX = {'human': '__hu', 'elves': '__ev', 'orc': '__or',
                  'khajiit': '__kh', 'argonian': '__ar', CHILD: '__ch'}

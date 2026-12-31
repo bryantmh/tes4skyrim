@@ -18,6 +18,7 @@ from asset_convert.character.race_skin_falloutnv import own_skin_folder
 from tes5_import.actors.npc_face_mapper import build_pnam_subs
 from tes5_import.base import vanilla_races
 from tes5_import.record_types import race_falloutnv as rf
+from tes5_import.record_types import race_parts as head_part_records
 from tes5_import.record_types.face_falloutnv import convert_HDPT
 
 QUAD = np.array([[0, 0, 0], [1, 0, 0], [0, 1, 0], [1, 1, 0]], dtype=float), np.array([[0, 1, 2], [1, 3, 2]])
@@ -128,6 +129,60 @@ def test_a_mouth_goes_where_its_lips_go_and_is_not_pushed_through_them():
     lining = np.array([[4.0, -0.05, 4.0], [4.5, -2.0, 4.0], [3.5, 0.3, 4.5]])
     moved = face_bake._follow(face_bake.MOUTH, lining, grid, None, np.tile([0.5, -1.0, 0.25], (len(grid), 1)))
     assert moved == pytest.approx(np.tile([0.5, -1.0, 0.25], (3, 1)))
+
+
+def test_the_whole_edge_of_a_neck_stays_on_the_body_where_it_rises_at_the_back():
+    """A tube with a slanted open bottom keeps every vertex of that edge, however high, and none of its open top."""
+    turn = np.linspace(0, 2 * np.pi, 12, endpoint=False)
+    rings = [np.stack([4 * np.cos(turn), 4 * np.sin(turn), low + (3 - low / 3) * (1 - np.sin(turn))], axis=1) for low in (0.0, 5.0, 9.0)]
+    faces = [face for r in (0, 12) for i in range(12) for j in [(i + 1) % 12]
+             for face in ((r + i, r + j, r + 12 + i), (r + j, r + 12 + j, r + 12 + i))]
+    neck = SimpleNamespace(verts=np.vstack(rings), faces=np.array(faces))
+    assert sorted(facegen_shape.neck_edge(neck)) == list(range(12))
+
+
+def test_a_hair_with_its_extra_part_is_drawn_solid_and_once_more_for_its_ends():
+    """The extra part that repeats a hair's mesh is that hair's see-through ends; any other part stays as it is."""
+    hair, mouth = ('Hair', face_bake.HAIR, 'hair.nif'), ('Mouth', face_bake.MOUTH, 'mouth.nif')
+    ends = ('HairEnds', face_bake.EXTRA, 'hair.nif')
+    assert face_stage._layers([hair, mouth, ends]) == [(hair, False), (mouth, None), (('HairEnds', face_bake.HAIR, 'hair.nif'), True)]
+    assert face_stage._layers([hair, mouth]) == [(hair, None), (mouth, None)]
+    beard = ('Beard', face_bake.BEARD, 'beard.nif')
+    assert face_stage._layers([beard, ('BeardEnds', face_bake.EXTRA, 'beard.nif')])[1] == (('BeardEnds', face_bake.BEARD, 'beard.nif'), True)
+
+
+@pytest.mark.parametrize('kind, ends, flags, threshold', [
+    (face_bake.HAIR, False, 0x12EC, 128), (face_bake.HAIR, True, 0x12ED, 16), (face_bake.HAIR, None, 0x12ED, 16),
+    (face_bake.BEARD, False, 0x12EC, 128), (face_bake.BEARD, True, 0x10ED, 16), (face_bake.BEARD, None, 0x10ED, 16)])
+def test_solid_hair_is_cut_and_its_ends_blend(kind, ends, flags, threshold):
+    """Only the solid layer stops blending, so that nothing shows through it."""
+    prop = face_bake.NifFormat.NiAlphaProperty()
+    prop.flags, prop.threshold = 0x12EC, 16
+    face_bake._paint(SimpleNamespace(bs_properties=[prop]), face_bake.Part('Hair', kind, b'', ends=ends), face_bake.Look(''))
+    assert (prop.flags, prop.threshold) == (flags, threshold)
+
+
+def test_a_race_beard_brings_an_extra_part_for_its_ends():
+    """The beard's HNAM is the extra part, which shares its mesh and is not offered to the player."""
+    written = {}
+    writer = SimpleNamespace(derive_formid=lambda site, key: len(site), add_record=lambda sig, blob: written.setdefault(struct.unpack_from('<I', blob, 12)[0], blob))
+    fid = head_part_records._write_part(writer, race_parts.RacePart('Beard', 'beard.nif', 'beard.dds', 'beard'))
+    beard, ends = written.pop(fid), *written.values()
+    assert b'HNAM' + struct.pack('<HI', 4, next(iter(written))) in beard and b'HNAM' not in ends
+    assert b'PNAM' + struct.pack('<HI', 4, face_bake.BEARD) in beard and b'PNAM' + struct.pack('<HI', 4, face_bake.EXTRA) in ends
+    assert b'DATA' + struct.pack('<HB', 1, 14) in ends
+
+
+def test_only_hair_on_the_skin_keeps_its_soft_ends(monkeypatch):
+    """Of two strands, the one a unit and more off the skin loses its see-through ends; a shape that never blends has none."""
+    prop, (skin, faces) = face_bake.NifFormat.NiAlphaProperty(), QUAD
+    strands, tris, kept = np.vstack([skin[:3] + (0, 0, .5), skin[:3] + (0, 0, 2.0)]), np.array([[0, 1, 2], [3, 4, 5]]), []
+    monkeypatch.setattr(face_bake, 'positions', lambda shape: strands)
+    monkeypatch.setattr(face_bake, 'slot_shape', lambda shape: SimpleNamespace(tris=tris))
+    monkeypatch.setattr(face_bake, 'keep_triangles', lambda cut, keep: kept.extend(keep.tolist()) or keep.any())
+    head = skin, faces, np.zeros(skin.shape)
+    assert face_bake._ends_on_skin(SimpleNamespace(bs_properties=[prop]), head) and kept == [True, False]
+    assert not face_bake._ends_on_skin(SimpleNamespace(bs_properties=[]), head)
 
 
 def test_the_neck_thins_as_the_weight_falls():

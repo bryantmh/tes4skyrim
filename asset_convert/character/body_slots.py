@@ -133,7 +133,7 @@ def triangle_parts(shape, tris) -> np.ndarray:
                     dtype=np.int64)
 
 
-def _slot_shape(shape) -> SlotShape:
+def slot_shape(shape) -> SlotShape:
     """A vanilla skin shape with its own partitions."""
     tris = geom_triangles(shape)
     return SlotShape(shape, [block_name(b) for b in shape.skin_instance.bones],
@@ -289,7 +289,7 @@ def _slotted(basename: str) -> tuple:
     if raw is None:
         return None, ()
     data = read_nif(raw)
-    shapes = [_slot_shape(shape) for shape, _skel in iter_skinned_geoms(data)]
+    shapes = [slot_shape(shape) for shape, _skel in iter_skinned_geoms(data)]
     kind = SPLIT_STEMS.get(_stem(basename))
     if kind == 'hands':
         return data, tuple(split_arms(ss) for ss in shapes)
@@ -359,13 +359,17 @@ def _partition(shape, parts) -> None:
 
 
 def _write_section(ss: SlotShape, sections) -> bool:
-    """Rewrite `ss.shape` to hold only the triangles in `sections`; False if none are.
+    """Rewrite `ss.shape` to hold only the triangles in `sections`; False if none are."""
+    return keep_triangles(ss, np.isin(ss.parts, list(sections)))
+
+
+def keep_triangles(ss: SlotShape, keep: np.ndarray) -> bool:
+    """Rewrite `ss.shape` to hold only the triangles `keep` marks; False if none are.
 
     A dismember skin's partitions are rebuilt with each triangle's body part,
     an Oblivion skin's plainly; tangents the data block does not hold are
     regenerated where the shape keeps them.
     """
-    keep = np.isin(ss.parts, list(sections))
     if not keep.any():
         return False
     shape = ss.shape
