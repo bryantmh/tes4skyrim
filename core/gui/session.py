@@ -25,6 +25,8 @@ from source_paths import data_folder, find_game_path
 
 #: conversion_config.json key: the navmesh cache download switch (navmesh_cache.DOWNLOAD_CONFIG_KEY).
 CACHE_CONFIG_KEY = "navmeshCacheDownload"
+#: conversion_config.json key: look for a newer TESRACT at every start and ask whether to update.
+UPDATE_CHECK_CONFIG_KEY = "autoCheckUpdates"
 #: conversion_config.json key: system, dark or light.
 THEME_CONFIG_KEY = "theme"
 #: conversion_config.json key: mo2, vortex or zip.
@@ -71,7 +73,7 @@ def _saved_int(cfg: dict, key: str, default: int) -> int:
 class Session:
     """Paths, saved settings and this session's dialog choices."""
 
-    __slots__ = ("cfg", "tes5", "output", "workers", "cache_dl", "two_sided",
+    __slots__ = ("cfg", "tes5", "output", "workers", "cache_dl", "update_check", "two_sided",
                  "lod_detail", "parallax", "tex_only", "theme", "manager", "selection",
                  "cpu_max")
 
@@ -84,6 +86,7 @@ class Session:
         self.output = str(configured_output(cfg.get("outputDir", "")))
         self.workers = max(0, min(_saved_int(cfg, "workers", 0), self.cpu_max))
         self.cache_dl = cfg.get(CACHE_CONFIG_KEY) is not False
+        self.update_check = cfg.get(UPDATE_CHECK_CONFIG_KEY) is not False
         mode = str(cfg.get(TWO_SIDED_CONFIG_KEY, "")).strip().lower()
         self.two_sided = mode if mode in TWO_SIDED_MODES else TWO_SIDED_AUTO
         self.lod_detail = _saved_int(cfg, LOD_DETAIL_CONFIG_KEY, -1)

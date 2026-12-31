@@ -32,6 +32,7 @@ from core.gui import install, install_mods as mods
 from core.gui.install import is_settings
 from core.gui.destinations import SKYRIM, installs_into
 from core.gui.play_in import PLAY_KEY
+from core.gui.session import UPDATE_CHECK_CONFIG_KEY
 from core.gui.morrowind import MODE_ASKED_KEY
 from core.redguard_options import MODELS_KEY
 from asset_convert.remaster.install import ITEMS_KEY
@@ -895,6 +896,8 @@ STEPS = [
     ("footer advanced two-sided automatic", tap("Automatic"), ()),
     ("footer advanced masters", tap("Masters"), ("Mark as master", "Back to automatic")),
     ("footer advanced tesract", tap("TESRACT"), ("Download finished navmeshes", "Number of CPU Processes", "!Back to automatic")),
+    ("footer advanced update check on", toggle("Check for updates at startup"), ()),
+    ("footer advanced update check off", toggle("Check for updates at startup"), ()),
     ("footer advanced finished navmeshes on", toggle("Download finished navmeshes"), ()),
     ("footer advanced finished navmeshes off", toggle("Download finished navmeshes"), ()),
     ("footer advanced done", tap("Done"), ("!Number of CPU Processes",)),
@@ -1016,13 +1019,14 @@ def start_guard(pid: int) -> int:
 
 
 def lend_settings(unanswered: bool) -> None:
-    """Point the settings at the fakes, with Distant LOD on and, when `unanswered`, no first-time answers; the real ones
-    wait in SAVED, watched by a `guard` that outlives a killed walk.
+    """Point the settings at the fakes, with Distant LOD on, no update check and, when `unanswered`, no first-time
+    answers; the real ones wait in SAVED, watched by a `guard` that outlives a killed walk.
 
     See: docs/commentary/core_gui.md#walk-settings
     """
     put_back()
-    settings = {**json.loads(CONFIG.read_bytes()), "include.lod": True, **make_fakes()}
+    settings = {**json.loads(CONFIG.read_bytes()), "include.lod": True, UPDATE_CHECK_CONFIG_KEY: False,
+                **make_fakes()}
     settings = {k: v for k, v in settings.items() if not (unanswered and k in ANSWERS)}
     shutil.copy2(CONFIG, SAVED)
     subprocess.run(_self("--start-guard"), cwd=REPO, check=True)

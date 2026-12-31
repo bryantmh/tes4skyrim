@@ -21,6 +21,8 @@ from source_paths import data_folder
 BLOCKING = frozenset({"skyrim", "skse", "addresslib"})
 #: Setting: the question whether to download xWMAEncode was asked.
 XWMA_ASKED_KEY = "xwmaAsked"
+#: The question whether to update, under the title "Update available".
+UPDATE_TEXT = "TESRACT {} is available. Would you like to update now?"
 #: Folder line -> (the setting it is saved as, what the folder picker asks for).
 FOLDERS = {"skyrim": ("tes5DataPath", "Skyrim Special Edition's folder"),
            "enderal": ("enderalDataPath", "Enderal Special Edition's folder"),
@@ -42,6 +44,7 @@ class DependenciesView:
         self.enderal = ""
         self.vortex = ""
         self.missing = {}
+        self.update_due = False
         ui = ctx.ui
         ui.dependency_act = self._act
         ui.dependencies_done = lambda: ctx.go("menus" if ctx.screens["menus"].due else "choose")
@@ -127,8 +130,32 @@ class DependenciesView:
         else:
             self._folder(key, button)
 
+    def update_found(self, result: dict) -> None:
+        """The check at startup ended: a newer release shows in the rail, and `ask_update` asks about it."""
+        if result["available"]:
+            self.ctx.ui.update_version = result["latest"]
+            self.update_due = True
+
+    def ask_update(self) -> None:
+        """Ask once whether to install the release found at startup, when no dialog is open and nothing runs.
+
+        See: docs/commentary/core_gui.md#update-question
+        """
+        ctx = self.ctx
+        if not self.update_due or ctx.ui.dialog or ctx.busy:
+            return
+        run = ctx.screens["convert"]
+        if run.busy() or run.tasks.active():
+            return
+        self.update_due = False
+        if exe_update.can_update():
+            self._update()
+        else:
+            ctx.confirm("Update available", UPDATE_TEXT.format(ctx.ui.update_version), "Open download page", "Not now",
+                        lambda: native.open_url(version_info.RELEASES_URL))
+
     def _update(self) -> None:
-        """Download the new version beside this one, then offer to restart into it."""
+        """Ask, then download the new version beside this one and offer to restart into it."""
         tag = self.ctx.ui.update_version
         ctx = self.ctx
 
@@ -144,9 +171,8 @@ class DependenciesView:
             ctx.confirm("Restart TESRACT", f"TESRACT {tag} is downloaded. It installs when TESRACT restarts, or "
                         "when you close it.", "Restart now", "Later", lambda: _restart(exe))
 
-        ctx.confirm(f"Update to {tag}", f"Downloads TESRACT {tag} and replaces this copy's program files. Your "
-                    "converted games, settings and logs stay; only the steps the update changed run again.", "Update",
-                    "Not now", lambda: ctx.screens["convert"].start_shown_task(
+        ctx.confirm("Update available", UPDATE_TEXT.format(tag), "Update", "Not now",
+                    lambda: ctx.screens["convert"].start_shown_task(
                         f"Updating to {tag}", lambda log: exe_update.install_update(tag, log), _ready,
                         size=lambda: exe_update.release_asset(tag)[1]))
 

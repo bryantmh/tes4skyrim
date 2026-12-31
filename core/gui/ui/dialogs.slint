@@ -222,6 +222,8 @@ component AdvancedDialog inherits Sheet {
             if Ui.adv-masters.length == 0: Muted { text: "No converted plugin needs a choice."; }
         }
         if Ui.adv-tab == 3: VerticalLayout {
+            Option { title: "Check for updates at startup"; Tick { checked: Ui.update-check; label: "Check for updates at startup"; toggled(on) => { Ui.set-update-check(on); } } }
+            Divider { }
             Option { title: "Download finished navmeshes"; Tick { checked: Ui.nav-cache; label: "Download finished navmeshes"; toggled(on) => { Ui.set-nav-cache(on); } } }
             Divider { }
             Option { title: "Number of CPU Processes  (more uses more memory)"; ComboBox { model: Ui.worker-options; current-index: Ui.workers; selected => { Ui.set-workers(self.current-index); } } }

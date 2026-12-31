@@ -48,6 +48,7 @@
 - **World map clouds:** building LOD for one world no longer deletes the map clouds of the other games.
 
 ## The TESRACT window
+- When a newer version is out, TESRACT asks at startup whether to update. You can turn this off in Advanced > TESRACT.
 - TESRACT offers to download xWMAEncode the first time it starts.
 - If a needed tool is missing, Convert names the tool and the step before you start, instead of stopping partway.
 

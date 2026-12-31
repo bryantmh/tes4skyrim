@@ -905,7 +905,7 @@ install is registered. The runtime used to stamp only `TESRuntime.dll`, and its 
 so a rebuilt `MorrowindRuntime.dll` read as up to date and left no way to repackage it.
 
 <a id="advanced"></a>**Advanced** has four tabs: Steps, Meshes, Masters, and TESRACT for the program's own settings
-(downloading finished navmeshes, CPU processes, run logs, its folders), until 2026-12-28 split between "Navmesh" and
+(the update check at startup, downloading finished navmeshes, CPU processes, run logs, its folders), until 2026-12-28 split between "Navmesh" and
 "Performance".
 
 <a id="masters"></a>**Masters** are not a shared mod: Import flags the plugins that need it
@@ -1314,6 +1314,14 @@ finishes the job: "Restart now" starts `.update/new/app/TESRACT.exe --tesract-ru
 finish <folder> <pid>` and closes the window; that process waits for the old one to exit, renames
 exactly the files the old `tesract_files.txt` lists into `.update/old`, copies the new folder in and starts the updated TESRACT.exe, whose start deletes `.update/`. "Later" does the same
 when the window closes, without starting TESRACT again.
+
+<a id="update-question"></a>**The question at startup.** Every start looks for a newer release on a worker, and when there is
+one asks "TESRACT <version> is available. Would you like to update now?" with Update and Not now (from source: Open download page). The answer comes
+after the window opens, so `DependenciesView.ask_update` waits, checked every tick, until no other dialog is open and
+nothing is running; it asks once per start. After Not now, the rail's "Update available" still leads to Dependencies.
+Advanced > TESRACT > "Check for updates at startup" (`autoCheckUpdates`, on unless saved as false) turns the check off
+from the next start, with the question and the rail's button; About's "Check for updates" works either way. `gui_walk` turns
+it off in its settings, or a new release would cover the window it walks.
 
 <a id="update-all-or-nothing"></a>It used to delete the old files one by one. With a second TESRACT window open from
 the same folder (or an antivirus holding one file) that stopped at the first file in use: part of the program was gone,

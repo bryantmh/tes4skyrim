@@ -272,6 +272,7 @@ export global Ui {
     in-out property <bool> tex-only;
     in-out property <int> two-sided;
     in-out property <bool> nav-cache;
+    in-out property <bool> update-check;
     in-out property <[string]> worker-options;
     in-out property <int> workers;
     in-out property <string> logs-kept;
@@ -286,6 +287,7 @@ export global Ui {
     callback set-tex-only(bool);
     callback set-two-sided(int);
     callback set-nav-cache(bool);
+    callback set-update-check(bool);
     callback set-workers(int);
     callback set-logs-kept(string);
     callback open-folder(string);

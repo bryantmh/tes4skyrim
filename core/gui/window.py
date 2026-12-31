@@ -25,7 +25,7 @@ from core.gui import exe_update, native, navmesh_editor
 from core.gui.config import (NAVMESH_PINS_CONFIG_KEY, REPO_ROOT, STEPS, navmesh_pins_dir, save_setting,
                              write_default_config)
 from core.gui.loadorder import MasterPick
-from core.gui.session import PARALLAX_CONFIG_KEY, THEME_CONFIG_KEY, Session
+from core.gui.session import PARALLAX_CONFIG_KEY, THEME_CONFIG_KEY, UPDATE_CHECK_CONFIG_KEY, Session
 from output_layout import DATA_ROOT
 
 #: The interface definition.
@@ -301,6 +301,7 @@ class Advanced:
         ui.set_tex_only = lambda on: self._show_and_set("tex_only", on)
         ui.set_two_sided = lambda i: self._pick("two_sided", i, ("auto", "on", "off")[i], "twoSidedCollision")
         ui.set_nav_cache = lambda on: self._show_and_save("nav_cache", "cache_dl", on, "navmeshCacheDownload")
+        ui.set_update_check = lambda on: self._show_and_save("update_check", "update_check", on, UPDATE_CHECK_CONFIG_KEY)
         ui.set_workers = lambda i: self._save("workers", i, "workers")
         ui.set_logs_kept = self._logs_kept
 
@@ -312,6 +313,7 @@ class Advanced:
         ui.tex_only = s.tex_only
         ui.two_sided = ("auto", "on", "off").index(s.two_sided)
         ui.nav_cache = s.cache_dl
+        ui.update_check = s.update_check
         ui.worker_options = model([f"Automatic ({s.worker_count()} of {s.cpu_max})"]
                                   + [str(n) for n in range(1, s.cpu_max + 1)])
         ui.workers = s.workers
@@ -488,8 +490,8 @@ def _bind_about(ctx) -> None:
             ctx.toast("You have the newest version")
 
     ui.check_updates = _check
-    ctx.work(lambda: version_info.check_for_update(),
-             lambda r: setattr(ui, "update_version", r["latest"] if r["available"] else ""), counted=False)
+    if ctx.session.update_check:
+        ctx.work(lambda: version_info.check_for_update(), ctx.screens["dependencies"].update_found, counted=False)
 
 
 # ---------------------------------------------------------------------------
@@ -537,6 +539,7 @@ def _tick(ctx, drops) -> None:
         drops.close_asked = False
         ctx.confirm("Stop the conversion?", CLOSE_WHILE_RUNNING, "Stop and close", "Keep running", slint.quit_event_loop)
     ctx.screens["convert"].tick()
+    ctx.screens["dependencies"].ask_update()
     if ctx.ui.dialog == "navmesh":
         ctx.screens["navmesh"].paint()
 
