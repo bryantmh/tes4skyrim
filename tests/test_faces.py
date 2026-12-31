@@ -122,6 +122,14 @@ def test_an_eyeball_grows_and_moves_with_its_lids():
     assert moved == pytest.approx(eye + (0, 0, 1.0))
 
 
+def test_a_mouth_goes_where_its_lips_go_and_is_not_pushed_through_them():
+    """The lining behind a flat face keeps its depth when the face moves; it is moved by nothing else."""
+    grid = np.array([(x, 0.0, z) for x in range(9) for z in range(9)], dtype=float)
+    lining = np.array([[4.0, -0.05, 4.0], [4.5, -2.0, 4.0], [3.5, 0.3, 4.5]])
+    moved = face_bake._follow(face_bake.MOUTH, lining, grid, None, np.tile([0.5, -1.0, 0.25], (len(grid), 1)))
+    assert moved == pytest.approx(np.tile([0.5, -1.0, 0.25], (3, 1)))
+
+
 def test_the_neck_thins_as_the_weight_falls():
     """Weight 100 keeps the head's neck, weight 0 takes the whole thinning morph."""
     thin = np.array([[0.0, -2.0, 0.0]])

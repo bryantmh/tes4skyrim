@@ -257,17 +257,6 @@ def vertex_normals(verts: np.ndarray, faces: np.ndarray) -> np.ndarray:
     return total[group]
 
 
-def held_under(verts: np.ndarray, skin: np.ndarray, faces: np.ndarray, depth: float) -> np.ndarray:
-    """Points moved in until each lies at least `depth` beneath the skin."""
-    normals, out = vertex_normals(skin, faces), verts.copy()
-    for _ in range(4):
-        ids, weights = nearest_on(out, skin, faces)
-        up = np.einsum('vk,vkc->vc', weights, normals[ids])
-        above = ((out - np.einsum('vk,vkc->vc', weights, skin[ids])) * up).sum(axis=1)
-        out -= up * np.clip(above + depth, 0, None)[:, None]
-    return out
-
-
 def _smoothed(offsets: np.ndarray, verts: np.ndarray, faces: np.ndarray, passes: int) -> np.ndarray:
     """Each vertex's offset averaged with its neighbors', seam twins sharing one value."""
     group = np.unique(verts.round(3), axis=0, return_inverse=True)[1].ravel()

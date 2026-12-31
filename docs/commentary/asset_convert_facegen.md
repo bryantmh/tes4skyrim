@@ -336,6 +336,34 @@ The head it was modeled on is the one its vertices lie closest to, so the `Old` 
 Skyrim's head has its triangles elsewhere, so skin poked through Dad's thin beard; the bake raises a beard or brow
 until its whole surface, not only its corners, stands off the skin.
 
+## <a id="mouth-lining"></a>The mouth's lining follows the lips
+
+**Code:** `face_bake._follow`
+
+Until 2026-12-30 the dark lining of the mouth showed outside the lips of everyone who spoke, in all four games: a block of
+it over the skin on men, a smaller patch on women. With the mouth shut nothing showed. The bake sized and moved Skyrim's
+mouth mesh as one block, then pushed each vertex 0.15 units beneath the nearest skin (`held_under`). That push was the
+fault: inside a mouth the nearest skin is the inner lip, whose normal points into the mouth, so it moved vertices the wrong
+way, and the speech morphs of head and mouth, made for each other, no longer fitted.
+
+Now each vertex of the mouth takes the mean offset of its 40 nearest head vertices, weighted by distance, and is not
+pushed. The mouth then stands to the lips as Skyrim's own does, so the morphs fit again.
+
+Measured by drawing head and mouth from the front in each speech pose and counting mouth pixels in front of near skin:
+
+| Head | Before | After | Skyrim's own |
+|---|---|---|---|
+| Narathzul (`00003e7e`) | 31,605 | 123 | 55 |
+| the Conductor (`001d85e8`) | 22,932 | 9 | 55 |
+| Helene (`002092ff`) | 7,431 | 28 | 38 |
+| 55 people of Nehrim, Oblivion, New Vegas and Fallout 3 (11 poses) | 4,552 to 26,041 | 5 to 550 | |
+
+The highest are children (407 and 550). The nearest skin alone (110 to 1,400), 6 neighbors (50 to 280) and 16 (18 to 153)
+fitted less well than 40; holding the lining under the skin in every pose was as bad as before.
+
+**An Orc's mouth shows on purpose:** those are his tusks (782 pixels at rest on Skyrim's own Orc, 680 now). The push had
+hidden them. Khajiit and Argonians are as Skyrim's own to within 8%, or a few pixels.
+
 ## <a id="race-beards"></a>A beard in the tongue's slot
 
 **Code:** `asset_convert/character/race_parts.py`, `tes5_import/record_types/race_parts.py`, `head_parts.py`

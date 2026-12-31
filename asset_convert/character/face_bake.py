@@ -15,7 +15,7 @@ import numpy as np
 from PIL import Image
 from scipy.spatial import cKDTree
 
-from asset_convert.character.facegen_shape import clear_of_skin, held_under, nearest_on, vertex_normals
+from asset_convert.character.facegen_shape import clear_of_skin, nearest_on, vertex_normals
 from asset_convert.nif.nifcore import NifFormat
 from asset_convert.nif.sse_nif import read_nif
 from asset_convert.texture.image_transcode import encode_dds
@@ -53,8 +53,8 @@ _SOFT_ALPHA = 0x10ED
 #: The alpha flag that blends, which a hair's soft edge needs beside its test.
 _BLENDS = 1
 
-#: How far beneath the skin the inside of a mouth stays.
-_IN_MOUTH = 0.15
+#: How many head vertices each vertex of a mouth moves with.
+_MOUTH_SKIN = 40
 
 #: Side of a one-color tint, in texels.
 TINT_SIZE = 16
@@ -127,26 +127,32 @@ def _placed(shape, stands: list):
 
 
 def _follow(kind: int, verts: np.ndarray, head: np.ndarray, faces: np.ndarray, moved: np.ndarray) -> np.ndarray:
-    """A part's offsets from the head's: each vertex follows the skin nearest it, an eyeball fills its lids, a mouth its lips."""
-    if kind in (EYES, MOUTH):
+    """A part's offsets from the head's: each vertex follows the skin nearest it, an eyeball fills its lids, a mouth its lips.
+
+    See: docs/commentary/asset_convert_facegen.md#mouth-lining
+    """
+    if kind == EYES:
         offsets = np.zeros_like(verts)
-        for side in (verts[:, 0] < 0, verts[:, 0] >= 0) if kind == EYES else (np.ones(len(verts), bool),):
+        for side in (verts[:, 0] < 0, verts[:, 0] >= 0):
             if side.any():
-                offsets[side] = _in_lids(verts[side], head, moved, kind == EYES)
+                offsets[side] = _in_lids(verts[side], head, moved)
         return offsets
+    if kind == MOUTH:
+        away, ids = cKDTree(head).query(verts, k=min(_MOUTH_SKIN, len(head)))
+        near = 1 / (away + 0.1) ** 2
+        return np.einsum('vk,vkc->vc', near / near.sum(axis=1, keepdims=True), moved[ids])
     ids, weights = nearest_on(verts, head, faces)
     return np.einsum('vk,vkc->vc', weights, moved[ids])
 
 
-def _in_lids(eye: np.ndarray, head: np.ndarray, moved: np.ndarray, round_: bool) -> np.ndarray:
-    """The offsets of an eyeball or a mouth: shifted and sized as the skin around it is, alike on every axis if `round_`."""
+def _in_lids(eye: np.ndarray, head: np.ndarray, moved: np.ndarray) -> np.ndarray:
+    """The offsets of an eyeball: shifted and sized, alike on every axis, as the skin around it is."""
     lids = cKDTree(eye).query(head)[0] < _LID
     if not lids.any():
         lids = cKDTree(eye).query(head)[0].argsort()[:8]
     was, now = head[lids], head[lids] + moved[lids]
     spread, spread_now = was - was.mean(axis=0), now - now.mean(axis=0)
-    axis = None if round_ else 0
-    scale = (spread * spread_now).sum(axis) / (spread * spread).sum(axis)
+    scale = (spread * spread_now).sum() / (spread * spread).sum()
     return scale * (eye - was.mean(axis=0)) + now.mean(axis=0) - eye
 
 
@@ -227,8 +233,6 @@ def _offsets(shape, part: Part, skin: tuple, look: Look) -> np.ndarray:
         offsets = _follow(part.kind, verts, head, faces, moved) if stands is None else stands - verts
     if part.race_offsets is not None and len(part.race_offsets) == len(verts):
         offsets = offsets + part.race_offsets * (look.race_share if part.kind == HEAD else np.ndim(look.race_share) == 0)
-    if part.kind == MOUTH:
-        offsets = held_under(verts + offsets, head + moved, faces, _IN_MOUTH) - verts
     if part.kind in _STAND_OFF:
         own = np.array(shape.data.get_triangles(), dtype=np.int64)
         offsets = clear_of_skin(verts + offsets, own, head + moved, faces, _STAND_OFF[part.kind]) - verts
