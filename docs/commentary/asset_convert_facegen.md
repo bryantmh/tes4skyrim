@@ -5,7 +5,7 @@
 ## Contents
 
 - [Baked faces](#baked-faces), [age and dirt](#age-and-dirt)
-- [Fallout head parts](#fallout-head-parts), [race beards](#race-beards), [the Ghoul's skin](#own-skin), [flat hair](#hair-normal-maps), [the neck and weight](#neck-weight), [the shipped faces](#shipped-faces), [the skin](#face-skin), [hair and beard shapes](#worn-parts), [solid hair and its ends](#hair-layers), [the neck's edge](#neck-seam)
+- [Fallout head parts](#fallout-head-parts), [race beards](#race-beards), [the Ghoul's skin](#own-skin), [flat hair](#hair-normal-maps), [the neck and weight](#neck-weight), [the shipped faces](#shipped-faces), [the skin](#face-skin), [Skyrim's skin](#skyrim-skin), [painted light](#painted-light), [the range of shapes](#shape-range), [hair and beard shapes](#worn-parts), [solid hair and its ends](#hair-layers), [the neck's edge](#neck-seam)
 - [The .egt texture basis](#egt-facegen-texture-basis), [the skin tint blend](#skin-tint-blend)
 - [History: dark skin](#symptom), [the old census mechanism](#old-mechanism-why-failed)
 - [Where the color lives](#where-color-actually-lives), [ruled out](#ruled-out-measurement)
@@ -178,6 +178,15 @@ for the race (`TIND`) by how it differs from its own race's average. Against hum
 The NPC's own FGTS is applied too: within one race it spreads a channel by 20 to 44 in
 Oblivion and 11 to 19 in New Vegas (whole-texture mean), not the ~1 an earlier measurement here claimed.
 
+## <a id="drawing-faces"></a>Drawing a face without the game
+
+**Code:** `tools/nif/face_render.py`
+
+`python -m tools.nif.face_render <plugin> <EditorID>... --out x.png --original` draws a converted head from its FaceGeom NIF and
+textures with Skyrim's tint blend, beside the same person drawn by the source engine's recipe
+([the shipped face](#shipped-faces)). It is for comparing skins and shapes. The lights are fixed and plain, and Skyrim's dark
+skin is shown 1.9 times brighter so that both games compare: how bright a face looks in game is judged in game.
+
 ## <a id="shipped-faces"></a>The source face, exactly as its engine draws it
 
 **Code:** `face_heads.py`, `face_skin.py`
@@ -292,11 +301,87 @@ default hair, or a black face once the bake left that hair out (four Oblivion te
 the test instance). The record now names `HairKhajiit00` (000EE85C), a hair part without a model that ten vanilla NPCs wear.
 With it the same NPCs are bald with their own faces. Every other face was right without that DLL.
 
+## <a id="skyrim-skin"></a>Skyrim's skin under the source's colors
+
+**Code:** `face_paint_kept.py`, `face_skin.mixed`, `solve_tint`, `folds`, `bump_map`
+
+Until 2026-12-31 the source's texture was the face, with Skyrim's [pores](#pores) on it. Oblivion's human head is 128x128, so
+everything between a pore and a cheek was blurred. Now Skyrim's color texture is the face, and the source gives it only its
+soft colors: the FaceTint is solved between spread copies of both, since against the sharp ones it would cancel Skyrim's detail.
+
+- **The source's paint stays** at the eyes, lips and brows (`painted_features`, found on the head by its expressions).
+  Skyrim paints a red stripe in the groove under the nose, a line beside the nose and dark eye corners; on another face's
+  shape they fall in the wrong place, worst on pale women, so there the source's paint stays too.
+- **Brows.** Skyrim's brow parts were tried, in their own color and in the source's: they sit elsewhere than the painted ones,
+  so gray and faint brows turned dark, or white from the skin beneath.
+- **Relief.** Half the source's own on a young face, 0.9 from 55 years on, or Vilena Donton lost her wrinkles. From Skyrim's
+  map come the pores and half of what is finer than 9 of 1,024 texels; the whole map shows another face's nose and folds.
+- **The one-stern-face test** ([pores](#pores)) was about Skyrim's head shape, which is not used here.
+
+### <a id="patterned-skins"></a>A patterned skin stays as painted
+
+A Dremora's markings, a Ghoul's flesh and a raider's dirt are the texture itself, and Skyrim's skin wiped them out. A skin counts
+as patterned when its detail between 8 and 40 of 1,024 texels has a contrast over 0.06, features left out. Measured over every
+head texture of Oblivion, Nehrim and New Vegas: people and elves 0.021 to 0.053, raiders 0.069 to 0.074, Ghouls 0.148 to
+0.162, Dremora 0.184. Both sizes a skin is laid out at give the same answer within 0.004.
+
+### <a id="two-tone"></a>Two-tone Redguards
+
+Redguards share the pale human texture and are colored by their race's FaceGen shift, which darkens the forehead far more than
+the cheeks: a median of 29% over 133 Redguards, over 15% for 95% of them (High Elves 6%, all other peoples within 4%).
+That is Oblivion's own look, and it is **changed on purpose**: `evened` lets a broad area stray at most about 10% further from
+the face's average than it does in the bare texture. Only the shift is evened, for every race, so markings are untouched.
+
+## <a id="painted-light"></a>The painted light is taken out of a face
+
+**Code:** `face_light.py`, `face_paint.face_tint`, `face_paint_kept.pigment`
+
+Oblivion's textures and FaceGen shifts carry shadows (black sockets on Hieronymus Lex, a white muzzle and gray cheeks on
+others) that Skyrim's own light then falls on a second time. This is **changed on purpose**. `unlit` holds the broad
+brightness of a face (spread 12 of 1,024) to 8% around its average and the broad hue to 7%; lips are left alone, brows and
+eyelids nearly so. A texel's hue is held to 10%, since a lifted shadow is orange.
+
+- **Sick eyes.** A corpse's red rings are redder than a shadow of their depth, so the hue that no shadow explains stays. Two
+  Felldew addicts measure the same as Hieronymus, so they cannot be told apart: everybody keeps 18% of the darkness beyond
+  the limit. Their eyes, and the corpses', are milder than in Oblivion.
+- **Patterned faces** ([above](#patterned-skins)) are skipped, judged on the person's drawn face with its age map.
+
+### <a id="bump-size"></a>Scratches round the mouth: a bump map stretched four times
+
+Oblivion's face normal maps are 256 texels wide. On a 1,024 texture the edges of their texels are ridges, which read as
+scratches beside the mouth and as odd highlights. `eased` spreads a map by one of its own texels and holds its slope to 0.22
+on a young face, 0.37 from 55 years on. Easing the spread by age instead brought the scratches back on Vilena Donton and
+the Breton heretic. The larger maps of Nehrim (512) and Fallout (1,024) are spread less, so their real wrinkles stay.
+
+## <a id="shape-range"></a>A face keeps within the range of Skyrim's people
+
+**Code:** `face_range.py`, `tools/generators/gen_head_shapes.py`, `asset_convert/generated/head_shapes_*.npz`
+
+FaceGen lets a face go where no modeled Skyrim face goes: pinched mouths, chins and brows far out. The prebuilt heads of
+Skyrim's human NPCs (997 different male ones, 485 female) are the measure: 40 and 44 principal components hold 98% of how
+they differ. Along each, a converted face is bent to stay within 2.5 standard deviations, and what no Skyrim head does is
+bent to 0.5 units. A usual face hardly changes; the most a vertex moves is 0.6 to 1.4 units on the people looked at.
+
+- **Elves** keep their race morph, which is taken off before the measure and put back.
+- **Ears** keep their shape and go along with the skin around them. Held like the rest, elf ears were pushed outward and
+  the hair over them into horns.
+- **The neck's edge** does not move: a feature reaches the whole head, and without `strength` on the change it left the
+  [body's edge](#neck-seam) by a hair. Dotted slits showed round the neck in the game, and in no render.
+- **Children** wear a head with other vertices, and beasts and Orcs keep Skyrim's shape already: neither is changed.
+- **Hair, beards and brows** stand where the source's face wears them, then move with the skin beneath.
+
+Tried on 96 people of Oblivion, Nehrim, New Vegas and Fallout 3. Tighter limits (1.5 deviations, 0.25 units) made people
+alike. Cost on 828 Oblivion faces: 98 s before, 106 s after, 4.7 and 4.8 GB at the peak.
+
+**Skyrim's brow meshes for the painted brows** were tried three more ways and dropped: laid along the painted line (broke
+Baurus, erased fair brows), the race's default (thick on women), and the part closest in thickness, slant and length (some
+right, some far too heavy).
+
 ## <a id="pores"></a>Skyrim's pores on the source's face
 
 **Code:** `face_skin.surface_tilt`, `pores`, `pored`, `bump_map`.
 
-The source textures are soft (Oblivion's human head is 128x256), so a face that is only copied looks flat beside Skyrim's
+The source textures are soft (Oblivion's human head is 128x128), so a face that is only copied looks flat beside Skyrim's
 own. Each shared texture gets the pores of the skin its race and sex wears in Skyrim, from the same head layout: the part of
 its normal map finer than 2.5 of 1,024 texels, and the matching light and dark of its color. The rest of that map is
 Skyrim's sculpture of another face. Laid on whole it pinched women's mouths; with a wider cut the creases it has at the eye

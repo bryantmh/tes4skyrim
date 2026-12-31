@@ -11,7 +11,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
-from asset_convert.character import face_heads, face_skin
+from asset_convert.character import face_heads, face_light, face_paint_kept, face_skin
 from asset_convert.game_paths import current_namespace
 from asset_convert.sources import output_files
 from asset_convert.texture.image_transcode import encode_dds
@@ -90,7 +90,7 @@ def _layout(head: tuple, size: int):
     return face_skin.lay_out(face_heads.head_transfer(*head), size)
 
 
-def _source_maps(skin: Skin) -> tuple:
+def source_maps(skin: Skin) -> tuple:
     """(color, age map or None) images and the normal map file of a skin as the source game shipped them."""
     find = lambda stem: face_heads.shipped_file(skin.head[0], 'textures', stem + '.dds')
     own = face_heads.gendered(skin.head[0], 'textures', skin.texture.rsplit('.', 1)[0], skin.head[2], '.dds')
@@ -104,7 +104,7 @@ def _skyrim_image(skin: Skin, path: str) -> np.ndarray:
     return face_skin.image(face_heads.converted_file('textures', path, skin.head[4]))
 
 
-def _planes(skin: Skin) -> list:
+def skin_planes(skin: Skin) -> list:
     """The FaceGen color shifts of a skin's head."""
     stem = face_heads.gendered(skin.head[0], 'meshes', skin.head[1].rsplit('.', 1)[0], skin.head[2], '.egt')
     return face_skin.color_planes(face_heads.shipped_file(skin.head[0], 'meshes', stem + '.egt'))
@@ -117,11 +117,12 @@ def _encoded(pixels: np.ndarray) -> bytes:
 
 @lru_cache(maxsize=1)
 def _skyrim_surface(head: tuple, normal: str, out_dir: str) -> tuple:
-    """(tilt, pores, how plain the skin is) of a Skyrim head's own normal map, texel by texel."""
+    """(tilt, pores, folds, how plain the skin is) of a Skyrim head's own normal map, texel by texel."""
     layout = _layout(head, _SHARED)
     pixels = face_skin.image(face_heads.converted_file('textures', normal, out_dir))
     own = face_skin.surface_tilt(layout, pixels, normal.lower().endswith(_MODEL_SPACE))
-    return own, *face_skin.pores(layout, own)
+    fine, smooth = face_skin.pores(layout, own)
+    return own, fine, face_skin.folds(layout, own, fine, smooth), smooth
 
 
 def make_shared(job: tuple) -> list:
@@ -132,15 +133,17 @@ def make_shared(job: tuple) -> list:
 
 def _make_skin(skin: Skin, dest: str) -> str:
     """Write the textures every face with a skin shares; the skin's path."""
-    color, detail, bumps = _source_maps(skin)
+    color, detail, bumps = source_maps(skin)
     layout = _layout(skin.head, _SHARED)
     bumps = face_skin.image(bumps) if bumps else np.full((8, 8, 3), (0.5, 0.5, 1.0))
     shine = _skyrim_image(skin, skin.specular)[..., :1] if skin.specular else np.zeros((8, 8, 1))
-    own, fine, smooth = _skyrim_surface(skin.head, skin.normal, skin.head[4])
-    made, skyrim = {'_n': face_skin.bump_map(layout, bumps, shine, own, fine)}, _skyrim_image(skin, skin.diffuse)
-    plain = face_skin.drawn_face(color, _planes(skin), np.array(skin.tone), detail)
+    own, fine, folds, smooth = _skyrim_surface(skin.head, skin.normal, skin.head[4])
+    paint, (_soft, relief, steepest) = face_paint_kept.kept_paint(layout, layout.repaint(color)), face_paint_kept.aged(skin.age)
+    much, fine = relief + (1 - relief) * paint, fine + folds * (1 - paint)
+    made, skyrim = {'_n': face_skin.bump_map(layout, bumps, shine, own, fine, much, steepest)}, _skyrim_image(skin, skin.diffuse)
+    plain = face_skin.drawn_face(color, skin_planes(skin), np.array(skin.tone), detail)
     shown = face_skin.shared_diffuse(layout, plain, skyrim, np.array(skin.body) / 255.0)
-    made[''] = face_skin.pored(layout, shown, skyrim, smooth)
+    made[''] = face_skin.mixed(layout, face_skin.pored(layout, shown, skyrim, smooth), skyrim, paint)
     for suffix, pixels in made.items():
         output_files.write_output(Path(dest) / 'textures' / f'{skin.stem}{suffix}.dds', _encoded(pixels))
     return skin.stem
@@ -184,19 +187,26 @@ def make_eyes(job: tuple) -> list:
 
 @lru_cache(maxsize=1)
 def _tint_parts(skin: Skin) -> tuple:
-    """(layout, color, age map, color shifts, texels shown, Skyrim's texels) of a skin at the FaceTint's size."""
-    color, detail, _bumps = _source_maps(skin)
+    """(layout, color, age map, color shifts, bare unevenness, texels shown, Skyrim's, paint kept) of a skin at the FaceTint's size."""
+    color, detail, _bumps = source_maps(skin)
     layout = _layout(skin.head, _TINT)
     color = face_skin.resized(color, _TINT, _TINT)
     detail = None if detail is None else face_skin.resized(detail, _TINT, _TINT)
     skyrim = _skyrim_image(skin, skin.diffuse)
-    planes = _planes(skin)
+    planes = skin_planes(skin)
     shown = face_skin.shared_diffuse(layout, face_skin.drawn_face(color, planes, np.array(skin.tone), detail), skyrim, np.array(skin.body) / 255.0)
-    return layout, color, detail, planes, layout.own(shown), layout.own(skyrim)
+    paint = face_paint_kept.kept_paint(layout, layout.repaint(color))
+    shown = layout.own(face_skin.mixed(layout, shown, skyrim, paint))
+    bare = face_paint_kept.unevenness(layout, layout.repaint(face_skin.drawn_face(color, [], (), detail)))
+    return layout, color, detail, planes, bare, shown, layout.own(skyrim), paint
 
 
 def face_tint(skin: Skin, tone: np.ndarray, body: tuple) -> bytes:
     """The FaceTint DDS of an NPC with FGTS `tone` whose body wears the tint `body` (0..255)."""
-    layout, color, detail, planes, shown, skyrim = _tint_parts(skin)
-    wanted = face_skin.drawn_face(color, planes, tone, detail)
-    return _encoded(face_skin.solve_tint(layout, wanted, shown, skyrim, np.array(body) / 255.0))
+    layout, color, detail, planes, bare, shown, skyrim, paint = _tint_parts(skin)
+    drawn = layout.repaint(face_skin.drawn_face(color, planes, tone, detail))
+    worn = np.array(body) / 255.0
+    wanted = face_skin.toned(layout, face_paint_kept.evened(layout, drawn, bare), skyrim, worn)
+    if not face_paint_kept.patterned(layout, drawn):
+        wanted = face_light.unlit(layout, wanted)
+    return _encoded(face_skin.solve_tint(layout, wanted, shown, worn, paint, face_paint_kept.aged(skin.age)[0]))

@@ -11,7 +11,7 @@ import numpy as np
 import pytest
 from PIL import Image
 
-from asset_convert.character import ear_cover, face_bake, face_skin, face_stage, facegen_shape, hair_layers, head_parts, race_parts
+from asset_convert.character import ear_cover, face_bake, face_light, face_paint_kept, face_range, face_skin, face_stage, facegen_shape, hair_layers, head_parts, race_parts
 from asset_convert.character.facegen_ctl import read_age_axis
 from asset_convert.character.facegen_egt import own_texture_tint
 from asset_convert.character.race_skin_falloutnv import own_skin_folder
@@ -81,22 +81,119 @@ def test_pores_carry_over_but_a_crease_does_not():
     assert np.abs(fine[crease]).max() < 0.1 and fine[far].std() > 0.004
 
 
+def _tinted(layout, colors, shown, own, skin):
+    """The FaceTint of a face whose source paint is all kept."""
+    return face_skin.solve_tint(layout, face_skin.toned(layout, colors.reshape(-1, 3), own, skin), shown, skin, 1.0, 0.0)
+
+
 def test_a_solved_tint_draws_the_sources_shades_around_the_bodys_tone():
     """A texel twice as dark as the others is drawn twice as dark; the average is the body's; the neck is the body's tint."""
     wanted, plain, skin = np.full((2, 2, 3), 0.5), np.full((2, 2, 3), 0.3), np.array([0.6, 0.6, 0.6])
     wanted[0, 0] = 0.25
     texels = plain.reshape(-1, 3)
-    drawn = face_skin.blended(plain, face_skin.solve_tint(_flat_layout(1.0), wanted, texels, texels, skin))
+    drawn = face_skin.blended(plain, _tinted(_flat_layout(1.0), wanted, texels, texels, skin))
     assert drawn[0, 0, 0] == pytest.approx(drawn[1, 1, 0] / 2)
     assert drawn[..., 0].mean() == pytest.approx(face_skin.blended(0.3, 0.6))
-    assert face_skin.solve_tint(_flat_layout(0.0), wanted, texels, texels, skin) == pytest.approx(0.6)
+    assert _tinted(_flat_layout(0.0), wanted, texels, texels, skin) == pytest.approx(0.6)
 
 
 def test_a_shared_texture_is_what_mid_gray_leaves_alone():
     """The shared color is drawn at the wearers' own brightness, so their usual tint is mid gray."""
     face, own, skin = np.full((2, 2, 3), 0.5), np.full((2, 2, 3), 0.3), np.array([0.2, 0.2, 0.2])
     shown = face_skin.shared_diffuse(_flat_layout(1.0), face, own, skin)
-    assert face_skin.solve_tint(_flat_layout(1.0), face, shown.reshape(-1, 3), own.reshape(-1, 3), skin) == pytest.approx(0.5)
+    assert _tinted(_flat_layout(1.0), face, shown.reshape(-1, 3), own.reshape(-1, 3), skin) == pytest.approx(0.5)
+
+
+def _square_layout(side):
+    """A head texture of `side` texels, all of it skin on the source's face."""
+    cells = np.stack(np.meshgrid(np.arange(side), np.arange(side)), axis=-1).reshape(-1, 2)
+    return face_skin.Layout(side, cells, cells / side, np.ones((side * side, 1)), None, None, np.zeros((side * side, 1)))
+
+
+def test_a_marked_skin_keeps_all_its_paint_and_a_plain_one_its_features():
+    """Stripes as strong as a Dremora's count as paint, a slow gradient does not."""
+    layout = _square_layout(128)
+    across = layout.cells[:, :1] / 128
+    assert face_paint_kept.kept_paint(layout, np.repeat(0.5 + 0.05 * across, 3, axis=1)).max() == 0
+    assert face_paint_kept.kept_paint(layout, np.repeat(0.5 + 0.2 * np.sin(across * 80), 3, axis=1)).min() == 1
+
+
+def test_a_races_dark_forehead_is_evened_but_the_textures_marks_stay():
+    """A half darkened by the color shift ends near the other; a half dark in the texture itself stays dark."""
+    layout = _square_layout(128)
+    top = layout.cells[:, 1:] < 64
+    dark, bare = np.where(top, 0.3, 0.5) * np.ones(3), np.full((128 * 128, 3), 0.5)
+    ratio = lambda colors: colors[5 * 128].mean() / colors[-5 * 128].mean()
+    assert ratio(face_paint_kept.evened(layout, dark, face_paint_kept.unevenness(layout, bare))) > 0.8
+    assert ratio(face_paint_kept.evened(layout, dark, face_paint_kept.unevenness(layout, dark))) == pytest.approx(0.6)
+
+
+def _face_layout(side):
+    """A square of skin without lips, eyes or brows."""
+    layout = _square_layout(side)
+    layout.lips, layout.plain = np.zeros((side * side, 1)), np.ones((side * side, 1))
+    return layout
+
+
+def _socket(layout, color):
+    """How the middle of a spot of `color` on pale skin is drawn without its painted light."""
+    spot = np.linalg.norm(layout.cells - layout.size / 2, axis=1, keepdims=True) < layout.size / 10
+    return face_light.unlit(layout, np.where(spot, color, (0.5, 0.45, 0.4)))[layout.size * layout.size // 2 + layout.size // 2]
+
+
+def test_a_painted_shadow_is_lifted_and_a_trace_of_it_stays():
+    """A socket at 0.3 of the skin's brightness is drawn at over 0.6 of it, and still darker than the skin."""
+    lit = _socket(_face_layout(128), np.array((0.15, 0.135, 0.12)))
+    assert 0.6 < lit.mean() / 0.45 < 0.95
+
+
+def test_a_sick_eyes_red_is_no_shadow():
+    """A red ring stays much redder than a brown shadow is drawn."""
+    redness, layout = lambda color: color[0] / color[2], _face_layout(128)
+    assert redness(_socket(layout, np.array((0.3, 0.05, 0.05)))) > 1.2 * redness(_socket(layout, np.array((0.15, 0.135, 0.12))))
+
+
+def test_a_small_bump_map_is_smoothed_and_a_steep_one_held():
+    """The edge of a texel softens more for a 256 map than for a 1024 one, and no slope passes the limit."""
+    layout = _face_layout(256)
+    tilt = np.where(layout.cells[:, :1] < 128, 0.8, 0.0) * np.array((1.0, 0.0))
+    edge = lambda side: np.ptp(face_light.eased(layout, tilt, side, 0.3)[127:129, 0])
+    assert edge(256) < edge(1024) and np.abs(face_light.eased(layout, tilt, 1024, 0.3)).max() <= 0.3
+
+
+@pytest.mark.parametrize('female', (0, 1))
+def test_a_face_is_held_to_skyrims_range(female):
+    """The average head stays, a feature ten deviations out ends within 2.5, and a child's head or a race's own shape is not judged."""
+    with np.load(face_range.table(female)) as shapes:
+        average, feature = shapes['average'].astype(float), shapes['features'][0].astype(float) * shapes['spreads'][0]
+    free = np.ones((len(average), 1))
+    transfer = SimpleNamespace(target=SimpleNamespace(verts=average), strength=free, on_ears=lambda points: np.zeros(len(points)))
+    still, wild = np.zeros_like(average), 10 * feature.reshape(-1, 3)
+    assert np.allclose(face_range.held(transfer, still, female, 0.0), 0)
+    assert face_range.held(transfer, wild, female, 0.0).ravel() @ feature / (feature @ feature) == pytest.approx(2.5, abs=0.05)
+    assert np.allclose(face_range.held(transfer, wild, female, wild), wild)
+    assert face_range.held(transfer, still[:9] + 9, female, 0.0).max() == 9
+    transfer.strength = np.where(average[:, 2:] < 0, 0.0, 1.0)
+    neck = average[:, 2] < 0
+    assert np.array_equal(face_range.held(transfer, wild, female, 0.0)[neck], wild[neck])
+
+
+def test_an_ear_keeps_its_shape():
+    """Every vertex wholly on an ear moves alike, by what the skin around it moves."""
+    moves, ears = np.array([[5.0], [9.0], [1.0], [2.0]]), np.array([[1.0], [1.0], [0.3], [0.0]])
+    assert np.allclose(face_range.beside_ears(moves, ears, np.ones((4, 1))).ravel(), (1, 1, 1, 2))
+
+
+def test_skyrims_detail_survives_the_tint_away_from_the_sources_paint():
+    """A speck of Skyrim's skin is drawn where only soft colors are kept, and tinted away where the paint is."""
+    layout = _square_layout(64)
+    shown, wanted, skin = np.full((64 * 64, 3), 0.3), np.full((64 * 64, 3), 0.3), np.full(3, 0.5)
+    speck = 32 * 64 + 32
+    shown[speck] = 0.25
+    for paint, there in ((0.0, True), (1.0, False)):
+        tint = face_skin.solve_tint(layout, wanted, shown, skin, paint, 0.1)
+        drawn = face_skin.blended(shown, tint.reshape(-1, 3))
+        assert (drawn[speck, 0] < 0.95 * drawn[0, 0]) == there
 
 
 def test_the_rows_of_an_egt_are_read_from_the_chin_up():

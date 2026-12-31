@@ -10,12 +10,14 @@ See: docs/commentary/asset_convert_facegen.md#face-skin
 
 import io
 import struct
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import numpy as np
 from PIL import Image
 from scipy.ndimage import gaussian_filter
 
+from asset_convert.character.face_light import eased
+from asset_convert.character.face_paint_kept import painted_features, pigment
 from asset_convert.character.facegen_egt import ENGINE_MODES
 from asset_convert.character.facegen_shape import nearest_on, off_skin
 from asset_convert.texture.dds_rgb import open_image
@@ -41,6 +43,15 @@ _PORE, _AROUND, _FADE = 2.5 / 1024, 7.0 / 1024, 4.0 / 1024
 
 #: Relief above this many times the usual skin's is a crease or a feature, not pores; and how much pores are raised.
 _BUSY, _RAISED = 1.25, 1.3
+
+#: Spread of Skyrim's skin relief that is not another face's features, and the share of it shown beside the pores.
+_FOLD, _FOLDED = 9.0 / 1024, 0.5
+
+#: Spreads of the edges of the source's paint: close around eyes and lips, wide around brows and nose.
+_CLOSE_EDGE, _WIDE_EDGE = 0.004, 0.014
+
+#: Spread of the edge between lips and skin, and between the skin and the eyes and brows.
+_LIP_EDGE, _PLAIN_EDGE = 0.006, 0.004
 
 #: Most a pore darkens or lightens the skin.
 _PORE_SHADE = 0.15
@@ -168,7 +179,9 @@ def tangents(verts: np.ndarray, faces: np.ndarray, uvs: np.ndarray) -> tuple:
 class Layout:
     """Skyrim's head texture, texel by texel: `cells` (N,2), source `uvs` (N,2), `keep` (N,1) on the source's skin.
 
-    `turn` (N,2,2) takes a source map's tilt to this layout's, `axes` (N,2,3) are the directions of rising U and V.
+    `turn` (N,2,2) takes a source map's tilt to this layout's, `axes` (N,2,3) are the directions of rising U and V,
+    `paint` (N,1) is how much of the source's paint its features keep, `lips` and `plain` (N,1) are `pigment`'s,
+    `covers` {spread: what the layout covers of it}.
     """
 
     size: int
@@ -177,6 +190,10 @@ class Layout:
     keep: np.ndarray
     turn: np.ndarray
     axes: np.ndarray
+    paint: np.ndarray = None
+    lips: np.ndarray = None
+    plain: np.ndarray = None
+    covers: dict = field(default_factory=dict)
 
     def filled(self, values: np.ndarray) -> np.ndarray:
         """A (size,size,C) image of (N,C) texel values, the space between charts their mean."""
@@ -187,12 +204,13 @@ class Layout:
     def spread(self, values: np.ndarray, sigma: float) -> np.ndarray:
         """(N,C) texel values averaged with those within `sigma` (a share of the side) on the layout."""
         columns, rows = self.cells.T
-        image, cover = np.zeros((self.size, self.size), np.float32), np.zeros((self.size, self.size), np.float32)
-        cover[rows, columns] = 1
-        cover, out = gaussian_filter(cover, sigma * self.size)[rows, columns], np.empty_like(values)
+        image, out = np.zeros((self.size, self.size), np.float32), np.empty_like(values)
+        if sigma not in self.covers:
+            image[rows, columns] = 1
+            self.covers[sigma] = gaussian_filter(image, sigma * self.size)[rows, columns]
         for channel in range(values.shape[1]):
             image[rows, columns] = values[:, channel]
-            out[:, channel] = gaussian_filter(image, sigma * self.size)[rows, columns] / cover
+            out[:, channel] = gaussian_filter(image, sigma * self.size)[rows, columns] / self.covers[sigma]
         return out
 
     def own(self, pixels: np.ndarray) -> np.ndarray:
@@ -227,7 +245,11 @@ def lay_out(transfer, size: int) -> Layout:
             axes[part, row] = unit(read(axis, part))
         for column, direction in enumerate(own):
             turn[part, :, column] = np.einsum('nac,nc->na', axes[part], from_source(direction))
-    return Layout(size, cells, uvs, keep, turn, axes)
+    layout = Layout(size, cells, uvs, keep, turn, axes)
+    laid = lambda values, edge: layout.spread(light((weights * values[target.faces[owner]]).sum(axis=1, keepdims=True)), edge).clip(0, 1)
+    layout.paint = np.maximum(*map(laid, painted_features(target), (_CLOSE_EDGE, _WIDE_EDGE)))
+    layout.lips, layout.plain = map(laid, pigment(target), (_LIP_EDGE, _PLAIN_EDGE))
+    return layout
 
 
 # ---------------------------------------------------------------------------
@@ -252,6 +274,11 @@ def pores(layout: Layout, tilt: np.ndarray) -> tuple:
     return fine * plain * _RAISED, plain
 
 
+def folds(layout: Layout, tilt: np.ndarray, fine: np.ndarray, plain: np.ndarray) -> np.ndarray:
+    """(N,2) what a Skyrim skin's `tilt` has between its pores `fine` and its sculpted features, where it is `plain`."""
+    return _FOLDED * plain * (tilt - layout.spread(tilt.astype(np.float32), _FOLD) - fine)
+
+
 def pored(layout: Layout, shown: np.ndarray, skyrim: np.ndarray, plain: np.ndarray) -> np.ndarray:
     """The (H,W,3) texture `shown` with the pores of Skyrim's color texture `skyrim` where the skin is `plain`."""
     gray = layout.own(skyrim).mean(axis=1, keepdims=True) + 0.02
@@ -259,13 +286,14 @@ def pored(layout: Layout, shown: np.ndarray, skyrim: np.ndarray, plain: np.ndarr
     return layout.filled((layout.own(shown) * (1 + shade)).clip(0, 1))
 
 
-def bump_map(layout: Layout, bumps: np.ndarray, shine: np.ndarray, own: np.ndarray, fine: np.ndarray) -> np.ndarray:
+def bump_map(layout: Layout, bumps: np.ndarray, shine: np.ndarray, own: np.ndarray, fine: np.ndarray, much, steepest: float) -> np.ndarray:
     """(H,W,4) tangent-space normal map of the target head from a source one; `shine` (H,W,1) is its alpha.
 
-    `own` is the tilt of Skyrim's skin, shown where the source has none, and `fine` its pores, shown everywhere else.
+    `own` is the tilt of Skyrim's skin, shown where the source has none, and `fine` its finer relief, shown everywhere else.
+    `much` is the share of the source's relief kept, `steepest` the most it tilts.
     """
-    tilt = layout.repaint(bumps)[:, :2] * 2.0 - 1.0
-    tilt = (np.einsum('nrc,nc->nr', layout.turn, tilt) + fine) * layout.keep + own * (1 - layout.keep)
+    tilt = np.einsum('nrc,nc->nr', layout.turn, layout.repaint(bumps)[:, :2] * 2.0 - 1.0)
+    tilt = (eased(layout, tilt, bumps.shape[0], steepest) * much + fine) * layout.keep + own * (1 - layout.keep)
     rise = np.sqrt((1.0 - (tilt ** 2).sum(axis=1, keepdims=True)).clip(0.05, 1))
     normal = layout.filled((np.hstack([tilt, rise]) + 1.0) / 2.0)
     return np.dstack([normal, resized(shine, layout.size, layout.size)])
@@ -281,6 +309,12 @@ def shared_diffuse(layout: Layout, face: np.ndarray, skyrim: np.ndarray, skin: n
     level = blended((own * share).sum(axis=0), skin)
     shown = _calmed(painted, (painted * share).sum(axis=0), level) * level
     return layout.filled((shown * layout.keep + own * (1 - layout.keep)).clip(0, 1))
+
+
+def mixed(layout: Layout, shown: np.ndarray, skyrim: np.ndarray, paint: np.ndarray) -> np.ndarray:
+    """(H,W,3) Skyrim's skin texture with the source's `shown` over it where its `paint` is kept."""
+    own = layout.own(skyrim)
+    return layout.filled(own + (layout.own(shown) - own) * paint)
 
 
 def _shades(colors: np.ndarray, usual: np.ndarray, level: np.ndarray) -> np.ndarray:
@@ -301,14 +335,19 @@ def _calmed(colors: np.ndarray, usual: np.ndarray, level: np.ndarray) -> np.ndar
     return gray + (shades - gray) * calm
 
 
-def solve_tint(layout: Layout, wanted: np.ndarray, shown: np.ndarray, own: np.ndarray, skin: np.ndarray) -> np.ndarray:
-    """(H,W,3) FaceTint that draws the texels `shown` with the shades of `wanted`, around the body's tone `skin`.
-
-    The face's average color becomes that of Skyrim's own texels `own` under `skin`, as the body's is; the neck is that.
-    """
-    colors = layout.repaint(wanted)
-    under, plain = shown.clip(_DARK, _BRIGHT), blended(own, skin)
+def toned(layout: Layout, colors: np.ndarray, own: np.ndarray, skin: np.ndarray) -> np.ndarray:
+    """The shades of the (N,3) `colors`, their average that of Skyrim's texels `own` under the tint `skin`."""
     share = layout.keep / max(layout.keep.sum(), 1e-9)
-    usual, body = np.maximum((colors * share).sum(axis=0), 1e-3), (plain * share).sum(axis=0)
-    drawn = _calmed(colors, usual, body) * body * layout.keep + plain * (1 - layout.keep)
-    return layout.filled(((drawn - under * under) / (2 * under * (1 - under))).clip(0, 1))
+    usual, body = np.maximum((colors * share).sum(axis=0), 1e-3), (blended(own, skin) * share).sum(axis=0)
+    return _calmed(colors, usual, body) * body
+
+
+def solve_tint(layout: Layout, colors: np.ndarray, shown: np.ndarray, skin: np.ndarray, paint, soft: float) -> np.ndarray:
+    """(H,W,3) FaceTint that draws the texels `shown` as the (N,3) `colors`, and the neck in the body's tint `skin`.
+
+    Where the source's `paint` is not kept, only its colors spread by `soft` are, so what is finer in `shown` stays.
+    """
+    drawn, under = (part + (layout.spread(part.astype(np.float32), soft) - part) * (1 - paint) for part in (colors, shown))
+    under = under.clip(_DARK, _BRIGHT)
+    tint = ((drawn - under * under) / (2 * under * (1 - under))).clip(0, 1)
+    return layout.filled(tint * layout.keep + skin * (1 - layout.keep))

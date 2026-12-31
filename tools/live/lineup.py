@@ -19,6 +19,7 @@ from tools.live import look, proof_store
 from tools.live import test_instance as ti
 from tools.live.creature_sweep import Arena
 from tools.live.game_bridge import Bridge
+from tools.live.nif_live import Live
 from tools.live.proof import build_fingerprint
 from tools.live.proof_capture import frame
 from tools.live.tes4_cases import load_order
@@ -27,9 +28,21 @@ from tools.live.tes4_cases import load_order
 VIEWS = {'face': (0, 42, 121), 'side': (70, 42, 121), 'body': (0, 200, 66), 'left': (75, 200, 66),
          'back': (180, 200, 66), 'chest': (0, 120, 92)}
 #: Units between two people, people per row of a sheet, and a tile's size.
-APART, PER_ROW, TILE = 220, 6, (320, 400)
+APART, PER_ROW, TILE = 220, 6, (400, 500)
 #: Real seconds the newcomers get to load and settle.
 SETTLE = 6.0
+
+
+#: The head bone, how far above it the face's middle is, and how near the camera stands to it.
+HEAD, MIDDLE, NEAR = 'NPC Head [Head]', 3.0, 38.0
+
+
+def before_head(bridge: Bridge, ref: int) -> tuple:
+    """The camera pose straight before a person's face, wherever the head is turned."""
+    live = Live(bridge)
+    turned, (x, y, z) = live.world(live.find_nodes(live.root_3d(ref), [HEAD])[HEAD])
+    aim = x, y, z + MIDDLE
+    return look.facing_point(tuple(a + NEAR * turned[axis] for a, axis in zip(aim, (1, 4, 7))), aim)
 
 
 def form_ids(plugin: str, wanted: list) -> dict:
@@ -57,14 +70,23 @@ def stand(arena: Arena, form: int, spot: tuple, args) -> int:
     return ref
 
 
-def photograph(bridge: Bridge, ref: int, view: str, path: str) -> Image.Image:
-    """One view of a person with the world frozen, cut to a tile."""
+def beside(bridge: Bridge, ref: int, view: str) -> None:
+    """Put the camera at a view around a standing person."""
     around, dist, height = VIEWS[view]
     where = [look.number(bridge.console(f'getpos {axis}', ref=ref)) for axis in 'xyz']
     side = math.radians(look.number(bridge.console('getangle z', ref=ref)) + around)
     aim = (where[0], where[1], where[2] + height)
     look.free_camera(bridge, False)
     look.place(bridge, look.facing_point((aim[0] + dist * math.sin(side), aim[1] + dist * math.cos(side), aim[2]), aim))
+
+
+def photograph(bridge: Bridge, ref: int, view: str, path: str) -> Image.Image:
+    """One view of a person with the world frozen, cut to a tile."""
+    if view == 'face':
+        look.free_camera(bridge, True)
+        look.place(bridge, before_head(bridge, ref))
+    else:
+        beside(bridge, ref, view)
     time.sleep(.4)
     picture = Image.open(frame(bridge, path)).convert('RGB')
     look.release(bridge)
@@ -112,6 +134,7 @@ def main() -> None:
     with Bridge(pipe=ti.PIPE).connect(retries=60) as bridge:
         arena = Arena(bridge)
         arena.enter('land')
+        bridge.console('tm')
         index = load_order(ti.plugins_txt()).index(args.plugin.lower())
         forms = form_ids(args.plugin, args.people)
         x, y, z = arena.home
@@ -119,7 +142,7 @@ def main() -> None:
                 for i, (edid, form) in enumerate(forms.items())}
         time.sleep(SETTLE)
         for ref in refs.values():
-            bridge.console('setangle z 0', ref=ref)
+            bridge.console('setangle z 180', ref=ref)
         time.sleep(1)
         for ref in refs.values():
             bridge.console('tai', ref=ref)
@@ -130,6 +153,7 @@ def main() -> None:
         for ref in refs.values():
             bridge.console('disable', ref=ref)
             bridge.console('markfordelete', ref=ref)
+        bridge.console('tm')
 
 
 if __name__ == '__main__':

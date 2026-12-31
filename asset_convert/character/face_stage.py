@@ -13,7 +13,7 @@ from pathlib import Path, PureWindowsPath
 
 import numpy as np
 
-from asset_convert.character import face_bake, face_paint, race_parts
+from asset_convert.character import face_bake, face_paint, face_range, race_parts
 from asset_convert.character.face_heads import converted_mesh, has_face, head_transfer, ships, target_head, uv_box, worn_shapes
 from asset_convert.character.facegen_ctl import load_age_axis
 from asset_convert.character.facegen_shape import HeadTransfer
@@ -260,6 +260,12 @@ def _stands(job: dict, transfer: HeadTransfer, edid: str, kind: int, moved: np.n
     return [(uvs, transfer.seated(verts, moved)) for uvs, verts in shapes]
 
 
+def _held(job: dict, transfer: HeadTransfer) -> tuple:
+    """(the head's offsets held to Skyrim's range, and as the source's face has them, which its parts are worn on)."""
+    first = head_offsets(transfer, job)
+    return face_range.held(transfer, first, job['source'][2], _race_morph(job)) if job['whole'] else first, first
+
+
 def _layers(parts: list) -> list:
     """[(part, `Part.ends`)]: a hair or beard whose extra part repeats its mesh is drawn as two.
 
@@ -275,7 +281,8 @@ def _bake(job: dict) -> tuple:
     transfer = head_transfer(*job['source'])
     if transfer is None:
         return job['id'], 'no FaceGen face in ' + job['source'][1], None
-    parts, moved = [], head_offsets(transfer, job)
+    parts, (moved, first) = [], _held(job, transfer)
+    under = transfer.target.verts + first, transfer.target.faces, moved - first
     for (edid, kind, model, race_tri, textures), ends in _layers(job['parts']):
         mesh = converted_mesh(model, job['out'])
         if kind == face_bake.HEAD and job['skin']:
@@ -286,7 +293,8 @@ def _bake(job: dict) -> tuple:
             textures = {**textures, **face_paint.hair_textures(job['strands'], job['out'])}
         if mesh:
             morph = target_head(race_tri, job['out']).moved.get(job['race']) if race_tri else None
-            parts.append(face_bake.Part(edid, kind, mesh, morph, textures, _stands(job, transfer, edid, kind, moved), ends))
+            stands = face_range.followed(_stands(job, transfer, edid, kind, first), *under)
+            parts.append(face_bake.Part(edid, kind, mesh, morph, textures, stands, ends))
     look = face_bake.Look(job['tint'], job['hair'], *((transfer.own, job['painted']) if job['whole'] else ()))
     nif = face_bake.bake_head('%08X.NIF' % job['id'][1], parts, moved, look)
     tint = face_paint.face_tint(job['skin'], job['tone'], job['body']) if job['skin'] else face_bake.flat_tint(job['body'])

@@ -1877,8 +1877,9 @@ explodes. Dismemberment is on by default with a Fallout plugin loaded. The origi
 
 `python -m tools.live.lineup --instance N --plugin X.esm --out temp/<task>/faces --view face body back <EditorID>...`
 spawns the named people (all of the plugin's NPC_ records when none is named) in the land arena of the running game,
-restrained and facing north, freezes the world for each photograph and lays one labeled sheet per view. `--equip`
+restrained and facing south, into the light, freezes the world for each photograph and lays one labeled sheet per view. `--equip`
 dresses all of them in the same items first, which is how a garment is checked on several bodies.
+The `face` view stands the camera before the head bone, wherever the head is turned; `--bare` takes helmets off.
 
 ## <a id="creature-sweep"></a>Creature sweep: every rig, weapon class and spell delivery
 
