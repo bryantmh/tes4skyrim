@@ -161,6 +161,7 @@ Designed, NOT yet built. Opens with `Status: PLAN`. Becomes commentary when buil
 | Doc | Covers |
 |---|---|
 | [character_sheet.md](plans/character_sheet.md) | Character sheet in TESRuntime: attributes, legacy skills, Nehrim leveling takeover; converter bugs found on the way |
+| [converter_confidence.md](plans/converter_confidence.md) | Testing without full quest runs: engine functions compared directly, audits on every import, small game tests; the pilot and its bar |
 | [crippled_limbs.md](plans/crippled_limbs.md) | Crippled limbs: built; what the space beside the character sheet can hold next, risks to watch in play |
 | [e2e_blast_radius_and_proof.md](plans/e2e_blast_radius_and_proof.md) | Map each change to the E2E cases it reaches (tool + gate); proof as a real in-game check |
 | [fallout_skill_experience.md](plans/fallout_skill_experience.md) | Guns/Explosives/Science experience from Fallout's own experience awards instead of borrowed Skyrim rates (on hold) |
@@ -220,6 +221,7 @@ A dated sweep over a corpus, with counts. Frozen once written; a re-audit is a N
 | [quest_script_conversion.md](audits/quest_script_conversion.md) | Quest Script Conversion Audit |
 | [skse_conversion.md](audits/skse_conversion.md) | SKSE / OBSE Convertibility Audit — Grounded in the Original Nehrim Scripts |
 | [magic_effect_sweep_2026-12-23.md](audits/magic_effect_sweep_2026-12-23.md) | Every distinct magic effect of the converted games cast in game: what worked, looked right, and was fixed |
+| [fix_types_2026-12-31.md](audits/fix_types_2026-12-31.md) | Every fix the quest runs led to in December 2026, by type of failure and by the kind of sweep that could have caught it |
 | [worn_armor_sweep_2026-12-22.md](audits/worn_armor_sweep_2026-12-22.md) | Every worn mesh of five games checked for holes and skin poke-through, before and after |
 | [worldspace_havok_range.md](audits/worldspace_havok_range.md) | Worldspace extents vs the Havok ±64-cell band; why recentering does not help |
 

@@ -1,0 +1,785 @@
+worklog	line	date	game	where	type	caught by	fixed problem
+oblivion_quest_runs.md	206	12-05	Shivering Isles	case	test-only	-	Gatekeeper case stood the player on the platform, which is only the wander center.
+oblivion_quest_runs.md	207	12-05	Oblivion	conversion	script-flow	played quest	Gate timer crawled: a pass over 2 s late counted as one interval.
+oblivion_quest_runs.md	208	12-05	Shivering Isles	conversion	script-flow	played quest	Restore after Start wrote pre-Start values over a stage's totals when two SetStage callers raced.
+oblivion_quest_runs.md	209	12-05	Shivering Isles	harness	test-only	-	Harness left the actor behind the player, so the activating click opened nothing.
+oblivion_quest_runs.md	210	12-05	Shivering Isles	case	test-only	-	se06_enter_passage case redesigned: player goes ahead with the key instead of follow.
+oblivion_quest_runs.md	213	12-05	Oblivion	conversion	script-flow	played quest	A late pass drained the Say timer pre-charge, so the line's stage condition failed.
+oblivion_quest_runs.md	214	12-06	Shivering Isles	case	test-only	-	Case approached Kaneh before her force greet walk had finished, so she waited far from the player.
+oblivion_quest_runs.md	216	12-06	Shivering Isles	navmesh	path	walk or routine sweep	Altar navmesh split in two on the stair, so Saints took a side door and missed the trigger.
+oblivion_quest_runs.md	216	12-06	Shivering Isles	harness	test-only	-	navm_patch could not save a pin that merged navmesh records.
+oblivion_quest_runs.md	218	12-06	Shivering Isles	conversion	script-flow	played quest	An event write did not wake the ref poll that reads it, so package picks ran late.
+oblivion_quest_runs.md	219	12-06	Shivering Isles	case	test-only	-	Herdir cast torture spells from 1,500 away across pews and hit the wrong actor.
+oblivion_quest_runs.md	221	12-06	Shivering Isles	conversion	ai	played quest	Skyrim drops a Travel whose condition fails; Oblivion runs it through. Picked Travels made Must Complete.
+oblivion_quest_runs.md	225	12-18	Oblivion	conversion	dialogue	static audit	IsPlayerInJail condition was dropped, so guards gave the prison greeting to a free player.
+oblivion_quest_runs.md	347	12-22	Shivering Isles	conversion	script-flow	played quest	Method call read its receiver twice and the line changed it, so the script lock never released.
+oblivion_quest_runs.md	351	12-22	Shivering Isles	case	test-only	-	SE05 cases: Herdir's bolts hit the player standing between him and the target.
+oblivion_quest_runs.md	352	12-22	Shivering Isles	case	test-only	-	SE05 case looked for Kithlan outside after he had left his house for the night.
+oblivion_quest_runs.md	355	12-22	Oblivion	harness	test-only	-	Harness defend measured reach from the player only, so Martin died far away.
+oblivion_quest_runs.md	356	12-22	Oblivion	case	test-only	-	Case did not say goodbye to Ralsa Norvalo, who stops the player on the way.
+oblivion_quest_runs.md	358	12-21	Shivering Isles	conversion	ai	played quest	Keep copy of a finished Travel took over after its end block moved the actor, walking him back.
+oblivion_quest_runs.md	360	12-21	Shivering Isles	conversion	ai	played quest	Finished keep-copy package did not count as its original, so checks on the original failed.
+oblivion_quest_runs.md	362	12-21	Shivering Isles	conversion	script-flow	played quest	End block MoveTo did not hold while the finished Travel was still the current package.
+oblivion_quest_runs.md	366	12-21	Shivering Isles	conversion	dialogue	played quest	ForceGreet ResetAI retry fired on an already open greeting and closed it.
+oblivion_quest_runs.md	368	12-21	Shivering Isles	runtime	dialogue	played quest	Runtime dialogue gate waited real time, so a summoned Haskill left before speaking.
+oblivion_quest_runs.md	372	12-21	Shivering Isles	navmesh	path	walk or routine sweep	Gardens climb navmesh crossing too narrow for path smoothing, so Jayred stood there.
+oblivion_quest_runs.md	375	12-21	Shivering Isles	conversion	ai	played quest	Escort follower check waited whenever the player's path to the goal was partial, stalling Jayred.
+oblivion_quest_runs.md	376	12-21	Shivering Isles	case	test-only	-	se05_anya case reached her after she had gone indoors; meets her at daytime marker.
+oblivion_quest_runs.md	377	12-21	Shivering Isles	case	test-only	-	se05_eavesdrop listened from a spot in the speakers' sight, so detection varied.
+oblivion_quest_runs.md	378	12-21	Shivering Isles	case	test-only	-	se04_return case click was swallowed; uses talk instead.
+oblivion_quest_runs.md	378	12-21	Shivering Isles	case	test-only	-	se09_body_parts click fell between torture lines; case clicks until Relmyna answers.
+oblivion_quest_runs.md	379	12-21	Shivering Isles	case	test-only	-	se06_battle case left early, leaving enemies up and Kaneh bleeding out.
+oblivion_quest_runs.md	380	12-21	Shivering Isles	harness	crash	-	Harness approach on an activator crashed the game by asking a non-actor for its package.
+oblivion_quest_runs.md	381	12-21	Shivering Isles	harness	test-only	-	A test checkpoint could be another instance's autosave.
+oblivion_quest_runs.md	382		Shivering Isles	conversion	ai	played quest	Gatekeeper's ally re-engaged after both stopCombats and killed him offstage.
+oblivion_quest_runs.md	385		Shivering Isles	conversion	command	command sweep	Skyrim EquipItem adds a missing item; Oblivion does nothing.
+oblivion_quest_runs.md	387		Shivering Isles	conversion	script-flow	world sweep	Carried item's GameMode script never ran because update registration fails on items.
+oblivion_quest_runs.md	388		Shivering Isles	conversion	script-flow	played quest	First carried-item loop ran for any holder and loaded the script VM, breaking chargen quiet.
+oblivion_quest_runs.md	390		Shivering Isles	conversion	ai	played quest	Package pool and host quest priorities were wrong for SE03A.
+oblivion_quest_runs.md	391		Shivering Isles	conversion	script-flow	played quest	Oblivion re-runs a package done block while the Travel stays valid; converted ran once.
+oblivion_quest_runs.md	394		Shivering Isles	conversion	script-flow	played quest	Frame counters written from another script made SE03A OrcRoom1 fire twice.
+oblivion_quest_runs.md	397		Shivering Isles	conversion	wiring	played quest	Single-quest topic was owned by the wrong quest, soft-locking Sheogorath's Xedilian choice.
+oblivion_quest_runs.md	398		Shivering Isles	conversion	dialogue	played quest	Undecided force greet package (Haskill summon) did not open the Hello subtype.
+oblivion_quest_runs.md	399		Shivering Isles	conversion	script-flow	played quest	Script with its own OnLoad block did not arm its poll there.
+oblivion_quest_runs.md	400		Shivering Isles	conversion	command	command sweep	A script variable named Self was converted as the script's own reference.
+oblivion_quest_runs.md	402		Shivering Isles	conversion	record	static audit	Radius-0 current-location packages became the wrong Skyrim location type.
+oblivion_quest_runs.md	404		Shivering Isles	conversion	path	static audit	Objects whose scripts toggle path points had no obstacle flag.
+oblivion_quest_runs.md	407		Shivering Isles	conversion	ai	played quest	Force greet did not rest after greeting, so Arctus re-greeted after every goodbye.
+oblivion_quest_runs.md	408		Shivering Isles	conversion	wiring	static audit	New TES4PackDone name hashed onto a REFR and moved its FormID.
+oblivion_quest_runs.md	409		Shivering Isles	conversion	command	command sweep	Persuasion and SetRank did not work as in source; added persuasion modal and SetRank polyfill.
+oblivion_quest_runs.md	410		Shivering Isles	conversion	ai	played quest	Ambush-at-a-place packages did not wait and trigger at the authored place radius.
+oblivion_quest_runs.md	411		Shivering Isles	conversion	record	static audit	Script-spawned leveled lists had no shell NPC.
+oblivion_quest_runs.md	412		Shivering Isles	conversion	script-flow	played quest	Per-frame fades were not scaled as rates, leaving Sheogorath disabled after SE08.
+oblivion_quest_runs.md	413		Shivering Isles	conversion	command	command sweep	SayTo written with a comma was not converted.
+oblivion_quest_runs.md	414		Shivering Isles	conversion	ai	command sweep	A copy of the player could not be frenzied by the converted combat call.
+oblivion_quest_runs.md	415		Shivering Isles	conversion	wiring	static audit	A reference tested against a marker got the wrong property type.
+oblivion_quest_runs.md	416		Shivering Isles	conversion	wiring	static audit	Unnamed quest fragment properties were left unbound.
+oblivion_quest_runs.md	417	11-28	Shivering Isles	conversion	script-flow	played quest	Choice-gate variable writes ran too late for the choices they gate.
+oblivion_quest_runs.md	421		Shivering Isles	conversion	ai	world sweep	A follower left in another cell did not travel to the leader.
+oblivion_quest_runs.md	424		Shivering Isles	conversion	ai	played quest	Once Per Day force greet latched on a cut-off run, losing Baurus's torch greeting.
+oblivion_quest_runs.md	426		Shivering Isles	conversion	command	command sweep	SetScale was not clamped, so an 8.5x Gnarl sank through the floor.
+oblivion_quest_runs.md	427		Shivering Isles	conversion	dialogue	played quest	Hello lines lacked a not-in-dialogue condition.
+oblivion_quest_runs.md	428		Shivering Isles	conversion	command	command sweep	GetTalkedToPC had no working equivalent; replaced by a faction added at dialogue close.
+oblivion_quest_runs.md	433		Shivering Isles	navmesh	path	walk or routine sweep	Xedilian01 entry ramp navmesh folded.
+oblivion_quest_runs.md	433		Shivering Isles	navmesh	path	walk or routine sweep	Xedilian02 balcony hall navmesh needed a pin.
+oblivion_quest_runs.md	433		Shivering Isles	navmesh	path	walk or routine sweep	Crucible stair was a navmesh island.
+oblivion_quest_runs.md	434		Shivering Isles	navmesh	path	walk or routine sweep	Ramp to the Despair door had bad navmesh.
+oblivion_quest_runs.md	435		Shivering Isles	navmesh	path	walk or routine sweep	Jayred stalled at a curb on the Gatekeeper platform.
+oblivion_quest_runs.md	441		Shivering Isles	case	test-only	-	Case steps asked, approached or waited wrongly against authored data in several SE quests.
+oblivion_quest_runs.md	444		Shivering Isles	harness	test-only	-	Checkpoint saves made by bridge requests ran on job threads, leaving packages stuck on load.
+oblivion_quest_runs.md	446		Shivering Isles	harness	test-only	-	Console command failed while the game was loading; harness now retries.
+oblivion_quest_runs.md	454	12-21	Shivering Isles	harness	test-only	-	3D fade gate blocked Jayred's force greet because the harness never turned the player.
+oblivion_quest_runs.md	468	12-27	Oblivion	harness	test-only	-	Harness approach to a chair never ended because the seated player read as inside the target.
+oblivion_quest_runs.md	470	12-27	Oblivion	navmesh	path	walk or routine sweep	Castle County Hall balcony was a navmesh island, so the Countess took a route and stuck.
+oblivion_quest_runs.md	476	12-27	Oblivion	conversion	ai	static audit	Skip Fallout Behavior flag was not converted, so the escort gossiped in the cell.
+oblivion_quest_runs.md	523	12-22	Oblivion	conversion	physical	world sweep	Script-opened gates stood shut after a cold load because no held end pose existed.
+oblivion_quest_runs.md	528	12-22	Oblivion	harness	test-only	-	player.moveto an actor landed the player inside it, pushing it through the floor.
+oblivion_quest_runs.md	530	12-22	Oblivion	conversion	physical	world sweep	Every Oblivion mesh got two-sided collision because it was taken for Morroblivion's.
+oblivion_quest_runs.md	535	12-21	Shivering Isles	harness	crash	-	Engine deadlock on process-list locks hung the test game; harness guard added.
+oblivion_quest_runs.md	538	12-21	Shivering Isles	harness	test-only	-	Walk dropped on a 36-degree ramp at long frame steps; walk now asks again.
+oblivion_quest_runs.md	545	12-28	Shivering Isles	conversion	script-flow	played quest	SE05 torture race.
+oblivion_quest_runs.md	556	12-28	Oblivion	harness	test-only	-	1 ms frame step overshot keyframed cage bodies and dropped the player into lava.
+oblivion_quest_runs.md	563	12-28	Shivering Isles	case	test-only	-	Gatekeeper case put the player beside him too early and got knocked out of range.
+oblivion_quest_runs.md	568	12-22	Oblivion	harness	test-only	-	100 ms frame step let the player sink through the moving cage floor.
+oblivion_quest_runs.md	570	12-22	Oblivion	navmesh	path	walk or routine sweep	Navmesh ran up to the parapets, so Martin walked into a wall forever.
+oblivion_quest_runs.md	574	12-22	Oblivion	navmesh	path	walk or routine sweep	Navmesh ignored a persistent tomb, so Martin paced into it.
+oblivion_quest_runs.md	580	12-22	Oblivion	conversion	dialogue	played quest	Lines refused while Baurus muttered, yet the conversation driver latched done.
+oblivion_quest_runs.md	581	12-22	Shivering Isles	conversion	ai	played quest	Arrival rule made Grommok drop his package 128 units early, so its end block never ran.
+oblivion_quest_runs.md	584	12-22	Oblivion	harness	test-only	-	Checkpoint left the player far behind and follow stood the player on the door spot.
+oblivion_quest_runs.md	586	12-22	Shivering Isles	conversion	script-flow	played quest	Check for the player leaving the cell never ran once the actor unloaded.
+oblivion_quest_runs.md	589	12-22	Shivering Isles	case	test-only	-	se05_caldana case: Herdir's bolts hit the player standing on the firing line.
+oblivion_quest_runs.md	591	12-22	Shivering Isles	conversion	script-flow	played quest	PickIdle threw the seated Ma'zaddha onto his pew where he stayed stuck.
+redguard_quest_runs.md	67	12-16	Redguard	harness	test-only	-	Another session's MCM compile error left LegacyRuntime.esp out of the instance; rebuilt.
+redguard_quest_runs.md	68	12-16	Redguard	harness	wiring	-	Runner read the load order as listed, not masters first, so refs never loaded.
+redguard_quest_runs.md	70	12-16	Redguard	case	test-only	-	Delivery gate case talked right on arrival and the conversation closed; added a wait.
+redguard_quest_runs.md	75	12-17	Redguard	conversion	script-flow	played quest	Concurrent GlobalVariable.Mod calls lost one guard-death flag increment.
+redguard_quest_runs.md	76	12-17	Redguard	conversion	command	command sweep	Player control lockout was converted as a count; Redguard's is a switch, so controls stayed disabled.
+redguard_quest_runs.md	79	12-17	Redguard	conversion	ai	played quest	Catacomb rats fought the prisoner and killed him; all people and kinds put in one allied faction.
+redguard_quest_runs.md	80	12-17	Redguard	conversion	ai	played quest	Ally faction relation made the prisoner help the guard fight the player; changed to Friend.
+redguard_quest_runs.md	80	12-17	Redguard	conversion	dialogue	played quest	Redguard actors were listed for Oblivion persuasion, opening an empty dialogue menu.
+redguard_quest_runs.md	81	12-17	Redguard	conversion	dialogue	played quest	Persuasion topic still offered because the disposition faction applied to Redguard.
+redguard_quest_runs.md	81	12-17	Redguard	case	test-only	-	Catacomb case walked the player onto the prisoner with talk; now uses activate.
+redguard_quest_runs.md	81	12-17	Redguard	conversion	script-flow	played quest	Saved activation hold used real time, which restarts at launch, so nothing answered after load.
+redguard_quest_runs.md	82	12-17	Redguard	conversion	script-flow	played quest	Clock checked in every caller raced forward, so the boatman's task never came due.
+redguard_quest_runs.md	83	12-17	Redguard	case	test-only	-	Amulet case only passed by a race; now asks each of the player's lines.
+redguard_quest_runs.md	86	12-18	Redguard	conversion	dialogue	played quest	A speaker-started conversation ran as silent script beside Skyrim dialogue, leaving activation disabled.
+redguard_quest_runs.md	86	12-18	Redguard	conversion	dialogue	played quest	A script menu's leaving item was not picked when the player had already left.
+redguard_quest_runs.md	87	12-18	Redguard	conversion	script-flow	played quest	Every time read called into one quest, piling up suspended script stacks and delaying lines.
+redguard_quest_runs.md	89	12-18	Redguard	conversion	dialogue	played quest	People with script menus talked through message boxes instead of Skyrim dialogue.
+redguard_quest_runs.md	90	12-18	Redguard	conversion	command	command sweep	GetDistance overflow (3.4e38) cast to Int gave a negative player distance.
+redguard_quest_runs.md	90	12-18	Redguard	conversion	script-flow	played quest	S_KillMe in a shot shell acting on the player never ended, reloading the world repeatedly.
+redguard_quest_runs.md	92	12-18	Redguard	case	test-only	-	Catacomb talk case did not show Cyrus's whole topic lines.
+redguard_quest_runs.md	93	12-18	Redguard	case	test-only	-	Block case put the player inside the block and activated while a use was still busy.
+redguard_quest_runs.md	94	12-18	Redguard	conversion	script-flow	played quest	Item list script made many calls per read, so a key given during them was taken away.
+redguard_quest_runs.md	96	12-18	Redguard	case	test-only	-	Rats bit the player off his spot during the block case; now defends first.
+redguard_quest_runs.md	98	12-18	Redguard	conversion	script-flow	played quest	Jumps to a rope were never caught at test speed; rope now checked at the jump's top.
+redguard_quest_runs.md	98	12-18	Redguard	runtime	physical	played quest	Leap off a still rope dropped back because release discarded the jump velocity.
+redguard_quest_runs.md	98	12-18	Redguard	harness	test-only	-	Forward sent as a button event barely moved the player in tests; uses auto-move.
+redguard_quest_runs.md	99	12-18	Redguard	harness	test-only	-	Harness sent the first jump with a nonzero held time, so no new press registered.
+redguard_quest_runs.md	101	12-18	Redguard	conversion	script-flow	played quest	Only the rope with the nearest top was tested, so rope 1 was never caught.
+redguard_quest_runs.md	103	12-18	Redguard	case	test-only	-	A walk across a pad cleared an earlier pad; case walk now ends east of plates.
+redguard_quest_runs.md	104	12-18	Redguard	conversion	physical	played quest	Touch test used distance only, killing the player on the raised center.
+redguard_quest_runs.md	104	12-18	Redguard	conversion	wiring	static audit	A local variable z shadowed property Z because Papyrus ignores case, causing setter errors.
+redguard_quest_runs.md	104	12-18	Redguard	harness	test-only	-	Case steps written after an end still ran; runner now refuses them.
+redguard_quest_runs.md	105	12-18	Redguard	case	test-only	-	Case setpos threw the player and walked onto a ledge gap; uses moveto and jump.
+redguard_quest_runs.md	106	12-18	Redguard	case	test-only	-	Case waited for a rat that had fallen through the floor; counts it as gone.
+redguard_quest_runs.md	107	12-18	Redguard	case	test-only	-	Leap off rope 2 caught rope 1 so the next case's jump let go; case repositions.
+redguard_quest_runs.md	108	12-18	Redguard	case	test-only	-	Jumping at rope 5 missed half the time; case activates the rope.
+redguard_quest_runs.md	110	12-18	Redguard	harness	test-only	-	Test tick was too coarse to time jumps and pumps; press gained frame-exact triggers and held strafe.
+redguard_quest_runs.md	111	12-18	Redguard	conversion	script-flow	played quest	Scripts thought the player held a rope after the runtime or a load had dropped him.
+redguard_quest_runs.md	114	12-21	Redguard	conversion	physical	world sweep	First person on a rope showed the insides of the fingers instead of the rope.
+redguard_quest_runs.md	115	12-22	Redguard	conversion	magic	world sweep	Rope leap did not scale with the jump potion.
+redguard_quest_runs.md	115	12-22	Redguard	case	test-only	-	Rope case placed feet under the ceiling and held Forward too briefly.
+redguard_quest_runs.md	115	12-22	Redguard	conversion	record	played quest	Falicia hid the added mortar until she had the apparatus service.
+redguard_quest_runs.md	116	12-22	Redguard	harness	wiring	-	A case's 00 id was not resolved to Redguard once Oblivion became a master.
+redguard_quest_runs.md	117	12-26	Redguard	runtime	crash	world sweep	VR's jump hook was in the wrong slot.
+redguard_quest_runs.md	117	12-26	Redguard	case	test-only	-	Rope case started out of the hands' reach.
+redguard_quest_runs.md	118	12-26	Redguard	conversion	script-flow	played quest	A scripted activation hold outlived the place, so Activate took no rope.
+redguard_quest_runs.md	118	12-26	Redguard	conversion	script-flow	played quest	Activate was ignored for the first seconds until a rope was known.
+redguard_quest_runs.md	119	12-26	Redguard	conversion	wiring	played quest	The cave behind the falls took the player below at its mouth instead of at the hole.
+redguard_quest_runs.md	120	12-26	Redguard	runtime	physical	played quest	Two ropes showed while swinging and getting on and off was rough.
+redguard_quest_runs.md	121	12-28	Redguard	conversion	script-flow	played quest	A new game never asked who the player is.
+redguard_quest_runs.md	121	12-28	Redguard	conversion	record	static audit	Import looked for stream rock models in a scene without them and dropped the palace grounds.
+redguard_quest_runs.md	122	12-29	Redguard	conversion	script-flow	played quest	A kill move on the boat could show the player still as the default Nord.
+redguard_quest_runs.md	123	12-28	Redguard	conversion	wiring	played quest	Docks arrival had no condition, so visiting the island started Redguard and took controls.
+redguard_quest_runs.md	123	12-28	Redguard	conversion	wiring	static audit	A script call lacked a newly added fifth argument, so the state script was missing.
+redguard_quest_runs.md	124	12-28	Redguard	conversion	script-flow	played quest	Letter was read aloud under the race, class and birthsign menus.
+redguard_quest_runs.md	125	12-28	Redguard	conversion	record	world sweep	Opening pirates and other fighters were too strong for the player.
+redguard_quest_runs.md	125	12-28	Redguard	case	test-only	-	Case punch did not land with the weapon state wrong; presses Ready Weapon.
+redguard_quest_runs.md	126	12-29	Redguard	conversion	wiring	static audit	Stale shared scripts from another plugin overrode new ones, so class and birthsign menus never showed.
+redguard_quest_runs.md	127	12-29	Redguard	conversion	script-flow	played quest	Long silent waits where camera shots used to be.
+redguard_quest_runs.md	128	12-29	Redguard	case	test-only	-	Five cases were wrong and were corrected.
+redguard_quest_runs.md	129	12-29	Redguard	case	test-only	-	Gem entry case teleported the player into the door and wedged him.
+redguard_quest_runs.md	149	12-17	Redguard	conversion	path	static audit	Round palace rooms had no navmesh, so walks never ended; exported Redguard walk maps as pathgrids.
+redguard_quest_runs.md	160	12-17	Redguard	conversion	ai	played quest	Redguard people without packages sandboxed, instead of standing until a script moves them.
+redguard_quest_runs.md	164	12-17	Redguard	conversion	command	command sweep	shootPlayer dropped the projectile program name and cast a firebolt, so no move to catacombs.
+redguard_quest_runs.md	178	12-23	Redguard	conversion	script-flow	played quest	Leap off a rope stopped looking for a rope one second after take-off.
+redguard_quest_runs.md	180	12-23	Redguard	case	test-only	-	Climbing case ran over the block once jumps were as high as in play.
+redguard_quest_runs.md	185	12-23	Redguard	conversion	command	played quest	Player distance did not account for Skyrim's wider body and lower jump.
+redguard_quest_runs.md	191	12-23	Redguard	conversion	wiring	played quest	Vile's LoadWorld had no destination.
+redguard_quest_runs.md	200	12-24	Redguard	case	test-only	-	Ruins mine case jumped before going up and struck the wall.
+redguard_quest_runs.md	204	12-24	Redguard	conversion	physical	played quest	Standing test measured an object as placed, so tipped scarab legs never knew he stood there.
+redguard_quest_runs.md	206	12-24	Redguard	conversion	command	command sweep	PlayerArc and PlayerFacing arguments read as left and right, not center and half width.
+redguard_quest_runs.md	210	12-24	Redguard	conversion	script-flow	played quest	Hanging on a chain counted as standing on the scarab legs, folding them again.
+redguard_quest_runs.md	217	12-24	Redguard	case	test-only	-	Nidal case expected a line whose flag the original never sets.
+redguard_quest_runs.md	219	12-23	Redguard	runtime	physical	played quest	After a door from a rope the fall counter reset downward, so he fell past the rope.
+redguard_quest_runs.md	222	12-28	Redguard	conversion	physical	played quest	Climbing out, the player hung with head in the ceiling under water for good.
+redguard_quest_runs.md	226		Redguard	conversion	physical	played quest	Named scripted props were not marked moved, so the goblins' door rose but collision stayed.
+redguard_quest_runs.md	229	12-23	Redguard	conversion	physical	played quest	Ledge hang was not reachable with Skyrim's jump; added a shelf.
+redguard_quest_runs.md	236		Redguard	conversion	script-flow	played quest	Wait for the inner rope began only after he held none, so he fell through the hole.
+redguard_quest_runs.md	239		Redguard	conversion	physical	played quest	Wheel-turned door leaves named by RANM labels were not marked moved, so their collision stayed shut.
+redguard_quest_runs.md	241	12-23	Redguard	conversion	physical	played quest	Second mushroom room ledge hang cannot be done with any leap; added a shelf.
+redguard_quest_runs.md	248	12-23	Redguard	harness	test-only	-	Test game ran too few physics steps per long frame and threw the player off the fish.
+redguard_quest_runs.md	251		Redguard	conversion	record	static audit	Objects had no destruction data and weapon-restriction attribute was not converted, so ogre columns ignored hits.
+redguard_quest_runs.md	259	12-24	Redguard	conversion	ai	played quest	Soul gem dragon stayed on its roof out of reach with no navmesh; now drops to the floor.
+redguard_quest_runs.md	261	12-24	Redguard	harness	test-only	-	Harness stood still between steps, so ring walls moved past the player; ride keeps him.
+redguard_quest_runs.md	264	12-24	Redguard	conversion	script-flow	played quest	SetVehicle did not follow a script-moved boat, so it sailed without the player.
+redguard_quest_runs.md	268	12-24	Redguard	conversion	wiring	static audit	LoadWorld map given as flag 0 had no place, leaving the player at sea.
+redguard_quest_runs.md	274	12-24	Redguard	conversion	script-flow	played quest	Scripts waited on sounds, delaying the lighthouse lever flag up to 25 seconds.
+redguard_quest_runs.md	276	12-24	Redguard	conversion	script-flow	played quest	Topic list appeared before the greeting's end fragment ran, listing the wrong words.
+redguard_quest_runs.md	277	12-24	Redguard	harness	test-only	-	Runner clicked before the next topic list was in.
+redguard_quest_runs.md	279	12-24	Redguard	case	test-only	-	Vile riddle case slid off the sigil; step now stops and retries.
+redguard_quest_runs.md	280	12-24	Redguard	conversion	physical	played quest	Scarab legs' standing test reached too far into the gap and folded them back.
+redguard_quest_runs.md	282	12-24	Redguard	conversion	script-flow	played quest	Scarab parts released together read a flag up to a second apart and desynced.
+redguard_quest_runs.md	284	12-24	Redguard	conversion	script-flow	played quest	Lift plate offset counted from the wrong start while the telescope already swung.
+redguard_quest_runs.md	286	12-24	Redguard	conversion	script-flow	played quest	Script looked for the player's feet every 0.25 s and missed the narrow wheel handle.
+redguard_quest_runs.md	288	12-24	Redguard	conversion	script-flow	played quest	Pad flag lasted 0.25 s while the block looked once a second.
+redguard_quest_runs.md	290	12-24	Redguard	conversion	physical	played quest	Blade touch test killed the player 35 away; now tests the model's outline.
+redguard_quest_runs.md	292	12-24	Redguard	case	test-only	-	Case hardening for roof edge, bridge path after fights and mushroom lip.
+redguard_quest_runs.md	300	12-24	Redguard	conversion	sound	command sweep	Say on a faraway actor does nothing, so half the cutscene was silent.
+redguard_quest_runs.md	302	12-24	Redguard	conversion	physical	played quest	Lift and scaffolds counted the room floor as the player standing on them.
+redguard_quest_runs.md	305	12-24	Redguard	conversion	record	static audit	Richton was essential and could not die, so there was no ending.
+redguard_quest_runs.md	306	12-24	Redguard	conversion	crash	world sweep	Clothing meshes with differing weight versions crashed the game; rebuilt.
+redguard_quest_runs.md	312	12-24	Redguard	conversion	script-flow	played quest	1,800 sounds queued in one state script made scripts crawl with stack dumps.
+redguard_quest_runs.md	315	12-24	Redguard	case	test-only	-	Rune lines case had the wrong exit heading.
+redguard_quest_runs.md	316	12-24	Redguard	case	test-only	-	Cases checked stage or topics before they were in after a long load.
+redguard_quest_runs.md	317	12-24	Redguard	conversion	path	played quest	Stuck walks left lighthouse signal waiting; stuck steps handling added.
+redguard_quest_runs.md	319	12-24	Redguard	harness	test-only	-	Swing speed reading misjudged on a busy PC in test code.
+redguard_quest_runs.md	320	12-24	Redguard	conversion	script-flow	played quest	Boatman's use ended after 1 s of long frames before his script looked.
+redguard_quest_runs.md	322	12-24	Redguard	case	test-only	-	Ruins gem room case walk heading was wrong.
+redguard_quest_runs.md	323	12-24	Redguard	conversion	script-flow	played quest	A lever wrote between two machines' checks, leaving a flag stuck.
+redguard_quest_runs.md	325	12-24	Redguard	conversion	physical	played quest	Bouncing object's throw lost its rise in the step it was made.
+redguard_quest_runs.md	327	12-24	Redguard	conversion	script-flow	played quest	The fish turned to a random side at its west end.
+redguard_quest_runs.md	328	12-24	Redguard	case	test-only	-	Fish case boarded on the wrong side's pass.
+redguard_quest_runs.md	334	12-24	Redguard	case	test-only	-	Ogre lost sight of the player behind a column; each try shows himself first.
+redguard_quest_runs.md	335	12-24	Redguard	harness	test-only	-	At long steps a pad run over is missed; harness retries.
+redguard_quest_runs.md	337	12-24	Redguard	case	test-only	-	Walks to ropes failed; every walking leg replaced by placement.
+redguard_quest_runs.md	338	12-24	Redguard	case	test-only	-	Lava pits potion still worked after placement; case waits.
+redguard_quest_runs.md	340	12-25	Redguard	harness	test-only	-	Test equip step put an unowned sabre in hand, leaving fists.
+redguard_quest_runs.md	342	12-25	Redguard	case	test-only	-	Player hung too high on the chimney chain and hit the lintel.
+redguard_quest_runs.md	347	12-25	Redguard	conversion	physical	played quest	A fall caught no rope within reach, so he hung on the chain beside the scarab.
+redguard_quest_runs.md	349	12-25	Redguard	conversion	script-flow	played quest	Wait for rope names ran in game time, too short at high script time scale.
+redguard_quest_runs.md	350	12-25	Redguard	harness	test-only	-	Separate setpos commands land a frame apart; new place step moves at once.
+redguard_quest_runs.md	353	12-25	Redguard	case	test-only	-	Line-ups by walking stood up to 40 off; replaced by placements.
+redguard_quest_runs.md	354	12-25	Redguard	harness	test-only	-	A runner again step after another looped forever.
+redguard_quest_runs.md	359	12-25	Redguard	conversion	script-flow	played quest	Objects of places left behind kept running scripts and slowed them.
+redguard_quest_runs.md	361	12-25	Redguard	case	test-only	-	Case walks, a short time limit and a fall placement in several cases were wrong.
+redguard_quest_runs.md	365	12-25	Redguard	harness	test-only	-	Runner measured speed from two positions right after arming and jumped early.
+redguard_quest_runs.md	369	12-25	Redguard	case	test-only	-	Fish case jump timing let him slide off; Forward and Jump sent together.
+redguard_quest_runs.md	372	12-25	Redguard	runtime	physical	played quest	Runtime rope and bouncer list emptied at each loading screen and refilled slowly.
+redguard_quest_runs.md	375	12-25	Redguard	case	test-only	-	Door case placed past the door, hiding its collision; goes through it now.
+redguard_quest_runs.md	376	12-25	Redguard	conversion	physical	world sweep	Telescope star map showed tiny or not at all in the book.
+redguard_quest_runs.md	378	12-25	Redguard	conversion	physical	world sweep	Two main quest spots offered no activation prompt.
+redguard_quest_runs.md	384	12-25	Redguard	conversion	script-flow	played quest	Brushing a ledge's curb ended the rope search, so he fell past the rope.
+redguard_quest_runs.md	388	12-25	Redguard	conversion	path	played quest	Full path queue refused a walker's request and the walk was skipped.
+redguard_quest_runs.md	389	12-25	Redguard	harness	test-only	-	Test speed lets wandering zombies fill the path queue; harness refuses them.
+redguard_quest_runs.md	391	12-25	Redguard	case	test-only	-	Scarab door case steered over folded legs; player is placed.
+redguard_quest_runs.md	392	12-25	Redguard	case	test-only	-	Fish case missed leap is retried.
+redguard_quest_runs.md	393	12-25	Redguard	case	test-only	-	Gem ropes case run-up started too far back.
+redguard_quest_runs.md	394	12-25	Redguard	harness	test-only	-	Harness ride, screenshot waits and position reads lagged, killing the player between rings.
+redguard_quest_runs.md	400	12-25	Redguard	conversion	script-flow	command sweep	PlayerDistance read position in three calls, mixing two places and killing the player.
+redguard_quest_runs.md	402	12-25	Redguard	runtime	script-flow	played quest	A save lost moves under way, leaving the door sigil out of reach.
+redguard_quest_runs.md	406	12-25	Redguard	conversion	record	played quest	A door went to the ledge's location instead of its own, unseen over the lava.
+redguard_quest_runs.md	411	12-25	Redguard	harness	test-only	-	Opening pirates killed the player before god mode was on.
+redguard_quest_runs.md	413	12-25	Redguard	case	test-only	-	Gem room case leap set off aside and missed the pillar.
+redguard_quest_runs.md	416	12-25	Redguard	harness	test-only	-	Pad sent the player back while the harness answered a condition.
+redguard_quest_runs.md	420	12-25	Redguard	case	test-only	-	Cage case walk ended below the wheel platform; walks replaced by placements.
+redguard_quest_runs.md	421	12-25	Redguard	case	test-only	-	One-axis setpos threw the player across the map; place used everywhere.
+redguard_quest_runs.md	423	12-25	Redguard	case	test-only	-	Wheel case slid off the narrow beam at long test frames.
+redguard_quest_runs.md	425	12-25	Redguard	case	test-only	-	Ogre case second try walked into fallen drums.
+redguard_quest_runs.md	427	12-25	Redguard	case	test-only	-	Blades case stood on a flying blade's line.
+redguard_quest_runs.md	431	12-25	Redguard	case	test-only	-	Bell tower case asked for more swing speed than the wall allowed.
+redguard_quest_runs.md	435	12-25	Redguard	case	test-only	-	Ogre case could not see the player past a column; case goes up first.
+redguard_quest_runs.md	437	12-25	Redguard	runtime	physical	played quest	Leftover rope search from a hop caught an outdoor rope through the door.
+redguard_quest_runs.md	441	12-26	Redguard	conversion	script-flow	played quest	Touch test mixed an old x with a new y, so a flying blade killed at a distance.
+redguard_quest_runs.md	446	12-26	Redguard	conversion	record	world sweep	Skyrim scales jump and run by body height, so the gremlin barely jumped or ran.
+redguard_quest_runs.md	448	12-26	Redguard	harness	test-only	-	Harness jump correction left out the body scale.
+redguard_quest_runs.md	448	12-26	Redguard	conversion	script-flow	played quest	A talk's end dropped PopPlayer, leaving the player a gremlin.
+redguard_quest_runs.md	454	12-25	Redguard	conversion	script-flow	played quest	Rats left PathToReference calls waiting for good; one call per walker.
+redguard_quest_runs.md	459	12-25	Redguard	harness	test-only	-	Harness polled a dead test game for minutes and lost its exit code.
+redguard_quest_runs.md	479	12-22	Redguard	conversion	crash	world sweep	New water meshes had a big-endian header byte and crashed the island.
+redguard_quest_runs.md	492	12-26	Redguard	conversion	physical	world sweep	Pans and halberds placed on hooks fell when the player came near.
+redguard_quest_runs.md	500	12-26	Redguard	navmesh	path	walk or routine sweep	Stair navmesh joined flights across gaps, so people walked into the middle; pinned.
+redguard_quest_runs.md	510	12-26	Redguard	harness	test-only	-	pin_region dragged a balcony corner down to the stairs.
+redguard_quest_runs.md	513	12-26	Redguard	conversion	magic	static audit	Script casts were only animation groups, so casters stood with hands on hips.
+redguard_quest_runs.md	516	12-26	Redguard	runtime	physical	played quest	Pendulum stopped at each swing bottom and the poster drifted off its door.
+redguard_quest_runs.md	523	12-23	Redguard	conversion	dialogue	played quest	Oblivion's Imperial arrest greeting outranked Redguard's.
+redguard_quest_runs.md	527	12-28	Redguard	case	test-only	-	Guard strolled to a wall, so approach put the player in the wall.
+redguard_quest_runs.md	531	12-22	Redguard	conversion	dialogue	world sweep	Merchants' buying menus were dialogue with no barter menu, so nothing could be sold.
+redguard_quest_runs.md	544	12-25	Redguard	conversion	dialogue	world sweep	Oblivion's fallback Barter line came before later plugins' lines, hiding the purchase line.
+redguard_quest_runs.md	546	12-25	Redguard	conversion	wiring	static audit	Replies in a master's topic had no script property, voice file name or lips.
+redguard_quest_runs.md	551	12-26	Redguard	conversion	dialogue	world sweep	53 recorded ware lines were lost with the buying menus.
+redguard_quest_runs.md	558	12-26	Redguard	conversion	physical	world sweep	Lowering a model's feet left its texture in place, pinching porch diamonds.
+redguard_quest_runs.md	573	12-25	Redguard	conversion	dialogue	played quest	Greetings were spoken by scripts, so talk opened in silence; now Hello lines.
+redguard_quest_runs.md	584	12-29	Redguard	conversion	physical	world sweep	Seated people clipped through carpet and pipe.
+redguard_quest_runs.md	593	12-29	Redguard	conversion	script-flow	played quest	Goblins' door use during a script poll lapsed and the door could never open.
+redguard_quest_runs.md	596	12-29	Redguard	case	test-only	-	Flask case waited to hear a line the test instance now silences.
+redguard_quest_runs.md	599	12-29	Redguard	case	test-only	-	Case used a door that is now hidden and opened by a trigger.
+redguard_quest_runs.md	601	12-29	Redguard	case	test-only	-	Crime case left the opening by coc, so race menu could cover the arrest.
+redguard_quest_runs.md	603	12-29	Redguard	case	test-only	-	Starstone and bridge cases failed by chance; placement and fight order hardened.
+redguard_quest_runs.md	606	12-29	Redguard	case	crash	-	Next case teleported the player off the moving boat, hanging the game.
+redguard_quest_runs.md	611	12-29	Redguard	case	test-only	-	Long test steps made hops miss in several cases; hardened.
+redguard_quest_runs.md	616	12-29	Redguard	case	test-only	-	Gate ledge slides away under the player and the case left him standing.
+redguard_quest_runs.md	617	12-29	Redguard	harness	test-only	-	Door took the player before steer ended, which then ran on outdoors.
+redguard_quest_runs.md	619	12-29	Redguard	case	test-only	-	Case jumped to the scarab foot out of line.
+redguard_quest_runs.md	628	12-29	Redguard	conversion	script-flow	played quest	Boatman's script kept running after LoadWorld and re-fastened the player, leaving him at sea.
+redguard_quest_runs.md	630	12-29	Redguard	conversion	physical	played quest	Sea was shallow under breaking bridges so sharks were missing threat.
+redguard_quest_runs.md	630	12-29	Redguard	conversion	command	command sweep	A sunken swimmer was out of reach of the sharks' distance check.
+redguard_quest_runs.md	666	12-28	Redguard	navmesh	path	walk or routine sweep	Catacomb round room stairs and scripted doors had no navmesh; pinned.
+redguard_quest_runs.md	672	12-28	Redguard	navmesh	path	walk or routine sweep	Boarders on the opening ships wandered instead of fighting; decks pinned.
+redguard_quest_runs.md	675	12-28	Redguard	conversion	physical	world sweep	Rack gate swung on screen but its collision stayed shut.
+oblivion_quest_runs.md	623	12-18	Nehrim	harness	test-only	-	Console equipitem never fired the torch's OnEquip; equip step now uses the Inventory Menu's equip.
+oblivion_quest_runs.md	623	12-18	Nehrim	case	test-only	-	Chargen case toggled god mode off under fast mode; toggle removed.
+oblivion_quest_runs.md	624	12-18	Nehrim	harness	test-only	-	Console steps never had reference names resolved.
+oblivion_quest_runs.md	624	12-18	Nehrim	harness	test-only	-	Dead Count expectation with a colon was not parsed.
+oblivion_quest_runs.md	624	12-18	Nehrim	case	test-only	-	Case drove the lift trolls and wheel wrongly; uses defend and clicks the axle.
+oblivion_quest_runs.md	625	12-18	Nehrim	case	path	-	Case mine legs, grate marker, stage expectations and exit trigger did not match authored data.
+oblivion_quest_runs.md	625	12-18	Nehrim	conversion	ai	played quest	Merzul's StartConversation stalled 1,900 units away; force-greet trigger now finds the player anywhere.
+oblivion_quest_runs.md	626	12-18	Nehrim	case	dialogue	-	Case expected the wrong Porim topic and did not follow his escort.
+oblivion_quest_runs.md	627	12-18	Nehrim	case	path	-	Follow step stopped at a load door; case now takes the player through it.
+oblivion_quest_runs.md	627	12-18	Nehrim	conversion	ai	played quest	Porim's escort stayed dead after reaching an unloaded cell; alias now re-evaluates it on cell attach.
+oblivion_quest_runs.md	628	12-18	Nehrim	case	path	-	Exit cave walk stalled after the level-up box; case now moves and walks to the trigger.
+oblivion_quest_runs.md	629	12-18	Nehrim	conversion	dialogue	static audit	A script-said topic inherited quest-NPC speaker gates, so the soldier's SayTo was silent.
+oblivion_quest_runs.md	629	12-18	Nehrim	harness	test-only	-	Console cast had no source; punch step ported to TES4.
+oblivion_quest_runs.md	630	12-18	Nehrim	conversion	command	command sweep	GetAttacked converted to IsAlarmed, which stayed false; now IsInCombat.
+oblivion_quest_runs.md	631	12-18	Nehrim	case	script-flow	-	Case used expect before the topic's result script had run.
+oblivion_quest_runs.md	631	12-18	Nehrim	case	dialogue	-	Case waited for Tate's greeting it thought only talking would give.
+oblivion_quest_runs.md	632	12-18	Nehrim	case	test-only	-	GetLockLevel stays 255 after Unlock; case checks GetLocked.
+oblivion_quest_runs.md	633	12-18	Nehrim	conversion	ai	played quest	Script-forced combat shared two factions, so every forced attacker fought every forced victim, including allies.
+oblivion_quest_runs.md	633	12-18	Nehrim	conversion	ai	played quest	Find-anywhere force greet never fired with the player in another cell; trigger is now near the player.
+oblivion_quest_runs.md	634	12-18	Nehrim	navmesh	path	walk or routine sweep	Lake deck navmesh linked across a plank wall, stalling Porim's escort; cell pinned.
+oblivion_quest_runs.md	634	12-18	Nehrim	harness	test-only	-	Navmesh tools could not take an unnamed exterior and left empty notch leftovers.
+oblivion_quest_runs.md	637	12-19	Nehrim	navmesh	path	walk or routine sweep	Navmesh ran between fence posts through rotten plank barriers; pinned with a notch strip.
+oblivion_quest_runs.md	638	12-19	Nehrim	case	path	-	Walk to a small trigger's center stopped outside it; case walks to a floor point past it.
+oblivion_quest_runs.md	639	12-19	Nehrim	conversion	script-flow	played quest	Gondola moved too far per poll at test speed and skipped the script's distance window.
+oblivion_quest_runs.md	640	12-19	Nehrim	case	script-flow	-	Approach put the player inside the call range and greeting at once, cutting the call.
+oblivion_quest_runs.md	641	12-19	Nehrim	conversion	dialogue	played quest	Skyrim drops a Say on a speaking actor, so Tate's stage greeting was never heard.
+oblivion_quest_runs.md	642	12-19	Nehrim	case	dialogue	-	Checkpoint boundary save closed Porim's force greet; cases merged into one.
+oblivion_quest_runs.md	644	12-19	Nehrim	conversion	ai	played quest	Find of a placed seat became SitTarget, which never walks, so Porim never went to it.
+oblivion_quest_runs.md	646	12-19	Nehrim	navmesh	path	walk or routine sweep	Lakebed navmesh floated under the boat deck with no boarding route; pinned deck and tongue.
+oblivion_quest_runs.md	646	12-19	Nehrim	harness	test-only	-	Navmesh patch tool flagged a deck as water from a shore triangle's highest corner.
+oblivion_quest_runs.md	646	12-19	Nehrim	conversion	ai	played quest	Sit package stalled minutes before walking to the seat; now Travel then vanilla Sit.
+oblivion_quest_runs.md	646	12-19	Nehrim	harness	test-only	-	Test instance ini option did not override the fast ini.
+oblivion_quest_runs.md	647	12-19	Nehrim	case	path	-	Stage is set only with the player inside the abbey; case takes the door.
+oblivion_quest_runs.md	647	12-19	Nehrim	conversion	script-flow	played quest	Boat timer overshot its limit at test pace, carrying boat and passengers past the landing.
+oblivion_quest_runs.md	648	12-19	Nehrim	case	test-only	-	Non-persistent inscription cannot be moved to before its cell loads; case loads it first.
+oblivion_quest_runs.md	649	12-19	Nehrim	conversion	dialogue	played quest	Say without receiver from a trigger made a voiceless Self.Say; triggers are now emitters.
+oblivion_quest_runs.md	650	12-19	Nehrim	case	dialogue	-	Case held the birthsign menu Merzul opens and expected a menu from a Goodbye greeting.
+oblivion_quest_runs.md	651	12-19	Nehrim	conversion	ai	played quest	StartConversation waited behind a Must Complete Travel package; now resets AI if unchanged.
+oblivion_quest_runs.md	652	12-19	Nehrim	case	dialogue	-	Case file ask lines were double-encoded UTF-8.
+oblivion_quest_runs.md	653	12-19	Nehrim	case	script-flow	-	Save closed Merzul's conversation and a line starts in real time; cases merged, hear check dropped.
+oblivion_quest_runs.md	654	12-19	Oblivion	harness	path	-	Test distance measured across worldspaces, so follow dropped the player in a wall void.
+oblivion_quest_runs.md	654	12-19	Oblivion	case	ai	-	Baurus meeting case assumed the wrong place; starts at his street and follows him.
+oblivion_quest_runs.md	655	12-19	Nehrim	conversion	command	command sweep	Operator precedence used Papyrus order, so a script re-ran StartConversation and trapped the player.
+oblivion_quest_runs.md	656	12-19	Nehrim	conversion	ai	played quest	Skyrim drops to the default packages when none passes; TES4 keeps the current one, so Kim stayed.
+oblivion_quest_runs.md	660	12-19	Nehrim	navmesh	path	walk or routine sweep	Initially disabled stern deck was never meshed, stranding Porim; deck pinned with drop link.
+oblivion_quest_runs.md	662	12-19	all	conversion	ai	played quest	Skyrim never moves a never-loaded actor on a Travel package; rest or wait now moves travelers.
+oblivion_quest_runs.md	662	12-19	Nehrim	case	script-flow	-	Case waited until before Merzul's travel window; now waits past 23:00.
+oblivion_quest_runs.md	663	12-19	Nehrim	harness	magic	-	Approach waited fixed runtime ticks to land, so Reman moved away and the spell hit a wall.
+oblivion_quest_runs.md	664	12-19	Nehrim	harness	test-only	-	Fixed 30-tick beat after bye let about 50 game seconds pass, so Narel escaped.
+oblivion_quest_runs.md	664	12-19	Nehrim	navmesh	path	walk or routine sweep	Planks without collision left the Erothin stair ending in a step; stair top pinned.
+oblivion_quest_runs.md	665	12-19	Oblivion	case	physical	-	Checkpoint boundary as the party set off left Baurus below the world; checks moved.
+oblivion_quest_runs.md	665	12-19	Oblivion	case	dialogue	-	Tip box appeared during a checkpoint save and was answered before the case; cases merged.
+oblivion_quest_runs.md	667	12-19	Oblivion	runtime	ai	played quest	Ranged wanderer moved across cells walked back home; it now idles at the new spot.
+oblivion_quest_runs.md	670	12-19	Oblivion	harness	path	-	Follower standing on the walk line stalled the player; walk now steps past her.
+oblivion_quest_runs.md	671	12-19	Oblivion	case	script-flow	-	Checkpoint boundary sat where an NPC conversation starts itself; cases merged.
+oblivion_quest_runs.md	672	12-21	Nehrim	case	path	-	Player stood on the door arrival spot, blocking Narel, so the engine warped him away.
+oblivion_quest_runs.md	672	12-21	Nehrim	case	path	-	Case took a sewer door far from the marker and clicked the gate too soon.
+oblivion_quest_runs.md	672	12-21	Nehrim	conversion	command	command sweep	Own GetDistance checks ran while the reference's cell was unloaded, where Oblivion runs no script.
+oblivion_quest_runs.md	673	12-21	Nehrim	navmesh	path	walk or routine sweep	Canal landing's north riser trapped a guard, so Narel's fight never ended; landing pinned.
+oblivion_quest_runs.md	673	12-21	Nehrim	conversion	script-flow	command sweep	OnDrop fired for items given or destroyed, so Narel's letter set the wrong stage.
+oblivion_quest_runs.md	673	12-21	Nehrim	conversion	command	command sweep	Step-to timer was typed Float, losing the cast for short timers.
+oblivion_quest_runs.md	673	12-21	Nehrim	case	dialogue	-	Case missed a subtitle, cut lines with bye and skipped a door.
+oblivion_quest_runs.md	674	12-21	Nehrim	case	dialogue	-	Case sent bye after Goodbye lines and used talk for Goodbye greetings.
+oblivion_quest_runs.md	675	12-21	Nehrim	conversion	ai	played quest	Skyrim's Escort waits when the player's path is partial, so Melvin stopped on a slope.
+oblivion_quest_runs.md	676	12-21	Nehrim	harness	ai	-	Auto-kill struck parked golems from afar and skipped the authored fight.
+oblivion_quest_runs.md	676	12-21	Nehrim	harness	crash	-	Game exited during a load when memory was low; launch now waits for free memory.
+oblivion_quest_runs.md	677	12-21	Nehrim	case	path	-	Case order into the sanctum was wrong; Melvin enters first.
+oblivion_quest_runs.md	678	12-21	Nehrim	conversion	record	static audit	Can't Wait cell flag refused sleeping aboard ship, making stage 75 unreachable.
+oblivion_quest_runs.md	678	12-21	Nehrim	harness	test-only	-	Rest step did not resolve its bed's id.
+oblivion_quest_runs.md	679	12-21	Nehrim	conversion	dialogue	played quest	Force greet ending in Goodbye greeted again, leaving a bare topic menu.
+oblivion_quest_runs.md	679	12-21	Nehrim	case	script-flow	-	Save boundary fell between two lines under a second apart; cases merged.
+oblivion_quest_runs.md	679	12-21	Nehrim	harness	test-only	-	A killed runner orphaned its game.
+oblivion_quest_runs.md	680	12-22	Nehrim	conversion	ai	played quest	Kept Travel walked a script-moved Captain back to the dock.
+oblivion_quest_runs.md	681	12-22	Nehrim	case	path	-	Ladder's own point is under the floor; case walks to the landing.
+oblivion_quest_runs.md	681	12-22	Nehrim	conversion	physical	world sweep	Every SpeedTree was solid, wedging the player between shrubs the source lets through.
+oblivion_quest_runs.md	682	12-22	Nehrim	harness	path	-	Kim stood in the AI-driven player's way; harness now steps past to her far side.
+oblivion_quest_runs.md	682	12-22	Nehrim	conversion	dialogue	static audit	Speak-as lines carried origin and GetIsID gates, so Arkt's lines were silent.
+oblivion_quest_runs.md	682	12-22	Nehrim	navmesh	path	walk or routine sweep	A 20-unit mesh neck by the ladder kept Kim from following; pinned.
+oblivion_quest_runs.md	682	12-22	Nehrim	conversion	wiring	static audit	Quoted topic names were filed with quotes and never bound, so Arantheal never answered.
+oblivion_quest_runs.md	682	12-22	Nehrim	case	journal	-	Case expected a nonexistent stage and saved between the plate and quarrel.
+oblivion_quest_runs.md	682	12-22	Nehrim	conversion	physical	played quest	Collision cache fold kept the soup of a mesh rebuilt without collision.
+oblivion_quest_runs.md	683	12-22	Nehrim	conversion	ai	played quest	Escort restart on cell attach missed the new lead-when-near root, leaving Porim dead at a door.
+oblivion_quest_runs.md	684	12-22	Nehrim	harness	dialogue	-	Approach reused a stale front spot, putting the player onto the NPC who then swallowed clicks.
+oblivion_quest_runs.md	685	12-22	Nehrim	case	dialogue	-	Case click cut off the script-opened reward talk, raising the box early.
+oblivion_quest_runs.md	686	12-22	Nehrim	conversion	command	command sweep	Effect finish read no target actor, leaving the player restrained for good after the siege.
+oblivion_quest_runs.md	686	12-22	Nehrim	conversion	dialogue	played quest	Tate's stage shout was lost behind his combat bark.
+oblivion_quest_runs.md	688	12-22	Nehrim	case	path	-	Follow put the player in Narel's way at a gate, holding him on a step-aside package.
+oblivion_quest_runs.md	689	12-22	Nehrim	harness	test-only	-	A refused save left an older save that was resumed, showing stale unbound properties.
+oblivion_quest_runs.md	690	12-22	Nehrim	case	script-flow	-	Clock already past the rest target so no wait ran and Merzul stayed home.
+oblivion_quest_runs.md	691	12-22	Nehrim	case	path	-	Captain walk stopped outside a trigger; case moves there.
+oblivion_quest_runs.md	691	12-22	Nehrim	conversion	script-flow	played quest	Speaking object script lacked a dialogue poll gate, so the quarrel ran under an open menu.
+oblivion_quest_runs.md	692	12-22	Nehrim	case	script-flow	-	Case did not wait long enough for the long greeting voice.
+oblivion_quest_runs.md	692	12-22	Nehrim	conversion	dialogue	played quest	Second line began before the first ended, was dropped with its stage set, controls stuck off.
+oblivion_quest_runs.md	693	12-22	Nehrim	case	ai	-	Continue-if-PC-near packages held while player shared the cell; player walks ahead.
+oblivion_quest_runs.md	693	12-22	Nehrim	conversion	crash	world sweep	Two spells hitting one trigger box in one frame corrupted its effect list and crashed.
+oblivion_quest_runs.md	694	12-22	Nehrim	case	script-flow	-	Stage set a tick after another from one result script; case waits.
+oblivion_quest_runs.md	695	12-22	Nehrim	conversion	physical	world sweep	Floors facing only down let actors fall through; Nehrim built two-sided.
+oblivion_quest_runs.md	695	12-22	Nehrim	conversion	ai	played quest	Kim held 2,000 away while the fight package applies at 1,024, so she stood idle.
+oblivion_quest_runs.md	695	12-22	Nehrim	navmesh	path	walk or routine sweep	Navmesh slivers jammed Acorias and four guards; pinned.
+oblivion_quest_runs.md	695	12-22	Nehrim	case	path	-	MQ08 squares needed the player ahead.
+oblivion_quest_runs.md	696	12-23	Nehrim	conversion	ai	played quest	Held packages did not behave as authored.
+oblivion_quest_runs.md	696	12-23	Nehrim	conversion	path	played quest	Path floor under a moved door was wrong.
+oblivion_quest_runs.md	696	12-23	Nehrim	conversion	dialogue	played quest	Choices for the quest's own stage were wrong.
+oblivion_quest_runs.md	696	12-23	Nehrim	conversion	dialogue	played quest	Conversation order was wrong.
+oblivion_quest_runs.md	696	12-23	Nehrim	navmesh	path	walk or routine sweep	Navmesh pins needed at ErothinKerker02 stairs, Bergkloster and a worldspace cell.
+oblivion_quest_runs.md	697	12-23	Nehrim	conversion	path	static audit	Detached navmesh pieces were not flagged as islands, so Haimon stayed on the mine platform.
+oblivion_quest_runs.md	697	12-23	Nehrim	navmesh	path	walk or routine sweep	Navmesh pins in ZwergenHalle, ZwergenMinenLuftschiff and Aufzug.
+oblivion_quest_runs.md	698	12-23	Nehrim	conversion	dialogue	played quest	Lines the script waits on were not awaited correctly.
+oblivion_quest_runs.md	698	12-23	Nehrim	conversion	physical	world sweep	A loose body enabled in the air did not fall (the great bell).
+oblivion_quest_runs.md	698	12-23	Nehrim	conversion	command	static audit	IsCasting read wrong variable names.
+oblivion_quest_runs.md	698	12-23	Nehrim	runtime	script-flow	played quest	Script glides did not keep game time.
+oblivion_quest_runs.md	699	12-23	Nehrim	case	magic	-	Spell can miss; case casts up to three times.
+oblivion_quest_runs.md	699	12-23	Nehrim	case	test-only	-	narel_chase case needed to begin indoors.
+oblivion_quest_runs.md	699	12-23	Nehrim	conversion	record	world sweep	Outsize creature health wrapped negative in the engine's 16-bit sum.
+oblivion_quest_runs.md	701	12-23	Nehrim	conversion	magic	command sweep	Scripted touch cast did not stop 200 from target, wedging Melvin behind Reman.
+oblivion_quest_runs.md	701	12-23	Nehrim	case	path	-	Case needed to walk to the monastery's bridge.
+oblivion_quest_runs.md	701	12-23	Nehrim	conversion	physical	static audit	Placements a million units out put a cave wall across the king's arch; now disabled.
+oblivion_quest_runs.md	702	12-23	Nehrim	navmesh	path	walk or routine sweep	Sewer part needed a pinned tunnel.
+oblivion_quest_runs.md	703	12-23	Nehrim	harness	dialogue	-	Dratis stayed mute after a cut line at test speed.
+oblivion_quest_runs.md	703	12-23	Nehrim	conversion	crash	world sweep	Collinear slivers in collision, mostly solid trees, exited the game.
+oblivion_quest_runs.md	703	12-23	Nehrim	case	dialogue	-	Camp lines overlap at test speed; case checks progress instead.
+oblivion_quest_runs.md	704	12-23	Nehrim	case	magic	-	Approach ran on the landing tick, undoing the turn, so all casts hit furniture.
+oblivion_quest_runs.md	705	12-23	Nehrim	harness	dialogue	-	Harness cut-line fix stopped Melvin's greeting.
+oblivion_quest_runs.md	705	12-23	Nehrim	navmesh	path	walk or routine sweep	False drop link beside the dungeon spiral stair.
+oblivion_quest_runs.md	706	12-23	Nehrim	case	ai	-	A soldier fought ghosted Melvin; case defends him.
+oblivion_quest_runs.md	706	12-23	Nehrim	case	test-only	-	Case relied on the player's chance spot after the fight.
+oblivion_quest_runs.md	707	12-23	Nehrim	conversion	ai	played quest	A leading NPC did not wait past a load door.
+oblivion_quest_runs.md	707	12-23	Nehrim	conversion	crash	world sweep	Idle trap collision crashed the game; idle trap twin added.
+oblivion_quest_runs.md	708	12-23	Nehrim	navmesh	path	walk or routine sweep	Trimack blocked near a cell border by a crack and low triangles; pinned.
+oblivion_quest_runs.md	710	12-23	Nehrim	case	dialogue	-	One click before Sarantha faded in was ignored; approach plus wait added.
+oblivion_quest_runs.md	711	12-23	Nehrim	case	ai	-	Placed kobolds and a wolf drew Kim into fights past the wait.
+oblivion_quest_runs.md	712	12-23	Nehrim	conversion	script-flow	played quest	Leader-wait script restrained Melvin when a move attached his cell during its wait.
+oblivion_quest_runs.md	713	12-23	Nehrim	case	path	-	Player ran far ahead and killed a golem before Melvin was near.
+oblivion_quest_runs.md	714	12-23	Nehrim	case	ai	-	Case ran at evening with Reman home, causing a fight and arrest.
+oblivion_quest_runs.md	715	12-23	Nehrim	case	dialogue	-	Player landed inside Narel's path, and the engine held his greeting.
+oblivion_quest_runs.md	716	12-23	Nehrim	conversion	dialogue	played quest	Goodbye greeting left a bare topic menu as the package restarted before its result ran.
+oblivion_quest_runs.md	717	12-23	Nehrim	case	path	-	Player moved before Kim, so her move came late and she stayed outside.
+oblivion_quest_runs.md	718	12-23	Nehrim	case	script-flow	-	Expect ran a tick before the line's result; now waits.
+oblivion_quest_runs.md	719	12-23	Nehrim	harness	ai	-	Long steps made Narel overshoot his marker and a finished travel never restarts.
+oblivion_quest_runs.md	720	12-23	Nehrim	harness	ai	-	Narel stuck in combat with stale swing state after the last guard died.
+oblivion_quest_runs.md	721	12-23	Nehrim	harness	path	-	Player stood in Porim's way and walk-off had no trail spot to move to.
+oblivion_quest_runs.md	722	12-23	Nehrim	harness	test-only	-	Rest step left the Sleep/Wait menu open, pausing the game for good.
+oblivion_quest_runs.md	723	12-23	Nehrim	harness	path	-	At long steps Narel and a guard ran off the navmesh into a pool and fought forever.
+oblivion_quest_runs.md	724	12-23	Nehrim	case	dialogue	-	Approach teleported while outside was loading, so Tate's shout never began.
+oblivion_quest_runs.md	725	12-23	Nehrim	harness	ai	-	Porim held on the engine's step-aside package past his path end.
+oblivion_quest_runs.md	726	12-24	Nehrim	conversion	script-flow	command sweep	Player angle set via glide also held position, putting the player back through the floor.
+oblivion_quest_runs.md	727	12-24	Nehrim	navmesh	path	walk or routine sweep	Held plank bridge was dropped from navmesh, blocking Porim; strip pinned on planks.
+oblivion_quest_runs.md	728	12-24	Nehrim	case	test-only	-	Chair refuses a player in combat; case waits for the fight to end.
+oblivion_quest_runs.md	728	12-24	Nehrim	navmesh	path	walk or routine sweep	Navmesh spanned the sewer tunnel through door-model pillars, stalling Narel; pillars cut.
+oblivion_quest_runs.md	729	12-24	Nehrim	conversion	ai	played quest	Forced combat raised Melvin's aggression and it never returned, so he fought his summon.
+oblivion_quest_runs.md	730	12-24	Nehrim	case	crash	-	Crash leaving through a door right after a moveto; case waits between them.
+oblivion_quest_runs.md	731	12-24	Nehrim	navmesh	path	walk or routine sweep	Melvin stuck on a spur of navmesh below the ground outside the sanctum.
+oblivion_quest_runs.md	732	12-24	Nehrim	case	dialogue	-	Hear turned the player in the tick the greeting opened, cutting it.
+oblivion_quest_runs.md	733	12-24	Nehrim	case	path	-	Walk ended where it began at a known bad spot; player walks up to Kalrador.
+oblivion_quest_runs.md	734	12-24	Nehrim	conversion	command	static audit	Missing GameDaysPassed global left reads with a day fraction, so the train ride ran long.
+oblivion_quest_runs.md	735	12-24	Nehrim	conversion	ai	played quest	Leader ran past the castle door onto a balcony as an in-memory town sends no OnUnload.
+oblivion_quest_runs.md	735	12-24	Nehrim	harness	path	-	Leader rescue got no interior from a TES4 run and placed him under the floor.
+oblivion_quest_runs.md	736	12-24	Nehrim	case	dialogue	-	Player stood where the grate line was not heard; now stops short and comes up later.
+oblivion_quest_runs.md	737	12-24	Nehrim	navmesh	path	walk or routine sweep	Navmesh ran through the hall's candlesticks, stalling Dratis; lamps cut out.
+oblivion_quest_runs.md	738	12-24	Nehrim	case	path	-	Merzul stuck on a ledge with one troll left; case goes over and helps.
+oblivion_quest_runs.md	739	12-24	Nehrim	harness	magic	-	player.cast flew level over a lower target; player now aimed with pitch.
+oblivion_quest_runs.md	740	12-24	Nehrim	conversion	dialogue	played quest	Greeting step tested distance during its Goodbye line, so walking off caused a second greeting.
+oblivion_quest_runs.md	741	12-24	Nehrim	navmesh	path	walk or routine sweep	Guardroom stair mesh narrow and beyond the wall, sending Reman into soldiers and game over.
+oblivion_quest_runs.md	742	12-24	Nehrim	conversion	ai	played quest	Short-radius Wander became a strolling Sandbox, so a mule blocked the mine exit.
+oblivion_quest_runs.md	742	12-24	Nehrim	harness	test-only	-	Results reader stopped at line 10,000, so a failure was never reported.
+oblivion_quest_runs.md	743	12-24	Nehrim	harness	path	-	Third-person camera faded an actor, who then could not use a load door.
+oblivion_quest_runs.md	743	12-24	Nehrim	case	ai	-	Stray player spell turned Melvin hostile; golems now killed by console.
+oblivion_quest_runs.md	745	12-24	Nehrim	conversion	script-flow	command sweep	A lift glide continued through MoveTo, so the player landed far off.
+oblivion_quest_runs.md	745	12-24	Nehrim	conversion	ai	played quest	Mild liking stopped attacks in TES4 but not Skyrim, so guards fought each other.
+oblivion_quest_runs.md	746	12-24	Nehrim	case	path	-	Arantheal's talk trigger is a thin curtain that must be walked through.
+oblivion_quest_runs.md	746	12-24	Nehrim	conversion	magic	command sweep	Cast package without count or place cast nothing, so the teleport never happened.
+oblivion_quest_runs.md	747	12-24	Nehrim	conversion	physical	world sweep	Flat movable lifts and bridges left their collision behind when scripts moved them.
+oblivion_quest_runs.md	747	12-24	Nehrim	conversion	script-flow	command sweep	Script rotations that should end at an angle kept turning.
+oblivion_quest_runs.md	747	12-24	Nehrim	conversion	magic	world sweep	Light-shy creatures did not burn in the beam.
+oblivion_quest_runs.md	747	12-24	Nehrim	case	path	-	Steered legs through the drawbridge hall failed; cases place the player.
+oblivion_quest_runs.md	748	12-24	Nehrim	case	journal	-	Case expected stage 47, which does not exist in the source.
+oblivion_quest_runs.md	748	12-24	Nehrim	case	script-flow	-	Lever pulled before the creature waited.
+oblivion_quest_runs.md	748	12-25	Nehrim	navmesh	path	walk or routine sweep	Hole in the mesh on the stair below the gate stranded Arantheal; pinned.
+oblivion_quest_runs.md	751	12-24	Nehrim	conversion	ai	world sweep	Calm actors attacked horses because Oblivion's aggression line was used for Nehrim.
+oblivion_quest_runs.md	752	12-25	Nehrim	conversion	ai	world sweep	Script-moved creatures without packages walked home, riders following.
+oblivion_quest_runs.md	754	12-25	Nehrim	case	test-only	-	Checkpoint saved by older build kept actor aggression; use a checkpoint before first load.
+oblivion_quest_runs.md	755	12-25	Nehrim	case	path	-	Player walked from a marker into a gorge; walk legs replaced by placement.
+oblivion_quest_runs.md	756	12-25	Nehrim	navmesh	path	walk or routine sweep	Mesh neck crossed a too-steep terrain patch, so Trimack paced; pinned.
+oblivion_quest_runs.md	757	12-25	Nehrim	conversion	physical	world sweep	Authored damping, friction and restitution were overwritten, so the shot-down bell bounced away.
+oblivion_quest_runs.md	759	12-25	Nehrim	conversion	ai	played quest	evp did not end a Must Complete walk, leaving Arantheal blocked at the cavern.
+oblivion_quest_runs.md	759	12-25	Nehrim	case	path	-	Case legs placed since no one follows him there.
+oblivion_quest_runs.md	760	12-25	Nehrim	case	script-flow	-	Scene waits for creature health below 800; case took off too little.
+oblivion_quest_runs.md	761	12-25	Nehrim	case	path	-	Walk goal lay behind a gate that falls shut.
+oblivion_quest_runs.md	762	12-25	Nehrim	case	dialogue	-	Talk to Narel took Kim's still-open menu as Narel's.
+oblivion_quest_runs.md	762	12-25	Nehrim	case	path	-	Harness walk avoided the bridge into a valley; player goes ahead to the gate.
+oblivion_quest_runs.md	763	12-25	Nehrim	case	path	-	Case needed five door-by-door legs and re-press on failure.
+oblivion_quest_runs.md	763	12-25	Nehrim	navmesh	path	walk or routine sweep	Two bad sewer mesh links led Narel over a side wall; pinned.
+oblivion_quest_runs.md	764	12-25	Nehrim	case	test-only	-	Draft case used the wrong lever and palace door.
+oblivion_quest_runs.md	765	12-25	Nehrim	case	script-flow	-	Stage set before the player lands; case waits for height.
+oblivion_quest_runs.md	766	12-25	Nehrim	conversion	ai	played quest	Kim's Follow named the player as destination and a leader in alias 0 read as none, leaving her outside.
+oblivion_quest_runs.md	766	12-25	Nehrim	conversion	ai	played quest	Unloaded follower's travel ended within 2048 measured through a load door; radius now 0.
+oblivion_quest_runs.md	766	12-25	Nehrim	conversion	ai	played quest	Unloaded follower kept a dead Travel once loaded or stood still; now reset.
+oblivion_quest_runs.md	766	12-25	Nehrim	navmesh	path	walk or routine sweep	A 46 degree stair and authored drop were unlinked; pin added as ledge link.
+oblivion_quest_runs.md	766	12-25	Nehrim	case	path	-	Fights throw the player into unmeshed wells; case places player for every leg.
+oblivion_quest_runs.md	767	12-25	Nehrim	harness	test-only	-	A launch lost to the startup race failed runs with crash capture.
+oblivion_quest_runs.md	768	12-25	Nehrim	navmesh	path	walk or routine sweep	Plank bridge mesh too narrow for Callisto and player; mesh over all planks.
+oblivion_quest_runs.md	769	12-25	Nehrim	navmesh	path	walk or routine sweep	Causeway mesh gap at a tree forced a huge detour; gap closed.
+oblivion_quest_runs.md	771	12-25	Nehrim	case	ai	-	Spiders on unreachable ledges held Callisto in combat; case kills them.
+oblivion_quest_runs.md	773	12-25	Nehrim	navmesh	path	walk or routine sweep	Crystal tree straddling a cell border was only half cut from the mesh.
+oblivion_quest_runs.md	774	12-25	Nehrim	harness	path	-	Orphaned python processes starved the PC, stalling Callisto at test speed.
+oblivion_quest_runs.md	775	12-25	Nehrim	harness	path	-	Callisto's path read as following but body still; follow now resets his AI once.
+oblivion_quest_runs.md	776	12-25	Nehrim	navmesh	path	walk or routine sweep	Two overlapping mesh layers wedged Callisto between bush and juniper.
+oblivion_quest_runs.md	778	12-25	Nehrim	case	test-only	-	Ostian had no checkpoint; case split.
+oblivion_quest_runs.md	778	12-25	Nehrim	case	ai	-	Player stood too far from Callisto for the scene; approach him.
+oblivion_quest_runs.md	779	12-25	Nehrim	navmesh	path	walk or routine sweep	Navmesh ran through an activator rune stone, blocking Callisto; cut out.
+oblivion_quest_runs.md	781	12-25	Nehrim	case	ai	-	Escort hold while player shares the cell; player steps back one cell.
+oblivion_quest_runs.md	783	12-25	Nehrim	case	script-flow	-	Scene wants player within 250 of Callisto; case approaches him.
+oblivion_quest_runs.md	784	12-25	Nehrim	case	ai	-	Approach came too early; player now follows Callisto.
+oblivion_quest_runs.md	784	12-25	Nehrim	case	path	-	House door far from hideout; player placed at it.
+oblivion_quest_runs.md	785	12-25	Nehrim	navmesh	path	walk or routine sweep	Mesh narrowed under 10 units between deck and planks on a bridge.
+oblivion_quest_runs.md	785	12-25	Nehrim	case	dialogue	-	Talk clicked twice on a menu-less answer and left the checkpoint outdoors.
+oblivion_quest_runs.md	786	12-25	Nehrim	navmesh	path	walk or routine sweep	Persistent buildings cut no navmesh, so mesh ran through houses; pinned.
+oblivion_quest_runs.md	786	12-25	Nehrim	harness	path	-	Offline path predictor missed persistent refs' collision.
+oblivion_quest_runs.md	787	12-25	Nehrim	case	script-flow	-	Door click lost while Callisto used it; finished escort hold needs a step back.
+oblivion_quest_runs.md	788	12-25	Nehrim	case	path	-	Player did not take the cellar door after Callisto.
+oblivion_quest_runs.md	790	12-25	Nehrim	navmesh	path	walk or routine sweep	Mesh under an arch narrower than Callisto's body; widened by pin.
+oblivion_quest_runs.md	790	12-25	Nehrim	case	path	-	Player now follows Callisto who waits in the cellar.
+oblivion_quest_runs.md	791	12-25	Nehrim	case	script-flow	-	Vine strikes player off until stage 32; new case works the machine.
+oblivion_quest_runs.md	792	12-25	Nehrim	navmesh	path	walk or routine sweep	Column enabled later stood in the mesh, so freed Gabor walked in place.
+oblivion_quest_runs.md	794	12-25	Nehrim	case	test-only	-	No waiting with enemies near and extra click stood player up.
+oblivion_quest_runs.md	795	12-25	Nehrim	case	test-only	-	Until cannot read a global; stage proves powder count.
+oblivion_quest_runs.md	796	12-25	Nehrim	case	script-flow	-	Stage set by boat script only outdoors; next case checks it.
+oblivion_quest_runs.md	797	12-25	Nehrim	navmesh	path	walk or routine sweep	Ground beside plank ramp joined the deck's high side, stalling Kim.
+oblivion_quest_runs.md	797	12-25	Nehrim	case	path	-	Player takes both doors after Kim.
+oblivion_quest_runs.md	798	12-25	Nehrim	navmesh	path	walk or routine sweep	Persistent house meshed through stalled Kim at porch post; cut out.
+oblivion_quest_runs.md	799	12-25	Nehrim	conversion	crash	world sweep	Mesh particle rain got a plain particle data block and crashed the game.
+oblivion_quest_runs.md	801	12-25	Nehrim	case	path	-	Player never set out for the far harbor door; uses the near door.
+oblivion_quest_runs.md	803	12-25	Nehrim	case	script-flow	-	Sword script runs on activation, so activate instead of take.
+oblivion_quest_runs.md	804	12-25	Nehrim	conversion	script-flow	played quest	Marker script ran while player indoors because loaded 3D was taken as attached cell.
+oblivion_quest_runs.md	804	12-25	Nehrim	case	path	-	Arantheal leads to the ruin, so case follows.
+oblivion_quest_runs.md	806	12-25	Nehrim	case	path	-	Player takes the ruin door after Arantheal.
+oblivion_quest_runs.md	807	12-25	Nehrim	case	test-only	-	Player needs the dead Arantheal's blade; harness take picks it from the floor.
+oblivion_quest_runs.md	808	12-25	Nehrim	conversion	script-flow	played quest	Poll armed while cell attaching and the new gate shut for good, guard never noticed player.
+oblivion_quest_runs.md	810	12-25	Nehrim	conversion	ai	world sweep	NPCs without packages got Skyrim sandboxing and greeted early, sparing Tyr at once.
+oblivion_quest_runs.md	810	12-25	Nehrim	case	dialogue	-	Case lets Tyr's greeting open the talk and steps close to kill.
+oblivion_quest_runs.md	811	12-25	Nehrim	conversion	path	static audit	Persistent outdoor refs standing all game did not cut the navmesh.
+oblivion_quest_runs.md	811	12-25	Nehrim	case	dialogue	-	Checkpoint loaded Akarus just outside greeting distance.
+oblivion_quest_runs.md	813	12-25	Nehrim	case	test-only	-	Case placed at a leftover floating trigger and in wrong quest order.
+oblivion_quest_runs.md	814	12-25	Nehrim	case	test-only	-	Book menu holds the game; closed before taking.
+oblivion_quest_runs.md	815	12-25	Nehrim	case	test-only	-	Quiver must be opened first and lever hit from front edge.
+oblivion_quest_runs.md	816	12-25	Nehrim	harness	test-only	-	Scripted player death and revival failed cases; new dies step.
+oblivion_quest_runs.md	817	12-25	Oblivion	conversion	wiring	static audit	Actor-only trigger twin meshes were never built, so trigger boxes were dead.
+oblivion_quest_runs.md	818	12-25	Nehrim	case	physical	-	Pool has a solid cover; flask dropped into the channel.
+oblivion_quest_runs.md	819	12-25	Nehrim	conversion	magic	command sweep	Instant effect's start block found no target actor, so soul fragments were not caught.
+oblivion_quest_runs.md	819	12-25	Nehrim	conversion	dialogue	played quest	Arantheal's greeting opened before the stage set two lines later.
+oblivion_quest_runs.md	820	12-25	Nehrim	conversion	command	command sweep	GetDead greater-equal comparison became not IsDead, skipping the scene.
+oblivion_quest_runs.md	821	12-25	Nehrim	conversion	dialogue	played quest	Menu-less farewell greeting did not hold scripts, cutting a long speech.
+oblivion_quest_runs.md	822	12-25	Nehrim	navmesh	path	walk or routine sweep	Arkt could not get within 200 of the marker, stranding the player; pinned.
+oblivion_quest_runs.md	823	12-25	Nehrim	case	script-flow	-	Speech over before the runner's first tick; case hears it.
+oblivion_quest_runs.md	824	12-25	Nehrim	conversion	command	command sweep	GetSecondsPassed in trigger blocks counted per event, stretching a 100 s speech.
+oblivion_quest_runs.md	825	12-25	Nehrim	harness	test-only	-	Missed loading screen loaded the save five times over the running case.
+oblivion_quest_runs.md	828	12-25	Nehrim	case	dialogue	-	Arkt may sit and only talks within 150; case walks up.
+oblivion_quest_runs.md	829	12-26	Nehrim	conversion	ai	played quest	Unloaded actors lose current package, so keep copies failed and Kim stood still.
+oblivion_quest_runs.md	830	12-26	Nehrim	navmesh	path	walk or routine sweep	Stair met landing at one point, trapping Kim in the torture floor; pinned.
+oblivion_quest_runs.md	831	12-26	Nehrim	case	dialogue	-	Goodbye line closed itself before bye; cases use bye if open.
+oblivion_quest_runs.md	833	12-26	Nehrim	conversion	dialogue	played quest	Goodbye greeting's package ended before check, so Melvin's poll restarted conversation and cut lines.
+oblivion_quest_runs.md	835	12-26	Nehrim	case	path	-	Sewer rats pinned walking player; case places player in trigger.
+oblivion_quest_runs.md	836	12-26	Nehrim	conversion	script-flow	played quest	Script clock kept running during menu-less greeting, so scene timers expired and lines cut.
+oblivion_quest_runs.md	837	12-26	Nehrim	conversion	command	command sweep	Swept distance compared distance with a later-read position, letting a creature pass the beam alive.
+oblivion_quest_runs.md	838	12-26	Nehrim	conversion	ai	played quest	Creature without packages strolled through the beam before the player came.
+oblivion_quest_runs.md	839	12-26	Nehrim	case	ai	-	Standing hall creatures held up walking player; crystal take cut by next line.
+oblivion_quest_runs.md	840	12-26	Nehrim	conversion	crash	played quest	Mounted follower reset applied an unmade path and crashed; mounted followers no longer reset.
+oblivion_quest_runs.md	841	12-26	Nehrim	case	path	-	Arantheal leads, so cases follow him instead of waiting at markers.
+oblivion_quest_runs.md	842	12-26	Nehrim	conversion	crash	played quest	Travel while still mounted dismounted and applied an unmade path, crashing; mount step added.
+oblivion_quest_runs.md	843	12-26	Nehrim	conversion	ai	world sweep	Riders' wander with marker as area never mounted.
+oblivion_quest_runs.md	844	12-26	Nehrim	case	physical	-	Breaking boards pushed player onto a crossbeam short of the trigger.
+oblivion_quest_runs.md	845	12-26	Nehrim	conversion	crash	world sweep	Attribute effects lay on scenery, leaving freed effects and crashing the game.
+oblivion_quest_runs.md	846	12-26	Nehrim	case	path	-	Haimon ran past the marker onto tracks; case follows him.
+oblivion_quest_runs.md	847	12-26	Nehrim	case	ai	-	Gate skirmish left guards idle; player kills them.
+oblivion_quest_runs.md	848	12-26	Nehrim	case	ai	-	Arantheal waits past the palace door; player follows him through.
+oblivion_quest_runs.md	849	12-26	Nehrim	case	dialogue	-	Tealor starts the talk himself and blocks the click; case only waits.
+oblivion_quest_runs.md	850	12-26	Nehrim	navmesh	path	walk or routine sweep	Arantheal stood at the edge of a navmesh hole on drain floor.
+oblivion_quest_runs.md	851	12-26	Nehrim	harness	crash	-	Extra Papyrus rounds ran beside combat job, corrupting a free list and hanging the game.
+oblivion_quest_runs.md	851	12-26	Nehrim	case	script-flow	-	Stage already set earlier; case waits for a later one.
+oblivion_quest_runs.md	853	12-26	Nehrim	conversion	script-flow	played quest	Script's swept distance missed Arkt dipping under 200; own test sweeps larger circles.
+oblivion_quest_runs.md	854	12-26	Nehrim	case	path	-	Player stood on a roof after the fight and could not walk off; placed instead.
+oblivion_quest_runs.md	855	12-26	Nehrim	conversion	ai	played quest	Package pick made during a fight could not end the hold; redone after fight.
+oblivion_quest_runs.md	856	12-26	Nehrim	case	physical	-	Shot-down bell lands by chance; case puts a stray bell back at a mark.
+oblivion_quest_runs.md	857	12-26	Nehrim	case	test-only	-	Approach put player behind the switch wall; placed in front.
+oblivion_quest_runs.md	858	12-26	Nehrim	case	dialogue	-	Position jump made the hint line begin in the jump's frame, so it never played.
+oblivion_quest_runs.md	859	12-26	Nehrim	case	path	-	Player stood in front of Arantheal on the bridge; steps aside after talk.
+oblivion_quest_runs.md	860	12-26	Nehrim	conversion	path	played quest	Water triangles refused to a package without Allow Swimming, so escort could not cross river.
+oblivion_quest_runs.md	861	12-26	Nehrim	case	ai	-	Callisto overran the marker just under the rescue distance; case steps out of the cell.
+oblivion_quest_runs.md	862	12-26	Nehrim	case	ai	-	Leveled spawns attacked Kim as the talk opened; player kills them first.
+oblivion_quest_runs.md	863	12-26	Nehrim	navmesh	path	walk or routine sweep	Earlier void pin cut a ground pit from the plank ramps, stranding Kim.
+oblivion_quest_runs.md	864	12-26	Nehrim	navmesh	path	walk or routine sweep	Mesh corner at the railing post made Kim walk on the spot.
+oblivion_quest_runs.md	866	12-26	all	conversion	command	command sweep	Killmove takes no health, so the script waiting on low health never revived the player.
+oblivion_quest_runs.md	867	12-26	Nehrim	case	magic	-	Not enough blows landed; case retries until the stage.
+oblivion_quest_runs.md	868	12-26	Nehrim	conversion	command	command sweep	Shockwave push threw the player 2,600 units, far beyond Oblivion's knockback.
+oblivion_quest_runs.md	868	12-26	Nehrim	conversion	script-flow	played quest	Arkt was moved before the player, landing at the walk's end on arrival.
+oblivion_quest_runs.md	868	12-26	all	conversion	command	command sweep	Script reads of Health did not give death values, so waits for death by health failed.
+oblivion_quest_runs.md	870	12-26	Nehrim	case	path	-	Case walked with no follower and stuck on a roof; placed at door.
+oblivion_quest_runs.md	871	12-26	Nehrim	case	ai	-	Placed player out of reach of escorting Acorias; player goes with him.
+oblivion_quest_runs.md	872	12-26	Nehrim	case	physical	-	Stage depends on thrown body position; no longer asked.
+oblivion_quest_runs.md	873	12-26	Nehrim	case	ai	-	Lost attack swing left Arantheal in combat; player follows until he speaks.
+oblivion_quest_runs.md	874	12-26	Nehrim	navmesh	path	walk or routine sweep	Guildhall opening mesh 45 wide and under the planks, blocking Arantheal.
+oblivion_quest_runs.md	875	12-26	Nehrim	navmesh	path	walk or routine sweep	Two narrow mesh squeezes made every route to the village border thrown away.
+oblivion_quest_runs.md	876	12-26	Nehrim	navmesh	path	walk or routine sweep	Strip over a cell border 29 wide stalled Callisto.
+oblivion_quest_runs.md	876	12-26	Nehrim	navmesh	path	walk or routine sweep	Mesh neck 49 wide on house steps stopped Gabor.
+oblivion_quest_runs.md	877	12-26	Nehrim	harness	dialogue	-	Audio listener lagged in real time, so the engine refused lines as out of earshot.
+oblivion_quest_runs.md	878	12-26	Nehrim	harness	ai	-	Lost attack swing stopped Arantheal talking; talk now ends it first.
+oblivion_quest_runs.md	880	12-26	Nehrim	conversion	script-flow	played quest	Cell attach passed before the leader wait, so Melvin stayed restrained.
+oblivion_quest_runs.md	881	12-26	Nehrim	harness	path	-	Engine dropped the steered path on a slope at long steps; walk continues along engine path.
+oblivion_quest_runs.md	881	12-26	Nehrim	navmesh	path	walk or routine sweep	Vertex in the middle of a plank bridge made every crossing too narrow.
+oblivion_quest_runs.md	882	12-27	Nehrim	case	dialogue	-	Greeting due while steered by walk was dropped; player placed at Melvin.
+oblivion_quest_runs.md	883	12-27	Nehrim	navmesh	path	walk or routine sweep	Narrow edge at stair foot warped Arantheal past a scene marker.
+oblivion_quest_runs.md	884	12-27	Nehrim	conversion	script-flow	played quest	One long pass was charged to two timer chain steps.
+oblivion_quest_runs.md	884	12-27	Nehrim	conversion	script-flow	played quest	Quest's first pass came before the starting stage, then slept 5 seconds.
+oblivion_quest_runs.md	884	12-27	Nehrim	case	ai	-	Case follows Callisto while he still walks.
+oblivion_quest_runs.md	885	12-27	Nehrim	case	script-flow	-	Case polled too slowly and missed the patrol scene starting.
+oblivion_quest_runs.md	886	12-27	Nehrim	case	script-flow	-	Defend step outlived its target and killed the last enemy, skipping the fight.
+oblivion_quest_runs.md	887	12-27	Nehrim	navmesh	path	walk or routine sweep	Three bad sewer route corners stopped Dratis on movement-blocked.
+oblivion_quest_runs.md	887	12-27	Nehrim	case	dialogue	-	Player bumped Dratis and cut his line; case keeps distance.
+oblivion_quest_runs.md	888	12-27	Nehrim	case	path	-	Steered legs too slow for the drawbridge timer; player sprints then is placed.
+oblivion_quest_runs.md	889	12-27	Nehrim	case	physical	-	Dropped flask landed on paving; case drops nearer the channel edge.
+oblivion_quest_runs.md	890	12-27	Nehrim	case	dialogue	-	Player bump cut Porim's line and held distance failed; follow then place.
+oblivion_quest_runs.md	891	12-27	Nehrim	harness	path	-	Follow put the player on a point under the stair, falling and stalling Haimon.
+oblivion_quest_runs.md	892	12-27	Nehrim	case	path	-	Follower step-past put player over the edge; approach used.
+oblivion_quest_runs.md	893	12-27	Nehrim	case	path	-	Player jumped to stair top, blocking Narel; now goes in three steps.
+oblivion_quest_runs.md	893	12-27	Nehrim	runtime	crash	played quest	Skyrim path job deletes itself and waits on its own lock, hanging; runtime guard.
+oblivion_quest_runs.md	894	12-27	Nehrim	case	physical	-	Flasks overshot the channel from the old stand spot; player stands further back.
+oblivion_quest_runs.md	895	12-27	Nehrim	harness	dialogue	-	Audio thread round took real time, so lines started late and got cut.
+oblivion_quest_runs.md	896	12-27	all	conversion	record	static audit	Creatures carried a made-up 12-wide bounds box, shrinking their reach and stalling fights.
+oblivion_quest_runs.md	897	12-27	Nehrim	case	path	-	Gate still closing swallowed the click; player clicks again.
+oblivion_quest_runs.md	898	12-27	Nehrim	case	dialogue	-	Voice file read late so a Say was dropped; case asks for next line.
+oblivion_quest_runs.md	899	12-27	Nehrim	case	dialogue	-	Goodbye greeting opens no menu for talk; approach and activate.
+oblivion_quest_runs.md	900	12-27	Nehrim	harness	dialogue	-	Talk failed when the Goodbye greeting had already played; runner now passes.
+oblivion_quest_runs.md	901	12-27	all	conversion	dialogue	played quest	StartConversation speaker talked from 350 units, so Tyr could not be killed.
+oblivion_quest_runs.md	901	12-27	Nehrim	case	dialogue	-	Player dropped close so greeting replaced the Irlanda line.
+oblivion_quest_runs.md	902	12-27	Nehrim	case	physical	-	Arrow shot went over the lever after the arrow change; aim lowered.
+oblivion_quest_runs.md	904	12-27	Nehrim	case	dialogue	-	Missed subtitle failed case; case waits only for the stage.
+oblivion_quest_runs.md	905	12-27	Nehrim	conversion	wiring	static audit	Shared birthsign list replaced Nehrim's four fighting styles in Merzul's menu.
+oblivion_quest_runs.md	906	12-28	Nehrim	case	path	-	Walk dropped on the way of light; player placed there.
+oblivion_quest_runs.md	908	12-28	Nehrim	case	path	-	Lift rose while walk still aimed below; player placed on platform.
+oblivion_quest_runs.md	909	12-28	Nehrim	case	dialogue	-	Player placed just within speaking range settled outside it.
+oblivion_quest_runs.md	909	12-28	Nehrim	case	ai	-	Undead paladin followed and fought Tealor; case gives each the freeing rank.
+oblivion_quest_runs.md	910	12-28	Nehrim	harness	dialogue	-	Lines that began and ended between two looks were missed by hear.
+oblivion_quest_runs.md	913	12-28	Nehrim	case	ai	-	Case waited for a mage already killed far away.
+oblivion_quest_runs.md	914	12-28	Nehrim	harness	path	-	Actor sank under terrain and stopped pathing; until step lifts him back.
+oblivion_quest_runs.md	915	12-28	Nehrim	case	ai	-	Arantheal stuck in combat with a spider below; player defends.
+oblivion_quest_runs.md	916	12-28	Nehrim	case	path	-	Player followed late, so Arantheal unloaded and rode off a cliff.
+oblivion_quest_runs.md	918	12-28	Oblivion	case	script-flow	-	Speech wait in previous case let the gate open in the checkpoint, killing Martin.
+oblivion_quest_runs.md	919	12-28	Oblivion	harness	physical	-	1 ms held step threw the cage floor from under the player.
+oblivion_quest_runs.md	921	12-28	Shivering Isles	conversion	script-flow	played quest	Quest poll read an old value and cleared a target a result script had just set.
+oblivion_quest_runs.md	922	12-28	Shivering Isles	conversion	ai	played quest	Actors on a stair met by flat distance but scene needed 3D distance, stuck all day.
+oblivion_quest_runs.md	923	12-28	Shivering Isles	case	ai	-	Case required her within 500 of a marker while package wanders 2000.
+oblivion_quest_runs.md	925	12-28	Shivering Isles	case	path	-	Long steps made a stair climb fail; case takes him on the street.
+oblivion_quest_runs.md	926	12-28	Shivering Isles	conversion	script-flow	played quest	A line's end handler waited for the talk to close while the talk waited on it, keeping dialogue open.
+oblivion_quest_runs.md	928	12-28	Morroblivion	conversion	crash	static audit	Empty head expressions stopped the import at faces; such heads are now skipped.
+oblivion_quest_runs.md	929	12-28	Nehrim	case	dialogue	-	Ask waited too little for a conversation that opens after a Say; case hears greeting first.
+oblivion_quest_runs.md	930	12-28	Nehrim	case	journal	-	Case waited for a stage set only if Akarus is near a soldier.
+oblivion_quest_runs.md	931	12-28	Nehrim	harness	dialogue	-	Voices ended late and lines were noted only at countdown, so hear missed sentences.
+oblivion_quest_runs.md	932	12-28	Nehrim	conversion	command	command sweep	Skyrim's death camera slowed the world for good after Resurrect.
+oblivion_quest_runs.md	933	12-28	Nehrim	navmesh	path	walk or routine sweep	Ramp out of Ostian too narrow for the path smoother; widened by pin.
+oblivion_quest_runs.md	934	12-28	Nehrim	harness	test-only	-	Bye refused during a pending choice; harness presses again (stale pinned DLL).
+oblivion_quest_runs.md	935	12-28	Nehrim	navmesh	path	walk or routine sweep	Plank crossing mesh too narrow, refusing Kim's path requests; widened.
+oblivion_quest_runs.md	936	12-27	Nehrim	case	dialogue	-	Hall scene subtitles missed by hear; case waits for a stage.
+oblivion_quest_runs.md	937	12-27	Nehrim	conversion	ai	played quest	Single ResetAI could leave old package running, so Melvin held the greeting slot.
+oblivion_quest_runs.md	937	12-27	Nehrim	case	ai	-	Third soldier out of defend's reach; all killed by console.
+oblivion_quest_runs.md	937	12-27	Nehrim	harness	dialogue	-	A line over before its voice was read was not reported as spoken.
+oblivion_quest_runs.md	938	12-27	Nehrim	harness	sound	-	XAudio plays nothing on the instance so sounds never ended and piled up.
+oblivion_quest_runs.md	939	12-27	Nehrim	harness	crash	-	Audio session disconnect deadlocked XAudio; sandbox turns session events off.
+oblivion_quest_runs.md	948	12-28	Oblivion	conversion	wiring	static audit	Speak-as voice property typed with the ghost's script did not bind.
+oblivion_quest_runs.md	949	12-28	Oblivion	conversion	record	static audit	Six Anvil altar overrides did not bind; persistent override flags fixed.
+oblivion_quest_runs.md	950	12-27	Oblivion	conversion	physical	world sweep	Cheydinhal wall roofs flew off, simulated as clutter.
+oblivion_quest_runs.md	950	12-22	Oblivion	conversion	physical	static audit	Better Cities window glass was missing.
+oblivion_quest_runs.md	951	12-22	Oblivion	conversion	physical	static audit	Better Cities floors were missing.
+oblivion_quest_runs.md	971	12-19	Oblivion	navmesh	path	walk or routine sweep	Navmesh left a gate opening as a hole, so Raven stalled at the frame.
+fallout_quest_runs.md	86	12-04	Fallout 3	conversion	script-flow	played quest	Lucas Simms says hello and stands: topic-less SayToDone never hooked, so his force greet never ran
+fallout_quest_runs.md	87	12-04	Fallout 3	case	dialogue	-	Lucas greet case used bye while the greeting holds Goodbye until a reply
+fallout_quest_runs.md	87	12-04	Fallout 3	conversion	dialogue	static audit	Karma conditions were dropped, so the bad-karma greeting variant was picked
+fallout_quest_runs.md	89	12-04	Fallout 3	conversion	dialogue	command sweep	GetTalkedToPC counts any spoken line in Skyrim, so a hello bark blocked first-meeting greetings
+fallout_quest_runs.md	90	12-04	Fallout 3	conversion	dialogue	played quest	HELLO bark lines could open a conversation instead of the authored GREETING
+fallout_quest_runs.md	90	12-04	Fallout 3	case	script-flow	-	cg02_intercom case expected to activate Dad; his line now delivers by itself, so wait for stage
+fallout_quest_runs.md	90	12-04	Fallout 3	case	test-only	-	ms11_gob_karma case assumed karma 0, but a full run arrives with 210
+fallout_quest_runs.md	93	12-05	Fallout 3	case	test-only	-	Note cases could not reach non-persistent outdoor ref and heard lines while book menu paused game
+fallout_quest_runs.md	95	12-05	Fallout 3	conversion	dialogue	static audit	Jericho and Walter listed no topics: Fallout DIAL Top-level flag not exported, topics gated unreachable
+fallout_quest_runs.md	95	12-05	Fallout 3	case	test-only	-	Draft MQ01 case steps: Jericho refuses as authored, caps form and ambush trigger reached by placement
+fallout_quest_runs.md	280		Fallout 3	conversion	dialogue	played quest	Fallout greeting replies were promoted to top-level topics instead of staying greeting choices
+fallout_quest_runs.md	97	12-05	Fallout 3	conversion	script-flow	played quest	Line's Begin script setstage made its own conditions false, so Skyrim listed no replies
+fallout_quest_runs.md	98	12-05	Fallout 3	conversion	physical	static audit	Early-BSVER Fallout meshes misread by 4 bytes, so a mesh wall trigger never fired
+fallout_quest_runs.md	99	12-05	Fallout 3	conversion	dialogue	played quest	Session's Blocking lead copy for greetings with choices made Amata's force greet silent; reverted
+fallout_quest_runs.md	100	12-05	Fallout 3	case	test-only	-	Case could not hear Sarah's behemoth shouts out of subtitle range; checks stages instead
+fallout_quest_runs.md	101	12-05	Fallout 3	conversion	crash	world sweep	ADDN model with BSFadeNode root corrupted the heap; access violation after the museum
+fallout_quest_runs.md	102	12-05	Fallout 3	conversion	dialogue	played quest	Force greet said another quest's greeting instead of 'Hold it right there'
+fallout_quest_runs.md	103	12-05	Fallout 3	case	dialogue	-	Case's Doctor Li path was wrong: she offers own replies and a line has no choices
+fallout_quest_runs.md	103	12-05	Fallout 3	case	test-only	-	Case read holotape from inventory; Skyrim reads inventory books only through the menu
+fallout_quest_runs.md	103	12-05	Fallout 3	conversion	sound	world sweep	Robobrain said nothing: creature voice types dropped, robot lines gated on a human voice
+fallout_quest_runs.md	104	12-05	Fallout 3	case	script-flow	-	OnEquipped never fires for console equip, so case stands in for the suit script
+fallout_quest_runs.md	300	12-05	Fallout 3	conversion	command	command sweep	IsAnimPlaying lost its group argument, so a looping Idle read as playing and Vault 112 pod never opened
+fallout_quest_runs.md	105	12-05	Fallout 3	case	ai	-	Case waited for a resident to walk up; player must talk to George Neusbaum
+fallout_quest_runs.md	106	12-05	Fallout 3	case	dialogue	-	Case clicked while George walked up, opening nothing; now stands, hears and answers
+fallout_quest_runs.md	108	12-05	Fallout 3	case	wiring	-	Failsafe case objects are not persistent and note screen blocked; case cocs and relogs
+fallout_quest_runs.md	320		Fallout 3	conversion	wiring	static audit	Terminal refs lost script variable names (TERM/TACT not scriptable bases), so Initiate ran wrong row
+fallout_quest_runs.md	109	12-05	Fallout 3	case	test-only	-	Case teleported past 14 Purity mutants earlier; player now clears them
+fallout_quest_runs.md	313	12-05	Fallout 3	conversion	dialogue	played quest	Scripted Say Greeting bound one quest's share and talked-to gate refused it; pump intercom silent
+fallout_quest_runs.md	308	12-05	Fallout 3	conversion	record	static audit	FLT_MAX default cell water written as z 0, flooding Tranquility Lane and lowering Wasteland river
+fallout_quest_runs.md	113	12-05	Fallout 3	case	dialogue	-	Dithers talk ends on two replies after Betty route; case takes the way out
+fallout_quest_runs.md	114	12-05	Fallout 3	case	dialogue	-	Dad's once-only karma greeting came first and case did not answer it
+fallout_quest_runs.md	114	12-05	Fallout 3	harness	test-only	-	talk step never dismissed a radiation notice that held the game
+fallout_quest_runs.md	319	12-05	Fallout 3	conversion	dialogue	played quest	Activating intercom opened menu with no greeting: activator lines carried a talked-to gate
+fallout_quest_runs.md	323		Fallout 3	conversion	wiring	static audit	Base placed twice (ColonelAutumn) gave no cast, so MQ05 interrogation had no scene
+fallout_quest_runs.md	327		Fallout 3	conversion	dialogue	played quest	Counted conversation stopped after a Goodbye-flagged line
+fallout_quest_runs.md	330		Fallout 3	conversion	command	command sweep	GetCurrentAIPackage in a scene did not read as Dialogue, so MQ05 death timer waited forever
+fallout_quest_runs.md	336		Fallout 3	conversion	ai	static audit	Dialogue package PLD2 trigger location was not read
+fallout_quest_runs.md	117	12-05	Fallout 3	case	ai	-	Li's force greet needs to see the player, who watched behind glass
+fallout_quest_runs.md	118	12-05	Fallout 3	case	ai	-	Case did not follow escorting Li through doors or answer her last choices
+fallout_quest_runs.md	118	12-05	Fallout 3	harness	crash	-	approach pressed Goodbye forever against a line's choices; 30-minute hang
+fallout_quest_runs.md	119	12-05	Fallout 3	case	path	-	Walk through Garza's wall phantom stalled in debris; player placed in the wall
+fallout_quest_runs.md	119	12-05	Fallout 3	case	dialogue	-	Case asked topic names, but greeting offers line prompts
+fallout_quest_runs.md	119	12-05	Fallout 3	case	script-flow	-	Case's second moveto landed at the Goodbye tick and pulled player out of Li's talk
+fallout_quest_runs.md	120	12-05	Fallout 3	case	ai	-	Zimmer's pitch opened after Dad's talk and held next bye; case leaves lab at once
+fallout_quest_runs.md	586	12-11	Fallout 3	harness	crash	-	Wasteland load hang: engine keeps plugin copies filling 2 GB heap; instances now run Engine Fixes
+fallout_quest_runs.md	122	12-05	Fallout 3	case	ai	-	Case left Li behind in Taft Tunnel; now moves her along and walks past thin trigger
+fallout_quest_runs.md	343	12-05	Fallout 3	conversion	script-flow	played quest	Conversation package with scripts was not a scene; Elder Lyons talk played only first line
+fallout_quest_runs.md	345	12-05	Fallout 3	conversion	dialogue	static audit	Conversation scene started before player arrived because PLD2 place unread
+fallout_quest_runs.md	346	12-05	Fallout 3	conversion	ai	played quest	Listener walked off mid-conversation
+fallout_quest_runs.md	124		Fallout 3	case	path	-	Fawkes walked far from his stage 20 spot; player meets him at his wait marker
+fallout_quest_runs.md	125	12-06	Fallout 3	case	dialogue	-	G.E.C.K. hand-over is a greeting no package forces; case talks to Fawkes
+fallout_quest_runs.md	126	12-06	Fallout 3	harness	path	-	follow StepBack then pulled player into Fawkes, blocking him on stair
+fallout_quest_runs.md	127	12-06	Fallout 3	harness	ai	-	Player at escort's heels made Fawkes turn back and stand; added follow distance
+fallout_quest_runs.md	127	12-06	Fallout 3	case	path	-	Closed door stood between player's walks in mq09_eden
+fallout_quest_runs.md	128	12-06	Fallout 3	case	path	-	Walk strayed to lower floor and approach stopped outside Eden's trigger
+fallout_quest_runs.md	355	12-06	Fallout 3	conversion	command	command sweep	StartConversation on talking activator cast it as Actor (None); Eden said nothing
+fallout_quest_runs.md	130	12-06	Fallout 3	conversion	command	command sweep	GetCurrentAIProcedure != 4 folded to false, so Lyons never force-greeted
+fallout_quest_runs.md	130	12-06	Fallout 3	case	dialogue	-	Case lacked the reply chain that starts Lyons's planning talk
+fallout_quest_runs.md	130	12-06	Fallout 3	case	script-flow	-	Prime waited at gate while player stayed in Citadel; case goes out to him
+fallout_quest_runs.md	131	12-06	Fallout 3	conversion	crash	world sweep	Artillery shell mesh had duplicate Lighting controllers on Effect shader, double free and hang
+fallout_quest_runs.md	134	12-06	Fallout 3	conversion	ai	static audit	UseWeaponCreature package Weapon defaulted to 'None', so Prime unequipped the laser
+fallout_quest_runs.md	367	12-06	Fallout 3	conversion	record	static audit	Destruction data (DEST) never exported, so nothing was destructible
+fallout_quest_runs.md	370	12-06	Fallout 3	conversion	command	command sweep	do / DamageObject commands did not convert to DamageObject
+fallout_quest_runs.md	364	12-06	Fallout 3	conversion	ai	static audit	Fallout Use Weapon packages had no Skyrim UseWeapon conversion
+fallout_quest_runs.md	135	12-06	Fallout 3	conversion	physical	world sweep	Creature equip had no gun stance or attack IDLE, so guns were never drawn
+fallout_quest_runs.md	371	12-06	Fallout 3	conversion	record	static audit	Race weapon bits lacked gun animation type, so Prime never equipped his laser
+fallout_quest_runs.md	373	12-06	Fallout 3	conversion	ai	played quest	UseWeapon template trigger gate kept the tree in Travel, never firing
+fallout_quest_runs.md	375	12-06	Fallout 3	conversion	physical	world sweep	Creature shot clips never ended the attack, holding the press
+fallout_quest_runs.md	137	12-06	Fallout 3	case	script-flow	-	March starts only when Vargas is loaded; case trails Vargas first
+fallout_quest_runs.md	137	12-06	Fallout 3	harness	path	-	Follow step-back put player inside Prime's pathing radius, causing false rock stalls
+fallout_quest_runs.md	377	12-06	Fallout 3	conversion	ai	world sweep	DogRace tilt wrote actor pitch, breaking UseWeapon aim check; Prime never fired
+fallout_quest_runs.md	380	12-06	Fallout 3	conversion	record	static audit	Template flattening mixed creatures; dogs held Protectron lasers
+fallout_quest_runs.md	138	12-06	Fallout 3	harness	test-only	-	graph_vars tool picked wrong symbol map for graph without vector variables
+fallout_quest_runs.md	139		Fallout 3	conversion	ai	world sweep	UseWeapon aimed from wrong origin for embedded gun with empty nock
+fallout_quest_runs.md	139		Fallout 3	runtime	ai	world sweep	Runtime gun hook answered press/release with 0 and graph never held drawn state
+fallout_quest_runs.md	140	12-09	Fallout 3	conversion	ai	world sweep	Gun release had no IDLE leaf (gun is crossbow type 9), so release failed
+fallout_quest_runs.md	141	12-09	Fallout 3	runtime	ai	played quest	Runtime hook sent shot itself, engine's copy was refused and press failed
+fallout_quest_runs.md	141	12-09	Fallout 3	runtime	path	played quest	Draw left held after UseWeapon ended rooted Prime
+fallout_quest_runs.md	141	12-09	Fallout 3	runtime	ai	played quest	Combat never released a draw it did not start, holding Prime
+fallout_quest_runs.md	147	12-10	Fallout 3	conversion	ai	played quest	Continue During Combat converted wrong: combat-override copies lacked override flag, Prime stood in combat
+fallout_quest_runs.md	149	12-10	Fallout 3	conversion	ai	played quest	In combat the pooled UseWeapon package lost to march combat copy, so no shot
+fallout_quest_runs.md	150	12-10	Fallout 3	conversion	path	static audit	Navmesh No Large Creatures triangle flags written 0, so Prime sank and stalled
+fallout_quest_runs.md	148	12-10	Fallout 3	conversion	ai	played quest	Skyrim Travel stops on entering radius, leaving Prime short of gate trigger; radius set 0
+fallout_quest_runs.md	152	12-10	Fallout 3	case	dialogue	-	Beatrice force greet now reaches player and held the talk; case answers her
+fallout_quest_runs.md	153	12-10	Fallout 3	conversion	command	command sweep	getLocked == 2 converted to IsLocked()==True, showing false lockout box
+fallout_quest_runs.md	154	12-10	Fallout 3	case	script-flow	-	cg04_terminal_locks left terminal lock screen open under next case
+fallout_quest_runs.md	154	12-10	Fallout 3	case	dialogue	-	Amata's farewell now reaches player and holds talk; case answers
+fallout_quest_runs.md	154	12-10	Fallout 3	conversion	ai	played quest	UseWeapon never fires at dead target and never ends, so Colvin stalled
+fallout_quest_runs.md	155	12-10	Fallout 3	case	dialogue	-	Zimmer's greeting held player; case hears pitch and declines
+fallout_quest_runs.md	156	12-10	Fallout 3	case	dialogue	-	Dithers menu now closes by itself, so trailing ask found no conversation
+fallout_quest_runs.md	160	12-11	Fallout 3	case	script-flow	-	Sarah's rotunda talk waits for Autumn and both Tesla guards dead
+fallout_quest_runs.md	160	12-11	Fallout 3	case	ai	-	Case did not enter Purity by entrance trigger and wait for Sarah; also moved an NPC
+fallout_quest_runs.md	160	12-11	Fallout 3	case	wiring	-	Stand-in skipped briefing never set PrimeActivate, so Sarah held post-briefing package
+fallout_quest_runs.md	161	12-11	Fallout 3	case	script-flow	-	Case expected MQ11 200, which FO3 never sets; waits for EndDeath
+fallout_quest_runs.md	161	12-11	Fallout 3	case	script-flow	-	cg03_dad case waited for a goodbye though Dad's speech set stage itself
+fallout_quest_runs.md	163	12-11	Fallout 3	conversion	physical	world sweep	Animated door slab collision hoisted onto static root, blocking Li in open doorway
+fallout_quest_runs.md	163	12-11	Fallout 3	conversion	dialogue	played quest	Counted conversation used wrong counter variable, stopping Li-Garza talk after line 1
+fallout_quest_runs.md	167	12-11	Fallout 3	case	script-flow	-	Keypad waits spent most of the end timer; case shortened them and follows Sarah
+fallout_quest_runs.md	168	12-11	Fallout 3	case	script-flow	-	Extra Firebolts after stage 55 killed the next case's Radroach
+fallout_quest_runs.md	169	12-11	Fallout 3	case	dialogue	-	cg02_radroach did not handle Dad's stage-80 greeting
+fallout_quest_runs.md	170	12-11	Fallout 3	case	ai	-	Garza killed by Enclave troops while player ahead; case shoots them
+fallout_quest_runs.md	171	12-12	Fallout 3	conversion	command	command sweep	Bool fix made every GetLocked/GetMapMarkerVisible == 2 test dead; now three-valued
+fallout_quest_runs.md	171	12-12	Nehrim	conversion	command	command sweep	Actor-only call EVP on an activator was not cast, so a Nehrim script failed to compile
+fallout_quest_runs.md	476	12-11	Fallout 3	conversion	path	played quest	Conversation stand aimed at wall intercom; Sarah warped onto its collision and looped
+fallout_quest_runs.md	173	12-22	New Vegas	harness	test-only	-	First start died on tgm during intro movie; god_mode_on now retries
+fallout_quest_runs.md	174	12-28	New Vegas	harness	dialogue	-	bye failed when Goodbye locked by a talk closing itself; now pressed again
+fallout_quest_runs.md	175	12-28	New Vegas	conversion	ai	played quest	Trigger box with radius 0 counted as no trigger, so Sunny left saloon to find player
+fallout_quest_runs.md	178	12-28	Fallout 3	conversion	record	static audit	No hacking words in any Fallout plugin's terminals
+fallout_quest_runs.md	179	12-28	Fallout 3	case	physical	-	cg02_targets cast beside a crate with arbitrary facing
+fallout_quest_runs.md	179	12-28	Fallout 3	case	ai	-	Case moveto out of atrium fight brought guards, so Amata never said goodbye
+fallout_quest_runs.md	180	12-28	Fallout 3	conversion	script-flow	played quest	Second Autumn-Dad scene start requested while first ending was lost, so Dad never died
+fallout_quest_runs.md	180	12-28	Fallout 3	case	path	-	mq01_city_ambush first coc sometimes landed in a box
+fallout_quest_runs.md	180	12-28	Fallout 3	case	path	-	mq05_autumn approach dropped player off Li's catwalk
+fallout_quest_runs.md	180	12-28	Fallout 3	case	script-flow	-	mq05_citadel set stage 200 before Li had talked the gate open
+fallout_quest_runs.md	561		Fallout 3	conversion	physical	world sweep	G.E.C.K. pedestal door lost its animation and collision to spinning-door strip; Fawkes could not reach
+fallout_quest_runs.md	352		Fallout 3	conversion	physical	static audit	Fallout collision material enum read wrongly (platform and stairs variants)
+fallout_quest_runs.md	389	12-18	Fallout 3	conversion	record	static audit	Track Crime flag and faction reactions dropped, so killing raiders gave bounty
+fallout_quest_runs.md	395	12-26	New Vegas	conversion	record	static audit	Limb condition values dropped, so player's Agility was always 40 low
+fallout_quest_runs.md	397	12-27	New Vegas	conversion	wiring	world sweep	DLC guns firing base ammo never fired: guns sidecar credited rounds to DLC
+fallout_quest_runs.md	400	12-28	New Vegas	conversion	journal	static audit	PlayerInRegion conditions dropped, so region quest markers and lines showed everywhere
+fallout_quest_runs.md	404	12-28	TTW	conversion	dialogue	static audit	Greeting-only choices also listed as separate topics in New Vegas based plugins
+fallout_quest_runs.md	408	12-28	TTW	conversion	dialogue	played quest	Lines moved to another quest stayed under old one and ended with it
+fallout_quest_runs.md	411	12-28	TTW	conversion	wiring	static audit	Script variable conditions read nonexistent names, so they were 0
+fallout_quest_runs.md	415	12-28	TTW	conversion	record	static audit	Capital Wasteland had 3 of 23 radio stations: masters' station records not counted
+fallout_quest_runs.md	418	12-28	New Vegas	conversion	sound	world sweep	Script starting a radio station on its own topic was not heard
+fallout_quest_runs.md	428	12-28	New Vegas	conversion	magic	world sweep	Stimpak healed 60 instead of 30 because Hardcore-only effect also ran
+fallout_quest_runs.md	431	12-28	New Vegas	conversion	physical	static audit	Every vault suit read 101 because alternate textures were not exported
+fallout_quest_runs.md	442	12-28	New Vegas	conversion	command	command sweep	ShowBarterMenu calls did not open the shop
+fallout_quest_runs.md	450	12-12	New Vegas	harness	test-only	-	Temp shooting scripts fired sheathed gun into the floor; now draw weapon
+fallout_quest_runs.md	459	12-11	Fallout 3	conversion	wiring	static audit	TACT script upgraded to extends Actor by bare Look, so it did not bind
+fallout_quest_runs.md	482	12-11	Fallout 3	harness	test-only	-	Instances had stale hand-made Fallout3.ini copies affecting pathing; removed
+mwscript_full_runs.md	291	12-18	Morrowind	conversion	ai	world sweep	Casters without strafe clips had zero strafe speeds, so the aim check never let a charged spell go.

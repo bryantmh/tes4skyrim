@@ -149,8 +149,9 @@ solved 46 recent bugs ([diagnosis_sources.md](docs/audits/diagnosis_sources.md))
    For "this used to work", read recent commits' diffs first.
 3. **Code that already did the work** in `references/`: `skse64-master` (class
    layouts, addresses), `openmw` (Morrowind behavior), `xOBSE-master` (OBSE/Oblivion
-   functions), `fnv_decomp` (byte-matching FalloutNV.exe 1.4.0.525 decomp, Oblivion's
-   lineage; read before disassembling either source game), `xEdit/Core/` (every
+   functions), the byte-matching decomps `tes4decomp` (Oblivion), `fnv_decomp` (FalloutNV.exe
+   1.4.0.525) and `skyrim_decomp` (1.7.104, partial): read before disassembling; still being
+   worked on, so [check for updates](docs/plans/converter_confidence.md#decomp-updates) now and then, `xEdit/Core/` (every
    record layout; first stop), `nif*.xml` + NifSkope (meshes), Haviour, Pandora,
    `skyrim-behavior-modding-guide.txt` (behavior graphs).
 4. **Disassembly**, for why an engine does something; still a theory until data

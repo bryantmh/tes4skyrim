@@ -1,0 +1,34 @@
+{
+ "FalloutNV.esm": {
+  "load overrides-vanilla-skyrim": 1,
+  "mesh MESH FILE IS ABSENT": 91,
+  "reference REGN.WNAM": 69,
+  "script condition-var": 4,
+  "script dangling": 357,
+  "script script-type": 44,
+  "script type": 4,
+  "script unbound": 11129
+ },
+ "Knights.esp": {
+  "mesh MESH FILE IS ABSENT": 202,
+  "script unbound": 1448
+ },
+ "Nehrim.esm": {
+  "load overrides-vanilla-skyrim": 1,
+  "mesh MESH FILE IS ABSENT": 236,
+  "script dangling": 2,
+  "script unbound": 3503
+ },
+ "Oblivion.esm": {
+  "load overrides-vanilla-skyrim": 1,
+  "mesh MESH FILE IS ABSENT": 196,
+  "script dangling": 1,
+  "script script-type": 2,
+  "script unbound": 6686
+ },
+ "Redguard.esm": {
+  "load overrides-vanilla-skyrim": 1,
+  "mesh MESH FILE IS ABSENT": 231,
+  "script type": 4
+ }
+}
