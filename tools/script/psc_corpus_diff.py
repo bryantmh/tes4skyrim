@@ -27,7 +27,7 @@ bytes are gone, so a hash-only baseline could say THAT a file changed but never
 HOW.  Text lives in a zip next to the manifest, so a snapshot of the full
 corpus is a few tens of MB.
 
-    snapshot   hash + archive output/<plugin>/scripts/source/*.psc
+    snapshot   hash + archive output/<plugin>/scripts/source/*.psc, loose or in the plugin's archives
     compare    re-hash, report changed/added/removed, print unified diffs
     promote    replace the baseline with current output (after review)
 
@@ -54,7 +54,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent.parent
 sys.path.insert(0, str(ROOT))
 
-OUTPUT_DIR = ROOT / 'output'
+from asset_convert.sources import output_files
+from tools.script.psc_semantic_diff import plugin_dirs
+
 DEFAULT_BASELINE = ROOT / 'temp' / 'psc_baseline'
 
 # Scripts whose conversion has been validated in game across many playthroughs.
@@ -70,47 +72,16 @@ DEFAULT_GATE = [
 ]
 
 
-def plugin_dirs(names=None, use_all=False):
-    """[(plugin_name, scripts_source_dir)] for plugins with generated .psc."""
-    if not OUTPUT_DIR.is_dir():
-        raise SystemExit(f'no output directory: {OUTPUT_DIR}')
-    out = []
-    for child in sorted(OUTPUT_DIR.iterdir()):
-        if not child.is_dir():
-            continue
-        src = child / 'scripts' / 'source'
-        if not src.is_dir():
-            continue
-        if use_all or not names or child.name in names:
-            out.append((child.name, src))
-    if names and not use_all:
-        missing = set(names) - {n for n, _ in out}
-        if missing:
-            raise SystemExit(f'no generated scripts for: {", ".join(sorted(missing))}')
-    if not out:
-        raise SystemExit('no plugins with generated scripts under output/')
-    return out
-
-
-def _hash_file(path):
-    with open(path, 'rb') as fh:
-        return hashlib.sha256(fh.read()).hexdigest()
+def _digest(src):
+    """The hash of one `output_files` source: a loose path or an archive member."""
+    return hashlib.sha256(output_files.read_source(src)).hexdigest()
 
 
 def scan_plugin(src_dir, workers):
-    """{relative_name: sha256} for every .psc under src_dir.
-
-    Hashing 16,519 files single-threaded measured 75.7s, which would put a
-    full-corpus scan over the 120s budget for a check command.  This is pure
-    I/O, so threads are the right tool (see docs/commentary/performance.md).
-    """
-    files = sorted(p for p in src_dir.rglob('*.psc'))
-    if not files:
-        return {}
+    """({relative name: sha256}, {relative name: its source}) for every .psc under src_dir, loose or archived."""
+    files = {name.replace('\\', '/'): src for name, src in sorted(output_files.files_under(src_dir, '.psc').items())}
     with ThreadPoolExecutor(max_workers=workers) as ex:
-        digests = list(ex.map(_hash_file, files))
-    return {str(p.relative_to(src_dir)).replace('\\', '/'): d
-            for p, d in zip(files, digests, strict=True)}
+        return dict(zip(files, ex.map(_digest, files.values()), strict=True)), files
 
 
 def baseline_paths(baseline, plugin):
@@ -123,11 +94,11 @@ def cmd_snapshot(args):
     base.mkdir(parents=True, exist_ok=True)
     total = 0
     for plugin, src in plugin_dirs(args.plugin, args.all):
-        digests = scan_plugin(src, args.workers)
+        digests, files = scan_plugin(src, args.workers)
         manifest, archive = baseline_paths(base, plugin)
         with zipfile.ZipFile(archive, 'w', zipfile.ZIP_DEFLATED) as zf:
             for rel in digests:
-                zf.write(src / rel, rel)
+                zf.writestr(rel, output_files.read_source(files[rel]))
         manifest.write_text(json.dumps(
             {'plugin': plugin, 'count': len(digests), 'files': digests},
             indent=1), encoding='utf-8')
@@ -158,7 +129,7 @@ def cmd_compare(args):
 
     for plugin, src in plugin_dirs(args.plugin, args.all):
         old, archive = _load_baseline(base, plugin)
-        new = scan_plugin(src, args.workers)
+        new, files = scan_plugin(src, args.workers)
 
         changed = sorted(n for n in old.keys() & new.keys() if old[n] != new[n])
         added = sorted(new.keys() - old.keys())
@@ -181,8 +152,7 @@ def cmd_compare(args):
                     if shown >= args.show:
                         break
                     before = zf.read(name).decode('utf-8', 'replace').splitlines()
-                    after = (src / name).read_text(
-                        encoding='utf-8', errors='replace').splitlines()
+                    after = output_files.read_source(files[name]).decode('utf-8', 'replace').splitlines()
                     diff = difflib.unified_diff(
                         before, after, f'baseline/{name}', f'output/{name}',
                         lineterm='', n=2)

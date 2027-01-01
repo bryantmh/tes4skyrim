@@ -103,7 +103,7 @@ __declspec(thread) BGSPackageDataList* Script_tls_0x640;
 __declspec(thread) TESObjectREFR* Script_tls_0x648;
 __declspec(thread) BGSStoryEvent* Script_tls_0x650;
 
-bool Evaluate(const std::vector<Line>& lines, unsigned subject, unsigned target, unsigned quest)
+bool Evaluate(const std::vector<Line>& lines, unsigned subject, unsigned target, unsigned)
 {
     const size_t size = lines.size() + 1;
     auto* const items = static_cast<TESConditionItem*>(calloc(size, sizeof(TESConditionItem)));
@@ -131,7 +131,6 @@ bool Evaluate(const std::vector<Line>& lines, unsigned subject, unsigned target,
     ConditionCheckParams params{};
     params.actionRef = RefOf(subject);
     params.targetRef = RefOf(target);
-    params.quest = reinterpret_cast<TESQuest*>(std::uintptr_t(quest));
     const bool answer = condition.IsTrue(params, ConditionItemIsTrue{});
     free(items);
     free(globals);

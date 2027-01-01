@@ -27,6 +27,7 @@ AUDITS = {
     'load': ('tools.validate.plugin_load_audit', [], True, r'^    ([\w-]+): (\d+)   e\.g\.'),
     'reference': ('tools.validate.dangling_ref_check', [], True, r'^    (\w+\.\w+) -> .*? x(\d+)'),
     'mesh': ('tools.audit.missing_mesh_refs', ['--plugin'], False, r'^placements whose (MESH FILE IS ABSENT) *: (\d+)'),
+    'dialogue': ('tools.engine_compare.compare', ['-f'], False, r'^    (.+?) x(\d+)   e\.g\.'),
     'script': ('tools.validate.wiring_audit', ['--no-coverage', '-f'], False, r'^\| `([\w-]+)` \| (\d+) \| \d+ \|$'),
 }
 

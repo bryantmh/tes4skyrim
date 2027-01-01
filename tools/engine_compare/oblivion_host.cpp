@@ -68,7 +68,7 @@ bool TESParameters::GetParamIsReference(UInt32 function, UInt32 param)
     return param < GetParamCount(function) && g_signatures[function].isRef[param];
 }
 
-bool Evaluate(const std::vector<Line>& lines, unsigned subject, unsigned target, unsigned)
+bool Evaluate(const std::vector<Line>& lines, unsigned subject, unsigned target, unsigned inherited)
 {
     struct Node { TESConditionItem* item; Node* next; };
     static_assert(sizeof(Node) == sizeof(TESCondition), "a condition is the first node of its list");
@@ -85,9 +85,11 @@ bool Evaluate(const std::vector<Line>& lines, unsigned subject, unsigned target,
         data->FunctionData.iFunction = UInt16(line.func);
         data->FunctionData.pParam[0] = reinterpret_cast<void*>(line.p0);
         data->FunctionData.pParam[1] = reinterpret_cast<void*>(line.p1);
-        nodes[i] = {reinterpret_cast<TESConditionItem*>(data), i + 1 < lines.size() ? &nodes[i + 1] : nullptr};
+        nodes[i] = {reinterpret_cast<TESConditionItem*>(data), i + 1 < lines.size() && i + 1 != inherited ? &nodes[i + 1] : nullptr};
     }
-    const bool answer = reinterpret_cast<TESCondition*>(nodes.data())->IsTrue(RefOf(subject), RefOf(target));
+    bool refused = false;
+    TESCondition* const more = inherited && inherited < lines.size() ? reinterpret_cast<TESCondition*>(&nodes[inherited]) : nullptr;
+    const bool answer = reinterpret_cast<TESCondition*>(nodes.data())->IsTrue(RefOf(subject), RefOf(target), refused, more);
     for (size_t i = 0; i < lines.size(); ++i) free(nodes[i].item);
     return answer;
 }

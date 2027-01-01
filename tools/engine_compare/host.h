@@ -35,8 +35,8 @@ inline bool Ask(unsigned func, unsigned subject, unsigned p0, unsigned p1, doubl
     return true;
 }
 
-// Each host supplies this: the engine's own answer for one list of conditions.
-bool Evaluate(const std::vector<Line>& lines, unsigned subject, unsigned target, unsigned quest);
+// Each host supplies this: the engine's own answer for a list of conditions whose first `inherited` are the quest's.
+bool Evaluate(const std::vector<Line>& lines, unsigned subject, unsigned target, unsigned inherited);
 void Prepare();
 
 inline int Serve()
@@ -79,7 +79,9 @@ inline int Serve()
             in >> alias >> ref;
             g_aliases[alias] = ref;
         } else if (word == "RUN") {
-            const bool answer = Evaluate(lines, subject, target, quest);
+            unsigned inherited = 0;
+            in >> inherited;
+            const bool answer = Evaluate(lines, subject, target, inherited);
             printf("%d", answer);
             for (const Fact& f : g_missing)
                 printf(" %x:%x:%x:%x", std::get<0>(f), std::get<1>(f), std::get<2>(f), std::get<3>(f));

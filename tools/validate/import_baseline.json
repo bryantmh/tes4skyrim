@@ -1,7 +1,16 @@
 {
  "FalloutNV.esm": {
+  "dialogue needs more: GetGlobalValue(TES4RepNVNCRMixed)": 1,
+  "dialogue never plays: GetIsID": 2,
+  "dialogue never plays: GetIsVoiceType": 2,
+  "dialogue plays anyway: GetActorValue": 9,
+  "dialogue plays anyway: GetCasinoWinningStage": 6,
+  "dialogue plays anyway: GetDisposition": 14,
+  "dialogue plays anyway: GetReputation": 3,
+  "dialogue plays anyway: GetReputationThreshold": 1,
+  "dialogue plays anyway: IsActorTalkingThroughActivator": 2,
   "load overrides-vanilla-skyrim": 1,
-  "mesh MESH FILE IS ABSENT": 91,
+  "mesh MESH FILE IS ABSENT": 14,
   "reference REGN.WNAM": 69,
   "script condition-var": 4,
   "script dangling": 357,
@@ -14,14 +23,24 @@
   "script unbound": 1448
  },
  "Nehrim.esm": {
+  "dialogue plays anyway: GetIsID": 1,
   "load overrides-vanilla-skyrim": 1,
-  "mesh MESH FILE IS ABSENT": 236,
+  "mesh MESH FILE IS ABSENT": 8,
   "script dangling": 2,
   "script unbound": 3503
  },
  "Oblivion.esm": {
+  "dialogue never plays: GetInFaction": 1,
+  "dialogue plays anyway: GetInvestmentGold": 1,
+  "dialogue plays anyway: GetIsClass": 3,
+  "dialogue plays anyway: GetIsID": 2,
+  "dialogue plays anyway: GetIsRace": 3,
+  "dialogue plays anyway: GetPCFactionSteal": 3,
+  "dialogue plays anyway: GetPCIsClass": 1,
+  "dialogue plays anyway: IsTurnArrest": 5,
+  "dialogue wrong moment: opens a conversation": 1,
   "load overrides-vanilla-skyrim": 1,
-  "mesh MESH FILE IS ABSENT": 196,
+  "mesh MESH FILE IS ABSENT": 7,
   "script dangling": 1,
   "script script-type": 2,
   "script unbound": 6686

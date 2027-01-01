@@ -9,7 +9,8 @@ filesystem finds it.
 
 Resolution mirrors the engine: a base FormID's index byte is looked up in THIS
 plugin's MAST list by name, and the mesh is searched under that owner's own
-output tree (plus this plugin's, since a dependent ships its own assets).
+output tree (plus this plugin's, since a dependent ships its own assets). A mesh
+of Skyrim's own archives is there for the game too.
 
 Usage:
     python tools/audit/missing_mesh_refs.py --plugin TWMP_Valenwood_Elsweyr.esp
@@ -23,6 +24,8 @@ import struct
 import sys
 import zlib
 from collections import Counter, defaultdict
+
+from asset_convert.sources.skyrim_assets import has_asset
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -236,7 +239,7 @@ def main():
                       rec[2].replace('/', chr(92))).lower() in bsa
             if loose and not packed:
                 loose_only[(rec[2], rec[1], rec[0])] += 1
-            if not loose and not packed:
+            if not loose and not packed and not has_asset('meshes/' + rec[2]):
                 missing[(rec[2], rec[1], rec[0])] += 1
                 if pos:
                     cells_of[rec[2]].add(pos)

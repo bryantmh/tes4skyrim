@@ -1,6 +1,7 @@
 """The import gate fails on a planted fault and stays quiet on a known one."""
 import struct
 
+from tools.engine_compare.compare import cannot_compare
 from tools.validate.import_gate import findings, new_findings
 
 
@@ -40,3 +41,10 @@ def test_only_growth_is_new():
     """A known fault is quiet at its count or below, and new above it."""
     assert not new_findings({'load a': 2}, {'load a': 3})
     assert new_findings({'load a': 4}, {'load a': 3}) == {'load a': (3, 4)}
+
+
+def test_a_plugin_without_an_engine_here_is_left_out(tmp_path):
+    """The dialogue comparison skips add-ons and games it has no engine for, and says why."""
+    for text in ('Source=TES3', 'Master[0]=Oblivion.esm'):
+        (tmp_path / '_HEADER.txt').write_text(text + '\n', encoding='utf-8')
+        assert cannot_compare(tmp_path)
