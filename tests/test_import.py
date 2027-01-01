@@ -8429,13 +8429,17 @@ class TestFalloutActorTemplates:
         assert stub['Model.MODL'] == r'Creatures\Radscorpion\Skeleton.nif'
         assert stub['NIFZ[0]'] == 'Radscorpion.NIF'
 
-    def test_an_owned_model_is_never_overwritten(self):
+    def test_a_claimed_model_replaces_the_stubs_marker(self):
+        """Fallout 3's RHSSuperMutantBoss holds marker_creature.nif under Use Model, and stood there as a skeleton.
+
+        See: docs/commentary/tes5_import_falloutnv_actors.md#a-claimed-category-is-never-the-stubs
+        """
         from tes5_import.record_types.actors_falloutnv import (
             flatten_actor_templates)
         stub, by_type = self._chain()
-        stub['Model.MODL'] = r'Creatures\Own\Skeleton.nif'
+        stub['Model.MODL'] = 'marker_creature.nif'
         flatten_actor_templates(by_type)
-        assert stub['Model.MODL'] == r'Creatures\Own\Skeleton.nif'
+        assert stub['Model.MODL'] == r'Creatures\Radscorpion\Skeleton.nif'
 
     def test_model_flag_clear_means_no_inheritance(self):
         """Only the categories Template Flags claims are copied down."""
@@ -8473,15 +8477,16 @@ class TestFalloutActorTemplates:
         assert stub['AIDT.Aggression'] == '2'
         assert stub['AIDT.Confidence'] == '4'
 
-    def test_a_stub_that_owns_its_name_keeps_it(self):
-        """An overridden category is never replaced by the template's."""
+    def test_a_stub_keeps_its_name_unless_it_claims_base_data(self):
+        """A name is the stub's own only while Use Base Data is off; the actor it names owns it otherwise."""
         from tes5_import.record_types.actors_falloutnv import (
             flatten_actor_templates)
-        stub, by_type = self._chain()
-        by_type['CREA'][-1]['FULL'] = 'Giant Radscorpion'
-        stub['FULL'] = 'Its Own Name'
-        flatten_actor_templates(by_type)
-        assert stub['FULL'] == 'Its Own Name'
+        for flags, name in ((self.USE_MODEL, 'Its Own Name'), (self.USE_BASE_DATA, 'Giant Radscorpion')):
+            stub, by_type = self._chain()
+            stub.update({'FULL': 'Its Own Name', 'ACBS.TemplateFlags': str(flags)})
+            by_type['CREA'][1]['FULL'] = 'Giant Radscorpion'
+            flatten_actor_templates(by_type)
+            assert stub['FULL'] == name
 
     def test_a_leveled_stub_takes_every_category_from_one_entry(self):
         """FO3's LvlWastelandDog lists a dog first and a robot list later: the dog owns no items, so the stub
@@ -9014,18 +9019,27 @@ class TestFalloutTemplateCategories:
         assert stub['FactionCount'] == '1'
         assert stub['Faction[0].Rank'] == '2'
 
-    def test_a_stub_with_its_own_items_keeps_them(self):
-        """A stub that overrides a category must not take the donor's."""
+    def test_claimed_items_replace_the_stubs(self):
+        """The engine never shows an inventory under Use Inventory, so the donor's one item is the whole list."""
         from tes5_import.record_types.actors_falloutnv import (
             flatten_actor_templates)
         by_type, stub = self._pair(1 << 8, {
             'ItemCount': '1', 'Item[0].FormID': '0000000A',
             'Item[0].Count': '1'})
-        stub['ItemCount'] = '1'
-        stub['Item[0].FormID'] = '000000FF'
-        stub['Item[0].Count'] = '9'
+        stub.update({'ItemCount': '2', 'Item[0].FormID': '000000FF', 'Item[1].FormID': '000000FE'})
         flatten_actor_templates(by_type)
-        assert stub['Item[0].FormID'] == '000000FF'
+        assert (stub['ItemCount'], stub['Item[0].FormID']) == ('1', '0000000A') and 'Item[1].FormID' not in stub
+
+    def test_a_raider_takes_his_aggression_level_and_sex(self):
+        """Fallout 3's LvlRaiderGun exports Aggression 0, which hid the raiders' own 2: they never attacked.
+
+        See: docs/commentary/tes5_import_falloutnv_actors.md#a-claimed-category-is-never-the-stubs
+        """
+        from tes5_import.record_types.actors_falloutnv import flatten_actor_templates
+        by_type, stub = self._pair(0x13, {'AIDT.Aggression': '2', 'ACBS.Level': '750', 'ACBS.Flags': str(0x81)})
+        stub.update({'AIDT.Aggression': '0', 'ACBS.Level': '1', 'ACBS.Flags': str(0x08)})
+        flatten_actor_templates(by_type)
+        assert (stub['AIDT.Aggression'], stub['ACBS.Level'], stub['ACBS.Flags']) == ('2', '750', str(0x89))
 
     def test_a_category_the_flags_do_not_claim_is_not_copied(self):
         """Only the categories the Template Flags name are inherited."""
