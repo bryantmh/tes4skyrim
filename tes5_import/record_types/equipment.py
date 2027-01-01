@@ -39,7 +39,7 @@ from .magic_variants import (DELIVERY_AIMED, DELIVERY_CONTACT, MGEF_CAST_FOR_OWN
                              UNCASTABLE_SPELL_TYPES, ability_variant, authored_effect,
                              bound_assoc_is_armor,
                              bound_item_assoc, bound_script_variant, bound_weapon_flags,
-                             delivery_variant, effect_name, get_mgef_formid,
+                             conjured_weapon, delivery_variant, effect_name, get_mgef_formid,
                              get_seff_variant, menu_object, owner_delivery,
                              slot_delivery, slot_reach, written_once)
 from .book_text import fix_book_html, plain_text
@@ -66,7 +66,7 @@ from .thrown_morrowind import add_thrown_round, arrow_projectile
 from .thrown_morrowind import refine_anim_type as refine_thrown_anim_type
 from .projectile_falloutnv import (ammo_projectile, gun_sheathe_sounds,
                                    gun_sound_subs)
-from ..base.text_reader import skyrim_form
+from ..base.text_reader import export_formid, skyrim_form
 from .common import (
     VENDOR_KYWD,
     common_header_subs,
@@ -308,7 +308,20 @@ def _bound_script_for(mgef_fid: int, writer, uncastable: bool) -> int:
         return 0
     if not uncastable and not bound_assoc_is_armor(mgef_fid):
         return 0
-    return bound_script_variant(mgef_fid, assoc, writer)
+    return bound_script_variant(mgef_fid, assoc, writer, _held_weapon(assoc, writer))
+
+
+def _held_weapon(weapon_fid: int, writer) -> int:
+    """The weapon an ability holds out in place of `weapon_fid`: a copy without the Bound Weapon flag when a cast
+    conjures that one too, since the engine deletes a flagged weapon no cast holds; else itself.
+
+    See: docs/commentary/tes5_import_magic.md#held-weapon
+    """
+    rec = conjured_weapon(weapon_fid)
+    if not rec or writer is None:
+        return weapon_fid
+    return written_once('HELD_WEAPON', weapon_fid, writer, lambda fid: writer.add_record('WEAP', convert_WEAP(
+        {**rec, 'FormID': export_formid(fid), 'EditorID': f"{get_str(rec, 'EditorID')}Held"}, writer)))
 
 
 # TES4 ENCH records by raw FormID (uppercase hex), for the enchanted-book →
