@@ -112,6 +112,7 @@ from .packages.aliases import initially_disabled, keyless_locks, masters_then_ow
 from script_convert.evp_window import held_picks
 from script_convert.cross_ref import hosted_script_type, index_record_details, scan_pack
 from script_convert.constants import TALKING_LISTS_PROPERTY
+from .dialogue.talker_greetings_falloutnv import attach_talker_scripts, move_parting_greetings
 from .dialogue.talking_as_falloutnv import TALKING_LIST
 from .dialogue.scripted_greetings import GreetingIndex, plan_scripted_greetings
 from .dialogue.talking_lists_falloutnv import build_talking_lists
@@ -122,6 +123,7 @@ from .dialogue.follow_ups_falloutnv import leading_speakers
 from .dialogue.force_greets import dial_index, write_force_greet_quest
 from .dialogue.quest_markers import index_quest_markers
 from core.plugin_masters import is_redguard_export, is_tes3_export
+from .dialogue.speak_as import parting_scenes
 from .dialogue.say_topics import (FORCE_GREET_SLOTS, build_force_flee_slots,
                                    build_force_greet_slots)
 from .runtime_sidecars import begin_sidecar_run
@@ -153,7 +155,7 @@ from .base.race_lookup import register_races
 from .record_types.world import (
     set_cloud_bank_output,
 )
-from .dialogue.player_quests import create_load_counter, watch_regions
+from .dialogue.player_quests import carry_survival, create_load_counter, watch_regions
 from .base.text_reader import (
     get_formid,
     get_int,
@@ -456,10 +458,11 @@ def _prescan_npc_voice_map(by_type: dict, ctx, writer, num_new_masters: int, _st
     from .base.conditions import set_speak_as_topics
     from .dialogue.converter import engine_topics
     _speak_as = scan_speak_as_topics(by_type) - engine_topics(by_type)
-    set_speak_as_topics(_speak_as | radio_topics())
+    _talkers = move_parting_greetings(by_type, getattr(ctx, 'master_export', None), writer)
+    set_speak_as_topics(_speak_as | radio_topics() | {topic & 0xFFFFFF for _tact, _edid, topic in _talkers})
     print(f"  Speak-as topics: {len(_speak_as)} (spoken by a non-actor)")
 
-    _n_spk = build_speaker_activators(by_type, writer, npc_to_vtyp)
+    _n_spk = build_speaker_activators(by_type, writer, npc_to_vtyp, _talkers)
     from .dialogue.speak_as import export_scene_map, scene_property_name
     for (_em, _vo, _to), _fid in export_scene_map().items():
         WELL_KNOWN_PROPERTIES[scene_property_name(_em, _vo, _to)] = _fid
@@ -574,6 +577,7 @@ def _prescan_menu_records(by_type: dict, writer, _SC, _step_done, export_dir: st
         WELL_KNOWN_PROPERTIES.update(create_talked_to_pc_faction(writer, master_index))
         if not is_fallout_export(by_type):
             WELL_KNOWN_PROPERTIES.update(create_evil_faction(writer, master_index))
+    carry_survival(writer, master_index, by_type, getattr(ctx, 'master_export', None))
     if is_fallout_export(by_type):
         WELL_KNOWN_PROPERTIES.update(create_load_counter(writer, master_index, by_type))
         WELL_KNOWN_PROPERTIES.update(watch_regions(writer, master_index, by_type, getattr(ctx, 'master_export', None)))
@@ -1417,6 +1421,13 @@ def _new_plugin_writer(masters: list, is_esm: bool, export_dir: str):
     return writer
 
 
+def _attach_fallout_scripts(by_type: dict, ctx) -> None:
+    """The shared scripts a Fallout plugin's water sources and talking activators carry beside their own."""
+    if is_fallout_export(by_type):
+        attach_water_sources(by_type, getattr(ctx, 'master_export', None))
+        attach_talker_scripts(by_type, parting_scenes())
+
+
 def _run_prescans(st: ImportState, all_records: list, num_new_masters: int,
                   export_dir: str, _step_done) -> None:
     """Phase 0: every pre-scan, in order, filling `st` with what records read.
@@ -1454,8 +1465,7 @@ def _run_prescans(st: ImportState, all_records: list, num_new_masters: int,
     _scpt_master_export = _prescan_script_plans(by_type, ctx, st.xref,
                                                 st.fid_to_edid, export_dir,
                                                 _step_done)
-    if is_fallout_export(by_type):
-        attach_water_sources(by_type, getattr(ctx, 'master_export', None))
+    _attach_fallout_scripts(by_type, ctx)
     _prescan_magic_effects(by_type, ctx, writer, st.xref, st.fid_to_edid,
                            _scpt_master_export, _step_done, export_dir)
     _prescan_vendor_trainer(by_type, ctx, writer, export_dir,

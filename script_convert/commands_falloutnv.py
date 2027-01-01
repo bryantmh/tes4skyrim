@@ -37,6 +37,18 @@ def faction_relation(ctx, call):
                     f'faction-toward-actor reaction (read as 0)')
 
 
+def default_activation(ctx, target: str, activator: str) -> str:
+    """An `Activate` that skips the OnActivate block; a talking activator's own also says its parting greeting.
+
+    See: docs/commentary/tes5_import_dialogue.md#talker-goodbye-greetings
+    """
+    line = f'{target}Activate({activator}, true)'
+    owners = ctx.xref.script_owner_actors(ctx.sc.edid or '') if ctx.xref and not target else ()
+    if any(ctx.xref.record_type.get(fid) == 'TACT' for fid in owners):
+        line += f'\n    TES4_TalkerGreets.Greet(Self, {activator})'
+    return line
+
+
 #: FO3/FNV command -> Quest native it becomes, the quest argument as receiver.
 _QUEST_NATIVES = {
     'setobjectivedisplayed': 'SetObjectiveDisplayed',

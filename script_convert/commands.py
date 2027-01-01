@@ -31,7 +31,7 @@ from script_convert.command_rows import (
 from script_convert.context_setup import add_topic_call
 from script_convert.symbols import RESTRAINED, SCRIPTED_USES, owned_formlist
 from script_convert.emit.commands import emit_row
-from script_convert.commands_falloutnv import FALLOUT_HANDLERS
+from script_convert.commands_falloutnv import FALLOUT_HANDLERS, default_activation
 from script_convert.game_loads_falloutnv import LOAD_HANDLERS
 from script_convert.commands_nvse import NVSE_HANDLERS
 from script_convert.player_revival import REVIVAL_HANDLERS
@@ -1464,7 +1464,7 @@ def activate(ctx, call) -> str:
     target = f'{ref}.' if ref else ''
     if run_flag == '1' and ref and parts:
         return f'TES4Polyfill.ActivateScripted({ref}, {activator}, {owned_formlist(ctx, SCRIPTED_USES)})'
-    line = f'{target}Activate({activator})' if run_flag == '1' else f'{target}Activate({activator}, true)'
+    line = f'{target}Activate({activator})' if run_flag == '1' else default_activation(ctx, target, activator)
     if activator == LAST_ACTIVATOR_VAR:
         return f'If {activator}\n    {line}\n  EndIf'
     return line

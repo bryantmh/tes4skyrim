@@ -2615,3 +2615,41 @@ too (SkyrimClearCO to SkyrimCloudyCO shows none), however long the game then run
 horizon, fog, sunlight and ambient colors, written as they are; clouds and the six ambient directions keep
 the template's variation and move to the authored hue (`Bounce` is the light from below). `Look.Haze` scales
 the fog distances. Used by Redguard, whose maps author one sky each.
+
+## <a id="survival-mode"></a>Skyrim's Survival Mode: warm but where it snows
+
+**Code:** `tes5_import/record_types/survival_mode.py`, `player_quests.carry_survival`, `TES4_Survival.psc`
+
+Issue #140: every area of Fallout 3 and New Vegas was cold, with no heat sources. Survival Mode
+(`ccqdrsse001-survivalmode.esl`) rates a place by an ability of `IsPlayerInRegion` effects over Skyrim's weather regions, and
+`Survival_PlayerLocationInfo.GetCurrentAreaType` answers Cool for a place in none of them: cold level 3 by day and 5 at night,
++3 in rain and +6 in snow (`Survival_NeedCold.UpdateColdLevel`). Heat comes only from the 56 base objects of
+`Survival_WarmUpObjectsList` (0008AA).
+
+Skyrim's own regions bear out snow as the measure: those it calls warm (pine and fall forest, Riften) can never snow; most
+where it can are freezing. So each converted plugin carries `TES4Survival`, a quest on the player with the plugin's own
+worlds, and a place is cold only in a region whose weather list holds a snow weather (WTHR class bit 0x08 with a precipitation model, TES3 types
+Snow and Blizzard) or while it snows:
+
+- A warm world goes on `Survival_InteriorAreas` (00092F), the worlds Survival Mode treats as indoors: no cold, at any hour.
+  In a cold place the world comes off it, and Survival Mode counts the place as Cool, with its own night and snow added.
+- A world flagged Oblivion (WRLD DATA 0x04) goes on `Survival_OblivionAreas` (00092E), where cold and hunger stand still.
+- Open fires and lit forges, by model, go on the heat list. Torches, candles and braziers do not: Skyrim's are not on it.
+- A weather classed as snow with no precipitation model drops nothing in the source game and is no snow: Broken Steel's
+  `DLC03AAFBWeatherCOMBAT`, Knights' two `NDSkyBattleWeather`, Oblivion's `SEWaitingRoomWeather` and `SETestAsh`. They go on
+  `Survival_AshWeather` (0008A8), Survival Mode's snow-class weathers that add no cold, which holds `DLC02VolcanicAshStorm01`, the
+  storm a TES3 region naming Ashstorm by type may get. Every real one names a model. The `mw` ash and blight weathers are Cloudy.
+
+The lists are changed in the running game, only by adding the converted plugin's forms, so nothing of Skyrim's changes and
+without Survival Mode nothing happens.
+
+Regions that can snow: Oblivion 8 of 57 (the Jeralls, Gnoll Mountain, Bruma), Nehrim 8 of 64, Solstheim's 3 in
+Bloodmoon and Morroblivion, `MA_RoK_Eng v0001.esm` 4 of 24, Arktwend 10 of 54; none in Fallout 3, New Vegas or Redguard.
+
+In game (01-01): in the Capital Wasteland the cold rose from 0 to 17 in a minute at noon, and now stays 0, at night and in
+rain too; it rises under a forced `SkyrimStormSnow` (0C8221), and a burning barrel takes it from 110 to 0. In Oblivion it rises in
+Bruma and the Jeralls and stays 0 in Anvil and the lowlands; in Morrowind it rises on Solstheim and stays 0 in the Ascadian Isles and
+at Red Mountain; in Arktwend it rises in the Frozen Wilderness and stays 0 in the desert, under `DLC02VolcanicAshStorm01` too. Survival Mode updates on game time, so a test that turns the
+clock back stops it.
+
+Not covered: converted food does not lower Survival Mode's hunger, which only its own food effects (Update.esm 002EE1-002EE4) do.

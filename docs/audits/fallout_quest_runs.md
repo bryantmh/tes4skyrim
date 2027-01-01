@@ -179,8 +179,14 @@ one-off `shot` misses it; a 0.5 s capture loop during the run caught it). CASES:
 | fo3 open2 (12-28) | GOTY re-imported, NEW GAME, then from cg02_targets | 10; 10 | Stop cg02_targets: CASE, the player cast beside a crate facing wherever Dad's walk left him; now placed midway and turned to the middle target, 3/3. Stop cg04_leave_vault (0/5): CASE, the `moveto` out of the atrium fight brought the guards along, and Amata watched them (type 24) instead of saying goodbye. Fallout 3 keeps them out: the entrance doors unlock at 145, after she has spoken. The player now fights the guards off first. Tried and reverted: observe combat off as she authors it (Open) |
 | fo3 later (12-28) | GOTY, ms11_lucas_greet .. mq11_purifier, in stretches from checkpoints | **every case** | ðŸŸ¢ CONVERSION: MQ05's second Autumn-Dad scene was asked for while the first was ending and never played (2 of 5), so Dad never died -> the start is asked for again ([a lost scene start](../commentary/tes5_import_dialogue.md#a-lost-scene-start)), 8/8. CASES x3: mq01_city_ambush's first `coc` sometimes landed in the checkpoint's box (6/6 from a marker); mq05_autumn's `approach` dropped the player off Li's catwalk; mq05_citadel set stage 200 before Li had talked the gate open |
 | nv fullA5, fullB5 (12-28) | NEW GAME twice, on the scripts with that fix | **14 of 14, twice** | clean |
+| fo3 i140 (01-01) | GOTY, issue #140: mq03_harkness, now through the security intercom | fail before; **3 of 3** after | CONVERSION: an intercom whose line is a Goodbye greeting stayed silent ([why](../commentary/tes5_import_dialogue.md#talker-goodbye-greetings)), so the gangplank never extended. Also PASS from their checkpoints: mq01_three_dog (now buzzes GNR's intercom, which unlocks the station), mq05_mainframe, mq05_intercom, mq09_eden, mq11_purifier. TTW (all 14 plugins, button 6, a throwaway case): the gangplank and GNR's door intercom work; its FalloutNV and Fallout3 rebuilt alone hung the load, as the DLCs of 12-28 named creature races the new masters lack: rebuild the DLCs with them. Proof temp/rivet_bridge, temp/survival_cold. |
 
 ## Conversion fixes (this worklog's)
+
+- (01-01) An actor that takes its script from a spawn template had none: 213 placed actors of the two main games, 866 of the DLCs
+  ([why](../commentary/tes5_import_falloutnv_actors.md#the-script-comes-from-the-template-too)). In game: a hurt glowing one of
+  stub 00172839 stays at 80 health before; after, its script heals it and its bursts irradiate the player. Proof
+  `temp/template_scripts_fallout/proof`. Trap: New Vegas's gift packs open message boxes, which pause every chart.
 - **Gun graphs, classes without gaits** (fork `3f8d112ce`): FO3's third-person rifles have no walk clips; the
   creatures stage crashed in `loco_machine`. Ported ([asset_convert_falloutnv.md](../commentary/asset_convert_falloutnv.md#classes-without-gaits)).
 - **TESGameSelect: Fallout 3 as game 7** (fork `082005a7f`): ported as is; no existing FormID moves (new GLOB 0x808,
@@ -420,6 +426,11 @@ one-off `shot` misses it; a 0.5 s capture loop during the run caught it). CASES:
   `raul_asked`, proof temp/fallout_radio_shout.
 
 ## Open
+- 01-01 (FO3, not fixed): doors with an owner can stand unlocked from the start of a game. `ObjectReference.IsLocked` in a
+  fresh game: 17 of about 120 owned persistent locked refs read 0, and 2 unowned ones. GNR's three outer doors (0001B9FB
+  level 255, 00021E98 and 00021E99 level 100) are among them, so the station can be entered before the Behemoth fight. XLOC
+  is converted right. Untested lead: packages that
+  [unlock at their start](../commentary/tes5_import_package.md#shop-doors-unlock-at-location).
 - (12-31) 36 FalloutNV scripts changed by the [text after else](../commentary/script_convert.md#text-after-else-is-dropped) and OnActivate
   rules. Only `vcg03_campfire` has a changed script in play (VCG03CampfireTriggerSCRIPT); it passes, run alone from its checkpoint.
 - 12-28 (FO3 and FNV, not fixed): `Actor::ShouldSkipFallOutBehavior` @fnv 0x008a78f0 reads the behavior flags only on a

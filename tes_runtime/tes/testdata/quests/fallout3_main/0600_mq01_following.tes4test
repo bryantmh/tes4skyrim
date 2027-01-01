@@ -152,6 +152,8 @@ until 900 GetStage MQ01 >= 140
 until 3600 GetStage MQ01 >= 150
 end
 
+# The station is locked until the player buzzes the intercom (0006EC65): "Looks like it's all clear. Unlocking outer
+# doors." (0006EC5D, MQ01 140), whose script unlocks ChevyChasetoGNR01Ref.
 # Three Dog (ThreeDogRef 00023943, GNR02). His first greeting "The look on your face says it all." (0009934A) ->
 # "You know my father? Is he here?" (0002417A) -> "Whatever you want. I'm just looking for my Dad." ->
 # "If you know anything that can help me find my Dad, please tell me." (000BC713) -> "To find my Dad, I'm ready for
@@ -159,6 +161,13 @@ end
 # (0003E5B6: SetStage MQ01 200, SetStage MQ02 10 "Find the Museum of Technology").
 case mq01_three_dog
 bye if open
+run
+player.moveto 0006EC65
+wait 60
+activate 0006EC65
+hear 600 any Unlocking outer doors
+until 600 ChevyChasetoGNR01Ref.GetLocked == 0
+run
 player.moveto ThreeDogRef
 wait 60
 talk ThreeDogRef

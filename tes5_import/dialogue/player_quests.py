@@ -12,6 +12,7 @@ from script_convert.pipeline import build_vmad_quest_fragments
 from ..base.object_scripts import get_player_alias_scripts
 from ..base.owned_records import REALM_PROPERTY, WELL_KNOWN_PROPERTIES, adopt_or_write, global_record
 from ..base.region_watch_falloutnv import WATCH, create_region_watch
+from ..record_types.survival_mode import SURVIVAL_QUEST, SURVIVAL_SCRIPT, survival_setup
 from ..base.writer import (pack_formid_subrecord, pack_record, pack_string_subrecord, pack_subrecord,
                            pack_uint32_subrecord)
 
@@ -73,6 +74,16 @@ def watch_regions(writer, master_index, by_type: dict, masters) -> dict:
         _player_quest(writer, WATCH, 'TES4 Region Watch', [], [spell])
     print(f'  Regions scripts ask about: {len(props)}')
     return props
+
+
+def carry_survival(writer, master_index, by_type: dict, masters) -> None:
+    """The quest that tells Skyrim's Survival Mode of this plugin's worlds, snow and fires.
+
+    See: docs/commentary/tes5_import_weather.md#survival-mode
+    """
+    props, spells = survival_setup(writer, master_index, by_type, masters)
+    if props:
+        _player_quest(writer, SURVIVAL_QUEST, 'TES4 Survival Mode', [(SURVIVAL_SCRIPT, props)], spells)
 
 
 def create_load_counter(writer, master_index, by_type: dict) -> dict:

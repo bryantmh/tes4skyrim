@@ -2831,6 +2831,35 @@ Purity control), the Citadel's Liberty Prime voice, and Harold.
   that is not a placed reference, stay unpaired. NPC-to-talker conversations
   (CG02's Dialogue package) are [scenes](#fallout-conversation-scenes).
 
+### <a id="talker-goodbye-greetings"></a>An activator's greeting that ends the talk is said by a scene
+
+**Code:** `tes5_import/dialogue/talker_greetings_falloutnv.py`, `speak_as._build_scenes`, `TES4_TalkerGreets.psc`,
+`script_convert/commands_falloutnv.default_activation`
+
+Issue #140: using Rivet City's security intercom did nothing, so its bridge never extended ("Welcome to Rivet City.
+Please wait while the bridge extends.", 0008F014, whose result plays the bridge). Every condition of the line passed in the
+running game. `BGSTalkingActivator::Activate` (1.6.1170 rva 0x261ae0) calls `TESObjectREFR` vtable slot 0x41
+(0x2da320), which picks the greeting and hands it to the topic manager (0x5e0840). That returns false, opening nothing,
+when the greeting is flagged Goodbye, and when no topic is left to offer. An actor then speaks the greeting alone;
+the reference version just returns. Fallout's own engine shows the line either way.
+
+All the lines of three Fallout 3 intercoms are like this: Rivet City's, the Galaxy News Radio door's (
+0006EC64, whose "Looks like it's all clear. Unlocking outer doors." unlocks the station) and the Citadel gate's. Harold,
+President Eden, Purity's control intercom and several talkers of Broken Steel, Point Lookout and Dead Money have some.
+
+- A Goodbye-flagged GREETING line only one voiced talking activator says moves (same FormID) to a scene topic of that
+  activator, in the order the source asks: quest priority, then as authored. A scene, because a plain `Say` on an
+  activator never retires its subtitle ([measured](#speak-as-lines-say-voiced); seen again here).
+- `TES4_TalkerGreets` sits beside the activator's own script. On a player's activation it waits for the engine's, and when no
+  Dialogue Menu opened it forces the activator into the `TES4Talker` alias of `TES4SpeakAs` and starts the scene. An
+  activator whose own script blocks activation calls it where that script calls `Activate`.
+- The activators a script says GREETING through keep their lines there.
+
+Tale of Two Wastelands keeps these activators in FalloutNV.esm, without scripts, and its Fallout3.esm overrides them. An override is
+the master's record plus the changed fields, so `SCRIPT_ADDED_KEY` marks a record the importer gave a script, and TACT is one of
+`vmad_swap.SCRIPTED_TYPES`. Before that a changed SCRI of a TACT was dropped too: 15 of the 28 overridden ones had no script (Eden,
+GNR's door, Tenpenny Tower, Fawkes' cell, the purifier's intercoms).
+
 ### <a id="conversation-floor-marker"></a>A conversation with a placed object stands at a floor marker
 
 **Code:** `tes5_import/dialogue/conversation_floor_falloutnv.py` (`FloorMarkers.mint`), used by `_stand_package`.

@@ -147,7 +147,7 @@ def test_phase_1_writes_the_reconverted_item_once_with_the_writer(sig, monkeypat
     magic.register_mgef_formids(EFFECTS + [TOUCH])
     master, plugin = _item(sig, [('FIDG', 5), ('DGHE', 5)]), _item(sig, [('FIDG', 5), ('DGHE', 9)])
     monkeypatch.setattr(pipeline_records, '_stage_runtime_sidecars', lambda st, export_dir: None)
-    state = SimpleNamespace(by_type={sig: [plugin]}, all_skip=set(), ctx=_context(master),
+    state = SimpleNamespace(by_type={sig: [plugin]}, all_skip=set(), ctx=_context(master), output_root='output',
                             writer=PluginWriter(masters=['Skyrim.esm', 'Master.esm']))
     pipeline_records._phase1_simple_records(state, '', lambda label: None, set())
     want = CONVERT[sig](plugin, writer=PluginWriter(masters=['Skyrim.esm', 'Master.esm']))

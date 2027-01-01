@@ -73,6 +73,7 @@ from ..base.writer import (pack_record, pack_subrecord, pack_string_subrecord,
                      pack_formid_subrecord, pack_obnd, pack_uint32_subrecord)
 from .quest import quest_aliases
 from .scenes import dialogue_action, pack_scene
+from .talking_as_falloutnv import talker_speaker
 from ..base.conditions import read_getisid_fids
 from script_convert.command_rows import SELF_EMITTER
 
@@ -276,11 +277,17 @@ VOICE_NOTE = 3
 #: The alias of `SCENE_QUEST_EDID` a playing holotape's speaker is forced into.
 HOLOTAPE_ALIAS = 'TES4Holotape'
 
+#: The alias of `SCENE_QUEST_EDID` a talking activator saying its parting greeting is forced into.
+TALKER_ALIAS = 'TES4Talker'
+
 #: Alias flags Optional: the most common of Skyrim.esm's 1,213 unfilled reference aliases (262).
 _EMPTY_ALIAS_FLAGS = 0x2
 
 #: Voice note FormID -> (SCEN, alias id, speaker TACT) that plays it.
 _HOLOTAPES = {}
+
+#: Talking activator FormID -> the SCEN that says its parting greetings.
+_PARTINGS = {}
 
 
 def reset() -> None:
@@ -292,11 +299,17 @@ def reset() -> None:
     _TOPIC_VOICES.clear()
     _SCENE_QUEST.clear()
     _HOLOTAPES.clear()
+    _PARTINGS.clear()
 
 
 def holotape_player(note_fid: int) -> 'tuple | None':
     """(SCEN, alias id, speaker TACT) that plays voice note `note_fid`, or None."""
     return _HOLOTAPES.get(note_fid)
+
+
+def parting_scenes() -> dict:
+    """{talking activator FormID: the SCEN that says its parting greetings}."""
+    return dict(_PARTINGS)
 
 
 def scene_quest_fid() -> int:
@@ -318,7 +331,7 @@ def speaker_subrecords(info_rec: dict, offset: int) -> bytes:
     """ANAM Speaker (and ONAM `SOMDialogue2D`) for an INFO of a speak-as topic, else b''.
 
     The speaker is the NPC the INFO's own GetIsID names -- which line belongs
-    to whom -- else the voice its call sites name.
+    to whom; a talking activator's voice NPC -- else the voice its call sites name.
     See: docs/commentary/tes5_import_dialogue.md#speaker-activator-construction
     """
     entry = _TOPIC_VOICES.get(get_formid(info_rec, 'ParentDIAL') & 0x00FFFFFF)
@@ -326,7 +339,7 @@ def speaker_subrecords(info_rec: dict, offset: int) -> bytes:
         return b''
     voices, at_player = entry
     own = read_getisid_fids(info_rec, offset=offset, positive_only=True)
-    speaker = min(own) if own else min(voices)
+    speaker = talker_speaker(own) or min(own or voices)
     out = pack_formid_subrecord('ANAM', speaker)
     if at_player:
         out += pack_formid_subrecord('ONAM', _SOM_DIALOGUE_2D)
@@ -369,11 +382,12 @@ def pack_tact(fid: int, edid: str, vtyp_fid: int, name: str) -> bytes:
     return pack_record('TACT', fid, 0, subs)
 
 
-def build_speaker_activators(by_type: dict, writer, npc_to_vtyp: dict) -> int:
+def build_speaker_activators(by_type: dict, writer, npc_to_vtyp: dict, talkers=()) -> int:
     """Mint a TACT + placed REFR for every (emitter, speak-as voice) pair.
 
     Mutates ``by_type``: appends the new REFRs so the CELL/WRLD builders place
     them.  Must run BEFORE those builders, like the leveled-actor shells.
+    `talkers`: [(TACT, EditorID, topic)] of `move_parting_greetings`.
     Returns the number of speakers built.
 
     See: docs/commentary/tes5_import_dialogue.md#speaker-activator-construction
@@ -393,7 +407,8 @@ def build_speaker_activators(by_type: dict, writer, npc_to_vtyp: dict) -> int:
     for _note, _edid, topic, speaker, _vtyp in tapes:
         voices, _flag = _TOPIC_VOICES.get(topic & 0x00FFFFFF, (set(), True))
         _TOPIC_VOICES[topic & 0x00FFFFFF] = (voices | {speaker}, True)
-    _build_scenes(by_type, writer, calls, tapes)
+    _TOPIC_VOICES.update({topic & 0x00FFFFFF: ({tact}, False) for tact, _edid, topic in talkers})
+    _build_scenes(by_type, writer, calls, tapes, talkers)
     return len(new_refrs)
 
 
@@ -415,8 +430,8 @@ def _mint_speakers(by_type: dict, writer, calls: list, npc_by_edid: dict, npc_to
     return new_refrs
 
 
-def _build_scenes(by_type: dict, writer, calls: list, tapes: list) -> int:
-    """`TES4SpeakAs`, one scene per call site whose speaker was minted, and the holotapes' scenes.
+def _build_scenes(by_type: dict, writer, calls: list, tapes: list, talkers) -> int:
+    """`TES4SpeakAs`, one scene per call site whose speaker was minted, the holotapes' and the parting greetings' scenes.
 
     Speakers only a quoted name gives come last: a save keeps each alias's fill by its number.
     See: docs/commentary/tes5_import_dialogue.md#speaker-activator-construction
@@ -424,16 +439,16 @@ def _build_scenes(by_type: dict, writer, calls: list, tapes: list) -> int:
     dial_fids = _dial_fids(by_type)
     sites = sorted({(e, v, t) for e, v, t, _h in calls
                     if (e, v) in _SPEAKER_REFS and t in dial_fids})
-    if not sites and not tapes:
+    if not sites and not tapes and not talkers:
         return 0
     names = {fid: f'TES4VoiceRef_{e}_{v}' for (e, v), fid in _SPEAKER_REFS.items()}
     plain = {_SPEAKER_REFS.get((e, v)) for e, v, _t, _h in scan_speak_as_calls(by_type, '"')}
     speakers = sorted({_SPEAKER_REFS[(e, v)] for e, v, _t in sites}, key=lambda fid: (fid not in plain, fid))
     alias_by_fid = {fid: i for i, fid in enumerate(speakers)}
-    tape_alias = len(alias_by_fid) if tapes else None
+    empty = [name for name, used in ((HOLOTAPE_ALIAS, tapes), (TALKER_ALIAS, talkers)) if used]
     quest_fid = writer.derive_formid('SYNTH_QUST', SCENE_QUEST_EDID)
     _SCENE_QUEST[:] = [quest_fid]
-    writer.add_record('QUST', _pack_scene_quest(quest_fid, alias_by_fid, names, tape_alias))
+    writer.add_record('QUST', _pack_scene_quest(quest_fid, alias_by_fid, names, empty))
     for e, v, t in sites:
         fid = writer.derive_formid('SPEAK_AS_SCEN', f'{e}|{v}|{t}')
         writer.add_record('SCEN', _pack_scene(
@@ -443,7 +458,11 @@ def _build_scenes(by_type: dict, writer, calls: list, tapes: list) -> int:
         if e in _SELF_REFS:
             ref, scri = _SELF_REFS[e]
             _SELF_SCENES.setdefault(ref, (scri, {}))[1][scene_property_name(SELF_EMITTER, v, t)] = fid
-    _build_holotapes(writer, tapes, quest_fid, tape_alias)
+    _build_holotapes(writer, tapes, quest_fid, len(alias_by_fid))
+    for tact, edid, topic in talkers:
+        _PARTINGS[tact] = writer.derive_formid('PARTING_SCEN', export_formid(tact))
+        writer.add_record('SCEN', _pack_scene(_PARTINGS[tact], f'TES4Parting_{edid}', quest_fid,
+                                              len(alias_by_fid) + len(empty) - 1, topic))
     return len(sites)
 
 
@@ -461,16 +480,16 @@ def _build_holotapes(writer, tapes: list, quest_fid: int, alias_id: int) -> None
         _HOLOTAPES[note] = (scene, alias_id, tact)
 
 
-def _pack_scene_quest(fid: int, alias_by_fid: dict, names: dict, tape_alias: 'int | None') -> bytes:
-    """The start-game quest owning the scenes: one forced-reference alias per speaker, then the holotape's."""
+def _pack_scene_quest(fid: int, alias_by_fid: dict, names: dict, empty: list) -> bytes:
+    """The start-game quest owning the scenes: one forced-reference alias per speaker, then the `empty` ones by name."""
     q = pack_string_subrecord('EDID', SCENE_QUEST_EDID)
     q += pack_string_subrecord('FULL', 'TES4 Speak-As Scenes')
     q += pack_subrecord('DNAM', struct.pack('<HBBII', 0x0011, 0, 0, 0, 0))
     q += pack_subrecord('NEXT', b'')
-    q += pack_uint32_subrecord('ANAM', len(alias_by_fid) + (tape_alias is not None))
+    q += pack_uint32_subrecord('ANAM', len(alias_by_fid) + len(empty))
     q += quest_aliases(alias_by_fid, {}, names)
-    if tape_alias is not None:
-        q += pack_uint32_subrecord('ALST', tape_alias) + pack_string_subrecord('ALID', HOLOTAPE_ALIAS)
+    for alias_id, name in enumerate(empty, len(alias_by_fid)):
+        q += pack_uint32_subrecord('ALST', alias_id) + pack_string_subrecord('ALID', name)
         q += pack_uint32_subrecord('FNAM', _EMPTY_ALIAS_FLAGS)
         q += pack_formid_subrecord('VTCK', 0) + pack_subrecord('ALED', b'')
     return pack_record('QUST', fid, 0, q)

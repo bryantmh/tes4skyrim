@@ -16,10 +16,13 @@ import struct
 #: Export key of a script swap: `<parent script>><child script>`.
 SCRIPT_SWAP_KEY = 'VMAD.ScriptSwap'
 
+#: Names a script the importer itself attached to a record, so an override of a master's record carries it.
+SCRIPT_ADDED_KEY = 'VMAD.ScriptAdded'
+
 #: Every type whose converter attaches object scripts via get_object_vmad.
 SCRIPTED_TYPES = ('ACTI', 'ALCH', 'APPA', 'ARMO', 'BOOK', 'CLOT', 'CONT',
                   'CREA', 'DOOR', 'FLOR', 'FURN', 'INGR', 'KEYM', 'LIGH',
-                  'MISC', 'NPC_', 'SGST', 'SLGM', 'STAT', 'WEAP')
+                  'MISC', 'NPC_', 'SGST', 'SLGM', 'STAT', 'TACT', 'WEAP')
 
 
 def swap_vmad_script(old: bytes, rec: dict) -> bytes:

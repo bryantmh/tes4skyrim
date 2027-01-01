@@ -49,7 +49,7 @@ from ..actors.outfits import split_inventory
 from ..base.item_entries import coed
 from ..record_types.spell_tomes import tome_items, without_tomes
 from ..packages.actor_wiring import CSTY_DEFAULT
-from .vmad_swap import SCRIPT_SWAP_KEY, SCRIPTED_TYPES, swap_vmad_script
+from .vmad_swap import SCRIPT_ADDED_KEY, SCRIPT_SWAP_KEY, SCRIPTED_TYPES, swap_vmad_script
 
 from ..base.writer import RECORD_HEADER_SIZE, compress_body, encode_string
 
@@ -475,7 +475,7 @@ _reg('LAND', 'VHGT', _RB_LAND_VHGT)
 _reg('LAND', 'VCLR', _RB_LAND_VCLR)
 _reg('LAND', 'DATA.Flags', _RB_LAND_DATA)
 for _scripted in SCRIPTED_TYPES:
-    _reg(_scripted, 'SCRI', _RB_SCRI_VMAD)
+    _reg(_scripted, ('SCRI', SCRIPT_ADDED_KEY), _RB_SCRI_VMAD)
 
 #: (signature, export key) whose authored change reconverts the whole record from the plugin's export.
 # See: docs/commentary/tes5_import_override.md#effect-lists-are-reconverted

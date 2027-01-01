@@ -1,9 +1,21 @@
 # MQ03 Scientific Pursuits. MQ02 200 runs `SetStage MQ03 0`, whose result starts 10. Harkness (HarknessRef
 # 0001DB54) stops the player on the Rivet City gangplank: "I'm looking for a Doctor Li." (0004695F) -> "My father came
 # to see her. I'm trying to find him." (00046BA6: SetStage MQ03 20, DialogueRivetCity.SafeEntry 1).
+# The gangplank is swung away until the player uses the security intercom (RCBridgeIntercomRef 000634CC): "Welcome to
+# Rivet City. Please wait while the bridge extends." (0008F014: RCExBridge1Ref plays Forward, doOnce 1).
 case mq03_harkness
 bye if open
 until 600 GetStage MQ03 >= 10
+player.moveto RCBridgeIntercomRef
+wait 60
+player.setangle z 154
+wait 10
+shot bridge_before -- the gangplank before the intercom is used
+activate RCBridgeIntercomRef
+hear 600 any Please wait while the bridge extends
+until 600 RCExBridge1Ref.doOnce >= 1
+until 3600 RCExBridge1Ref.doOnce == 0
+shot bridge_after -- the gangplank after the intercom was used
 player.moveto HarknessRef
 wait 60
 talk HarknessRef
