@@ -198,9 +198,6 @@ class If(Stmt):
     body: list = field(default_factory=list)
     elifs: list = field(default_factory=list)
     orelse: list = field(default_factory=list)
-    # Source spelling of each closer, so emission can round-trip `else <cond>`
-    # (TES4 accepts it as an `elseif`) without inventing text.
-    else_is_elseif: bool = False
 
 
 @dataclass

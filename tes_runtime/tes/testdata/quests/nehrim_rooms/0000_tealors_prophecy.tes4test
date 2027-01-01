@@ -1,0 +1,22 @@
+# One room each: lines the engine comparison found shut in ours and open in Nehrim. See docs/plans/converter_confidence.md.
+
+# MQ20: Tealor Arantheal's voice speaks the prophecy in the halls of the Paladins' fortress as the player goes by. The
+# triggers write it `Say "MQ20TeralorConversation" 3 "TealorArantheal" 1`, names in quotes (INFO 001DBBBD-001DBBC2).
+case tealors_prophecy
+until 900 GetStage Charactergen >= 5
+wait 60
+close RaceSex Menu
+wait 90
+pick Warrior
+wait 210
+pick The Warrior
+until 1800 GetStage MQ00 >= 2
+run
+setstage MQ20 70
+console coc PaladinFestungPart02
+wait 60
+console player.moveto 001DD494
+until 600 GetStageDone MQ20 90
+shot prophecy -- the hall where Tealor's voice speaks the prophecy, a moment after it begins
+hear 600 any Emporgefahren vom
+end

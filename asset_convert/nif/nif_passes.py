@@ -349,6 +349,7 @@ _HELD_PIECES = 2
 def add_end_poses(data) -> int:
     """Give each script-driven play-once sequence a sibling holding its last frame; how many were added.
 
+    A sequence's clock starts at 0, so the pose's runs fast enough to be past its end in one 1/30 s.
     A mesh of held pieces gets none: a pose held on them would fight their physics.
     See: docs/commentary/asset_convert_animation.md#held-end-poses
     """
@@ -359,6 +360,7 @@ def add_end_poses(data) -> int:
     for name, seq in clips:
         pose = clone_sequence_as(None, seq, name + END_POSE_SUFFIX, CYCLE_CLAMP)
         pose.start_time = max(seq.start_time, seq.stop_time - _END_POSE_SPAN)
+        pose.frequency = max(seq.frequency, seq.stop_time / _END_POSE_SPAN)
         keys = NifFormat.NiTextKeyExtraData()
         keys.num_text_keys = 2
         keys.text_keys.update_size()

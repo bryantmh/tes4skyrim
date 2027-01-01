@@ -352,6 +352,9 @@ _RECORD_TYPE_PAPYRUS = {
     'REFR': 'ObjectReference',
 }
 
+#: TES4 record types whose Skyrim record holds no script, so nothing of theirs can be bound by its script's type.
+UNSCRIPTED_SIGNATURES = frozenset({'ALCH', 'AMMO', 'SGST', 'SLGM'})
+
 #: TES4 record types an inventory can hold: a script on one runs its GameMode while carried.
 CARRIED_SIGNATURES = frozenset({'WEAP', 'ARMO', 'CLOT', 'BOOK', 'ALCH', 'INGR', 'LIGH', 'MISC', 'KEYM',
                                 'AMMO', 'APPA', 'SLGM', 'SGST'})

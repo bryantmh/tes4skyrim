@@ -608,6 +608,14 @@ and `end` keys, so no sound or one-shot replays. The group's state leaves for it
 state itself and the gate is drawn open. No script re-applies anything. A save made before the rebuild still
 holds the old graph's state, so its gate shows shut until it is next moved.
 
+<a id="a-pose-ends-at-once"></a>**The pose ends at once (2026-12-31).** A sequence's clock starts at 0 when it is activated, not at
+its `start` key. The pose's keys stand at the end of the clip, so its clock ran the clip's whole length again before it reached
+them, and until then `IsAnimPlaying` answered yes: every scripted gate, lever and cage was busy for twice as long as it moved. The
+torture cage of MQ15 (14.5 s down, 10.5 s up) read as playing for 28.6 s and 20.9 s. Its lever pulls a counterweight that hands the
+pull on, and a counterweight still busy drops the pull, so now and then the cage never came back up and the main quest stopped there
+(once in a sweep, once in 114 rides replayed in one open game). The pose's `frequency` is now its stop time over 1/30 s, so it is over within 1/30 s: the counterweight is free
+4.4 s before the lever is pulled, as in Oblivion, and 44 of 44 rides came up.
+
 A mesh of held pieces (breakaway planks, cave-ins) gets no end pose: the script hands those bodies to
 physics, and a held pose would pin them.
 

@@ -65,6 +65,16 @@ def test_a_mods_shared_mesh_tree_is_planned_from_every_member(tmp_path):
     assert plan[asset_pipeline.fixture_plan.FIXTURE_KEY] == {door, rock}
 
 
+def test_a_worn_mesh_that_a_static_places_keeps_its_plain_form():
+    """A cuirass both worn and on show gets the weight pair and the plain file; one only worn gets the pair."""
+    from asset_convert.character.wearable_plan import BASE, W0, W1, WORN
+    worn = WORN | W0 | W1
+    plan = {'shown.nif': worn, 'worn.nif': worn, asset_pipeline.fixture_plan.FIXTURE_KEY: {'shown.nif', 'rock.nif'}}
+    asset_pipeline.fixture_plan.add_plain_forms(plan)
+    assert (plan['shown.nif'], plan['worn.nif']) == (worn | BASE, worn)
+    assert 'rock.nif' not in plan
+
+
 def test_unfiltered_run_runs_every_pass(calls):
     """A full run still runs the hair/grass, magic art, texture and LTEX passes."""
     asset_pipeline.convert_meshes('Test.esm')

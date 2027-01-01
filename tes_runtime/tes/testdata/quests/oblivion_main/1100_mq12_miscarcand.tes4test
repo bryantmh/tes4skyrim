@@ -27,6 +27,13 @@ take 0001E6FC
 until 600 GetStage MQ12 >= 30
 expect player.GetItemCount MQ12GreatWelkyndStone >= 1
 until 600 MQ12LichREF.GetDisabled == 0
+# The player fights the way out. Left alive, these three follow the player from place to place to the end of the
+# quest, and broke into Martin's talk at MQ15 92 and Ocato's at MQ16.
+run
+MQ12LichREF.kill
+MQ12ZombieRiser01REF.kill
+MQ12ZombieRiser02REF.kill
+until 300 MQ12LichREF.GetDead
 end
 
 # Cloud Ruler Temple's Great Hall at 30: MQ12Script sets 25, Jauffre and Martin argue (MQ12JauffreMartin, six

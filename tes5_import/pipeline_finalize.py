@@ -55,6 +55,7 @@ from .packages.rest_travel import add_rest_travel
 from .actors.creature_body_parts import (build_creature_body_parts, creature_body_part_sources,
                                          patch_creature_bptd)
 from .record_types.bodypart_falloutnv import write_body_part_aliases
+from .record_types.crime import border_realm_faction
 from .record_types.terminal_falloutnv import build_terminals
 from .record_types.world_falloutnv import is_fallout_source
 from .runtime_sidecars import sweep_stale_sidecars
@@ -241,7 +242,8 @@ def _patch_late_bindings(st, export_dir: str) -> None:
 
     See: docs/commentary/tes5_import_pipeline.md#patch-pass-runs-last
     """
-    from .dialogue.player_quests import make_player_script_quest
+    from .dialogue.player_quests import carry_realm_flag, make_player_script_quest
+    carry_realm_flag(st.writer, border_realm_faction())
     make_player_script_quest(
         st.writer, master_index=(st.ctx.master_index if st.ctx else None))
     n_udf = write_udf_host_quests(st.writer)

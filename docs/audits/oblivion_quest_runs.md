@@ -479,6 +479,30 @@ Run ids below are the ledger rows (case = harness/case fix, conv = converter fix
   mq09_first_blade, mq16_to_temple_district, mq15_orthe_eldamil; `inn_patrons_talk` 3/3.
 
 ## OPEN items
+- (12-31) `se07a_chambers`, CAUSE KNOWN, NOT FIXED (the same stop as full_run 1 and 2 of 12-06): Kithlan never comes to Syl's bed.
+  The body there, SE07ASylDoubleRef (00055878), starts dead and carries SESylScript, whose OnDeath sets SE07A 30 when the stage is 22 or
+  more. Skyrim sends OnDeath when the body loads; the room's entrance is 10 units from the marker that sets 22, so the two race. At 30
+  Kithlan's ambush (stage < 28) is off. A player can meet it. Authored: 25 is "I've been duped", 30 is "I've slain Syl". Proposed
+  fix: in Oblivion and Nehrim an OnDeath block whose script a 0-health base carries runs only when there is a killer or
+  `GetBaseActorValue("Health") > 0` (2 such refs in Oblivion, 31 in Nehrim). Side effect to weigh: Nehrim's BardeJahrmarktTot can
+  only be searched because that event runs today.
+- (12-31) Sweeps after the script rules below: Shivering Isles 59 passed, stopped at `se07a_chambers`, 32 not run; Nehrim main 124 passed,
+  0 failed, ended by hand after mq13_trimack.
+- (12-31) The cases in which a script changed by those rules is in play, each run alone from its checkpoint, 11 of 11: se08_escape, se09_ceremony,
+  se14_haskill, mq06_camoran_speech, mq06_take_xarxes, mq12_enter_miscarcand, mq12_great_welkynd_stone; Nehrim mq15_tower, mq15_shield,
+  mq21_border, mq30_sword. The other changed scripts are pickup messages, sounds and bodies no case touches.
+- (12-31) Script rules ([text after else](../commentary/script_convert.md#text-after-else-is-dropped), [an unset
+  reference](../commentary/script_convert.md#an-unset-reference-means-the-object-itself), `getSelf`, OnActivate without a filter): 57 Oblivion
+  and 171 Nehrim scripts changed, found by `tools/engine_compare/script_compare`.
+- (12-31) CASE `mq12_great_welkynd_stone`: the lich and two zombies are killed before the case leaves; they followed the player to MQ15 and MQ16.
+- (12-31) `ms48_chapel_martin`: GAME EXITED 0xC0000005 as `player.moveto MartinRef` leaves the chapel, 7 of 47 replays from the
+  ms48_plaza_battle save. NOT this day's dialogue and greeting changes: 1 of 16 on the plugin from before them, 6 of 31 after
+  (not a significant difference). Two dumps, one stack: job thread, 1.6.1170 `0xbcce21` (ID 63997) under `0xbcbb65` (63980),
+  the `AnimationFileManagerSingleton` (object ID 404823; waiting list +0x88, count +0x98) telling each waiter that its
+  animation file is loaded; one of 2 waiters was already freed and its memory reused. So an actor was unloaded while it
+  still waited for an animation file. No runtime of ours touches that loader. TRIED, no proven gain: moving the player only when
+  the count is 0 (1 of 10 still crashed, so the wait begins during the cell change). At 25x a file load lasts 25 times
+  longer in game time than for a player. OPEN: who frees the waiter without taking it off the list.
 - (12-27) A load door whose other side has no navmesh (48E85 -> 48E8B, the Leyawiin tunnel) is still a way through for
   Skyrim's path search, and whoever takes it is stuck. Oblivion's path grid has no nodes there, so nobody took it. Not
   counted for other doors; nobody needs this one since the stair is whole.
@@ -552,6 +576,9 @@ Run ids below are the ledger rows (case = harness/case fix, conv = converter fix
 - (12-28) Anya Herrick (SE05, Wander 2000 around `SENSPalaceNorthMarker`) stands on one spot in the palace garden for 9 game hours when she comes to
   rest there; on a day she came to rest by the marker she strolled about. SUSPECTED, not tested: the garden lies 106 under the marker and
   a Sandbox area reaches only `fSandboxCylinderBottom` (-100) down. No quest waits on it.
+- (12-31) mq15_cage FIXED (converter): the cage went down and never came back up, the player standing in it unharmed. Every held end
+  pose read as playing for the clip's whole length again, so the counterweight was still busy when the lever was pulled
+  ([a pose ends at once](../commentary/asset_convert_animation.md#a-pose-ends-at-once)). Not the moving-floor fault below: nobody fell.
 - (12-28) mq15_cage FIXED (harness): it failed every time, the player falling through the cage floor into the lava. The hold for a spoken
   line set a 1 ms frame step, at which the cage's keyframed bodies overshoot up to 44,000 units (headless_testing.md#the-shortest-held-step).
   Step now 1/60 s: 4 of 4. Ruled out on the way: the mesh (the 12-22 code builds the same bytes), the count of physics steps (old count: 1 of 4 passed),

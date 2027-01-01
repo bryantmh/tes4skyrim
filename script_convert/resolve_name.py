@@ -62,7 +62,7 @@ BARE_READINGS = {
 #: honest value is 0.  Kept as one set because enumerating them one build at a
 #: time is how each new spelling reached the compiler as an undefined name.
 BARE_INERT = frozenset({
-    'getisalerted', 'israining', 'menumode', 'istimepassing',
+    'menumode', 'istimepassing',
     'getcurrentaiprocedure', 'getcurrentaipackage',
     'getiscurrentpackage', 'isidleplaying', 'getbookread',
     'getcrimeknown', 'getstartingpos', 'getisplayerbirthsign',

@@ -4262,6 +4262,7 @@ class TestAnimObjectBehaviorGraph:
         assert names == ['Forward', 'ForwardEndPose']
         pose = mgr.controller_sequences[1]
         assert pose.stop_time == 2.0 and 1.9 < pose.start_time < 2.0
+        assert pose.stop_time / pose.frequency <= 1 / 30 + 1e-6
         assert [bytes(k.value) for k in pose.text_keys.text_keys] == [b'start', b'end']
         xml = behavior_xml('gate', names, nif_passes.clamped_sequence_names(data))
         assert re.findall(r'"eventId">(\d+)<.*?"toStateId">(\d+)<', xml, re.S)[:2] == [('1', '1'), ('3', '1')]

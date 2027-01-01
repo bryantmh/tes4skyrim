@@ -646,6 +646,31 @@ compares the same 1/0 and keeps the operator, run-on and OR flag. Skyrim's own
 converted actor uses. A plugin with no VAMP effect in reach keeps dropping it.
 Counted in the exports: 13 conditions in Oblivion.esm, 95 in Morrowind_ob.esm.
 
+### <a id="is-actor-evil"></a>IsActorEvil becomes a faction test
+
+**Code:** `_OWNED_READS` in `conditions.py`, `create_evil_faction` in `owned_records.py`
+
+It was dropped, so its lines were open to everyone. IsActorEvil (313) is true for an actor whose factions are all Evil
+  ([evil factions](tes5_import_actors.md#evil-factions)). Such an NPC now joins the hidden faction `TES4EvilFaction`, and the
+test asks for it. 39 lines in Oblivion.esm: bandits and vampires no longer call out a theft or a murder as honest people do.
+
+### <a id="player-in-se-world"></a>GetPlayerInSEWorld reads the flag the scripts set
+
+**Code:** `_realm_ctda` in `conditions.py`, `SetCrimeRealm` and `CrimeRealm` in `TES4Polyfill.psc`
+
+Oblivion's GetPlayerInSEWorld (365; Fallout's 365 is IsChild) reads one flag of the player, which only the script command
+SetPlayerInSEWorld changes. It was dropped, which left 12,660 Oblivion.esm lines open in both worlds, nearly all through
+their quest's conditions.
+
+- The converted SetPlayerInSEWorld 1 adds the player's base record to the plugin's list of bounty realms, and 0 reverts the
+  list. The condition is `IsInList(that list)` run on the player, so it is the source's own flag.
+- **Older saves** hold the list inside itself, which no condition can see. The quest `TES4RealmFlag` starts once in such a
+  save and calls `CrimeRealm`, which rewrites the mark (`carry_realm_flag`).
+- **Ruled out: the speaker's bounty faction.** 57 of the 236 people placed in the Isles report to no realm, Haskill and the
+  Knights of Order among them, and 53 lines would have had nobody left to say them.
+- The [ambient conversations](tes5_import_ambient_conversations.md) keep testing the speaker's faction: both speakers there
+  come from the converter's cast, which is picked by that faction.
+
 ### <a id="is-player-in-jail"></a>IsPlayerInJail becomes the player's GetDaysInJail against 0
 
 **Code:** `_jail_ctda` in `conditions.py`, `count_operator` in `ctda_bool.py`

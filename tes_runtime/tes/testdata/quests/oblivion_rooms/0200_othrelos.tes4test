@@ -1,0 +1,21 @@
+# One room and one conversation each: a line the engine comparison found shut in ours and open in Oblivion.
+# See docs/plans/converter_confidence.md. Stages and items stand in for the quest the player has finished.
+
+# The quest TGInfo says who answers: anyone in the Thieves Guild, asked by a member ("What do you want to know?", INFO
+# 00017C60). The topic's other line names the Gray Fox's stranger, who is not the only thief. TG01BestThief starts
+# TGInfo as the player joins.
+case thieves_talk_of_the_guild
+until 900 GetStage Charactergen >= 5
+wait 60
+close RaceSex Menu
+run
+player.addtofaction ThievesGuild 0
+startquest TGInfo
+set TES4Unlock_TGAboutThievesGuild to 1
+approach OthrelosRef
+talk OthrelosRef
+shot thief_topics -- what a fellow thief can be asked
+ask About the Thieves Guild
+said What do you want to know
+bye
+end

@@ -2,6 +2,8 @@
 
 See: docs/commentary/tes5_import_dialogue.md#a-script-speaking-as-another-from-its-own-reference
 """
+import pytest
+
 from script_convert.converter import ScriptConverter
 from script_convert.cross_ref import CrossRefGraph
 from tes5_import.dialogue import speak_as
@@ -20,11 +22,12 @@ def test_a_receiver_less_speak_as_say_plays_the_scene_named_for_self():
     assert 'TES4Polyfill.SpeakAs(MQ02SaranthaOff, TES4Scene_self_sarantha02_mq02saranthaoff' in out
 
 
-def test_every_placed_reference_of_the_script_is_an_emitter():
-    """Each REFR whose base runs the script is a site; a commented-out Say is none."""
+@pytest.mark.parametrize('trigger', [TRIGGER, TRIGGER.replace('MQ02SaranthaOff', '"MQ02SaranthaOff"')])
+def test_every_placed_reference_of_the_script_is_an_emitter(trigger):
+    """Each REFR whose base runs the script is a site, its names in quotes or not; a commented-out Say is none."""
     speak_as.reset()
     by_type = {
-        'SCPT': [{'FormID': '001ED959', 'SCTX': TRIGGER}],
+        'SCPT': [{'FormID': '001ED959', 'SCTX': trigger}],
         'ACTI': [{'FormID': '001ED9DC', 'SCRI': '001ED959'}],
         'REFR': [{'FormID': '001EE249', 'NAME': '001ED9DC'}, {'FormID': '001EE24A', 'NAME': '00000001'}],
         'DIAL': [{'EditorID': 'MQ02SaranthaOff'}, {'EditorID': 'Other'}],

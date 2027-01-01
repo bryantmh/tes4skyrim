@@ -181,6 +181,7 @@ def _mesh_plan(rec_dirs: list) -> dict:
           f"{', Morrowind-placed' if plan[door_plan.REACH_KEY] else ''}")
     plan[fixture_plan.FIXTURE_KEY] = set().union(
         *map(fixture_plan.build_fixture_models, rec_dirs))
+    fixture_plan.add_plain_forms(plan)
     plan[fixture_plan.ANIMATED_KEY] = set().union(
         *map(fixture_plan.build_animated_models, rec_dirs))
     plan[fixture_plan.MOVED_KEY] = set().union(*map(fixture_plan.build_moved_models, rec_dirs))

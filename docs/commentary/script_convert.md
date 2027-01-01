@@ -483,6 +483,10 @@ Genuinely incomparable (bound as Faction/GlobalVariable, say) returns None: an
 unguarded body is WRONG for every event the filter excluded, so the caller keeps
 the body but does not execute it.
 
+**`OnActivate` has no guard.** `Script::OnActivateFunction` reads the name after it and never compares it, in Oblivion
+and FalloutNV, so `begin OnActivate Player` runs for every activator. OnHit, OnDeath, OnStartCombat, OnTrigger, OnEquip
+and OnDrop do compare theirs.
+
 <a id="block-type-guards"></a>
 **Some block types need a guard with no filter at all** (`BLOCK_TYPE_GUARDS`),
 because their Papyrus event fires more widely than the TES4 block did. The
@@ -8339,6 +8343,30 @@ attempt, dropped: noting the container left in OnContainerChanged; run 37i showe
 not arrive for an item RemoveItem destroys. 22 Oblivion.esm scripts have an OnUnequip block. Oblivion not running
 the block on RemoveItem is inferred from this script, not read from the exe.
 
+<a id="text-after-else-is-dropped"></a>
+### Text after `else` is dropped (2026-12-31)
+
+**Code:** `tes4/parser.Parser._parse_if`, `_branch_after_any_text`.
+
+`else if Busy == 1` and `else isActionRef mySelf == 0` compile to a plain `else`: the bytes hold opcode 0x17 with no
+expression in both Oblivion and FalloutNV, and OpenMW's compiler warns "Extra text after else" and skips it. We read
+them as an `elseif`. Once an `else` has run or been passed, no later branch of the chain can run, so a second `else`
+or an `elseif` after it is parsed and left out. Oblivion has 4 such lines, Nehrim 6, FalloutNV 18.
+
+<a id="an-unset-reference-means-the-object-itself"></a>
+### A command on a reference nothing fills acts on the object itself (2026-12-31)
+
+**Code:** `unset_refs.aim_unset_at_self`; `X.getSelf` is `tes4/parser._member`.
+
+`ScriptRunner::Run` passes the script's own object when a line's reference variable is empty (Oblivion and FalloutNV).
+The Ayleid switch script `MG10EndStairs02SCRIPT` never sets its `switch`, and its `switch.playgroup forward 1` moves
+the switch. Applied to command statements of object scripts only: a quest has no object, and a function's variables
+may be its parameters. Seen in game on switch 0004D48F in Vahtacen02.
+
+`X.getSelf` is X. It was converted to the script's own object, so the Blackroot Lair gates enabled themselves instead
+of their trap triggers (56 places in Oblivion). Seen in game on gate 0004A1BF: trigger 0008EC19 is enabled after the
+gate is unlocked.
+
 <a id="door-scripts-that-name-an-npc-user"></a>
 ### A door script that names an NPC user runs for NPCs
 
@@ -8348,8 +8376,9 @@ A converted door OnActivate starts by letting a non-player actor through with th
 running the block. `MQ16PalaceDistToTempleDistDoorSCRIPT` is written for NPC users: it disables the palace guards and
 soldiers that use the door and sets MQ16 27 when Martin does (`isactionref MartinRef`). Martin and his escort went through
 the door and 27 never came. When the block reads its activator for anything but the player test or the bare default
-`Activate`, the bypass is left out and the block runs for every activator. Not settled: whether the bypass is right for
-the other door scripts (it rests on "an NPC opening a door does not run the door script", which this script contradicts).
+`Activate`, the bypass is left out and the block runs for every activator. The bypass is not what
+Oblivion does: `TESObjectREFR::Activate` runs the script for whoever uses the door (tes4decomp), and 49 of 122 door
+scripts in Oblivion let an NPC through that the source would stop. It is kept because quests that pass rely on it.
 
 <a id="own-gate-writes-wait-for-the-end"></a>
 ### A Begin write that makes the line's own conditions false waits for its End (Fallout)

@@ -12,6 +12,7 @@ See: docs/commentary/tes5_import_actors.md
 import re
 import struct
 
+from ..base.class_copies import CLASS_COPIES
 from ..base.item_entries import item_sub, worn
 from ..base.master_export import records_of, values_of
 from ..actors.confidence import confidence_tier
@@ -796,6 +797,7 @@ def create_trainer_records(by_type: dict, writer, master_index=None,
     global _trainer_faction_fid
     _trainer_faction_fid = _adopted(master_index, b'FACT', _TRAINER_FACTION_EDID)
     _trainer_class_by_npc.clear()
+    CLASS_COPIES.clear()
 
     clas_by_fid = {get_formid(r, 'FormID'): r
                    for r in [*master_classes, *by_type.get('CLAS', [])]
@@ -828,6 +830,8 @@ def create_trainer_records(by_type: dict, writer, master_index=None,
                 clas_rec or {}, override_fid=clone_fid, override_edid=edid,
                 override_teaches=teaches_idx, override_maxtrain=max_level))
             clone_cache[key] = clone_fid
+            if src_fid:
+                CLASS_COPIES.setdefault(src_fid, set()).add(clone_fid)
         _trainer_class_by_npc[npc_fid] = clone_fid
 
 

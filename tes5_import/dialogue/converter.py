@@ -65,7 +65,7 @@ from ..base.conditions import (FUNC_GET_GLOBAL_VALUE, FUNC_GET_NO_RUMORS, FUNC_I
                                convert_ctda_list_with_strings,
                                order_condition_groups)
 from ..packages.conversations_falloutnv import while_scene_plays
-from .talking_as_falloutnv import talking_as
+from .talking_as_falloutnv import talked_through, talking_as
 from .template_voices import converted_voice
 from ..base.tes5_reader import subrecords
 from .unlocks import said_late_global, said_once_global
@@ -84,6 +84,9 @@ lip_texts: dict = {}
 
 #: Remapped fids of quests that can ever RUN; QNAM is a hard runtime gate.
 startable_quests: set = set()
+
+#: FormIDs of the quests that start with the game and that no script stops.
+always_running_quests: set = set()
 
 
 def get_lip_texts() -> dict:
@@ -377,6 +380,12 @@ def classify_topic(edid: str, dtype: int):
         return 7, 88, b'IDLE', True       # Idle (category 7 Misc)
     # Type 0 Topic, 1 Conversation, 3 Persuasion (if not skipped) -> Custom topic
     return 0, 0, b'CUST', False
+
+
+def engine_topics(by_type: dict) -> frozenset:
+    """Low-24 FormIDs of the topics the engine fires on whoever an event is about, whatever script also says one."""
+    return frozenset(get_formid(d, 'FormID') & 0xFFFFFF for d in by_type.get('DIAL', [])
+                     if classify_topic(get_str(d, 'EditorID', ''), get_int(d, 'DATA.Type'))[3])
 
 
 def convert_DIAL(rec: dict, *, info_count: int, dlbr_fid: int,
@@ -799,7 +808,7 @@ def line_condition_pairs(rec: dict, script_vars, injected=()) -> list:
             drop_identity_target=kind == 'target'):
         pairs.append((ctda, pack_string_subrecord('CIS2', cis2) if cis2
                       else b''))
-    return while_scene_plays(talking_as(pairs), get_formid(rec, 'FormID'))
+    return while_scene_plays(talking_as(pairs, talked_through(rec)), get_formid(rec, 'FormID'))
 
 
 def _packed_condition_pairs(packed: bytes) -> list:

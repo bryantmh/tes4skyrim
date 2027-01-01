@@ -230,8 +230,14 @@ Defensive Combat flag, which we deliberately drop -- see
 actor in a package still fights, exactly as in Oblivion), and the vocal bits OFF
 except `0x02` Random conversations.  `0x10` "Reaction to player actions" stays
 off: it authorizes spoken reaction comments, and a converted scene actor barking
-one over a scripted Say line disturbs conversation timing.  Hellos and idle
-chatter stay governed by Oblivion's global GMST pacing.
+one over a scripted Say line disturbs conversation timing.
+
+<a id="oblivion-hellos"></a>**Hellos are on for every package without Skip Fallout Behavior (2026-12-31).** Oblivion's
+`Actor::Update` (tes4decomp `AI/Actor.cpp`) gives a person who notices the player within `fAIMinGreetingDistance` (150)
+the HELLO topic from any package but one with that flag. Skyrim asks the package for bit 0x01 first. This section once
+said the timers alone govern hellos; they do not, so no Oblivion person ever greeted: Owyn of the Arena faced the
+player in silence. The chatter that had the bit turned off came from GREETING lines on the same channel, which
+[now need a conversation](tes5_import_dialogue.md#problem-1-greeting-lines-are). Nehrim has no HELLO lines.
 
 Random conversations is ON because Oblivion let an actor on any package without
 Skip Fallout Behavior be drawn into an NPC-to-NPC conversation, and without the bit Skyrim never offers a
@@ -2191,16 +2197,23 @@ wbDefinitionsFO3 PACK): hellos to player, random conversations, observe combat, 
 unnamed), reaction to player actions, friendly fire comments, aggro radius, idle chatter,
 avoid radiation. Bits 0-7 are Skyrim's PKDT interrupt flags bit for bit (xEdit
 wbPKDTInterruptFlags). The exporter had dropped the field, so every Fallout package got
-the TES4 default. The converter now takes the SPEECH bits (0x01 hellos, 0x02 random
+the TES4 default.
+
+**The flags count only under general flag 0x1000.** New Vegas's `Actor::ShouldSkipFallOutBehavior` (`0x8a78f0`)
+returns "allowed" for every behavior unless `GetSelectiveFalloutBehavior` (general flags & 0x1000, `0x67a380`) is set.
+Until 2026-12-31 the flags were read on every package, which silenced 2,237 of New Vegas's 4,163 packages and 1,703 of
+Fallout 3's 3,266: Dusty McBride, on `DefaultSandboxEditorLocation1024` (flags 0, behavior 0), never said "Howdy."
+
+On a package with the flag the converter takes the SPEECH bits (0x01 hellos, 0x02 random
 conversations, 0x10 reactions, 0x20 friendly fire comments, 0x80 idle chatter) as
-authored for every Fallout package, force greets and "operate an object" packages
+authored for every such package, force greets and "operate an object" packages
 included; the combat bits (0x04, 0x08, 0x40) keep the converter's value, because in
 Skyrim they decide whether an actor on a package breaks off to fight (see the
 `DEFAULT_INTERRUPT` comment in converter.py) and taking FO3's 0000 there was not
 measured.
 
 Why it matters (Fallout 3 CG02, run fo3-52): `CG02AmataGreetPlayerBeginning` is a force
-greet gated `GetTalkedToPC == 0` and authored with behavior 0000 (no hellos). Written
+greet gated `GetTalkedToPC == 0` and authored with flag 0x1000 and behavior 0000 (no hellos). Written
 with 0xFEFF, Amata could bark her say-once HELLO "Wow, the Pip-Boy really makes you look
 all grown up." while walking up, Skyrim's GetTalkedToPC counts any line to the player
 (CK wiki), and her own force greet stopped being valid: the party stalled at stage 12

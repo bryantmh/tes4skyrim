@@ -187,7 +187,7 @@ def test_skip_fallout_behavior_keeps_an_actor_out_of_random_conversations():
         """The interrupt flags of a Travel package with these TES4 flags."""
         return struct.unpack_from('<H', _first(_subrecords(convert_PACK(_pack(6, **{'PKDT.Flags': str(flags)}))), 'PKDT'), 8)[0]
     assert interrupts(0x0004) & 0x0002
-    assert interrupts(0x1004) == interrupts(0x0004) & ~0x0002
+    assert interrupts(0x1004) == interrupts(0x0004) & ~0x0003
 
 
 def test_unlock_doors_at_location_opens_the_shop():
@@ -700,15 +700,19 @@ def _pkdt_interrupt(rec: dict) -> int:
 
 
 def test_a_fallout_package_writes_its_authored_behavior_flags(monkeypatch):
-    """CG02AmataGreetPlayerBeginning (behavior 0000) allows no speech; TES4 skips random conversations.
+    """CG02AmataGreetPlayerBeginning chooses its behaviors, and chose none; a package that does not choose allows all.
+
+    TES4 greets and converses from any package that does not skip fallout behavior.
 
     See: docs/commentary/tes5_import_package.md#fallout-behavior-flags
     """
     fields = {'PKDT.Flags': 4096, 'PTDT.Type': 0, 'PTDT.Target': '00000014', 'PTDT.Count': 150}
-    assert _pkdt_interrupt(_pack(0, **fields)) == 0xFEF1
+    assert _pkdt_interrupt(_pack(0, **fields)) == 0xFEF0
+    assert _pkdt_interrupt(_pack(6)) == 0x43
     monkeypatch.setattr(world_falloutnv, '_IS_FALLOUT_SOURCE', [True])
     assert _pkdt_interrupt(_pack(0, **fields, **{'PKDT.Behavior': 0})) == 0xFE4C
-    assert _pkdt_interrupt(_pack(6, **{'PKDT.Behavior': 0xCD03})) == 0x47
+    assert _pkdt_interrupt(_pack(6, **{'PKDT.Flags': 4096, 'PKDT.Behavior': 0xCD03})) == 0x47
+    assert _pkdt_interrupt(_pack(12, **{'PKDT.Behavior': 0})) == 0xF7
 
 
 def test_a_fallout_use_weapon_package_fires_at_its_target_two(monkeypatch):

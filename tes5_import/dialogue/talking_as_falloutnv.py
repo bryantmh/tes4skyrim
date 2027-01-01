@@ -11,10 +11,11 @@ See: docs/commentary/tes5_import_dialogue.md#fallout-talking-activators
 
 import struct
 
-from ..base.conditions import CTDA_OR, FUNC_GET_IS_ID
+from ..base.conditions import CTDA_OR, FUNC_GET_IS_ID, FUNC_IS_IN_LIST, build_ctda, condition_tests
+from ..record_types.world_falloutnv import is_fallout_source
 
-#: TES5 IsInList: the subject's base object is in the formlist.
-_FUNC_IS_IN_LIST = 372
+#: FO3/FNV IsActorTalkingThroughActivator.
+_FUNC_TALKING_THROUGH = 430
 
 #: Written actor base FormID -> its talking-as FLST.
 TALKING_LIST: dict = {}
@@ -46,18 +47,33 @@ def _talking_list(ctda: bytes) -> int:
     return TALKING_LIST.get(actor, 0)
 
 
-def talking_as(pairs: list) -> list:
+def talked_through(rec: dict) -> 'bool | None':
+    """Whether a line's IsActorTalkingThroughActivator test wants the activator (True), the actor in person, or neither."""
+    if not is_fallout_source():
+        return None
+    return next((value == 1.0 for func, operator, value, *_ in condition_tests(rec)
+                 if func == _FUNC_TALKING_THROUGH and not operator), None)
+
+
+def talking_as(pairs: list, through: 'bool | None' = None) -> list:
     """`pairs` of (CTDA, trailing subrecords), each talked-through GetIsID OR'd with `IsInList` of its list.
 
-    The IsInList keeps the GetIsID's own run-on and OR flag, so the pair sits where the test did.
+    The IsInList keeps the GetIsID's own run-on and OR flag, so the pair sits where the test did. A line `through`
+    fixes to the activator or to the actor in person keeps only that half; the list holds the actor too, so the
+    first also shuts the actor out.
     """
-    out = []
+    out, in_person = [], []
     for ctda, extra in pairs:
         flst = _talking_list(ctda)
-        if not flst:
+        speaks = not struct.unpack_from('<I', ctda, 20)[0]
+        if not flst or speaks and through is False:
             out.append((ctda, extra))
             continue
         in_list = bytearray(ctda)
-        struct.pack_into('<HHII', in_list, 8, _FUNC_IS_IN_LIST, 0, flst, 0)
-        out += [(bytes([ctda[0] | CTDA_OR]) + ctda[1:], extra), (bytes(in_list), b'')]
-    return out
+        struct.pack_into('<HHII', in_list, 8, FUNC_IS_IN_LIST, 0, flst, 0)
+        if speaks and through:
+            in_person.append((build_ctda(FUNC_GET_IS_ID, struct.unpack_from('<I', ctda, 12)[0], comp_value=0.0), b''))
+            out.append((bytes(in_list), extra))
+        else:
+            out += [(bytes([ctda[0] | CTDA_OR]) + ctda[1:], extra), (bytes(in_list), b'')]
+    return in_person + out

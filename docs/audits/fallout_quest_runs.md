@@ -420,6 +420,8 @@ one-off `shot` misses it; a 0.5 s capture loop during the run caught it). CASES:
   `raul_asked`, proof temp/fallout_radio_shout.
 
 ## Open
+- (12-31) 36 FalloutNV scripts changed by the [text after else](../commentary/script_convert.md#text-after-else-is-dropped) and OnActivate
+  rules. Only `vcg03_campfire` has a changed script in play (VCG03CampfireTriggerSCRIPT); it passes, run alone from its checkpoint.
 - 12-28 (FO3 and FNV, not fixed): `Actor::ShouldSkipFallOutBehavior` @fnv 0x008a78f0 reads the behavior flags only on a
   package with selective behavior (PKDT flag 0x1000); without it (2,124 in FO3, 2,478 in FNV) every behavior is
   allowed, but ours gets the speech bits its unused field holds. A selective package without observe combat (0x04; 928

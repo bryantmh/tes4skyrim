@@ -32,9 +32,10 @@ from ..actors.vampirism_morrowind import carrier_bloods
 from ..packages.actor_wiring import (CSTY_DEFAULT, DPLT_NPC_LIST, authored_packages,
                                      default_package_list, npc_packages, stand_still_list)
 from ..base.equivalents import map_hair_color
+from ..base.owned_records import EVIL_FACTION, WELL_KNOWN_PROPERTIES
 from ..base.race_factions import race_faction
 from .actor_common import (NAM5_UNKNOWN, SOUND_LEVEL_NORMAL,
-                           attacks_player_on_sight, disposition_ranks, no_crime_victim,
+                           attacks_player_on_sight, disposition_ranks, in_evil_faction, no_crime_victim,
                            build_aidt, build_outfit, origin_memberships,
                            get_trainer_class_fid, get_trainer_faction_fid,
                            get_vendor_faction_fids_for_actor, inventory_subs, read_items,
@@ -201,6 +202,8 @@ def _npc_snams(rec: dict, vendor_fids: list, trainer_clas_fid: int) -> bytes:
     race_fact = race_faction(get_formid(rec, 'RNAM.Race'))
     if race_fact:
         subs += pack_snam(race_fact)
+    if WELL_KNOWN_PROPERTIES.get(EVIL_FACTION) and in_evil_faction(rec):
+        subs += pack_snam(WELL_KNOWN_PROPERTIES[EVIL_FACTION])
     for stat_fid, rank in stat_memberships(rec) + disposition_ranks(rec):
         subs += pack_snam(stat_fid, rank)
     return subs + _crime_snams(rec)

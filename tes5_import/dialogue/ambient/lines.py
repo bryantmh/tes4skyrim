@@ -96,12 +96,17 @@ def stopped_quests(records: dict) -> set:
             for name in _STOP_RE.findall(value)}
 
 
+def always_runs(quest: dict, stopped: set) -> bool:
+    """Whether a quest starts with the game and no script stops it."""
+    return bool(get_int(quest, 'DATA.Flags') & _START_ENABLED) and get_str(quest, 'EditorID').lower() not in stopped
+
+
 def running_condition(quest: dict, stopped: set) -> tuple:
     """GetQuestRunning(quest) == 1 as a raw CTDA, for a quest that is not running from start to end.
 
     See: docs/commentary/tes5_import_ambient_conversations.md#running-quests
     """
-    if get_int(quest, 'DATA.Flags') & _START_ENABLED and get_str(quest, 'EditorID').lower() not in stopped:
+    if always_runs(quest, stopped):
         return ()
     return (struct.pack('<B3xfHHIII', 0, 1.0, FUNC_GET_QUEST_RUNNING, 0, raw_fid(quest, 'FormID'), 0, 0),)
 

@@ -12,7 +12,7 @@ See: docs/commentary/tes5_import_ambient_conversations.md#condition-translation
 import struct
 
 from ...base.cell_family import expand_cell_families, or_groups
-from ...base.conditions import convert_ctda
+from ...base.conditions import FUNC_GET_PLAYER_IN_SE_WORLD, convert_ctda
 from .lines import ctda_fields
 from .logic import CTDA_OR, compare, make_atom
 
@@ -20,7 +20,7 @@ from .logic import CTDA_OR, compare, make_atom
 FUNC_GET_ACTOR_VALUE, FUNC_GET_DEAD, FUNC_GET_SCRIPT_VARIABLE = 14, 46, 53
 FUNC_GET_FACTION_RANK_DIFFERENCE, FUNC_GET_IS_ID = 60, 72
 FUNC_GET_DISPOSITION, FUNC_GET_QUEST_VARIABLE = 76, 79
-FUNC_GET_BASE_ACTOR_VALUE, FUNC_GET_PLAYER_IN_SE_WORLD = 277, 365
+FUNC_GET_BASE_ACTOR_VALUE = 277
 
 #: TES4 functions whose line is unusable for two NPCs.
 _REFUSED = frozenset({FUNC_GET_ACTOR_VALUE, FUNC_GET_SCRIPT_VARIABLE,

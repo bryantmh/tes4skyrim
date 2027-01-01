@@ -91,6 +91,11 @@ def _unquote(text: str) -> str:
     return text
 
 
+def _member(owner: Expr, name) -> Expr:
+    """`owner.name`; `owner.getSelf` is the owner."""
+    return owner if name.text.lower() == 'getself' else Member(owner, _unquote(name.text), line=name.line)
+
+
 #: TES4 commands whose argument count is FIXED, so a sign after the last one
 #: is an operator on the RESULT and never another argument.  Whitespace alone
 #: cannot decide it: `GetPos Z +15` is tight, exactly like the negative
@@ -245,7 +250,7 @@ class Parser:
                     break
                 self.advance()
                 name = self.advance()
-                expr = Member(expr, _unquote(name.text), line=name.line)
+                expr = _member(expr, name)
             elif self.cur.is_op('['):
                 open_tok = self.advance()
                 idx = self.parse_expression()
@@ -583,8 +588,8 @@ class Parser:
     def _parse_if(self, line: int) -> Stmt:
         """`if <cond> ... [elseif ...] [else ...] endif`.
 
-        `else <cond>` (TES4) and `else if <cond>` (FO3/FNV) are both an
-        elseif; the node keeps the source shape in `else_is_elseif`.
+        The engines drop whatever follows `else` on its line, and after an `else` no other branch of the chain can run.
+        See: docs/commentary/script_convert.md#text-after-else-is-dropped
         """
         self.advance()  # 'if' / 'elseif'
         cond = self.parse_expression()
@@ -600,22 +605,20 @@ class Parser:
             ebody = self._parse_body(_IF_TERMINATORS)
             node.elifs.append((econd, ebody, elif_line))
         if self.cur.is_ident('else'):
-            self.advance()
-            if self.cur.kind not in (T.NEWLINE, T.EOF, T.COMMENT):
-                if self.cur.is_ident('if'):
-                    self.advance()
-                econd = self.parse_expression()
-                self.take_line_end()
-                node.elifs.append((econd, self._parse_body(_IF_TERMINATORS),
-                                   line))
-                node.else_is_elseif = True
-            else:
-                self.take_line_end()
-                node.orelse = self._parse_body(_IF_TERMINATORS)
+            node.orelse = self._branch_after_any_text()
+        while self.cur.is_ident('else', 'elseif'):
+            self._branch_after_any_text()
         if self.cur.is_ident('endif'):
             self.advance()
             self.take_line_end()
         return node
+
+    def _branch_after_any_text(self) -> list:
+        """The body of an `else`, or of a branch that cannot run, without reading the rest of its first line."""
+        while self.cur.kind not in (T.NEWLINE, T.EOF, T.COMMENT):
+            self.advance()
+        self.take_line_end()
+        return self._parse_body(_IF_TERMINATORS)
 
     def _inline_assignment(self):
         """The `x += 1` of a loop's `while (x += 1) < n`, kept in `self.steps`; None for any other parenthesis."""

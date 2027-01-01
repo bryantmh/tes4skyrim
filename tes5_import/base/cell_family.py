@@ -18,6 +18,7 @@ import struct
 from collections import namedtuple
 
 from .master_export import values_of
+from .class_copies import CLASS_COPIES, class_tests
 from .ctda_bool import bool_outcomes
 from .text_reader import get_formid, get_int, get_str, remap_formid
 from .writer import pack_record, pack_string_subrecord
@@ -197,13 +198,13 @@ def _as_clause(pairs: list) -> list:
 
 
 def _expand_group(group: list) -> list:
-    """One OR group with its families expanded, as AND-joined OR clauses.
+    """One OR group with its cell families and copied classes expanded, as AND-joined OR clauses.
 
     (A or not-in-F) becomes AND over members m of (A or not-in-m).
     """
     any_of, none_of, expanded = [], [], False
     for pair in group:
-        tests = _family_tests(pair[0])
+        tests = _family_tests(pair[0]) or class_tests(pair[0])
         if tests is None:
             any_of.append(pair)
             continue
@@ -221,7 +222,7 @@ def _expand_group(group: list) -> list:
 
 
 def expand_cell_families(pairs: list) -> list:
-    """Rewrite every family GetInCell in (CTDA, CIS2) pairs as exact tests."""
-    if not _CELLS:
+    """Rewrite every family GetInCell and copied class GetIsClass in (CTDA, CIS2) pairs as exact tests."""
+    if not _CELLS and not CLASS_COPIES:
         return pairs
     return [p for g in or_groups(pairs) for p in _expand_group(g)]

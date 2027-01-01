@@ -5,7 +5,11 @@ See: docs/commentary/tes5_import_override.md#an-edited-quests-conditions
 
 import struct
 
-from tes5_import.base.conditions import CTDA_OR, FUNC_GET_IN_FACTION, FUNC_GET_IS_ID, NON_ACTOR_SPEAKER_DROP
+import pytest
+
+from tes5_import.base.conditions import (
+    CTDA_OR, FUNC_GET_IN_FACTION, FUNC_GET_IS_ID, NON_ACTOR_SPEAKER_DROP, convert_ctda)
+from tes5_import.base.owned_records import REALM_PROPERTY, WELL_KNOWN_PROPERTIES
 from tes5_import.base.writer import pack_formid_subrecord, pack_record, pack_string_subrecord, pack_subrecord
 from tes5_import.dialogue.converter import line_condition_pairs
 from tes5_import.dialogue.quest_conditions import conditions_by_quest, line_quest_pairs, packed_pairs
@@ -102,3 +106,20 @@ def test_the_last_record_of_a_quest_wins():
     """Two records of one quest: the later one's conditions."""
     first, last = (_record('QUST', _QUEST, _raw(FUNC_GET_IN_FACTION, fact)) for fact in (_WESTSIDE, _TENPENNY))
     assert conditions_by_quest([first, last], {}) == conditions_by_quest([last], {})
+
+
+@pytest.mark.parametrize('operator', [0x00, 0x01, 0x20])
+def test_the_isles_test_reads_the_players_flag(monkeypatch, operator):
+    """GetPlayerInSEWorld asks whether the player's base is in the realm list, whoever speaks."""
+    realms = 0x01ABCDEF
+    monkeypatch.setitem(WELL_KNOWN_PROPERTIES, REALM_PROPERTY, realms)
+    raw = struct.pack('<B3xfHHII', operator, 1.0, 365, 0, 0, 0).ljust(24, bytes(1))
+    ctda = convert_ctda(raw, 1)
+    assert (ctda[0], *struct.unpack_from('<fHxxIIII', ctda, 4)) == (operator, 1.0, 372, realms, 0, 2, 0x14)
+
+
+def test_fallouts_is_child_is_not_the_isles_test(monkeypatch):
+    """365 is IsChild in Fallout, which asks about the speaker."""
+    monkeypatch.setitem(WELL_KNOWN_PROPERTIES, REALM_PROPERTY, 0x01ABCDEF)
+    ctda = convert_ctda(struct.pack('<B3xfHHIIII', 0, 1.0, 365, 0, 0, 0, 0, 0), 1)
+    assert ctda is None or struct.unpack_from('<H', ctda, 8)[0] == 365

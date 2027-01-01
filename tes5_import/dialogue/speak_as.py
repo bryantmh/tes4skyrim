@@ -106,14 +106,14 @@ def _code_lines(sctx: str) -> str:
     return '\n'.join(line.split(';', 1)[0] for line in text.split('\n'))
 
 
-def _self_sites(by_type: dict, dials: set, actors: set):
+def _self_sites(by_type: dict, dials: set, actors: set, quotes: str):
     """Receiver-less speak-as sites, one per placed reference whose base runs the script.
 
     See: docs/commentary/tes5_import_dialogue.md#a-script-speaking-as-another-from-its-own-reference
     """
     said = {}
     for rec in by_type.get('SCPT', []):
-        for m in _SELF_SAY_RE.finditer(_code_lines(get_str(rec, 'SCTX') or '')):
+        for m in _SELF_SAY_RE.finditer(_code_lines(get_str(rec, 'SCTX') or '').replace('"', quotes)):
             topic, _force, voice, in_head = (g.lower() if g else g for g in m.groups())
             if topic in dials and voice in actors:
                 said.setdefault(rec.get('FormID', ''), set()).add((voice, topic, bool(in_head) and int(in_head) != 0))
@@ -156,8 +156,8 @@ def _bodies(by_type: dict):
                 yield body
 
 
-def scan_speak_as_calls(by_type: dict) -> list:
-    """Every speak-as `Say` call site, deduplicated and sorted.
+def scan_speak_as_calls(by_type: dict, quotes: str = '') -> list:
+    """Every speak-as `Say` call site, sorted; `quotes` is what a quotation mark reads as.
 
     A site seen both with and without the in-head flag collapses to in-head.
 
@@ -177,9 +177,9 @@ def scan_speak_as_calls(by_type: dict) -> list:
             e = (get_str(rec, "EditorID") or "").lower()
             if e:
                 actors.add(e)
-    found = set(_declared_sites(by_type, dials, actors)) | set(_self_sites(by_type, dials, actors))
+    found = set(_declared_sites(by_type, dials, actors)) | set(_self_sites(by_type, dials, actors, quotes))
     for body in _bodies(by_type):
-        for m in _SAY_SPEAK_AS_RE.finditer(body):
+        for m in _SAY_SPEAK_AS_RE.finditer(body.replace('"', quotes)):
             emitter, topic, _force, voice, in_head = m.groups()
             topic = topic.lower()
             voice = voice.lower()
@@ -418,6 +418,7 @@ def _mint_speakers(by_type: dict, writer, calls: list, npc_by_edid: dict, npc_to
 def _build_scenes(by_type: dict, writer, calls: list, tapes: list) -> int:
     """`TES4SpeakAs`, one scene per call site whose speaker was minted, and the holotapes' scenes.
 
+    Speakers only a quoted name gives come last: a save keeps each alias's fill by its number.
     See: docs/commentary/tes5_import_dialogue.md#speaker-activator-construction
     """
     dial_fids = _dial_fids(by_type)
@@ -426,7 +427,8 @@ def _build_scenes(by_type: dict, writer, calls: list, tapes: list) -> int:
     if not sites and not tapes:
         return 0
     names = {fid: f'TES4VoiceRef_{e}_{v}' for (e, v), fid in _SPEAKER_REFS.items()}
-    speakers = sorted({_SPEAKER_REFS[(e, v)] for e, v, _t in sites})
+    plain = {_SPEAKER_REFS.get((e, v)) for e, v, _t, _h in scan_speak_as_calls(by_type, '"')}
+    speakers = sorted({_SPEAKER_REFS[(e, v)] for e, v, _t in sites}, key=lambda fid: (fid not in plain, fid))
     alias_by_fid = {fid: i for i, fid in enumerate(speakers)}
     tape_alias = len(alias_by_fid) if tapes else None
     quest_fid = writer.derive_formid('SYNTH_QUST', SCENE_QUEST_EDID)

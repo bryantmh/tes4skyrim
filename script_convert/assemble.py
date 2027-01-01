@@ -53,6 +53,7 @@ from script_convert.emit import script as _script
 from script_convert.emit.expr import SWEEP_SITES, SWEEP_SLOTS
 from script_convert.tes4 import nodes as N
 from script_convert.unequip_guard import unequip_guard
+from script_convert.unset_refs import aim_unset_at_self
 from tes5_import.base.owned_records import DIALOGUE_OPEN_GLOBAL
 
 
@@ -268,6 +269,7 @@ def _narrow_ref_types(conv, tree) -> None:
         safe = safe_property_name(low)
         if safe in sc.property_refs:
             sc.property_refs[safe] = ptype
+    aim_unset_at_self(conv, tree, usage, iterators)
 
 
 def _load_facts(conv, tree) -> None:

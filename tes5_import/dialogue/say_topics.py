@@ -55,8 +55,8 @@ def build_say_topic_dispositions(by_type: dict,
     """raw24 DIAL fid -> ('ref', fid), ('drop', None), ENGINE_TARGET or PACKAGE_TARGET per spoken topic.
 
     Script call sites naming ONE target retarget RunOn=Target tests onto it;
-    mixed or no targets drop them. A dropping engine bark (`engine_fired`)
-    drops only identity tests. A topic only Dialogue packages speak keeps them.
+    mixed or no targets drop them. An engine bark (`engine_fired`) no script
+    aims at the player alone drops only identity tests. A topic only Dialogue packages speak keeps them.
     See: docs/commentary/tes5_import_dialogue.md#engine-fired-say-topics
     See: docs/commentary/tes5_import_dialogue.md#package-spoken-topics-keep-their-target
     """
@@ -67,7 +67,7 @@ def build_say_topic_dispositions(by_type: dict,
         real = {t for t in tgts if t is not None}
         out[dfid] = ('ref', next(iter(real))) if len(real) == 1 else ('drop', None)
     for dfid in engine_fired & out.keys():
-        if out[dfid][0] == 'drop':
+        if out[dfid] != ('ref', _PLAYER_FORMID):
             out[dfid] = ENGINE_TARGET
     for dfid in _scan_say_votes(package_texts(by_type, sections=False), *targets):
         out.setdefault(dfid, PACKAGE_TARGET)

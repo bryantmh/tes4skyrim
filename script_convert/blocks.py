@@ -63,7 +63,6 @@ BLOCK_MAP = {
 }
 
 BLOCK_FILTER_PARAM = {
-    'onactivate':         ('akActionRef', 'ObjectReference'),
     'onadd':              ('akNewContainer', 'ObjectReference'),
     'ondrop':             ('akOldContainer', 'ObjectReference'),
     'onequip':            ('akActor', 'Actor'),

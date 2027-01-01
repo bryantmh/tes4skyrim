@@ -10,7 +10,7 @@ from script_convert.game_loads_falloutnv import LOADS_GLOBAL
 from script_convert.pipeline import build_vmad_quest_fragments
 
 from ..base.object_scripts import get_player_alias_scripts
-from ..base.owned_records import adopt_or_write, global_record
+from ..base.owned_records import REALM_PROPERTY, WELL_KNOWN_PROPERTIES, adopt_or_write, global_record
 from ..base.region_watch_falloutnv import WATCH, create_region_watch
 from ..base.writer import (pack_formid_subrecord, pack_record, pack_string_subrecord, pack_subrecord,
                            pack_uint32_subrecord)
@@ -51,6 +51,16 @@ def make_player_script_quest(writer, master_index=None) -> int:
         return existing
     print(f"    player-base scripts hosted on {edid} alias 'Player': {', '.join(name for name, _props in scripts)}")
     return _player_quest(writer, edid, 'TES4 Player Scripts', scripts)
+
+
+def carry_realm_flag(writer, border_realm: int) -> None:
+    """DEPRECATED: the quest that rewrites an older save's border mark, for the plugin that owns the border.
+
+    See: docs/commentary/tes5_import_conditions.md#player-in-se-world
+    """
+    if border_realm:
+        realms = {REALM_PROPERTY: WELL_KNOWN_PROPERTIES[REALM_PROPERTY]}
+        _player_quest(writer, 'TES4RealmFlag', 'TES4 Realm Flag', [('TES4_RealmFlag', realms)])
 
 
 def watch_regions(writer, master_index, by_type: dict, masters) -> dict:

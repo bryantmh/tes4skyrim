@@ -288,6 +288,12 @@ def create_dialogue_open_global(writer: PluginWriter, master_index=None) -> dict
 #: The hidden faction LegacyRuntime adds a speaker to when a conversation with the player ends: TES4 GetTalkedToPC.
 TALKED_TO_PC_FACTION = 'TES4TalkedToPC'
 
+#: The marker faction of the actors TES4's IsActorEvil is true for.
+EVIL_FACTION = 'TES4EvilFaction'
+
+#: The list of the plugin's bounty realms, which converted scripts take as this property.
+REALM_PROPERTY = 'TES4CrimeFactions'
+
 
 def create_talked_to_pc_faction(writer: PluginWriter, master_index=None) -> dict:
     """The talked-to-player faction by name; a master's is adopted.
@@ -297,6 +303,15 @@ def create_talked_to_pc_faction(writer: PluginWriter, master_index=None) -> dict
     fid, _ = adopt_or_write(writer, master_index, 'FACT', TALKED_TO_PC_FACTION,
                             lambda fid: one_rank_faction(fid, TALKED_TO_PC_FACTION, 'Talked'))
     return {TALKED_TO_PC_FACTION: fid}
+
+
+def create_evil_faction(writer: PluginWriter, master_index=None) -> dict:
+    """The evil actors' marker faction by name; a master's is adopted.
+
+    See: docs/commentary/tes5_import_conditions.md#is-actor-evil
+    """
+    fid, _ = adopt_or_write(writer, master_index, 'FACT', EVIL_FACTION, lambda fid: hidden_faction(fid, EVIL_FACTION))
+    return {EVIL_FACTION: fid}
 
 
 #: The ForceCombat faction pair's EditorIDs: (attackers, victims).

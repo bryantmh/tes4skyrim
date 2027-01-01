@@ -1,0 +1,15 @@
+# One room each: lines the engine comparison found answered by the wrong person. See docs/plans/converter_confidence.md.
+
+# Dusty McBride tips his hat to whoever comes near: "Howdy." to a man (INFO 000CE546), "Ma'am." to a woman (000CE547).
+# The player is a man. One script makes a boomer say HELLO to his sweetheart, and she is not who Dusty talks to.
+# At 20:00 he sits down in his motel room; people greet someone within about 150, so the player steps up to the chair.
+case dusty_greets_a_man
+run
+set GameHour to 20
+approach DustyMcBrideRef
+until 3600 DustyMcBrideRef.GetSitting == 3
+approach DustyMcBrideRef
+shot dusty -- Dusty McBride as the player comes near
+hear 3600 DustyMcBrideRef Howdy
+unsaid Ma'am
+end

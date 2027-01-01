@@ -1486,6 +1486,21 @@ class TestQuestOwnership:
         finally:
             set_formid_index_offset(0)
 
+    def test_a_line_of_a_stopped_quest_asks_whether_it_runs(self):
+        """A quest that starts with the game but that a script stops takes its lines with it."""
+        by_type = self._mini_by_type()
+        by_type['QUST'][0]['Stage[0].Log[0].ResultScript'] = 'StopQuest SGEQuest'
+        set_formid_index_offset(1)
+        try:
+            writer = _FakeWriter()
+            build_dialog_groups(by_type, writer, npc_to_vtyp={})
+            line = next(body for sig, fid, body in _walk_records(writer.groups['DIAL']) if (sig, fid) == ('INFO', 0x010C0001))
+        finally:
+            set_formid_index_offset(0)
+        asked = [struct.unpack_from('<I', c, 12)[0] for c in _find_all_subrecords(line, b'CTDA')
+                 if struct.unpack_from('<H', c, 8)[0] == FUNC_GET_QUEST_RUNNING]
+        assert asked == [0x010A0001]
+
     def test_voice_file_prefix_rules(self):
         """Transcribed from SkyrimSE.exe (va 0x1403a6060), NOT fitted to
         Oblivion's filenames — those follow a different rule and fitting
@@ -2804,7 +2819,7 @@ class TestSaySpeakAsIdentityGate:
 
         def gates(is_bark):
             return groups._build_injected_ctdas(
-                rec, is_bark, {}, set(), {0x01000001}, b'QUEST', b'', 0,
+                rec, is_bark, {}, set(), set(), b'QUEST', b'', 0,
                 defaultdict(int), sibling_npcs={0x01000001})
 
         assert all(gates(bark) != b'QUEST' for bark in (True, False))

@@ -137,6 +137,7 @@ from .base.owned_records import (
     create_destroyed_formlist,
     create_runtime_formlists,
     create_dialogue_open_global,
+    create_evil_faction,
     create_talked_to_pc_faction,
     create_fall_damage_spell,
     create_force_combat_factions,
@@ -453,7 +454,8 @@ def _prescan_npc_voice_map(by_type: dict, ctx, writer, num_new_masters: int, _st
 
     from .dialogue.speak_as import scan_speak_as_topics
     from .base.conditions import set_speak_as_topics
-    _speak_as = scan_speak_as_topics(by_type)
+    from .dialogue.converter import engine_topics
+    _speak_as = scan_speak_as_topics(by_type) - engine_topics(by_type)
     set_speak_as_topics(_speak_as | radio_topics())
     print(f"  Speak-as topics: {len(_speak_as)} (spoken by a non-actor)")
 
@@ -570,6 +572,8 @@ def _prescan_menu_records(by_type: dict, writer, _SC, _step_done, export_dir: st
     WELL_KNOWN_PROPERTIES.update(create_dialogue_open_global(writer, master_index))
     if not is_tes3_export(export_dir):
         WELL_KNOWN_PROPERTIES.update(create_talked_to_pc_faction(writer, master_index))
+        if not is_fallout_export(by_type):
+            WELL_KNOWN_PROPERTIES.update(create_evil_faction(writer, master_index))
     if is_fallout_export(by_type):
         WELL_KNOWN_PROPERTIES.update(create_load_counter(writer, master_index, by_type))
         WELL_KNOWN_PROPERTIES.update(watch_regions(writer, master_index, by_type, getattr(ctx, 'master_export', None)))

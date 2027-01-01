@@ -1812,3 +1812,7 @@
 {"run": true, "from": "mq26_barrels", "to": "mq26_barrels", "finished": true, "cases": [["mq26_barrels", true, "a8eb20cc3c9d"]], "build": "7f198de5eacfad5699fba37812a57af8daae6762", "at": "2026-12-28T19:56:16"}
 {"run": true, "from": "mq28_harbor", "to": "mq28_harbor", "finished": true, "cases": [["mq28_harbor", true, "59bda8e5f67c"]], "build": "af9a73832ddacacaac5b1037aabe5c9e6f47516e", "at": "2026-12-28T19:57:56"}
 {"run": true, "from": "mq34_eliath", "to": "mq34_eliath", "finished": true, "cases": [["mq34_eliath", true, "b5cd2556acbd"]], "build": "8c6b0790dd3f5af8d693f921419a7c4537a9d1ea", "at": "2026-12-28T20:00:32"}
+{"run": true, "from": "mq15_tower", "to": "mq15_tower", "finished": true, "cases": [["mq15_tower", true, "87a16d71c0ec"]], "build": "337ae2bbde86a6414705175ddbb9cc1e72270818", "at": "2026-12-31T23:15:52"}
+{"run": true, "from": "mq15_shield", "to": "mq15_shield", "finished": true, "cases": [["mq15_shield", true, "bdc8649d3635"]], "build": "337ae2bbde86a6414705175ddbb9cc1e72270818", "at": "2026-12-31T23:16:36"}
+{"run": true, "from": "mq21_border", "to": "mq21_border", "finished": true, "cases": [["mq21_border", true, "642d0d1b8669"]], "build": "337ae2bbde86a6414705175ddbb9cc1e72270818", "at": "2026-12-31T23:18:35"}
+{"run": true, "from": "mq30_sword", "to": "mq30_sword", "finished": true, "cases": [["mq30_sword", true, "dddefa10c1b2"]], "build": "337ae2bbde86a6414705175ddbb9cc1e72270818", "at": "2026-12-31T23:19:15"}

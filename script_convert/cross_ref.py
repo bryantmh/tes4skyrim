@@ -7,6 +7,7 @@ import re
 import sys
 
 from script_convert.constants import (
+    UNSCRIPTED_SIGNATURES,
     PLACED_REF_SIGS, PLAYER_ALIAS_EXTENDS, TYPE_MAP,
     papyrus_script_name
 )
@@ -1006,13 +1007,9 @@ class CrossRefGraph:
         fid = self.edid_to_formid.get(low, '')
         if not fid:
             return ''
-        scri_fid = self.record_scri.get(fid, '')
-        # For placed refs without own SCRI, follow base form chain
-        if not scri_fid:
-            base_fid = self.record_base.get(fid, '')
-            if base_fid:
-                scri_fid = self.record_scri.get(base_fid, '')
-        if not scri_fid:
+        holder = fid if self.record_scri.get(fid) else self.record_base.get(fid, '')
+        scri_fid = self.record_scri.get(holder, '')
+        if not scri_fid or self.record_type.get(holder) in UNSCRIPTED_SIGNATURES:
             return ''
         script_edid = self.script_formid_to_edid.get(scri_fid, '')
         if not script_edid:

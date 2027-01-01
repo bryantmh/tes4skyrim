@@ -1,0 +1,24 @@
+# One room and one conversation each: a line the engine comparison found shut in ours and open in Oblivion.
+# See docs/plans/converter_confidence.md. Stages and items stand in for the quest the player has finished.
+
+# MS23 is over and stopped, so its topics must live on: MSFin owns "Excellent! Another vampire has been slain."
+# (INFO 0001E0CC). MS23 enables Roland as it runs; the topic was learned from him then.
+# He says "At least there are a few less vampires" once (INFO 0001DA5E), and pays from then on.
+case roland_pays_for_dust
+until 900 GetStage Charactergen >= 5
+wait 60
+close RaceSex Menu
+run
+setstage MS23 200
+RolandJensericRef.enable
+player.additem VampireDust 2
+set TES4Unlock_VampireTopic to 1
+approach RolandJensericRef
+talk RolandJensericRef
+shot roland_topics -- what Roland can be asked once his quest is over
+ask Vampire
+said a few less vampires
+ask Vampire
+said Another vampire has been slain
+bye
+end

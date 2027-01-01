@@ -1,0 +1,17 @@
+# One room and one conversation each: a line shut in ours and open in Oblivion. See docs/plans/converter_confidence.md.
+
+# A person greets whoever comes within 150 unless the package is marked Skip Fallout Behavior (Oblivion's
+# Actor::Update). Owyn has one greeting for everyone: "I'm a busy man. What is it?" (HELLO, INFO 0236DA).
+# See docs/commentary/tes5_import_package.md#oblivion-hellos.
+case owyn_greets_the_player
+until 900 GetStage Charactergen >= 5
+wait 60
+close RaceSex Menu
+run
+set GameHour to 12
+approach OwynICArenaRef
+wait 120
+approach OwynICArenaRef
+shot owyn -- Owyn as the player steps up to him
+hear 1200 OwynICArenaRef I'm a busy man
+end

@@ -978,14 +978,19 @@ EndFunction
 ; A bounty realm list holds the plugin's crime factions: the main realm, then
 ; the realm behind a SetPlayerInSEWorld border (tes5_import/record_types/
 ; crime.py). SetPlayerInSEWorld 1 marks the second realm active by adding the
-; list ITSELF: AddForm refuses a form already in the list, and GetAt returns
-; script-added forms before the authored ones (FormList.AddForm / GetAt,
-; SkyrimSE 1.6.1170 0x319e20 / 0x319bb0).
+; player's base, which a converted GetPlayerInSEWorld condition looks for; GetAt
+; returns script-added forms before the authored ones (FormList.AddForm / GetAt,
+; SkyrimSE 1.6.1170 0x319e20 / 0x319bb0). Saves from older builds hold the list
+; ITSELF instead (DEPRECATED).
+; See: docs/commentary/tes5_import_conditions.md#player-in-se-world
 Int Function CrimeRealm(FormList akRealms) Global
-  If akRealms && akRealms.HasForm(akRealms)
-    Return 1
+  If !akRealms
+    Return 0
   EndIf
-  Return 0
+  If akRealms.HasForm(akRealms)
+    SetCrimeRealm(akRealms, 1)
+  EndIf
+  Return akRealms.HasForm(Game.GetPlayer().GetBaseObject()) as Int
 EndFunction
 
 ; The crime faction of the realm the player is in.
@@ -1010,7 +1015,7 @@ Function SetCrimeRealm(FormList akRealms, Int aiRealm) Global
   EndIf
   akRealms.Revert()
   If aiRealm > 0
-    akRealms.AddForm(akRealms)
+    akRealms.AddForm(Game.GetPlayer().GetBaseObject())
   EndIf
 EndFunction
 

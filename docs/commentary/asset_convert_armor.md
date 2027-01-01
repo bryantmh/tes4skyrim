@@ -581,6 +581,11 @@ returns BASE for anything no ARMO/CLOT record names — which keeps
 non-wearables on their plain conversion while gear filed outside `meshes\armor`
 still gets the pair its ARMA asks for.
 
+<a id="a-worn-mesh-on-show"></a>**A worn mesh on show needs its plain form too (2026-12-31).** A STAT or ACTI can place a mesh that is
+otherwise only worn. Nehrim's `dwarven\armor\GuardianCuirass.nif` is worn by a `3UNITempelherrenHarnisch` and stands in the world
+as `NQ13Armor` and `GuardianCuirass` (6 placements); only its `_0`/`_1` pair was written, so nothing was there. Every mesh a
+placed-fixture record names now also gets the plain file (`fixture_plan.add_plain_forms`).
+
 A beast-race head variant is a copy of ONE mesh, never a weight pair: head gear
 has the slider off, and `_0`/`_1` would collide with the race suffix.
 

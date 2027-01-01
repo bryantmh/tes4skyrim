@@ -17,6 +17,8 @@ from .own_stage import quest_ids, revealer_gates
 from .quest_conditions import conditions_by_quest, line_quest_pairs, packed_pairs
 from ..base.vanilla_quests import engine_quest_edid
 from ..base.writer import pack_group
+from .ambient.lines import always_runs, stopped_quests
+from .audience import loose_line_speakers, scopes_audience, topic_audience, topic_voice_types
 from .arrest import force_greet_topic, info_records, shared_copy
 from .template_voices import TEMPLATE_VOICES
 from .voice_gate import bind_recordings, info_voice_types
@@ -40,7 +42,6 @@ from ..base.conditions import (
     convert_ctda,
     get_speak_as_topics,
     has_any_conditions,
-    has_audience_condition,
     read_func_param_fids,
     read_getisid_fids,
     shared_state_conditions,
@@ -51,11 +52,11 @@ from .converter import (DIAL_TYPE_CONVERSATION, DIAL_TYPE_RADIO, SERVICE_MENU_SC
     CONV_KEEP_EDIDS,
     is_npc_to_npc_conversation, make_conversation_quest,
     make_generic_quest, register_conversation_chains,
-    SCENE_TOPIC, choice_fids, classify_topic, collect_tclt_target_fids, set_unemitted_topics,
+    SCENE_TOPIC, choice_fids, classify_topic, collect_tclt_target_fids, engine_topics, set_unemitted_topics,
     convert_DIAL, convert_INFO, make_dlbr, make_dlvw, no_rumors_gate, service_menu_entry,
     service_menu_kind,
     should_skip_dial, voice_file_prefix,
-    GREET_TOPIC_BY_QUEST, EMPTY_DIAL_FIDS, lip_texts, startable_quests)
+    GREET_TOPIC_BY_QUEST, EMPTY_DIAL_FIDS, always_running_quests, lip_texts, startable_quests)
 from .conversation_routes import reachable_topics
 from .goodbye_fallback import goodbye_topics
 from .say_topics import (FORCE_GREET_SLOTS, SAY_TOPIC_DISPOSITIONS,
@@ -77,6 +78,7 @@ def _scan_startable_quests(by_type: dict) -> set:
 
     Startable = start-game-enabled, or named by a StartQuest/SetStage in the
     plugin.  Stays EMPTY with no SCPT records: empty means "unknown".
+    Fills `always_running_quests` with those no script stops.
 
     See: docs/commentary/tes5_import_dialogue.md#branches-views-topic-ownership
     """
@@ -103,6 +105,9 @@ def _scan_startable_quests(by_type: dict) -> set:
     for r in by_type.get('INFO', []):
         harvest(info_result_script(r))
 
+    stopped = stopped_quests(by_type)
+    always_running_quests.clear()
+    always_running_quests.update(get_formid(r, 'FormID') for r in by_type.get('QUST', []) if always_runs(r, stopped))
     startable_quests.clear()
     if by_type.get('SCPT'):
         startable_quests.update(startable)
@@ -287,11 +292,8 @@ def _fill_say_dispositions(by_type: dict) -> None:
     Engine bark topics keep their non-identity RunOn=Target conditions.
     See: docs/commentary/tes5_import_dialogue.md#engine-fired-say-topics
     """
-    engine_fired = frozenset(
-        get_formid(d, 'FormID') & 0xFFFFFF for d in by_type.get('DIAL', [])
-        if classify_topic(get_str(d, 'EditorID', ''), get_int(d, 'DATA.Type'))[3])
     SAY_TOPIC_DISPOSITIONS.clear()
-    SAY_TOPIC_DISPOSITIONS.update(build_say_topic_dispositions(by_type, engine_fired))
+    SAY_TOPIC_DISPOSITIONS.update(build_say_topic_dispositions(by_type, engine_topics(by_type)))
     for fid in reachable_topics(by_type):
         SAY_TOPIC_DISPOSITIONS.setdefault(fid & 0xFFFFFF, ('drop', None))
     kinds = Counter(v[0] for v in SAY_TOPIC_DISPOSITIONS.values())
@@ -639,14 +641,6 @@ def _write_dialogue_groups(writer, all_dial_content: bytes, all_dlbr: bytes, vie
           f"quest-cond-gated={stats['quest_cond_gated']}")
 
 
-def read_getisid_fids_for_topic(child_infos: list) -> set:
-    """Union of GetIsID NPC FormIDs across a topic's child INFOs."""
-    npcs = set()
-    for info_rec in child_infos:
-        npcs |= read_getisid_fids(info_rec, positive_only=True)
-    return npcs
-
-
 def _strip_dead_tclt(infos: list, skipped_fids: set):
     """Remove TCLT choices that point at skipped topics."""
     if not skipped_fids:
@@ -663,17 +657,6 @@ def _strip_dead_tclt(infos: list, skipped_fids: set):
                 rec[f'Choice[{i}]'] = raw
         elif choice_fids(rec)[0] in skipped_fids:
             rec.pop('TCLT.Choice', None)
-
-
-def _topic_voice_types(child_infos: list, npc_to_vtyp: dict, offset: int) -> set:
-    """Voice types of all NPCs named (via GetIsID) anywhere in a topic."""
-    vtyps = set()
-    for info_rec in child_infos:
-        for npc_fid in read_getisid_fids(info_rec, offset=offset, positive_only=True):
-            vt = npc_to_vtyp.get(npc_fid)
-            if vt:
-                vtyps.add(vt)
-    return vtyps
 
 
 def service_gate(service_kind: str) -> bytes:
@@ -710,8 +693,7 @@ def _info_gate_bytes(info_rec, owner_qfid, ctx):
     quest_gate_bytes = b''
     info_qfid = (get_formid(info_rec, 'QSTI.Quest')
                  or ctx['orig_quest_fid'])
-    if (info_qfid and info_qfid not in ctx['sge_quest_fids']
-            and info_qfid != owner_qfid):
+    if info_qfid and info_qfid not in always_running_quests and info_qfid != owner_qfid:
         quest_gate_bytes = pack_subrecord('CTDA', build_ctda(
             FUNC_GET_QUEST_RUNNING, param1=info_qfid))
 
@@ -774,9 +756,9 @@ def _topic_owner(dial_rec, generic_quest_fid: int, is_scene: bool, child_infos=(
 
     A single-quest topic keeps its quest -- the one all its lines name when the
     topic lists another -- so Skyrim evaluates its INFOs only while that quest
-    runs (Oblivion's QSTI gating). A shared topic, or one under a quest nothing
-    can start, goes to the always-running generic quest, each INFO gated on its
-    own quest. A scene topic belongs to its scenes' quest.
+    runs (Oblivion's QSTI gating). A topic whose list or lines name several
+    quests, or one under a quest nothing can start, goes to the always-running
+    generic quest, each INFO gated on its own quest. A scene topic belongs to its scenes' quest.
     See: docs/commentary/tes5_import_dialogue.md#speaker-activator-construction
     """
     orig = get_formid(dial_rec, 'Quest[0]')
@@ -787,32 +769,10 @@ def _topic_owner(dial_rec, generic_quest_fid: int, is_scene: bool, child_infos=(
         return orig, radio_quest(get_formid(dial_rec, 'FormID'))
     if is_scene and scene_quest_fid():
         return orig, scene_quest_fid()
-    if (orig and get_int(dial_rec, 'QuestCount') <= 1
+    if (orig and get_int(dial_rec, 'QuestCount') <= 1 and named <= {orig}
             and (not startable_quests or orig in startable_quests)):
         return orig, orig
     return orig, generic_quest_fid
-
-
-def _topic_audience(child_infos, conversation: bool, service_kind,
-                    orig_quest_fid: int, offset: int, quest_npc_fids: dict,
-                    npc_to_vtyp: dict, said: bool = False) -> dict:
-    """The NPCs and voice types a conversation topic's generic lines reach.
-
-    A service topic inherits neither: its lines serve every vendor or trainer,
-    and the service-faction gate is its filter. A topic a script says (`said`)
-    does not inherit its quest's NPCs: the script names who speaks it.
-    See: docs/commentary/tes5_import_dialogue.md#a-said-topic-keeps-its-speaker
-    """
-    npcs = set()
-    if conversation:
-        npcs = read_getisid_fids_for_topic(child_infos)
-        for info_rec in child_infos:
-            npcs |= read_getisid_fids(info_rec, offset=offset)
-        if not npcs and orig_quest_fid and not said:
-            npcs = quest_npc_fids.get(orig_quest_fid, set())
-    vtyps = (set() if service_kind
-             else _topic_voice_types(child_infos, npc_to_vtyp, offset))
-    return dict(topic_npc_fids=npcs, topic_vtyps=vtyps)
 
 
 def _unlock_gate(dial_fid: int, unlock_plan: dict, unlock_globals: dict) -> bytes:
@@ -913,9 +873,9 @@ def _build_one_topic(dial_rec, info_by_dial, writer, offset,
         quest_fid_by_edid=quest_fid_by_edid,
         quest_dialog_ctdas=quest_dialog_ctdas, vtyp_edid_by_fid=vtyp_edid_by_fid,
         stats=stats, script_vars=script_vars,
-        **_topic_audience(child_infos, conversation, service_kind,
-                          orig_quest_fid, offset, quest_npc_fids,
-                          npc_to_vtyp, _said_off_menu(dial_rec, dial_fid, unlock_plan)))
+        **topic_audience(child_infos, conversation, service_kind,
+                         orig_quest_fid, offset, quest_npc_fids,
+                         npc_to_vtyp, _said_off_menu(dial_rec, dial_fid, unlock_plan)))
 
     # Bark topics are handled by the global bark pass (grouped by quest+subtype
     # across ALL bark DIALs), never here — see _build_bark_pass.
@@ -968,7 +928,7 @@ def _convert_info(line, owner_qfid, ctx) -> bytes:
     info_rec = {**line, 'FormID': line[SHARED_FROM]} if SHARED_FROM in line else line
     quest_gate_bytes, quest_cond_bytes, bc_gate = _info_gate_bytes(info_rec, owner_qfid, ctx)
     injected = _build_injected_ctdas(
-        info_rec, ctx['is_bark'], ctx['npc_to_vtyp'], ctx['topic_vtyps'], ctx['topic_npc_fids'],
+        info_rec, ctx['is_bark'], ctx['npc_to_vtyp'], ctx['topic_vtyps'], loose_line_speakers(info_rec, ctx),
         ctx['topic_gate_bytes'] + quest_gate_bytes + quest_cond_bytes + bc_gate,
         ctx['unlock_gate_bytes'], ctx['offset'], ctx['stats'],
         sibling_factions=ctx.get('sibling_factions'), sibling_npcs=ctx.get('sibling_npcs'),
@@ -1038,11 +998,6 @@ def _convert_topic_infos(child_infos, owner_qfid, ctx):
             ctx['stats']['chargen_fallbacks'] = \
                 ctx['stats'].get('chargen_fallbacks', 0) + 1
     return topic_children, child_count
-
-
-def _scopes_audience(pairs: list) -> bool:
-    """Whether a quest's condition pairs already name WHO its lines reach."""
-    return any(struct.unpack_from('<H', ctda, 8)[0] in (FUNC_GET_IN_FACTION, FUNC_GET_IS_ID) for ctda, _extra in pairs)
 
 
 def _bark_owner_quest(info_rec, snam, writer, bark_generic_quests, ctx,
@@ -1163,10 +1118,10 @@ def _bark_group_ctx(ctx, g, edid: str) -> dict:
                      bark_choice_gate_bytes=b'', service_kind='', edid=edid,
                      orig_quest_fid=None, sibling_factions=set(),
                      sibling_npcs=set())
-    group_ctx['topic_vtyps'] = _topic_voice_types(
+    group_ctx['topic_vtyps'] = topic_voice_types(
         g['infos'], ctx['npc_to_vtyp'], ctx['offset'])
     raw_q = get_formid(g['infos'][0], 'QSTI.Quest')
-    if not _scopes_audience(ctx['quest_dialog_ctdas'].get(raw_q, [])):
+    if not scopes_audience(ctx['quest_dialog_ctdas'].get(raw_q, [])):
         for ir in g['infos']:
             group_ctx['sibling_factions'] |= read_func_param_fids(
                 ir, FUNC_GET_IN_FACTION, ctx['offset'])
@@ -1306,7 +1261,7 @@ def _is_speak_as(info_rec: dict) -> bool:
 
 
 def _build_injected_ctdas(info_rec, is_bark, npc_to_vtyp, topic_vtyps,
-                          topic_npc_fids, quest_gate_bytes, unlock_gate_bytes,
+                          speakers, quest_gate_bytes, unlock_gate_bytes,
                           offset, stats, sibling_factions=None,
                           sibling_npcs=None, shared_state_bytes=b''):
     """Build the Skyrim-required gates for one INFO, ordered for OR-chain safety.
@@ -1326,16 +1281,9 @@ def _build_injected_ctdas(info_rec, is_bark, npc_to_vtyp, topic_vtyps,
         voice_bytes = build_or_chain(FUNC_GET_IS_VOICE_TYPE, sorted(vtyps))
         stats['voice_gated'] += 1
 
-    # Identity gate: a conversation INFO that never says WHO it is for would
-    # otherwise show on every NPC (Oblivion relied on AddTopic for that). Only
-    # inject when the INFO states no audience of its own — a line already gated
-    # on a cell/faction/class/race HAS an audience, and bolting a sibling-derived
-    # GetIsID OR-chain onto it narrows it to a handful of NPCs (AnvilTopic is
-    # GetInCell(Anvil)-gated; injecting GetIsID stripped it from most of Anvil).
     id_bytes = b''
-    if (not is_bark and topic_npc_fids and not speak_as
-            and not has_audience_condition(info_rec)):
-        id_bytes = build_or_chain(FUNC_GET_IS_ID, sorted(topic_npc_fids))
+    if speakers:
+        id_bytes = build_or_chain(FUNC_GET_IS_ID, sorted(speakers))
         stats['id_gated'] += 1
 
     # Sibling gate for a CONDITIONLESS bark line. Oblivion leaves some bark

@@ -1018,6 +1018,10 @@ both off the actor's CLAS, so a trainer needs a CLAS clone carrying its taught
 skill — which is why `create_trainer_records` mints one per trainer and
 `get_trainer_class_fid` maps the remapped NPC FormID to it.
 
+A trainer therefore no longer has the source class, so each converted `GetIsClass(X)` also asks for every copy of X
+(`class_copies.py`): any of them for `== 1`, none of them for `== 0`. Without that, a clothier who also trains never said a
+clothier's lines.
+
 ## <a id="health-offset"></a>Health is written as an OFFSET, not a pool
 
 **Code:** `tes5_import/record_types/npc.py` (`_health_and_level`),

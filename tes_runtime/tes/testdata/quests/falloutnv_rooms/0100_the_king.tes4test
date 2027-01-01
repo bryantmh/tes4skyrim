@@ -1,0 +1,16 @@
+# One room each: who greets the player, and how. See docs/commentary/tes5_import_package.md#fallout-behavior-flags.
+
+# The King's package lets him greet, and he has no HELLO to say. Skyrim walks a greeter up to the player until the
+# greeting is spoken, so without the guard he trails the player out of his own house. New Vegas's people greet from
+# where they stand.
+case the_king_stays_home
+run
+set GameHour to 12
+approach VFSTheKingREF
+wait 400
+shot king_near -- the King as the player stands beside him
+console coc GSDocMitchellHouse
+wait 200
+shot king_gone -- Doc Mitchell's house, where the King has no business
+expect VFSTheKingREF.GetInCell FreesideKingsHouse
+end

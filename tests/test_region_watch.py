@@ -10,7 +10,8 @@ import pytest
 from script_convert.converter import ScriptConverter
 from script_convert.cross_ref import CrossRefGraph
 from tes5_import.base.region_watch_falloutnv import create_region_watch
-from tes5_import.dialogue.player_quests import create_load_counter
+from tes5_import.base.owned_records import REALM_PROPERTY, WELL_KNOWN_PROPERTIES
+from tes5_import.dialogue.player_quests import carry_realm_flag, create_load_counter
 from tes5_import.generated.ctda_fnv_remap import FNV_FUNC_REMAP
 from tes5_import.overrides.builder import split_subrecords
 from tes5_import.record_types import world_falloutnv
@@ -79,3 +80,14 @@ def test_the_load_counter_binds_its_global():
     props = create_load_counter(writer, None, {'SCPT': [{'SCTX': 'if GetGameLoaded'}]})
     (quest,), (fid,) = writer.records['QUST'], props.values()
     assert b'TES4_GameLoads' in quest and struct.pack('<hI', -1, fid) in quest
+
+
+def test_only_a_plugin_with_a_border_carries_an_older_saves_mark(monkeypatch):
+    """The quest names the realm list, and a plugin with one realm has no such quest."""
+    monkeypatch.setitem(WELL_KNOWN_PROPERTIES, REALM_PROPERTY, 0x01ABCDEF)
+    writer = _Writer()
+    carry_realm_flag(writer, 0)
+    assert not writer.records
+    carry_realm_flag(writer, 0x01000AAA)
+    (quest,) = writer.records['QUST']
+    assert b'TES4_RealmFlag' in quest and struct.pack('<hI', -1, 0x01ABCDEF) in quest

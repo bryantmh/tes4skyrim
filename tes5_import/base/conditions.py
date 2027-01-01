@@ -31,8 +31,9 @@ from .conditions_falloutnv import (FALLOUT_CONDITION_AVS, FALLOUT_CTDA_SIZE, RUN
                                    fallout_run_on)
 from ..actors.karma_falloutnv import KARMA_AV, karma_faction, karma_global, rank_comparand
 from ..generated.ctda_param_types import CTDA_FORMID_PARAMS
-from .owned_records import (FALLOUT_VTYP_BY_SOURCE, MGEF_FAMILY_KEYWORDS, PLAYER_ATTRIBUTE_GLOBALS,
-                            TALKED_TO_PC_FACTION, WELL_KNOWN_PROPERTIES)
+from .owned_records import (EVIL_FACTION, FALLOUT_VTYP_BY_SOURCE, MGEF_FAMILY_KEYWORDS,
+                            PLAYER_ATTRIBUTE_GLOBALS, REALM_PROPERTY, TALKED_TO_PC_FACTION,
+                            WELL_KNOWN_PROPERTIES)
 from .race_factions import race_faction
 from ..actors.stat_factions import fallout_skill_faction, stat_faction
 from ..actors.special_falloutnv import SPECIAL_AVS, SPECIAL_SCALE, constant_global
@@ -117,11 +118,15 @@ FUNC_HAS_MAGIC_EFFECT = 214
 FUNC_HAS_MAGIC_EFFECT_KEYWORD = 699
 FUNC_GET_VAMPIRE = 40
 FUNC_IS_ACTOR = 353
+#: IsInList(form list): the subject's base object is in it.
+FUNC_IS_IN_LIST = 372
 FUNC_GET_TALKED_TO_PC = 50
+FUNC_GET_PLAYER_IN_SE_WORLD, FUNC_IS_ACTOR_EVIL = 365, 313
 
 #: Source function -> (TES5 function, the conversion-owned form it reads instead, by EditorID).
 _OWNED_READS = {FUNC_GET_VAMPIRE: (FUNC_HAS_MAGIC_EFFECT_KEYWORD, mgef_family_keyword_name('VAMP')),
-                FUNC_GET_TALKED_TO_PC: (FUNC_GET_IN_FACTION, TALKED_TO_PC_FACTION)}
+                FUNC_GET_TALKED_TO_PC: (FUNC_GET_IN_FACTION, TALKED_TO_PC_FACTION),
+                FUNC_IS_ACTOR_EVIL: (FUNC_GET_IN_FACTION, EVIL_FACTION)}
 FUNC_HAS_KEYWORD = 560
 FUNC_GET_IS_RACE = 69
 
@@ -575,6 +580,7 @@ def _owned_read(func_idx: int) -> 'tuple | None':
     """(function, owned form) replacing `func_idx`, or None.
 
     See: docs/commentary/tes5_import_conditions.md#get-vampire
+    See: docs/commentary/tes5_import_conditions.md#is-actor-evil
     See: docs/commentary/tes_runtime_dialogue.md#talked-to-the-player
     """
     func, edid = _OWNED_READS.get(func_idx, (0, ''))
@@ -668,6 +674,8 @@ def _ctda_head(raw: bytes, offset: int, in_speak_as_topic: bool):
     if in_speak_as_topic and not (type_byte & CTDA_RUN_ON_TARGET) and (
             func_idx in NON_ACTOR_SPEAKER_DROP):
         return None
+    if not fallout and func_idx == FUNC_GET_PLAYER_IN_SE_WORLD:
+        return _realm_ctda(type_byte, comp_raw)
     if func_idx in (_VM_VAR_FUNCS if fallout else _FUNC_DROP) and not (
             _owned_read(func_idx) or not fallout and _standing_global(func_idx)):
         return None
@@ -758,6 +766,18 @@ def _jail_ctda(type_byte: int, comp_raw: int) -> 'bytes | None':
     if op is None:
         return None
     return _pack_ctda(op | (type_byte & CTDA_OR), 0, _FUNC_GET_DAYS_IN_JAIL, 0, 0,
+                      RUN_ON_REFERENCE, PLAYER_REF_FID)
+
+
+def _realm_ctda(type_byte: int, comp_raw: int) -> 'bytes | None':
+    """TES4 GetPlayerInSEWorld as the player's base being in the realm list, where SetCrimeRealm puts it.
+
+    See: docs/commentary/tes5_import_conditions.md#player-in-se-world
+    """
+    realms = WELL_KNOWN_PROPERTIES.get(REALM_PROPERTY, 0)
+    if not realms or type_byte & CTDA_USE_GLOBAL:
+        return None
+    return _pack_ctda(type_byte & ~CTDA_RUN_ON_TARGET, comp_raw, FUNC_IS_IN_LIST, realms, 0,
                       RUN_ON_REFERENCE, PLAYER_REF_FID)
 
 
@@ -1025,35 +1045,16 @@ def build_or_chain(func_idx: int, param1_fids: list, comp_value: float = 1.0,
 
 def read_getisid_fids(rec: dict, offset: 'int | None' = None,
                       positive_only: bool = True) -> set:
-    """Collect remapped NPC FormIDs from GetIsID conditions on a record.
+    """Remapped FormIDs of the NPCs a record's GetIsID conditions name as the SPEAKER, never as the listener.
 
     positive_only restricts to GetIsID(X) == 1.0 (the "is this NPC" form),
     ignoring negated/comparison forms.
+    See: docs/commentary/tes5_import_dialogue.md#a-loose-lines-speakers
     """
     if offset is None:
         offset = get_formid_index_offset()
-    fids = set()
-    i = 0
-    while True:
-        raw_hex = rec.get(f'Condition[{i}].Raw')
-        if raw_hex is None:
-            break
-        i += 1
-        if not raw_hex or len(raw_hex) < 24:
-            continue
-        try:
-            raw = bytes.fromhex(raw_hex)
-            if struct.unpack_from('<H', raw, 8)[0] != FUNC_GET_IS_ID:
-                continue
-            if positive_only:
-                operator = raw[0] & 0xF0
-                comp = struct.unpack_from('<f', raw, 4)[0]
-                if operator != 0x00 or comp != 1.0:
-                    continue
-            fids.add(_remap_formid(struct.unpack_from('<I', raw, 12)[0], offset))
-        except (ValueError, struct.error):
-            continue
-    return fids
+    return {_remap_formid(param1, offset) for func, op, value, on_target, param1, _or in condition_tests(rec)
+            if func == FUNC_GET_IS_ID and not on_target and (not positive_only or _asserts_membership(op, value))}
 
 
 def has_positive_getisid(rec: dict) -> bool:
@@ -1063,34 +1064,15 @@ def has_positive_getisid(rec: dict) -> bool:
 
 def read_func_param_fids(rec: dict, func_idx: int,
                          offset: 'int | None' = None) -> set:
-    """Remapped param1 FormIDs of every `func(X) == 1.0` condition on a record.
+    """Remapped param1 FormIDs of every `func(X) == 1.0` condition on a record's speaker.
 
     Used to harvest the "who is this line for" gates a sibling INFO carries
     (e.g. GetInFaction(Beggars)) so a conditionless sibling can inherit them.
     """
     if offset is None:
         offset = get_formid_index_offset()
-    fids = set()
-    i = 0
-    while True:
-        raw_hex = rec.get(f'Condition[{i}].Raw')
-        if raw_hex is None:
-            break
-        i += 1
-        if not raw_hex or len(raw_hex) < 24:
-            continue
-        try:
-            raw = bytes.fromhex(raw_hex)
-            if struct.unpack_from('<H', raw, 8)[0] != func_idx:
-                continue
-            if (raw[0] & 0xF0) != 0x00 or struct.unpack_from('<f', raw, 4)[0] != 1.0:
-                continue
-            fid = struct.unpack_from('<I', raw, 12)[0]
-            if fid:
-                fids.add(_remap_formid(fid, offset))
-        except (ValueError, struct.error):
-            continue
-    return fids
+    return {_remap_formid(param1, offset) for func, op, value, on_target, param1, _or in condition_tests(rec)
+            if func == func_idx and param1 and not on_target and _asserts_membership(op, value)}
 
 
 def has_any_conditions(rec: dict) -> bool:
@@ -1125,7 +1107,7 @@ _AUDIENCE_FUNCS = frozenset({67, 68, 69, 71, 72, 73})
 _PLUGIN_SCOPED_AUDIENCE_FUNCS = frozenset({68, 71, 72, 73})
 
 
-def _condition_tests(rec: dict):
+def condition_tests(rec: dict):
     """Yield (func_idx, operator, comp_value, run_on_target, param1, or_next) per source condition.
 
     Run on target is TES4's type flag, or a FO3/FNV condition's Run On field.
@@ -1184,12 +1166,12 @@ def needs_origin_gate(rec: dict, own_index: int = 0) -> bool:
     if fid and int(fid, 16) >> 24 != own_index:
         return False
     return not any(all(_pins_speaker(*test[:5], own_index) for test in clause)
-                   for clause in _or_clauses(_condition_tests(rec)))
+                   for clause in _or_clauses(condition_tests(rec)))
 
 
 def required_speaker_ids(rec: dict, on_target: bool = False, func: int = FUNC_GET_IS_ID) -> 'set | None':
     """Raw FormIDs the record's all-`func` (GetIsID) OR chains leave able to speak (or, on_target, be spoken to); None: any."""
-    chains = [{t[4] for t in clause} for clause in _or_clauses(_condition_tests(rec))
+    chains = [{t[4] for t in clause} for clause in _or_clauses(condition_tests(rec))
               if all(t[0] == func and t[3] == on_target and _asserts_membership(t[1], t[2])
                      for t in clause)]
     return set.intersection(*chains) if chains else None
@@ -1320,7 +1302,7 @@ def has_speaker_audience(rec: dict) -> bool:
     See: docs/commentary/tes5_import_dialogue.md#recorded-voice-gate
     """
     prev_or = False
-    for func, op, value, on_target, _, or_next in _condition_tests(rec):
+    for func, op, value, on_target, _, or_next in condition_tests(rec):
         grouped, prev_or = prev_or or or_next, or_next
         if func not in _AUDIENCE_FUNCS or func == FUNC_GET_IS_ID:
             continue

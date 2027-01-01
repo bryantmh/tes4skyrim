@@ -42,7 +42,7 @@ game, see the `oblivion-dialog-system`, `skyrim-dialog-system`, and
 <a id="dial-info-record-structure"></a>
 
 - **Skyrim dialogue architecture**: QUST owns DIAL topics → DLBR branches link DIAL to QUST → INFO records have GetIsVoiceType conditions → engine routes dialogue by voice type
-- **Per-quest topic ownership (2026-07 design)**: Single-quest topics → owned by their original quest (remapped QNAM); Skyrim then only evaluates their INFOs while that quest runs = Oblivion's QSTI gating, natively. Shared (multi-QSTI) or quest-less topics → always-running `TES4DialogueGeneric` quest, and each INFO whose own QSTI.Quest is non-SGE gets an injected GetQuestRunning(own quest) gate (Oblivion evaluates INFOs per-INFO-quest; vanilla Skyrim models shared subjects as one DIAL per quest — 288 separate HELO topics).
+- **Per-quest topic ownership (2026-07 design)**: Single-quest topics → owned by their original quest (remapped QNAM); Skyrim then only evaluates their INFOs while that quest runs = Oblivion's QSTI gating, natively. Shared (multi-QSTI) or quest-less topics → always-running `TES4DialogueGeneric` quest, and each INFO whose own QSTI.Quest is not start-enabled, **or is stopped by some script**, gets an injected GetQuestRunning(own quest) gate (`always_running_quests`; until 2026-12-31 only the first half was checked, so 512 Oblivion lines in 61 topics outlived their quest: Roland still spoke MS23's "Horrid creatures" after it ended, hiding MSFin's payment for vampire dust) (Oblivion evaluates INFOs per-INFO-quest; vanilla Skyrim models shared subjects as one DIAL per quest — 288 separate HELO topics).
 - **TES5 DIAL subrecord order**: EDID FULL PNAM(float priority=50.0) [BNAM(branch FID)] QNAM(quest) DATA(4B) SNAM(4-char code U32) TIFC(info count U32)
 - **DIAL DATA** = TopicFlags(U8) + Category(U8) + Subtype(U16 LE) = 4 bytes total. **CRASH WARNING (verified 2026-07)**: writing subtype in byte1/category in the U16 puts an out-of-range value where the engine reads category → it indexes per-category topic tables out of bounds → EXCEPTION_ACCESS_VIOLATION at startup while initializing topics (crash log shows the TESTopic* + owning TESQuest*). Verified vs vanilla: Hello = `00 07 49 00` (cat 7, subtype 73).
 - **DIAL subtype NUMBERS**: take from real Skyrim.esm data, NOT xEdit's display enum (which is shifted ~+6; the field is cpIgnore in xEdit and synced from SNAM). Real: Hello=73 GBYE=72 IDLE=88 ATCK=20 HIT_=23 FLEE=24 BLED=25 BLOC=29 TAUT=30 STEA=32 ASSA=36 MURD=37 TRES=43 NOTA=51 LOTN=57 OBCO=69 NOTI=70 TITG=71 IDAT=84. SNAM is what the engine keys subtype behavior on.
@@ -61,6 +61,11 @@ game, see the `oblivion-dialog-system`, `skyrim-dialog-system`, and
 - **DLBR (Dialog Branch)**: EDID + QNAM(quest FID) + TNAM(0=Player) + DNAM(0=Normal or 1=TopLevel) + SNAM(starting DIAL FID). Created for ALL non-bark DIAL topics. Top-level topics get DNAM=1 (appear in dialog menu). TCLT chain topics get DNAM=0 (only reachable via TCLT choice links, not shown in menu).
 - **DLVW (Dialog View)**: EDID + QNAM(quest) + BNAM[](branch FIDs) + TNAM[](topic FIDs) + ENAM(view type) + DNAM(show all text). CK UI metadata, one per quest.
 - **Service-menu gate (`_service_gate`)**: Barter/Training topics carry two ANDed CTDAs — who offers the service (merchant marker / trainer faction, `GetInFaction`) AND `GetOffersServicesNow` (func 255). Faction membership is permanent, so the faction condition alone left shopkeepers offering "What have you got for sale?" in the street at any hour; TES4 gated this implicitly through its service menu, which has no converted equivalent. Only ONE faction condition either way: an OR-chain over every vendor faction put 25-30 CTDAs on each INFO (vanilla max 22, max OR-run 20) and the engine silently dropped every gated line. Func 255 is vanilla-legal and measured — 165 vanilla Skyrim INFO CTDAs use it, all with run-on 0, operator `==`, params 0. The gate is prepended per-INFO, so it covers all 57 Barter and 10 Training INFOs from one site. Repair/Recharge/Travel remain dropped upstream in `SERVICE_MENU_TOPICS` (26 more INFOs); each needs its own Papyrus menu fragment and Skyrim has no direct Travel equivalent.
+- <a id="a-topic-of-several-quests"></a>**A topic whose lines name several quests is shared, whatever its own list says
+  (2026-12-31).** Oblivion files what people say once a side quest is over under MSFin, in the side quest's topics. Such a topic
+  lists only the side quest, which owned it and is stopped by then, so 31 lines could never play: Roland Jenseric did not
+  pay for vampire dust, Sinderion did not pay for the Elixir of Exploration (cases `roland_pays_for_dust`). It now goes to the
+  generic quest with each line gated on its own quest, as a topic that lists several does. New Vegas has 12 such lines.
 
 ## Voice types and conditions
 <a id="voice-types-conditions"></a>
@@ -86,15 +91,37 @@ Measured on the 2026-11-19 imports (`tools/dialog/voice_audit.py`, before -> aft
 - Morrowind_ob is almost entirely unvoiced: 3,709 lines that state their speaker audience lost the inherited gate; its 13 newly gated voiced lines all have their file.
 - Every humanoid voice type an Oblivion NPC uses has recordings; 20 Nehrim NPCs (`TES4MaleImperial`, `TES4FemaleHochelf`, `TES4FemaleImperial`) have none, so they no longer get voiced generic lines they could never play.
 - Recorded sets are at most 14 voice types (Oblivion), so the OR-chain stays inside the engine's condition limit.
+<a id="a-loose-lines-speakers"></a>
+**A loose line's speakers (`dialogue/audience.py`, `loose_line_speakers`).** Skyrim shows a topic to whoever passes the
+line's conditions, so a conversation line that names no speaker is limited to the NPCs its topic's other lines name (or its
+quest's, when they name none). Until 2026-12-31 that limit was put on too many lines. `tools/engine_compare` found them by
+asking both engines' own condition functions; each was then seen in the running game (cases `oblivion_rooms`, `nehrim_rooms`,
+`falloutnv_rooms`):
+
+- **The listener was read as the speaker.** `read_getisid_fids` did not look at who a test runs on, so `GetIsID(X)[Target]`
+  named X as a speaker. `GetIsID(Player)[Target]` limited rumors to a list of people headed by the player, New Vegas's
+  children to the player alone (nine hello and goodbye lines nobody could say), and six Oblivion barks to the voice of the
+  person they are said to. Both readers now skip a test run on the target.
+- **A quest that names its speakers was not listened to.** TGInfo's lines are for anyone in the Thieves Guild
+  (`GetInFaction(ThievesGuild)`, a condition of the quest). "What do you want to know?" (INFO 00017C60) names nobody, and the
+  topic's other line names the Gray Fox's stranger, so 28 of the 29 fellow thieves had no such topic. A line whose quest
+  tests a faction or a person (`scopes_audience`, which barks used already) is not limited further.
+- **The people named could not say it.** Neville speaks of himself in a topic where the other four guests are named; the line
+  is recorded in a Redguard man's voice, which none of the four has. When no named NPC has a voice the line was recorded in,
+  the NPCs of the line's quest who have one take their place.
+- **A said topic** gives its loose lines to nobody: next entry.
+
 <a id="a-said-topic-keeps-its-speaker"></a>
-**A topic a script says keeps its speaker (`_topic_audience`, `said`).** A conversation topic whose lines name
+**A topic a script says keeps its speaker (`topic_audience`, `said`).** A conversation topic whose lines name
 no speaker inherits, as its identity gate, every NPC its quest's lines name (`quest_npc_fids`), so a menu topic
 does not reach every NPC. A topic only scripts speak (`_said_off_menu`: a script Conversation topic, or a topic
 a script says that nothing reveals to the player, `unlock_plan['unreachable']`) never reaches a menu, and the
 script names who says it. Nehrim's `NQ00Soldat01` ("Die Seife ist hier oben ...",
 INFO 00205717, no conditions) is said only by `WachsoldatBranickRef.SayTo Player NQ00Soldat01` in TateScript.
 It inherited NQ00Karick's NPCs (Karick, Tate, Merre, Porim), so Branick's Say played nothing (run n19,
-2026-12-18). Such a topic now keeps only the GetIsID tests its own lines carry.
+2026-12-18). Such a topic now keeps only the GetIsID tests its own lines carry. Since 2026-12-31 the NPCs the topic's other
+lines name do not limit it either: `KimMaleRef.SayTo AUAcoriasRef MQ04Kim03` (INFO 001F35EE, no conditions) was given to
+Zugfuehrer, whom another quest's line in the topic names, and Kim stayed silent.
 
 - **CTDA OR flag**: bit 0 of type byte. Voice type chain: VT1(OR)|VT2(OR)|...|VTn(AND) → evaluates as (any voice type matches) AND (remaining TES4 conditions). LAST voice type CTDA must NOT have OR flag.
 - **Voice type injection order**: Voice type CTDAs are injected BEFORE TES4-converted conditions in INFO. This isolates the OR chain from any trailing OR flags in TES4 data.
@@ -570,6 +597,13 @@ have no changed lines. Known compromise: a script `Say` of these topics can't
 pass the kept target tests, so Baurus and Glenroy shout the untargeted combat
 lines. Confirmed in game.
 Tests: `tests/test_dialog.py::TestCTDAConversion::test_engine_fired_say_topic_*`.
+
+**Only the player may be such a topic's one target (2026-12-31).** New Vegas has a single `StartConversation` of HELLO at a
+named person: Jack's, to his sweetheart at Nellis. HELLO was therefore retargeted to her, and the 127 hellos that test the
+listener asked about her: Dusty McBride's "Howdy." for a man and "Ma'am." for a woman (INFO 000CE546, 000CE547) both failed
+and he said nothing (case `dusty_greets_a_man`). An engine-fired topic now keeps its target tests unless every script that says
+it names the player. For the same reason such a topic is never a speak-as topic: one script says `Murder` through a deathclaw,
+and every New Vegas murder line lost the conditions that name its speaker (47 lines anyone could shout).
 
 ---
 
@@ -1488,7 +1522,9 @@ nothing, got the added gates and were silent, with no subtitle (run n72).
 
 A receiver-less `Say <topic> <flag> <NPC>` in an object script (Nehrim's MQ02TriggerSaranthaSCN: the
 shadow world's trigger zone says Sarantha's "Willkommen, Schattengeborener") has no emitter EditorID,
-so it was a plain `Self.Say(topic)` on a voiceless trigger: no line, no subtitle (run n48). Nehrim has
+so it was a plain `Self.Say(topic)` on a voiceless trigger: no line, no subtitle (run n48). A name may stand in quotes:
+MQ20's triggers write `Say "MQ20TeralorConversation" 3 "TealorArantheal" 1`, and until 2026-12-31 the quoted topic was not read,
+so the six verses of the prophecy in the Paladins' fortress were silent (case `tealors_prophecy`). Nehrim has
 40 such scripts, Fallout 3 11, Oblivion and New Vegas none.
 
 Every placed reference whose base runs the script is an emitter, keyed `ref<authored FormID>`
@@ -2775,6 +2811,9 @@ Purity control), the Citadel's Liberty Prime voice, and Harold.
   the reference's BASE (CK wiki), so every placement of a talker base speaks as
   the actor at once. 7 pairs in FO3, 12 in FNV, one actor per talker except
   Tenpenny's intercom and House's control panel.
+- **`IsActorTalkingThroughActivator`** (430) says which of the two a line is for. It was dropped, so 85 New Vegas lines meant
+  for the intercom could be asked in person, or the other way round. A line that wants the activator keeps only `IsInList` and
+  refuses the actor (`GetIsID == 0`, since the list holds the actor too); one that wants the actor keeps only `GetIsID`.
 - **Voice for a talker speaking as an actor.** The talker's own voice type joins
   the actor's lines' `GetIsVoiceType` gate, and the voice map gains a third
   field, the lent folders: each take from one of the line's own folders is also

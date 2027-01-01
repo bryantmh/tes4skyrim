@@ -199,6 +199,7 @@ COMMAND_ROWS = {
         defaults={0: 'Self', 1: '-1.0'}),
 
     #: GetIsCurrentWeather / GetWeatherPercent: Weather.psc globals.
+    'israining': Cmd('((Weather.GetCurrentWeather().GetClassification() == 2) as Int)', flags='zero_arg'),
     'getweatherpercent': Cmd('Weather.GetCurrentWeatherTransition()'),
     'getcurrentweatherpercent': Cmd('Weather.GetCurrentWeatherTransition()'),
     'getiscurrentweather': Cmd('(Weather.GetCurrentWeather() == {a0})',
@@ -350,7 +351,6 @@ COMMAND_ROWS = {
     'getgameloaded': Cmd(note='{f} has no Papyrus equivalent (read as 0)'),
     'getgamerestarted': Cmd(note='{f} has no Papyrus equivalent (read as 0)'),
     'getignorefriendlyhits': Cmd('{ref}.IsIgnoringFriendlyHits()', OBJREF, flags='bare_bool cmp_bool zero_arg'),
-    'getisalerted': Cmd(note='{f}', flags='zero_arg'),
     #: The CK wiki names IsAlarmed as GetAlarmed's own Papyrus version.
     'getalarmed': Cmd('{ref}.IsAlarmed()', ACTOR,
                       flags='actor_only zero_arg cmp_bool'),
@@ -596,6 +596,7 @@ COMMAND_ROWS = {
     'startcombat': Cmd('StartCombat', MAP, flags='actor_arg actor_only'),
     'stopcombat': Cmd('StopCombat', MAP, flags='actor_only drop_args zero_arg'),
     #: See: docs/commentary/script_convert.md#receiver-and-argument-not-interchangeable
+    'getisalerted': Cmd('IsAlerted', MAP, flags='actor_only bare_bool cmp_bool zero_arg'),
     'issneaking': Cmd('IsSneaking', MAP, flags='actor_only bare_bool cmp_bool zero_arg'),
     'isweaponout': Cmd('IsWeaponDrawn', MAP, flags='actor_only bare_bool cmp_bool zero_arg'),
     'getsitting': Cmd('GetSitState', MAP, flags='actor_only zero_arg'),
@@ -1060,7 +1061,7 @@ HANDLED_COMMANDS = frozenset((
     'isclothing', 'iscontainer', 'isdoor', 'isingredient', 'iskey', 'islight',
     'ismisc', 'isowner', 'ispcamurderer', 'ispcanmurderer', 'ispcrace',
     'isplayable', 'isplayable2',
-    'isplayersleeping', 'ispotion', 'israining', 'isspelltarget', 'isweapon',
+    'isplayersleeping', 'ispotion', 'isspelltarget', 'isweapon',
     'lookismile', 'modamountsoldstolen', 'moddisposition', 'pathtoref',
     'pickidle', 'playback', 'playbackalt', 'playgroup', 'playidle',
     'playmagiceffectvisuals', 'playsound', 'playsound3d', 'pme',

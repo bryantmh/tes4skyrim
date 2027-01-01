@@ -18,7 +18,7 @@ See: docs/commentary/asset_convert_nif.md#morrowind-collision
 import os
 from pathlib import Path
 
-from asset_convert.character.wearable_plan import iter_records, norm_model_path
+from asset_convert.character.wearable_plan import BASE, iter_records, norm_model_path
 from tes5_import.record_types.script_moved import moved_models, twin_models
 
 #: Records for objects the world places; a carriable LIGH is an item too (clutter_plan) and keeps its body.
@@ -55,6 +55,15 @@ def fixture_model_ids(export_dir, types=FIXTURE_TYPES, field='FormID') -> dict:
 def build_fixture_models(export_dir) -> set:
     """Every mesh-relative NIF path a placed-fixture record names."""
     return set(fixture_model_ids(export_dir).values())
+
+
+def add_plain_forms(plan: dict) -> None:
+    """Ask for the plain form of each worn mesh a fixture of `plan` names too, such as a cuirass on show.
+
+    See: docs/commentary/asset_convert_armor.md#a-worn-mesh-on-show
+    """
+    for model in plan[FIXTURE_KEY] & plan.keys():
+        plan[model] |= BASE
 
 
 def build_animated_models(export_dir) -> set:

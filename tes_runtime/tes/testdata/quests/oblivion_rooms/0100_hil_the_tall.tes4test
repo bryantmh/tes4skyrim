@@ -1,0 +1,19 @@
+# One room and one conversation each: a line the engine comparison found shut in ours and open in Oblivion.
+# See docs/plans/converter_confidence.md. Stages and items stand in for the quest the player has finished.
+
+# Hil the Tall trains, so his class is a copy that holds the skill. "A cure? You mean, besides death?" (INFO 0748A3)
+# asks for a mage by class, and no other line of its topic can be his: listed at all, the class was recognized. (A
+# trader's own sales line cannot be a case: Oblivion picks it at random among nine.)
+case mage_asked_about_the_cure
+until 900 GetStage Charactergen >= 5
+wait 60
+close RaceSex Menu
+run
+set TES4Unlock_CureforVampirism to 1
+approach HiltheTallRef
+talk HiltheTallRef
+shot mage_topics -- what a mage who also trains can be asked
+ask Cure for Vampirism
+said You mean, besides death
+bye
+end

@@ -28,7 +28,7 @@ from core.worldspace_names import (converted_worldspace_edid,
                                    converted_worldspace_name, renames_for)
 from output_layout import paths
 
-from ..base.owned_records import WELL_KNOWN_PROPERTIES, owner_row
+from ..base.owned_records import REALM_PROPERTY, WELL_KNOWN_PROPERTIES, owner_row
 from ..base.text_reader import get_int, get_str, remap_formid
 from ..base.writer import (pack_formid_subrecord, pack_record,
                            pack_string_subrecord, pack_subrecord)
@@ -54,9 +54,6 @@ _POOL_CRVA = struct.pack('<BBHHHHHfHH', 1, 1, 1000, 40, 5, 25, 0, 1.0, 100, 0)
 #: A `SetPlayerInSEWorld n` line in a door's script, comments excluded.
 _REALM_TOGGLE = re.compile(r'^[ \t]*setplayerinseworld[ \t]+([01])\b',
                            re.I | re.M)
-
-#: The Papyrus property converted crime calls read the realm list from.
-REALM_PROPERTY = 'TES4CrimeFactions'
 
 #: TES4 CLAS DATA.Flags Guard.
 _CLASS_GUARD = 0x02
