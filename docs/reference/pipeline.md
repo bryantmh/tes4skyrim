@@ -333,7 +333,8 @@ in the name so the log for the build you just played is identifiable without
 opening every file. Two runs starting inside the same second get a `-2` suffix
 rather than one overwriting the other. `logRunsKept` in
 `conversion_config.json` sets how many are kept (default 20); `0` disables run
-logging entirely. A new run deletes only the surplus oldest, so an existing
+logging entirely. A new run deletes only the surplus oldest, and never the newest log of a plugin's step
+([why](../commentary/core_run_log.md#what-a-log-records)), so an existing
 log's name never changes under a reader. Plugins ▸ Open Logs Folder opens the
 directory, and each run prints its own log path into the log.
 `TESCONV_LOGS_DIR` overrides the directory (the test suite uses it so it never
@@ -613,6 +614,7 @@ TESConversion/
 
   core/                   # shared plumbing every stage imports
     run_log.py            # per-run logs (see Run logs)
+    run_log_index.py      # which plugins and steps a run log records
     worker_budget.py      # parallel worker count
     subprocess_flags.py   # POPEN_FLAGS, windows_cmd, run_streamed
     process_job.py        # Win32 Job Object containment
@@ -631,10 +633,13 @@ TESConversion/
       run_view.py runner.py              # Step 3, Convert: commands, logs, stamps
       loadorder_view.py loadorder.py journal.py      # Step 4, Load order
       install_view.py install.py vortex_state.py     # Step 5, Install & play
+      report_view.py report.py game_logs.py window_log.py   # Report a problem
+      patch_notes.py      # the update question's notes
       config.py           # step tables, settings, scanners, run_process
       navmesh_editor.py   # the navmesh editor server
 
-  logs/                   # run-<timestamp>-<plugin>.log (gitignored)
+  logs/                   # run-<timestamp>-<plugin>.log, window.log (gitignored)
+  reports/                # problem reports the window made (gitignored)
 
   tes4_export/            # TES4 binary -> KEY=VALUE text (pure dump)
     tes4_reader.py        # mmap-based binary reader

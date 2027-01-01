@@ -1,11 +1,23 @@
 # Run logs
 
-**Code:** `core/run_log.py`, `core/gui/runner.py`
+**Code:** `core/run_log.py`, `core/run_log_index.py`, `core/gui/runner.py`
 
 Each conversion run writes one file under `logs/`, named for when it ran and
 what it ran on. `core/run_log.py` documents the naming, retention and
 degradation contracts in its own module docstring; this file covers the parts
 whose REASONING does not belong in a docstring.
+
+## <a id="what-a-log-records"></a>What a log records, and which logs stay
+
+`core/run_log_index.py` reads a log back into what it is the record of: its plugins, the steps each went through, and how it
+ended. It reads logs of older versions too, since it uses only what they always held: the header, the `Running:` line of each
+command, convert.py's phase banners and the footer. No footer, or a cancel, means the run was stopped. A quiet job (an
+install, an added mod) carries `Kind: job` in its header and converts nothing.
+
+`prune` deletes the surplus oldest logs, but a log stays while it is the newest one that took some plugin through some step.
+With only the newest 20 kept, a user who converts small mods for a week loses the log of the models step of the game they
+play, which is the one a [problem report](core_gui.md#report) needs. Measured on a folder of 200 logs (5.2 MB, 2027-01-01):
+reading them all takes 0.24 s, and 25 of the 181 older ones stay. Never more than `MAX_RUNS_KEPT` extra.
 
 ## Profiling timestamps
 

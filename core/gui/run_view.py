@@ -396,7 +396,7 @@ class RunView:
         self._log(f"{title} · {self.ctx.session.worker_count()} workers")
         job.start()
         self.ctx.ui.running = True
-        self.ctx.ui.run_done = False
+        self.ctx.ui.run_done = self.ctx.ui.run_failed = False
         self._aim_next(self.ctx.ui.view)
         self.ctx.go("convert")
         self.paint(force=True)
@@ -525,6 +525,7 @@ class RunView:
             self._succeeded()
         self.ctx.ui.running = False
         self.ctx.ui.run_done = code == 0
+        self.ctx.ui.run_failed = code not in (0, RC_CANCELLED) and self.log_path is not None
         self.ctx.toast("Done" if code == 0 else "Cancelled" if code == RC_CANCELLED else "Finished with errors")
         self.paint(force=True)
         self.ctx.session.selection.steps = None

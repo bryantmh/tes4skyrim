@@ -12,6 +12,7 @@
 - [Odd setups: the window on made-up PCs](#odd-setups)
 - [Wording: one short line each](#wording)
 - [The mockup: where the window is designed](#mockup)
+- [Report a problem](#report)
 - [Step 1, Settings](#menus)
 - [Dependencies](#dependencies)
 - [Step 2, Choose: games and plugins](#choose)
@@ -242,8 +243,8 @@ settings are one folder above `app/`, so the LOD detail setting did nothing ther
 
 `python -m tools.validate.gui_setups [--only NAME ...] [--exe PATH]` opens the real window, on a hidden desktop,
 once for each made-up user PC in `tools/validate/setup_boxes.py`: damaged settings and records, a game or drive
-that is gone, 600 plugins, broken Mod Organizer 2 and Vortex files. `TESRACT_DATA_ROOT`, `APPDATA` and
-`LOCALAPPDATA` point into a sandbox whose name holds a space, an apostrophe, an ampersand and an accent, so
+that is gone, 600 plugins, broken Mod Organizer 2 and Vortex files. `TESRACT_DATA_ROOT`, `TESRACT_DOCUMENTS`,
+`APPDATA` and `LOCALAPPDATA` point into a sandbox whose name holds a space, an apostrophe, an ampersand and an accent, so
 nothing of this checkout is touched. A setup fails when no window appears, an error shows, an expected label is
 missing, or it opens slower than `--limit`. `--code DIR` runs an older checkout, for a before picture. A new report of a setup that breaks TESRACT becomes a new entry there.
 
@@ -278,6 +279,57 @@ Changes to the window are worked out in a clickable copy of it first, and coded 
   lines at the end of a list and never reorder one.
 - To propose something: add an entry to `CHANGES`, and draw both versions with `pf('<id>', before, after)`. After it is
   built, add its id to `FINAL`, which hides it, and make sure the mockup still matches the window.
+
+## <a id="report"></a>Report a problem
+
+The button at the bottom left opens a window that puts a zip together (`report_view.py` drives it, `report.py` decides what
+goes in and writes it, `ui/report.slint` draws it). Nothing is sent: the zip stays in `reports/`, and the last page opens the
+GitHub issue form and the Discord server to drop it into.
+
+The user first says what kind of problem it is, then picks the run, the crash or the time it happened in. The list on the
+right follows the picks: every log that goes in, why it is there, and a tick to leave it out. "Read it" shows the summary
+word for word. The Convert page's "Report this", where "Next" is after a good run, opens the window with the failed run
+ticked; the window opened from the rail ticks the newest failed run.
+
+### <a id="which-log-belongs-to-a-problem"></a>Which log belongs to a problem
+
+The newest log is rarely the right one: a user converts, installs, plays for a week, converts something else, and reports
+what they saw last Tuesday. So the picks decide:
+
+| Kind | What goes in |
+|---|---|
+| A conversion failed | The log of each ticked run, and the last run of every master its plugins build on |
+| The game crashed | Each ticked crash's log, and the Papyrus and SKSE logs of the session it ended |
+| Something is wrong in the game | The Papyrus and SKSE logs of the session picked ("Not sure": every one left), and the log of the last run of each step of that game's main plugin |
+| TESRACT or installing | The newest install and update logs, the window's logs, the mod manager's mod list and order |
+
+`game_logs.py` works out the sessions. Skyrim keeps four Papyrus logs (`Papyrus.0.log` to `.3`), each opened with the time
+in its first line and last written when the game ended. SKSE plugins overwrite theirs at every start, so those belong to the
+last start only, which `skse64.log` dates: SKSE writes it only while the game starts. A plugin's log older than that start is
+left from a plugin no longer loaded and is not taken. A crash belongs to the session going on at the time in its name. Crash
+Logger and Trainwreck write below the `SKSE` logs folder, .NET Script Framework below `Data` or Mod Organizer 2's Overwrite.
+
+A log that no longer exists stays in the list as "No longer on this PC", so whoever reads the report knows it was asked for.
+Skyrim writes no Papyrus logs until they are switched on in its ini: without a single one on the PC the line says "Not
+recorded".
+
+Old conversion logs matter for the same reason, so `run_log.prune` keeps the newest log of every step of every plugin
+([what a log records](core_run_log.md#what-a-log-records)).
+
+### <a id="report-privacy"></a>What is taken out
+
+Every text file, and every file name, goes through `report.without_name`: the account name and the name of its folder under
+`Users`, in any case and in Windows' short form (`BRYANT~1`), become "[user name]". It is taken out everywhere, not only in
+paths, so a user called "Player" gets a Papyrus log without that word; the window promises the name is gone, and that comes
+first. A file that is not text (a screenshot, a save) goes in as it is. A text file over 16 MB keeps its first 4 and its last
+12 MB: GitHub takes attachments up to 25 MB, and a Papyrus log can grow to hundreds.
+
+### <a id="window-log"></a>The window's log
+
+`TESRACT.exe` and `pythonw` have no console, so what the window printed, a traceback included, was lost. `window_log.py`
+copies it to `logs/window.log`, with every message the window showed and every failed background job, and Python's fault
+handler writes there when the process dies. A start keeps the log before it as `window.previous.log`, since after a crash the
+user opens TESRACT again to report it. A second window open at the same time writes none.
 
 ## <a id="menus"></a>Step 1, Settings
 
@@ -1316,9 +1368,13 @@ exactly the files the old `tesract_files.txt` lists into `.update/old`, copies t
 when the window closes, without starting TESRACT again.
 
 <a id="update-question"></a>**The question at startup.** Every start looks for a newer release on a worker, and when there is
-one asks "TESRACT <version> is available. Would you like to update now?" with Update and Not now (from source: Open download page). The answer comes
+one shows "TESRACT <version> is available" with the patch notes, Update and Not now (from source: Open download page).
+`patch_notes.py` reads the notes of every release newer than the installed one, newest first, from the releases' own text on
+GitHub: its `## ` headings and bullets, without the title, the line counts and the folded commit list. "Before you update"
+stands out in the warning color. A release whose notes nobody wrote shows its features and fixes from the commit list. Without
+notes the question still comes. Dependencies' Update and About's "Check for updates" open the same window. The answer comes
 after the window opens, so `DependenciesView.ask_update` waits, checked every tick, until no other dialog is open and
-nothing is running; it asks once per start. After Not now, the rail's "Update available" still leads to Dependencies.
+nothing is running; it asks once per check. After Not now, the rail's "Update available" still leads to Dependencies.
 Advanced > TESRACT > "Check for updates at startup" (`autoCheckUpdates`, on unless saved as false) turns the check off
 from the next start, with the question and the rail's button; About's "Check for updates" works either way. `gui_walk` turns
 it off in its settings, or a new release would cover the window it walks.

@@ -1,0 +1,215 @@
+// The "Report a problem" dialog in its three stages, and the update question with its patch notes.
+
+import { ComboBox, ListView, ScrollView, TextEdit } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { Ui, ReportRow } from "state.slint";
+import { Btn, Box, Divider, Footer, Muted, Pill, Seg, Sheet, Tick } from "widgets.slint";
+
+component Label inherits Text {
+    color: Theme.fg;
+    font-weight: 600;
+    font-size: 13.5px;
+    vertical-alignment: center;
+}
+
+// A name over a smaller note, a tick box in front unless the thing is gone, and a status.
+component Row {
+    in property <ReportRow> line;
+    callback toggled(bool);
+    height: 48px;
+    TouchArea { enabled: !line.gone; mouse-cursor: line.gone ? default : pointer; clicked => { root.toggled(!line.checked); } }
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        spacing: 10px;
+        if !line.gone: Tick { checked: line.checked; label: line.name + " · " + line.note; toggled(on) => { root.toggled(on); } }
+        VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 1;
+            Text { text: line.name; color: line.gone ? Theme.muted : Theme.fg; font-size: 13px; overflow: elide; }
+            if line.note != "": Text { text: line.note; color: Theme.muted; font-size: 12px; overflow: elide; }
+        }
+        if line.status != "": VerticalLayout { alignment: center; horizontal-stretch: 0; Pill { text: line.status; tone: line.tone; } }
+    }
+}
+
+component Rows {
+    in property <[ReportRow]> rows;
+    callback toggled(int, bool);
+    ListView {
+        width: 100%;
+        height: 100%;
+        for row[i] in root.rows: Rectangle {
+            height: 48px;
+            Row { width: parent.width; line: row; toggled(on) => { root.toggled(i, on); } }
+            Divider { y: 0; width: parent.width; visible: i > 0; }
+        }
+    }
+}
+
+component Edit inherits Sheet {
+    title: "Report a problem";
+    sheet-width: 900px;
+    // Half the sheet less its padding and the gap, so both sides stay equally wide whatever they hold.
+    property <length> column: (min(root.sheet-width, root.width - 32px) - 60px) / 2;
+    HorizontalLayout {
+        alignment: start;
+        Seg { options: Ui.report-kinds; current: Ui.report-kind; selected(i) => { Ui.report-pick-kind(i); } }
+    }
+    HorizontalLayout {
+        // One height for every kind of problem, so switching never resizes the dialog.
+        min-height: min(430px, root.height - 260px);
+        max-height: self.min-height;
+        spacing: 20px;
+        VerticalLayout {
+            spacing: 8px;
+            width: root.column;
+            Label { text: "What happened?"; min-height: 28px; vertical-stretch: 0; }
+            Rectangle {
+                min-height: 92px;
+                max-height: 92px;
+                TextEdit { width: 100%; height: 100%; wrap: word-wrap; text <=> Ui.report-text; }
+                // TextEdit keeps its own hint on one line and cuts it off.
+                if Ui.report-text == "": Text {
+                    x: 12px;
+                    y: 12px;
+                    width: parent.width - 24px;
+                    text: "What you did, what you expected, and what happened instead";
+                    color: Theme.muted;
+                    wrap: word-wrap;
+                }
+            }
+            if Ui.report-kind < 2: Label { text: Ui.report-kind == 0 ? "Which run?" : "Which crash?"; vertical-stretch: 0; }
+            if Ui.report-kind < 2: Box {
+                vertical-stretch: 1;
+                Rows { width: 100%; height: 100%; rows: Ui.report-choices; toggled(i, on) => { Ui.report-pick(i, on); } }
+                if Ui.report-empty != "": Muted { text: Ui.report-empty; x: 12px; y: 12px; }
+            }
+            if Ui.report-kind == 2 && Ui.report-games.length > 0: Label { text: "Which game?"; vertical-stretch: 0; }
+            if Ui.report-kind == 2 && Ui.report-games.length > 0: ComboBox { model: Ui.report-games; current-index: Ui.report-game; selected => { Ui.report-pick-game(self.current-index); } }
+            if Ui.report-kind == 2: Label { text: "When did you last see it?"; vertical-stretch: 0; }
+            if Ui.report-kind == 2: ComboBox { model: Ui.report-times; current-index: Ui.report-when; selected => { Ui.report-pick-when(self.current-index); } }
+            if Ui.report-kind >= 2: Rectangle { vertical-stretch: 1; }
+        }
+        VerticalLayout {
+            spacing: 8px;
+            width: root.column;
+            HorizontalLayout {
+                vertical-stretch: 0;
+                Label { text: "In the report"; }
+                HorizontalLayout { alignment: end; Btn { text: "Add a file"; small: true; clicked => { Ui.report-add-file(); } } }
+            }
+            Box {
+                vertical-stretch: 1;
+                VerticalLayout {
+                    HorizontalLayout {
+                        height: 48px;
+                        padding-left: 12px;
+                        padding-right: 12px;
+                        spacing: 10px;
+                        VerticalLayout {
+                            alignment: center;
+                            horizontal-stretch: 1;
+                            Text { text: "Summary"; color: Theme.fg; font-size: 13px; }
+                            Text { text: "Versions, load order, converted plugins, first errors"; color: Theme.muted; font-size: 12px; overflow: elide; }
+                        }
+                        VerticalLayout { alignment: center; horizontal-stretch: 0; Btn { text: "Read it"; small: true; enabled: Ui.report-ready; clicked => { Ui.report-read(); } } }
+                    }
+                    Divider { }
+                    Rows { vertical-stretch: 1; rows: Ui.report-items; toggled(i, on) => { Ui.report-include(i, on); } }
+                }
+            }
+        }
+    }
+    Muted { text: "Your Windows user name is taken out. Nothing is sent until you post the file."; }
+    Footer {
+        Btn { text: "Cancel"; clicked => { Ui.close-dialog(); } }
+        Btn { text: "Create report"; kind: "primary"; enabled: Ui.report-ready; clicked => { Ui.report-create(); } }
+    }
+}
+
+component Summary inherits Sheet {
+    title: "Summary";
+    sheet-width: 760px;
+    Box {
+        tint: Theme.sunken;
+        height: min(480px, root.height - 200px);
+        ScrollView {
+            width: 100%;
+            height: 100%;
+            VerticalLayout {
+                padding: 10px;
+                alignment: start;
+                Text { text: Ui.report-summary; color: Theme.fg; font-family: Theme.mono-font; font-size: 12px; wrap: word-wrap; }
+            }
+        }
+    }
+    Footer { Btn { text: "Back"; kind: "primary"; clicked => { Ui.report-stage = "edit"; } } }
+}
+
+component Created inherits Sheet {
+    title: "Your report is ready";
+    sheet-width: 560px;
+    Box {
+        HorizontalLayout {
+            padding: 10px;
+            padding-left: 12px;
+            spacing: 12px;
+            Text { text: Ui.report-file; color: Theme.fg; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
+            Text { text: Ui.report-size; color: Theme.muted; font-size: 12.5px; vertical-alignment: center; horizontal-stretch: 0; }
+            Btn { text: "Show file"; small: true; clicked => { Ui.report-show-file(); } }
+        }
+    }
+    Text { text: "Drag this file into a GitHub issue or a Discord message."; color: Theme.fg; wrap: word-wrap; }
+    Footer {
+        Btn { text: "Open GitHub"; clicked => { Ui.open-link("issues"); } }
+        Btn { text: "Open Discord"; clicked => { Ui.open-link("discord"); } }
+        Btn { text: "Close"; kind: "primary"; clicked => { Ui.close-dialog(); } }
+    }
+}
+
+export component ReportDialog {
+    if Ui.report-stage == "edit": Edit { width: root.width; height: root.height; }
+    if Ui.report-stage == "read": Summary { width: root.width; height: root.height; }
+    if Ui.report-stage == "ready": Created { width: root.width; height: root.height; }
+}
+
+export component UpdateDialog inherits Sheet {
+    title: "TESRACT " + Ui.update-version + " is available";
+    blurb: "You have " + Ui.version + ".";
+    sheet-width: 640px;
+    if Ui.update-notes.length > 0: Box {
+        height: min(430px, root.height - 220px);
+        ScrollView {
+            width: 100%;
+            height: 100%;
+            VerticalLayout {
+                padding: 12px;
+                padding-left: 16px;
+                padding-right: 20px;
+                spacing: 3px;
+                alignment: start;
+                for line in Ui.update-notes: VerticalLayout {
+                    if line.kind == "divider": VerticalLayout { padding-top: 12px; padding-bottom: 6px; Divider { } }
+                    if line.kind == "version": Text { text: line.text; color: Theme.fg; font-family: Theme.display-font; font-size: 18px; }
+                    if line.kind == "heading" || line.kind == "before": VerticalLayout {
+                        padding-top: 8px;
+                        Text { text: line.text; color: line.kind == "before" ? Theme.warn : Theme.fg; font-weight: 600; font-size: 13.5px; }
+                    }
+                    if line.kind == "sub": VerticalLayout { padding-top: 4px; Text { text: line.text; color: Theme.muted; font-weight: 600; font-size: 13px; } }
+                    if line.kind == "text": Text { text: line.text; color: Theme.fg; font-size: 13px; wrap: word-wrap; }
+                    if line.kind == "item": HorizontalLayout {
+                        padding-left: 6px;
+                        spacing: 8px;
+                        Text { text: "•"; color: Theme.muted; font-size: 13px; horizontal-stretch: 0; }
+                        Text { text: line.text; color: Theme.fg; font-size: 13px; wrap: word-wrap; horizontal-stretch: 1; }
+                    }
+                }
+            }
+        }
+    }
+    Footer {
+        Btn { text: "Not now"; clicked => { Ui.close-dialog(); } }
+        Btn { text: Ui.update-button; kind: "primary"; clicked => { Ui.close-dialog(); Ui.update-accept(); } }
+    }
+}

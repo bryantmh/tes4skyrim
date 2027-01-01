@@ -108,17 +108,8 @@ REPO_URL = f"https://github.com/{REPO}"
 RELEASES_URL = f"{REPO_URL}/releases"
 _TAGS_API = f"https://api.github.com/repos/{REPO}/tags?per_page=100"
 
-# Every release, WITH ITS BODY, in ONE anonymous request.  The body is the
-# annotated tag's message (the release job passes it through verbatim), so it
-# already carries the "Steps to re-run in the GUI" checklist -- the releases
-# ARE the table.  Nothing is published, committed, or kept in sync.
-#
-# One request matters: the anonymous API allows 60 an hour, and the obvious
-# alternative -- list tag refs, then fetch each tag object's message -- costs
-# one request PER TAG.  Measured on this repo (60 tags) that exhausted the
-# entire quota on a single refresh and every later call got a 429.  GraphQL can
-# also do it in one query but requires a token, which no end user has.
-_RELEASES_API = f"https://api.github.com/repos/{REPO}/releases?per_page=100"
+#: Every release with its notes, in one anonymous request. See: docs/commentary/version_upgrade_planning.md#one-request
+RELEASES_API = f"https://api.github.com/repos/{REPO}/releases?per_page=100"
 
 # Anonymous: reading a public repo's tags and assets needs no credentials, and
 # gating this on the GitHub CLI would exclude essentially every end user (the
@@ -588,7 +579,8 @@ _TABLE: list[tuple[dict[str, list[str]], bool] | None] = [None]
 
 
 
-def _get_json(url: str, timeout: int):
+def get_json(url: str, timeout: int):
+    """The JSON answer of `url` (NETWORK CALL)."""
     req = urllib.request.Request(url, headers=_UA)
     with urllib.request.urlopen(req, timeout=timeout) as fh:
         return json.load(fh)
@@ -664,7 +656,7 @@ def steps_table(timeout: int = 8, refresh: bool = False
     table: dict[str, list[str]] = {}
     reachable = False
     try:
-        got = _get_json(_RELEASES_API, timeout)
+        got = get_json(RELEASES_API, timeout)
         reachable = True
         for rel in got if isinstance(got, list) else []:
             name = str(rel.get("tag_name", ""))

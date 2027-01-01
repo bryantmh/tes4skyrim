@@ -6,6 +6,7 @@ See: docs/commentary/core_gui.md#odd-setups
 """
 
 import ctypes
+import datetime
 import json
 import os
 import re
@@ -14,6 +15,7 @@ import stat
 import struct
 import subprocess
 import sys
+import time
 import zipfile
 from ctypes import wintypes
 from pathlib import Path
@@ -23,7 +25,9 @@ from asset_convert.sources.archive import SEVENZIP_EXE
 from asset_convert.sources.bsa_write import write_bsa
 from core import heavy_lock
 from core.gui.config import STEPS
+from core.phase_info import PHASE_INFO
 from core.subprocess_flags import POPEN_FLAGS
+from core.user_files import DOCUMENTS_ENV
 from version import current_version
 
 #: The sandbox's own folder name: every character that has broken a path before.
@@ -75,7 +79,8 @@ class Box:
         self.game = self.root / "Oblivion" / "Data"
         self.mo2 = self.root / "MO2"
         self.roaming, self.local = self.root / "AppData" / "Roaming", self.root / "AppData" / "Local"
-        for made in (self.data, self.game, self.roaming, self.local):
+        self.documents = self.root / "Documents"
+        for made in (self.data, self.game, self.roaming, self.local, self.documents):
             made.mkdir(parents=True)
         (self.game / "Oblivion.esm").write_bytes(plugin_bytes([(b"STAT", 40)]))
         (self.game / "Small Mod.esp").write_bytes(plugin_bytes([(b"WRLD", 40)], ["Oblivion.esm"]))
@@ -98,7 +103,8 @@ class Box:
 
     def env(self) -> dict:
         """The environment that makes the window use this sandbox."""
-        return {"TESRACT_DATA_ROOT": str(self.data), "APPDATA": str(self.roaming), "LOCALAPPDATA": str(self.local)}
+        return {"TESRACT_DATA_ROOT": str(self.data), "APPDATA": str(self.roaming), "LOCALAPPDATA": str(self.local),
+                DOCUMENTS_ENV: str(self.documents)}
 
     def make_mo2(self, ini: bytes = None) -> None:
         """A portable Mod Organizer 2 with one profile and `ini` (a healthy one when None)."""
@@ -460,6 +466,69 @@ def close_while_running(box):
     kernel.WaitForSingleObject(wintypes.HANDLE(kernel.CreateMutexW(None, False, heavy_lock.MUTEX_NAME)), 0)
 
 
+# ---------------------------------------------------------------------------
+#  What a report draws on
+# ---------------------------------------------------------------------------
+
+
+def yesterday(clock: str) -> float:
+    """Yesterday at `clock` ("21:14"), in seconds."""
+    hour, minute = map(int, clock.split(":"))
+    day = datetime.date.today() - datetime.timedelta(days=1)
+    return datetime.datetime(day.year, day.month, day.day, hour, minute).timestamp()
+
+
+def dated(path: Path, text: str, when: float) -> None:
+    """Write `text` to `path` as a file last changed at `when`."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+    os.utime(path, (when, when))
+
+
+def run_log(box, when: float, header: dict, lines=(), ending: str = "EXIT: OK") -> None:
+    """A run log of a run that began at `when`; no `ending` is one that was stopped."""
+    stamp = time.localtime(when)
+    named = header.get("File") or "global"
+    head = {"Started": time.strftime("%Y-%m-%d %H:%M:%S", stamp), "Version": "0.699", **header}
+    text = [f"# {key + ':':9} {value}" for key, value in head.items()]
+    text += [f"[   0:01.0    +0.0 ] {line}" for line in lines]
+    text += [f"# Finished: {head['Started']}  (1s)  {ending}"] if ending else []
+    dated(box.data / "logs" / f"run-{time.strftime('%Y%m%d-%H%M%S', stamp)}-{named}.log", "\n".join(text) + "\n", when)
+
+
+def report_failed_run(box):
+    """A conversion that fails, on a PC whose logs hold the master's last run, an install and a stopped run."""
+    box.convert("Oblivion.esm", current_version())
+    exported = box.data / "export" / "Small Mod.esp"
+    exported.mkdir(parents=True)
+    (exported / "_HEADER.txt").write_text("Master[0]=Oblivion.esm\n", encoding="utf-8")
+    steps = [title for title, _key, _scope in PHASE_INFO.values()][:7]
+    run_log(box, yesterday("09:12"), {"Command": "Convert", "File": "Oblivion.esm"}, steps)
+    run_log(box, yesterday("18:05"), {"Command": "Convert", "File": "Small Mod.esp"}, steps[:1], ending="")
+    run_log(box, yesterday("19:40"), {"Command": "Installing with Vortex", "Kind": "job"})
+    box.save(outputDir="Q:\\Converted")
+
+
+def report_played(box):
+    """Three crashes: two in sessions Skyrim still has the Papyrus log of, one in a session whose log is gone."""
+    box.convert("Oblivion.esm", current_version())
+    box.make_mo2()
+    (box.mo2 / "profiles" / "Default" / "modlist.txt").write_text("+Oblivion.esm", encoding="utf-8")
+    run_log(box, yesterday("09:12"), {"Command": "Convert", "File": "Oblivion.esm"}, [PHASE_INFO["import"][0]])
+    run_log(box, yesterday("19:40"), {"Command": "Installing with Vortex", "Kind": "job"})
+    game = box.documents / "My Games" / "Skyrim Special Edition"
+    for number, (began, ended) in enumerate((("20:02", "21:14"), ("18:50", "19:30"))):
+        opened = time.strftime("%m/%d/%Y - %I:%M:%S%p", time.localtime(yesterday(began)))
+        dated(game / "Logs" / "Script" / f"Papyrus.{number}.log", f"[{opened}] Papyrus log opened (PC)\n"
+              f"[{opened}] Error: Cannot call Enable() on a None object\n", yesterday(ended))
+    dated(game / "SKSE" / "skse64.log", "SKSE64 runtime: initialize\n", yesterday("20:01"))
+    dated(game / "SKSE" / "LegacyRuntime.log", "[20:02:00] loaded\n", yesterday("21:13"))
+    for when, module in ((yesterday("21:14"), "LegacyRuntime.dll"), (yesterday("19:30"), "SkyrimSE.exe"),
+                         (yesterday("22:10") - 5 * 86400, "hdtSMP64.dll")):
+        name = time.strftime("crash-%Y-%m-%d-%H-%M-%S.log", time.localtime(when))
+        dated(game / "SKSE" / name, f"Unhandled exception at 0x7FF612345678 {module}+0123ABC\n", when)
+
+
 #: {name: (builder, labels the window must show, *(label to click, labels it must then show))}.
 SETUPS = {f.__name__: (f, *rest) for f, *rest in (
     (healthy, (*RAIL, "Small Mod.esp")),
@@ -500,6 +569,17 @@ SETUPS = {f.__name__: (f, *rest) for f, *rest in (
      ("Dependencies", ("OUTPUT AND MOD MANAGER",))),
     (close_while_running, RAIL, ("Convert 1", ("Converting Oblivion.esm",)),
      ("close", ("Stop the conversion?",)), ("Keep running", ("!Stop the conversion?", "Converting Oblivion.esm"))),
+    (report_failed_run, (*RAIL, "Report a problem"), ("Small Mod.esp", ("Convert 2",)),
+     ("Oblivion.esm", ("Convert 1",)),
+     ("Convert 1", ("Finished with errors", "Report this")),
+     ("Report this", ("Which run?", "Finished", "Stopped", "Last run, Small Mod.esp builds on it", "!Installing with Vortex")),
+     ("Read it", ("Converted plugins", "First errors in the chosen logs")), ("Back", ("Which run?",)),
+     ("Create report", ("Your report is ready", "TESRACT report ", "Open GitHub", "Show file"))),
+    (report_played, RAIL, ("Report a problem", ("Which run?", "In the report", "Read it")),
+     ("The game crashed", ("Which crash?", "hdtSMP64.dll", "Runtime logs", "!No longer on this PC")),
+     ("hdtSMP64.dll", ("No longer on this PC",)),
+     ("Something is wrong in the game", ("Which game?", "When did you last see it?", "Oblivion · last run yesterday")),
+     ("TESRACT or installing", ("Install log", "Window log", "Mod list and its order", "!Which game?"))),
     (drop_password, RAIL, ("drop:Locked.7z", ("Can't add this mod", "needs a password"))),
     (drop_cut_off, RAIL, ("drop:Half.7z", ("Can't add this mod", "Download it again"))),
     (drop_web_page, RAIL, ("drop:Page.7z", ("Can't add this mod", "web page"))),

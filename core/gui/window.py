@@ -21,7 +21,7 @@ from PIL import Image
 
 import version as version_info
 from core import json_files
-from core.gui import exe_update, native, navmesh_editor
+from core.gui import exe_update, native, navmesh_editor, window_log
 from core.gui.config import (NAVMESH_PINS_CONFIG_KEY, REPO_ROOT, STEPS, navmesh_pins_dir, save_setting,
                              write_default_config)
 from core.gui.loadorder import MasterPick
@@ -46,7 +46,7 @@ FULL_GC_TICKS = 100
 #: How long a notice stays up, in seconds.
 TOAST_SECONDS = 2.6
 #: The project's links, as About shows them.
-LINKS = {"github": version_info.REPO_URL, "youtube": "https://www.youtube.com/@bryanthinton",
+LINKS = {"github": version_info.REPO_URL, "issues": f"{version_info.REPO_URL}/issues/new", "youtube": "https://www.youtube.com/@bryanthinton",
          "discord": "https://discord.gg/NTkCDfYUru"}
 #: The steps of the rail: (key, title).
 RAIL = (("menus", "Settings"), ("choose", "Choose"), ("convert", "Convert"), ("loadorder", "Shared mods"),
@@ -119,6 +119,7 @@ class Ctx:
             try:
                 result = fn()
             except Exception as exc:
+                window_log.note_error(exc)
                 self.post(lambda err=exc: self._finish((failed or self.fail), err, step))
                 return
             self.post(lambda: self._finish(done, result, step))
@@ -155,6 +156,7 @@ class Ctx:
 
     def info(self, title: str, text: str) -> None:
         """Show a message with an OK button."""
+        window_log.note(f"{title}: {text}")
         self.ui.info_title, self.ui.info_text = title, text
         self.ui.dialog = "info"
 
@@ -469,7 +471,7 @@ class Navmesh:
 
 def _bind_about(ctx) -> None:
     """The About and versions dialogs."""
-    ui = ctx.ui
+    ui, dependencies = ctx.ui, ctx.screens["dependencies"]
     current = version_info.current_version()
     ui.about_version = current + (" (development build)" if version_info.is_dev_version(current) else "")
     ui.versions = model({"k": k, "v": v} for k, v in VERSIONS)
@@ -477,21 +479,23 @@ def _bind_about(ctx) -> None:
     def _check():
         """Ask GitHub for a newer release."""
         ctx.toast("Checking for updates…")
-        ctx.work(lambda: version_info.check_for_update(), _checked)
+        ctx.work(dependencies.check_update, _checked)
 
     def _checked(result):
         """Report the update check."""
         if not result["reachable"]:
             ctx.toast("Could not reach GitHub")
         elif result["available"]:
-            ui.update_version = result["latest"]
-            ctx.toast(f"{result['latest']} is available")
+            ui.dialog = ""
+            dependencies.update_found(result)
+            if ctx.screens["convert"].busy():
+                ctx.toast(f"{result['latest']} is available")
         else:
             ctx.toast("You have the newest version")
 
     ui.check_updates = _check
     if ctx.session.update_check:
-        ctx.work(lambda: version_info.check_for_update(), ctx.screens["dependencies"].update_found, counted=False)
+        ctx.work(dependencies.check_update, dependencies.update_found, counted=False)
 
 
 # ---------------------------------------------------------------------------
@@ -551,6 +555,7 @@ def build():
     from core.gui.install_view import InstallView
     from core.gui.loadorder_view import LoadOrderView
     from core.gui.menus_view import MenusView
+    from core.gui.report_view import ReportView
     from core.gui.run_view import RunView
 
     app = slint.load_file(UI_FILE).App()
@@ -572,6 +577,7 @@ def build():
                        install=InstallView(ctx), dependencies=DependenciesView(ctx))
     ctx.screens["advanced"] = Advanced(ctx, choose)
     ctx.screens["navmesh"] = Navmesh(ctx, choose.run_import_for)
+    ctx.screens["report"] = ReportView(ctx)
     ui.open_dialog = lambda name: _open_dialog(ctx, name)
     ui.reload = lambda: _reload(ctx)
     _bind_about(ctx)
@@ -607,6 +613,8 @@ def _open_dialog(ctx, name: str) -> None:
         ctx.screens["advanced"].show()
     elif name == "navmesh":
         ctx.screens["navmesh"].show(ctx.screens["choose"].first_ticked())
+    elif name == "report":
+        ctx.screens["report"].show()
     else:
         ctx.ui.dialog = name
 
@@ -643,6 +651,7 @@ def run_window(splash) -> int:
     Stops the run and the editor server on the way out.
     """
     gc.disable()
+    window_log.start(DATA_ROOT / "logs", version_info.current_version())
     app, ctx, timer, drops = build()
     gc.freeze()
     _load_before_showing(ctx)

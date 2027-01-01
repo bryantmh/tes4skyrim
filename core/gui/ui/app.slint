@@ -150,6 +150,7 @@ export component App inherits Window {
                     FootButton { text: "Dependencies"; note: Ui.dependencies-note; warn: Ui.dependencies-warn; current: Ui.view == "dependencies"; clicked => { Ui.go("dependencies"); } }
                     FootButton { text: "Advanced"; clicked => { Ui.open-dialog("advanced"); } }
                     FootButton { text: "Theme"; clicked => { root.cycle-theme(); } }
+                    FootButton { text: "Report a problem"; clicked => { Ui.open-dialog("report"); } }
                     FootButton { text: "About"; note: Ui.version; clicked => { Ui.open-dialog("about"); } }
                 }
                 Rectangle { x: parent.width - 1px; width: 1px; background: Theme.line; }

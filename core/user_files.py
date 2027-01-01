@@ -18,6 +18,8 @@ except ImportError:
 
 #: Where Windows records the user's folders, OneDrive's and moved ones included.
 _SHELL_FOLDERS = r"Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders"
+#: Names another Documents folder, so a made-up PC (tools/validate/setup_boxes.py) never reads the real one.
+DOCUMENTS_ENV = "TESRACT_DOCUMENTS"
 #: The Windows code page, or its usual one off Windows.
 ANSI = "mbcs" if os.name == "nt" else "cp1252"
 #: Qt's ini escapes: a hex code of any length, or one character.
@@ -102,6 +104,8 @@ def qt_value(raw: str) -> str:
 
 def documents_dir() -> Path:
     """The user's Documents folder, wherever OneDrive or the user moved it."""
+    if os.environ.get(DOCUMENTS_ENV):
+        return Path(os.environ[DOCUMENTS_ENV])
     try:
         with winreg.OpenKey(winreg.HKEY_CURRENT_USER, _SHELL_FOLDERS) as key:
             found = Path(os.path.expandvars(winreg.QueryValueEx(key, "Personal")[0]))

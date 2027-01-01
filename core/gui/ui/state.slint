@@ -18,6 +18,10 @@ export struct LoadItem { key: string, title: string, detail: string, status: str
 export struct WorldRow { name: string, plugins: string, status: string, tone: string, checked: bool }
 export struct InstallRow { order: string, name: string, detail: string, status: string, tone: string, checked: bool, removable: bool }
 export struct PickRow { name: string, detail: string, tag: string, checked: bool, enabled: bool }
+// A line of the report window: a run, a crash or a log, and for a log that no longer exists, `gone`.
+export struct ReportRow { name: string, note: string, status: string, tone: string, checked: bool, gone: bool }
+// A line of the patch notes, by its kind: version, before, heading, sub, item, text or divider.
+export struct NoteLine { kind: string, text: string }
 
 export global Ui {
     // ---- Window
@@ -139,6 +143,9 @@ export global Ui {
     in-out property <float> run-frac;
     in-out property <bool> running;
     in-out property <bool> run-done;
+    // The last run failed and has a log: its card offers to report it.
+    in-out property <bool> run-failed;
+    callback report-this();
     in-out property <string> next-view: "loadorder";
     in-out property <string> next-text: "Next: shared mods";
     in-out property <[Lane]> lanes;
@@ -303,6 +310,39 @@ export global Ui {
     callback nav-open();
     callback nav-pins();
     callback nav-import();
+
+    // ---- Dialog: report a problem
+    // "edit" puts it together, "read" shows the summary, "ready" the finished file.
+    in-out property <string> report-stage: "edit";
+    in-out property <[string]> report-kinds;
+    in-out property <int> report-kind;
+    in-out property <string> report-text;
+    // The runs or crashes to pick from, and what an empty list says.
+    in-out property <[ReportRow]> report-choices;
+    in-out property <string> report-empty;
+    in-out property <[string]> report-games;
+    in-out property <int> report-game;
+    in-out property <[string]> report-times;
+    in-out property <int> report-when;
+    in-out property <[ReportRow]> report-items;
+    in-out property <bool> report-ready;
+    in-out property <string> report-summary;
+    in-out property <string> report-file;
+    in-out property <string> report-size;
+    callback report-pick-kind(int);
+    callback report-pick(int, bool);
+    callback report-pick-game(int);
+    callback report-pick-when(int);
+    callback report-include(int, bool);
+    callback report-add-file();
+    callback report-read();
+    callback report-create();
+    callback report-show-file();
+
+    // ---- Dialog: a newer TESRACT (its version is `update-version`)
+    in-out property <[NoteLine]> update-notes;
+    in-out property <string> update-button;
+    callback update-accept();
 
     // ---- Dialog: about and versions
     in-out property <string> about-version;

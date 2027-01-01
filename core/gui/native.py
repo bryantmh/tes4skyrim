@@ -9,9 +9,12 @@ See: docs/commentary/core_gui.md#native-pieces
 import ctypes
 import os
 import queue
+import subprocess
 import sys
 import webbrowser
 from ctypes import wintypes
+
+from core.subprocess_flags import POPEN_FLAGS
 
 #: Windows message a window receives when files are dropped on it (DragAcceptFiles).
 WM_DROPFILES = 0x0233
@@ -108,6 +111,11 @@ def open_path(path) -> bool:
     if sys.platform == "win32":
         os.startfile(str(path))
     return True
+
+
+def show_file(path) -> None:
+    """Open the folder `path` is in with that file selected."""
+    subprocess.Popen(f'explorer /select,"{path}"', **POPEN_FLAGS)
 
 
 def open_url(url: str) -> None:

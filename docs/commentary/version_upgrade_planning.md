@@ -94,6 +94,14 @@ step had run, so an exception in one step (the book-art template lookup at the e
 process before anything was recorded: Export and Extract finished yet stayed owed, and each retry re-ran
 them for about 16 minutes before crashing at the same place.
 
+## <a id="one-request"></a>Every release in one request
+
+`RELEASES_API` returns every release with its body, which is the annotated tag's message (the release job passes it
+through verbatim), so it already carries the "Steps to re-run in the GUI" checklist. Nothing else is published,
+committed or kept in sync. The anonymous API allows 60 requests an hour. Listing the tags and then fetching each tag's
+message costs one request per tag: measured with 60 tags, one refresh used the whole quota and every later call got a
+429. GraphQL can also do it in one query but needs a token, which no end user has.
+
 ## <a id="saved-table"></a>The release table is saved between starts
 
 `steps_table()` reads each release's checklist from GitHub, which took about

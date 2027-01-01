@@ -35,6 +35,7 @@ from core.gui.play_in import PLAY_KEY
 from core.gui.session import UPDATE_CHECK_CONFIG_KEY
 from core.gui.morrowind import MODE_ASKED_KEY
 from core.redguard_options import MODELS_KEY
+from core.user_files import DOCUMENTS_ENV
 from asset_convert.remaster.install import ITEMS_KEY
 from version import STATE_FILE
 from output_layout import DATA_ROOT, configured_output
@@ -545,12 +546,14 @@ FAKE_MO2 = FAKES / "mo2"
 VISIBLE_ROWS = 6
 #: The app's %APPDATA% during the walk, so Vortex's real state is never read and never claims our staging.
 FAKE_APPDATA = FAKES / "appdata"
+#: The app's Documents during the walk, so the report window never reads the user's game logs.
+FAKE_DOCUMENTS = FAKES / "documents"
 
 
 def make_fakes() -> dict:
     """Create the stand-in folders; returns the settings pointing the app at them."""
     shutil.rmtree(FAKES, ignore_errors=True)
-    for folder in (INSTALL_TARGET, FAKE_MO2 / "profiles" / "Default", FAKE_APPDATA):
+    for folder in (INSTALL_TARGET, FAKE_MO2 / "profiles" / "Default", FAKE_APPDATA, FAKE_DOCUMENTS):
         folder.mkdir(parents=True, exist_ok=True)
     (FAKE_MO2 / "ModOrganizer.exe").write_bytes(b"")
     (FAKE_MO2 / "ModOrganizer.ini").write_text(
@@ -904,6 +907,13 @@ STEPS = [
     ("footer about", tap("About"), ("Released under the MIT License",)),
     ("footer about check updates", tap("Check for updates"), ()),
     ("footer about close", tap("Close"), ("!Released under the MIT License",)),
+    ("footer report", tap("Report a problem"), ("What happened?", "Which run?", "In the report", "Create report")),
+    ("footer report crash", tap("The game crashed"), ("Which crash?",)),
+    ("footer report in the game", tap("Something is wrong in the game"), ("When did you last see it?",)),
+    ("footer report window", tap("TESRACT or installing"), ("Window log", "!Which crash?")),
+    ("footer report summary", tap("Read it"), ("Converted plugins",)),
+    ("footer report back", tap("Back"), ("In the report",)),
+    ("footer report cancel", tap("Cancel"), ("!In the report",)),
     ("footer theme dark", tap("Theme"), ()),
     ("footer theme light", tap("Theme"), ()),
     ("footer theme system", tap("Theme"), ()),
@@ -1048,7 +1058,7 @@ def app_command(args) -> list:
 def walk_here(args) -> int:
     """On this desktop: start the app, walk it (or list its labels), close it, put the settings back."""
     lend_settings(args.unanswered)
-    os.environ["APPDATA"] = str(FAKE_APPDATA)
+    os.environ.update({"APPDATA": str(FAKE_APPDATA), DOCUMENTS_ENV: str(FAKE_DOCUMENTS)})
     win = Window(app_command(args), Path(args.out) / "app_output.txt")
     print(f"window after {win.shown_after:.2f}s", flush=True)
     try:

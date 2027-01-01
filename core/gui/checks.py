@@ -73,6 +73,11 @@ def skyrim_version(game) -> tuple:
     return exe_version(game / "SkyrimSE.exe") or exe_version(game / "SkyrimVR.exe")
 
 
+def skse_version(game) -> str:
+    """The installed SKSE's version as its page names it ("2.2.6": its files say 0.2.2.6), "" without SKSE."""
+    return ".".join(str(n) for n in exe_version(game / "skse64_loader.exe")).removeprefix("0.") if game else ""
+
+
 def _store(game: Path) -> str:
     """Which store the install came from, judged by its folder."""
     text = str(game).lower()
@@ -130,7 +135,7 @@ def skyrim_items(session, mo2) -> list:
         out.append(item("skse", "SKSE64", "", "Missing", "bad", "Download page", highlight=True,
                         why="Copy all of its files into your Skyrim folder."))
     else:
-        shown = ".".join(str(n) for n in exe_version(skse)[:3])
+        shown = skse_version(game)
         out.append(item("skse", "SKSE64", shown + " · script sources installed", "Found", "good") if scripts else
                    item("skse", "SKSE64", shown, "Incomplete", "warn", "Download page", highlight=True,
                         why="Its script files are missing: copy ALL of SKSE's files, the Data folder included."))

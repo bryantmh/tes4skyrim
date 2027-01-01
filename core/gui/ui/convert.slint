@@ -223,7 +223,8 @@ export component ConvertView {
                     }
                 }
                 if Ui.run-done: Btn { text: Ui.next-text; kind: "primary"; clicked => { Ui.go(Ui.next-view); } }
-                if !Ui.run-done: Text { text: Ui.workers-text; color: Theme.muted; vertical-alignment: center; }
+                if Ui.run-failed: Btn { text: "Report this"; kind: "primary"; clicked => { Ui.report-this(); } }
+                if !Ui.run-done && !Ui.run-failed: Text { text: Ui.workers-text; color: Theme.muted; vertical-alignment: center; }
             }
         }
         if Ui.lanes.length > 0: Timeline { }

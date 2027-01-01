@@ -10,7 +10,7 @@ import version as version_info
 import slint
 
 from asset_convert.sources.skyrim_assets import set_skyrim_data
-from core.gui import checks, exe_update, games, install, native
+from core.gui import checks, exe_update, games, install, native, patch_notes
 from core.gui.config import step_names
 from core.gui.destinations import ENDERAL, SKYRIM, enderal_data
 from core.gui.window import model
@@ -21,8 +21,6 @@ from source_paths import data_folder
 BLOCKING = frozenset({"skyrim", "skse", "addresslib"})
 #: Setting: the question whether to download xWMAEncode was asked.
 XWMA_ASKED_KEY = "xwmaAsked"
-#: The question whether to update, under the title "Update available".
-UPDATE_TEXT = "TESRACT {} is available. Would you like to update now?"
 #: Folder line -> (the setting it is saved as, what the folder picker asks for).
 FOLDERS = {"skyrim": ("tes5DataPath", "Skyrim Special Edition's folder"),
            "enderal": ("enderalDataPath", "Enderal Special Edition's folder"),
@@ -49,6 +47,8 @@ class DependenciesView:
         ui.dependency_act = self._act
         ui.dependencies_done = lambda: ctx.go("menus" if ctx.screens["menus"].due else "choose")
         ui.recheck = lambda: self.refresh()
+        ui.update_accept = self._update
+        ui.update_button = "Update" if exe_update.can_update() else "Open download page"
 
     def refresh(self, first: bool = False) -> None:
         """Check everything on a worker, then paint (and at the start, pick the opening screen)."""
@@ -116,12 +116,10 @@ class DependenciesView:
 
     def _act(self, key: str, button: int) -> None:
         """A button on a line was pressed (1 is the right-hand one, 2 the one beside it)."""
-        if key == "update" and button == 1 and exe_update.can_update():
-            self._update()
-            return
         if key == "update":
-            native.open_url(version_info.RELEASES_URL)
-        elif key == "version":
+            self._act_update(button)
+            return
+        if key == "version":
             self.ctx.ui.dialog = "versions"
         elif key == "xwma":
             self._fetch_xwma() if button == 1 else self._locate_xwma()
@@ -130,14 +128,28 @@ class DependenciesView:
         else:
             self._folder(key, button)
 
+    def _act_update(self, button: int) -> None:
+        """The newer release's line: 1 asks whether to update, 2 opens the releases page."""
+        if button == 1:
+            self.ctx.ui.dialog = "update"
+        else:
+            native.open_url(version_info.RELEASES_URL)
+
+    @staticmethod
+    def check_update() -> dict:
+        """`version.check_for_update`, with the patch notes of every newer release as "notes" (NETWORK CALL)."""
+        result = version_info.check_for_update()
+        return {**result, "notes": patch_notes.fetch(result["current"]) if result["available"] else []}
+
     def update_found(self, result: dict) -> None:
-        """The check at startup ended: a newer release shows in the rail, and `ask_update` asks about it."""
+        """A check ended: a newer release shows in the rail, and `ask_update` asks about it."""
         if result["available"]:
             self.ctx.ui.update_version = result["latest"]
+            self.ctx.ui.update_notes = model(result["notes"])
             self.update_due = True
 
     def ask_update(self) -> None:
-        """Ask once whether to install the release found at startup, when no dialog is open and nothing runs.
+        """Ask once whether to install the release a check found, when no dialog is open and nothing runs.
 
         See: docs/commentary/core_gui.md#update-question
         """
@@ -148,14 +160,13 @@ class DependenciesView:
         if run.busy() or run.tasks.active():
             return
         self.update_due = False
-        if exe_update.can_update():
-            self._update()
-        else:
-            ctx.confirm("Update available", UPDATE_TEXT.format(ctx.ui.update_version), "Open download page", "Not now",
-                        lambda: native.open_url(version_info.RELEASES_URL))
+        ctx.ui.dialog = "update"
 
     def _update(self) -> None:
-        """Ask, then download the new version beside this one and offer to restart into it."""
+        """Download the new version beside this one and offer to restart into it; from source, open its page."""
+        if not exe_update.can_update():
+            native.open_url(version_info.RELEASES_URL)
+            return
         tag = self.ctx.ui.update_version
         ctx = self.ctx
 
@@ -171,10 +182,8 @@ class DependenciesView:
             ctx.confirm("Restart TESRACT", f"TESRACT {tag} is downloaded. It installs when TESRACT restarts, or "
                         "when you close it.", "Restart now", "Later", lambda: _restart(exe))
 
-        ctx.confirm("Update available", UPDATE_TEXT.format(tag), "Update", "Not now",
-                    lambda: ctx.screens["convert"].start_shown_task(
-                        f"Updating to {tag}", lambda log: exe_update.install_update(tag, log), _ready,
-                        size=lambda: exe_update.release_asset(tag)[1]))
+        ctx.screens["convert"].start_shown_task(f"Updating to {tag}", lambda log: exe_update.install_update(tag, log),
+                                                _ready, size=lambda: exe_update.release_asset(tag)[1])
 
     def _fetch_xwma(self) -> None:
         """Take xWMAEncode.exe out of Microsoft's SDK installer, then check again."""

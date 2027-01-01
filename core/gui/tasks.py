@@ -10,6 +10,7 @@ import queue
 import threading
 
 from core.gui.runner import RunLogSink
+from core.run_log_index import JOB, KIND
 from output_layout import DATA_ROOT
 
 #: The screens that reread what a finished job may have changed.
@@ -100,7 +101,7 @@ class Tasks:
         """Start the first waiting job, with its own run log."""
         title, fn, self.done = self.waiting.pop(0)
         self.title, self.last, self.task = title, "", Task(fn)
-        self.sink.begin({"Command": title}, DATA_ROOT / "logs")
+        self.sink.begin({"Command": title, KIND: JOB}, DATA_ROOT / "logs")
         self.task.start()
         self._status(f"{title}…")
 

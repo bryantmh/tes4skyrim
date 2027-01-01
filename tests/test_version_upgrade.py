@@ -709,7 +709,7 @@ def _serve(monkeypatch, releases=None, fail=False, status=None):
         if fail:
             raise OSError("no network")
         if status:
-            raise v.urllib.error.HTTPError(v._RELEASES_API, status, "err",
+            raise v.urllib.error.HTTPError(v.RELEASES_API, status, "err",
                                            {}, None)
         return _Resp(_json.dumps(payload).encode())
 

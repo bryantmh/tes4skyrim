@@ -16,6 +16,7 @@ in the name so the log for the build the user just played is identifiable
 without opening every file.  How many are kept comes from ``logRunsKept`` in
 conversion_config.json; a new run PRUNES the surplus oldest rather than
 renaming anything, so an existing log's name never changes under a reader.
+A surplus log stays while it is the newest record of a step for some plugin.
 
 WHO PRUNES
 ----------
@@ -38,6 +39,8 @@ import os
 import sys
 import time
 from pathlib import Path
+
+from core import run_log_index
 
 # Set by a run owner (the GUI) to the absolute path of the run log it already
 # opened.  Its presence means "a run log exists for this run" -- a child must
@@ -178,12 +181,10 @@ def latest_log(logs_dir) -> Path | None:
 def prune(logs_dir, keep: int = DEFAULT_RUNS_KEPT) -> bool:
     """Delete all but the `keep - 1` newest logs, making room for a new one.
 
-    `keep - 1` because the caller is about to add one; pruning to `keep` would
-    leave `keep + 1` on disk.  Deleting rather than renaming means an existing
-    log's name never changes, so a path the user opened stays valid.  A file
-    locked by an editor is skipped, the rest still pruned.
-
+    An older log stays while it is the newest one for some plugin and step, up to MAX_RUNS_KEPT. Never renames, so a
+    path the user opened stays valid; a file locked by an editor is skipped.
     Returns True if a new log may be opened.  Never raises.
+    See: docs/commentary/core_run_log.md#what-a-log-records
     """
     if keep <= 0:
         return False
@@ -191,7 +192,12 @@ def prune(logs_dir, keep: int = DEFAULT_RUNS_KEPT) -> bool:
         Path(logs_dir).mkdir(parents=True, exist_ok=True)
     except OSError:
         return False
-    for path in existing_logs(logs_dir)[max(0, keep - 1):]:
+    logs, room = existing_logs(logs_dir), max(0, keep - 1)
+    surplus = logs[room:]
+    needed = run_log_index.still_needed(logs[:room], surplus[:MAX_RUNS_KEPT]) if surplus else ()
+    for path in surplus:
+        if path in needed:
+            continue
         try:
             path.unlink()
         except OSError:

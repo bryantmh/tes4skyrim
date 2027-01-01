@@ -3,41 +3,8 @@
 import { ListView, ScrollView, LineEdit, ComboBox } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { Ui, PickRow } from "state.slint";
-import { Btn, Box, Divider, Muted, Named, Pill, Tick, Seg } from "widgets.slint";
-
-component Sheet {
-    in property <string> title;
-    in property <string> blurb;
-    in property <length> sheet-width: 640px;
-    Rectangle {
-        background: Theme.scrim;
-        TouchArea { }
-    }
-    Rectangle {
-        width: min(root.sheet-width, root.width - 32px);
-        height: min(body.preferred-height, root.height - 48px);
-        border-radius: Theme.r-lg;
-        border-width: 1px;
-        border-color: Theme.line;
-        background: Theme.surface;
-        drop-shadow-blur: 24px;
-        drop-shadow-color: #00000040;
-        clip: true;
-        body := VerticalLayout {
-            padding: 20px;
-            spacing: 12px;
-            Text { text: root.title; font-family: Theme.display-font; font-size: 22px; color: Theme.fg; }
-            if root.blurb != "": Muted { text: root.blurb; }
-            @children
-        }
-    }
-}
-
-component Footer inherits HorizontalLayout {
-    spacing: 8px;
-    alignment: end;
-    padding-top: 4px;
-}
+import { Btn, Box, Divider, Footer, Muted, Named, Pill, Sheet, Tick, Seg } from "widgets.slint";
+import { ReportDialog, UpdateDialog } from "report.slint";
 
 component PickList {
     in property <[PickRow]> rows;
@@ -406,5 +373,7 @@ export component Dialogs {
     if Ui.dialog == "navmesh": NavmeshDialog { width: root.width; height: root.height; }
     if Ui.dialog == "about": AboutDialog { width: root.width; height: root.height; }
     if Ui.dialog == "versions": VersionsDialog { width: root.width; height: root.height; }
+    if Ui.dialog == "report": ReportDialog { width: root.width; height: root.height; }
+    if Ui.dialog == "update": UpdateDialog { width: root.width; height: root.height; }
     if Ui.dialog == "signs": SignsDialog { width: root.width; height: root.height; }
 }

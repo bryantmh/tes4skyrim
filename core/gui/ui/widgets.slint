@@ -290,3 +290,39 @@ export component CheckLine {
         }
     }
 }
+
+// A dialog: a title, an optional line under it, and its content, over the dimmed window.
+export component Sheet {
+    in property <string> title;
+    in property <string> blurb;
+    in property <length> sheet-width: 640px;
+    Rectangle {
+        background: Theme.scrim;
+        TouchArea { }
+    }
+    Rectangle {
+        width: min(root.sheet-width, root.width - 32px);
+        height: min(body.preferred-height, root.height - 48px);
+        border-radius: Theme.r-lg;
+        border-width: 1px;
+        border-color: Theme.line;
+        background: Theme.surface;
+        drop-shadow-blur: 24px;
+        drop-shadow-color: #00000040;
+        clip: true;
+        body := VerticalLayout {
+            padding: 20px;
+            spacing: 12px;
+            Text { text: root.title; font-family: Theme.display-font; font-size: 22px; color: Theme.fg; }
+            if root.blurb != "": Muted { text: root.blurb; }
+            @children
+        }
+    }
+}
+
+// A dialog's buttons, on the right.
+export component Footer inherits HorizontalLayout {
+    spacing: 8px;
+    alignment: end;
+    padding-top: 4px;
+}
