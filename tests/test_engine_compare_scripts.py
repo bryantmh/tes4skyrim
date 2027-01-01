@@ -1,12 +1,13 @@
 """The script comparison: Papyrus bytecode is stepped as the game does, and a converted script's faults are found."""
 import struct
+from collections import Counter
 from types import SimpleNamespace
 
 import pytest
 
 from tools.engine_compare.build import HOSTS
-from tools.engine_compare.command_rules import source_effect
-from tools.engine_compare.commands import ACTIVATOR, OWNER, Comparer, Converted, Situation
+from tools.engine_compare.command_rules import NotModeled, source_effect
+from tools.engine_compare.commands import ACTIVATOR, OWNER, Comparer, Converted, Situation, World, compared_with, plainly
 from tools.engine_compare.games import oblivion
 from tools.engine_compare.papyrus import Function, Machine, Name, PexScript
 from tools.engine_compare.scripts import PLAYER, Library, Script, blocks_of, filled_by
@@ -137,3 +138,46 @@ def test_whole_division_cuts_toward_zero():
 def test_a_cast_to_a_type_the_form_is_not_gives_none():
     """`x as Actor` on something that is no actor is None, as in the game."""
     assert _run([(14, [Name('x'), Name('p')]), (26, [Name('x')])], [('x', 'actor')], [77]) is None
+
+
+def _world(facts: dict) -> World:
+    """A world in which the source read these facts."""
+    return World(SimpleNamespace(types={}, scripts={}), facts, 'ACHR')
+
+
+def test_skyrims_equip_gives_what_is_not_carried():
+    """EquipItem adds a missing item; the converter's own EquipOwned does not, and a carried one is only worn."""
+    bare, owned = _world({}), _world({('getitemcount', 9, (5,)): 1.0})
+    bare.call(9, '', 'equipitem', [5])
+    owned.call(9, '', 'equipitem', [5])
+    assert bare.effects['additem', 9, (5, 1)] == 1 and not owned.effects['additem', 9, (5, 1)]
+
+
+def test_a_size_is_held_to_the_engines_range():
+    """SetScaleFunction keeps a size between 0.5 and 2."""
+    assert [source_effect('setscale', 9, (size,))[2] for size in (8.5, 0.1, 1.2)] == [(2.0,), (0.5,), (1.2,)]
+
+
+def test_an_unknown_animation_group_is_not_modeled():
+    """A group number past the known ones ends one run, not the whole comparison."""
+    with pytest.raises(NotModeled):
+        source_effect('playgroup', 9, (40.0,))
+
+
+def test_forms_in_one_cell_share_it_through_a_third():
+    """A with B and A with C puts B with C."""
+    world = _world({('getinsamecell', 1, (2,)): 1.0, ('getinsamecell', 1, (3,)): 1.0})
+    assert world.cell(2) == world.cell(3) != world.cell(4)
+
+
+def test_numbers_tried_are_those_compared_with():
+    """A variable and a command each get the numbers beside them in the compiled text."""
+    text = b' s\x01\x00 20 == X\x3a\x00\x02\x00\x00\x00 4 != &&'
+    script = _source(_line(_IF, struct.pack('<H', 1) + _expression(text)), _line(_ENDIF))
+    assert compared_with(script, {0x3a: 'GetStage'}) == {1: [19, 20, 21], 'getstage': [3, 4, 5]}
+
+
+def test_a_line_said_twice_counts_once():
+    """The source says a line once for its length; the converter speaks it once. Numbers are rounded."""
+    found = plainly(Counter({('say', 9, (5,)): 2, ('setscale', 9, (1.1499999,)): 1, ('additem', 9, (5, 1)): 2}))
+    assert found == {('say', 9, (5,)): 1, ('setscale', 9, (1.1,)): 1, ('additem', 9, (5, 1)): 2}

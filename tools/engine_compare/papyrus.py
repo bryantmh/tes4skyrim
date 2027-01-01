@@ -243,7 +243,10 @@ class Machine:
         if code in (_JUMP_TRUE, _JUMP_FALSE):
             return found[1] if bool(frame.read(found[0])) == (code == _JUMP_TRUE) else 1
         if code in _BINARY:
-            frame.write(found[0], _BINARY[code](frame.read(found[1]), frame.read(found[2])))
+            try:
+                frame.write(found[0], _BINARY[code](frame.read(found[1]), frame.read(found[2])))
+            except TypeError as error:
+                raise Stuck(f'{frame.script.name}: a calculation with nothing') from error
         elif code in self._does:
             self._does[code](found, frame)
         elif code:

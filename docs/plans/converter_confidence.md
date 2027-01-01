@@ -92,21 +92,35 @@ game in about 40 s, each failing on the old build and passing three times on the
 a person with exactly one right answer (Oblivion picks a trader's sales line at random among nine), the character menu
 closed first, and no checkpoint.
 
-**Step 3, script commands: running, its bar not measured yet.** `python -m tools.engine_compare.script_compare` runs each
-OnUpdate, OnActivate and magic effect block of Oblivion's scripts in Oblivion's own script runner, steps the converted
-block beside it from the same facts, and compares the effects and the variables left: 2,248 blocks, 5 situations each,
-10,439 runs, 10,298 the same, 801 not modeled, 56 blocks with a difference, in about 90 s.
+**Step 3, script commands: bar met (2027-01-01).** `python -m tools.engine_compare.script_compare` runs each OnUpdate, OnActivate
+and magic effect block (start, update, finish) of Oblivion's scripts in Oblivion's own script runner, steps the converted block
+beside it from the same facts, and compares the effects and the variables left: 2,380 blocks, 5 situations each, 10,944 runs,
+10,795 the same, 956 not modeled, 59 blocks with a difference.
 
+| Check | Bar | Result |
+|---|---|---|
+| Returned bugs found | 5 of 10 | **1 of 10 as first written**, 6 of 10 after the rules below. Missed: Oblivion 413 (which topics are said) and 630; Fallout 153 and 300 were not tried, as no Fallout runner is built |
+| Held-back bugs found | | 0 of 1 tried: a dead person's health read as 0 (Oblivion 868) is missed, as nothing ties `GetDead` to health. Oblivion 698 and 734 and the two Fallout ones were not tried |
+| Differences read by hand | 18 of 20 real | 53 of all 59: 39 doors (told by their one shared effect, not read singly) and 14 others. 3 are no faults (SE43SkeletalHoundScript, MG16Script, KurtTestMagicEffect), 3 are not explained (ErthorScript, SEMiriliUlvenSCRIPT, SE14WeatherSpellScript) |
+| Real-game situations | 50 | Not done |
+
+- **Why it found 1 at first:** no rule told Skyrim's EquipItem from Oblivion's, SetScale's limits and the stand-ins for `GetAttacked`
+  and `GetCurrentAIProcedure` were missing, effect starts were not run, and random numbers seldom reached a guarded branch. Now a
+  variable or command mostly gets the numbers it is compared with. "99% the same" had said nothing about any of this.
+- **Five situations are few:** Fallout 130 showed in 4 of 200 of `MS91Script`, first at the 117th. A changed script deserves `--seeds 200 --script`.
+- The bugs were put back into the converter in memory, and the scripts they reach converted and compiled again.
 - It found four faults of meaning, all fixed: [`OnActivate Player` taken for a filter](../commentary/script_convert.md#block-filter-guards),
   [text after `else` taken for a condition](../commentary/script_convert.md#text-after-else-is-dropped),
   [`X.getSelf` converted to the script's own object, and commands on a reference nothing
   fills](../commentary/script_convert.md#an-unset-reference-means-the-object-itself). `GetIsAlerted` and `IsRaining` were a fixed 0.
-- What still differs: NPCs pass [doors whose script would stop them](../commentary/script_convert.md#door-scripts-that-name-an-npc-user),
-  and reads with no counterpart (`IsSwimming`, `GetCrimeKnown`, `GetCurrentAIProcedure`, `IsInDangerousWater`).
+- What still differs: NPCs pass [doors whose script would stop them](../commentary/script_convert.md#door-scripts-that-name-an-npc-user);
+  reads with no counterpart (`GetCrimeKnown`, `GetCurrentAIProcedure` but for 4, `IsInDangerousWater`, `IsIdlePlaying`); disposition
+  between two NPCs; and three open faults: a whole-number command divided (`GetRandomPercent / 5`) loses its fraction, a latch lets only the first
+  of `stage == 44 || stage == 45` through (`MS10UlrichScript`), and `IsSwimming` is a fixed 0 though SKSE has it.
 - **Papyrus is stepped by our own code**, against the rule above: the decomp's Papyrus virtual machine was not tried.
   It does arithmetic, jumps, properties and calls. What a game function means is a rule in `command_rules.py`, and one
   without a rule ends the run as not modeled.
-- To do: put back the ten bugs below, more blocks (OnTrigger, OnDeath, OnHit, packages), result scripts, and New Vegas.
+- To do: more blocks (OnLoad, OnTrigger, OnDeath, OnHit, packages), result scripts, and New Vegas.
 
 ## <a id="order"></a>Order of work
 

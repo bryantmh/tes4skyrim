@@ -46,7 +46,7 @@ ONE_OF = {'getisid': 'base', 'getincell': 'cell', 'getinworldspace': 'world', 'g
 YES_NO = frozenset((
     'getdead getdisabled getquestrunning getstagedone getinfaction getinsamecell getincell getinworldspace getdestroyed '
     'getisid getisreference getiscurrentpackage getisalerted getcrimeknown getdetected getlineofsight getlocked '
-    'getiscurrentweather getrestrained gettalkedtopc getequipped getiscreature getplayerinseworld '
+    'getattacked getiscurrentweather getrestrained gettalkedtopc getequipped getiscreature getplayerinseworld '
     'getforcesneak').split())
 
 #: Reads with one answer here: no button is pressed, and a magic effect's pass takes the time our own pass does.
@@ -102,6 +102,28 @@ def _value_change(name: str):
     return lambda world, form, value, amount: (name, form, (value_name(value), amount))
 
 
+#: The number of Oblivion's Dialogue procedure.
+_DIALOGUE = 4
+
+
+def _talks(world, form) -> bool:
+    """Whether the source read someone as talking: in Skyrim a scene, or a conversation with the player."""
+    return world.fact('getcurrentaiprocedure', form) == _DIALOGUE
+
+
+def _equip(world, form, item, *_) -> tuple:
+    """Skyrim's EquipItem gives an item its actor does not carry; Oblivion's does nothing then."""
+    given = any(effect[:2] == ('additem', form) and effect[2][0] == item for effect in world.effects)
+    if not given and not world.fact('getitemcount', form, item):
+        world.effects['additem', form, (item, 1)] += 1
+    return 'equipitem', form, (item,)
+
+
+def _cast(world, spell, caster, target=None) -> tuple:
+    """A spell cast by someone; in Papyrus the call is the spell's."""
+    return 'cast', caster, (spell, target or caster)
+
+
 #: The state of a closed door, which every door here is in unless the source read otherwise.
 CLOSED = 3
 
@@ -110,7 +132,11 @@ READS = {
     'getstage': _fact('getstage'), 'getcurrentstageid': _fact('getstage'), 'getstagedone': _fact('getstagedone'),
     'isstagedone': _fact('getstagedone'), 'isrunning': _fact('getquestrunning'),
     'getdistance': _fact('getdistance'), 'isdead': _fact('getdead'), 'isdisabled': _fact('getdisabled'),
-    'getitemcount': _fact('getitemcount'), 'getlevel': _fact('getlevel'), 'isincombat': _fact('isincombat'),
+    'getitemcount': _fact('getitemcount'), 'getlevel': _fact('getlevel'), 'isalarmed': _fact('isalarmed'),
+    'isincombat': lambda world, form: world.fact('isincombat', form) or world.fact('getattacked', form),
+    'getcurrentscene': lambda world, form: ('scene', form) if _talks(world, form) else None, 'isindialoguewithplayer': _talks,
+    'gettargetactor': lambda world, form: form, 'getcasteractor': lambda world, form: world.caster,
+    'getscale': _fact('getscale'),
     'issneaking': _fact('issneaking'), 'isweapondrawn': _fact('isweaponout'), 'getsitstate': _fact('getsitting'),
     'getfactionrank': _fact('getfactionrank'), 'isinfaction': lambda world, form, faction: world.fact(
         *(('gettalkedtopc', form) if faction == ('unknown', 'tes4talkedtopc') else ('getinfaction', form, faction))),
@@ -163,7 +189,8 @@ EFFECTS = {
     'enable': _effect('enable', 0), 'enablenowait': _effect('enable', 0),
     'disable': _effect('disable', 0), 'disablenowait': _effect('disable', 0),
     'additem': _effect('additem', 2), 'removeitem': _effect('removeitem', 2), 'addspell': _effect('addspell', 1),
-    'removespell': _effect('removespell', 1), 'equipitem': _effect('equipitem', 1),
+    'removespell': _effect('removespell', 1), 'equipitem': _equip, 'setscale': _effect('setscale', 1), 'cast': _cast,
+    'say': _effect('say', 1), 'tes4polyfill.sayline': _helper(_effect('say', 1)),
     'tes4polyfill.equipowned': _helper(_effect('equipitem', 1)), 'unequipitem': _effect('unequipitem', 1),
     'moveto': _effect('movetomarker', 1), 'tes4polyfill.moveto': _helper(_effect('movetomarker', 1)),
     'kill': _effect('killactor', 0), 'killsilent': _effect('killactor', 0), 'resurrect': _effect('resurrectactor', 0),
@@ -185,6 +212,7 @@ EFFECTS = {
     'modactorvalue': _value_change('modactorvalue'),
     'tes4polyfill.setdestroyed': lambda world, form, ref, kept, on=True: ('setdestroyed', ref, (bool(on),)),
     'setghost': lambda world, form, on=True: ('setghost', form, (bool(on),)),
+    'enableai': lambda world, form, on=True: ('setactorsai', form, (bool(on),)),
     'lock': lambda world, form, on=True, *_: ('lock' if on else 'unlock', form, ()),
     'tes4polyfill.unlock': lambda world, form, ref: ('unlock', ref, ()),
     'tes4polyfill.lockatlevel': lambda world, form, ref, *_: ('lock', ref, ()),
@@ -201,30 +229,43 @@ SILENT = dict.fromkeys((
     'tes4polyfill.reevaluateafterend tes4polyfill.shownotification setlookat clearlookat debug.sendanimationevent play '
     'playandwait push setangle debug.messagebox').split())
 SILENT |= dict.fromkeys('isattached is3dloaded tes4polyfill.safegamemodegate'.split(), True) | {
-    'game.getplayer': PLAYER, 'hasform': False, 'isindialoguewithplayer': False, 'tes4polyfill.iscurrentfurnitureref': False}
+    'game.getplayer': PLAYER, 'tes4polyfill.sayline': 0.0, 'hasform': False, 'tes4polyfill.iscurrentfurnitureref': False}
 
 #: How many details of a source effect are compared, for those that say more than ours has to.
 KEPT = {'enable': 0, 'disable': 0, 'additem': 2, 'removeitem': 2, 'equipitem': 1, 'unequipitem': 1,
-        'movetomarker': 1, 'killactor': 0, 'resurrectactor': 0, 'startcombat': 1, 'lock': 0, 'unlock': 0}
+        'say': 1, 'movetomarker': 1, 'killactor': 0, 'resurrectactor': 0, 'startcombat': 1, 'lock': 0, 'unlock': 0}
+
+#: What SetScale holds a size to (TESScriptFunctions.cpp, SetScaleFunction).
+_SMALLEST, _LARGEST = 0.5, 2.0
 
 #: Source effects compared with every detail.
 WHOLE = frozenset((
     'setstage startquest stopquest addspell removespell stopcombat setalert setfactionrank moddisposition setactorvalue '
-    'forceactorvalue modactorvalue setghost setdestroyed').split())
+    'forceactorvalue modactorvalue setghost setdestroyed setactorsai').split())
 
 
 def source_effect(name: str, form: int, details: tuple) -> tuple:
     """The effect a source command has, in the words the converted rules use."""
     if name == 'playgroup':
+        if int(details[0]) >= len(GROUPS):
+            raise NotModeled('source playgroup of a group past ' + GROUPS[-1])
         return name, form, (GROUPS[int(details[0])].lower(),)
     if name == 'activate':
         return name, form, (details[0] or None,)
+    if name == 'setscale':
+        return name, form, (min(max(details[0], _SMALLEST), _LARGEST),)
+    if name == 'sayto':
+        return 'say', form, details[1:2]
+    if name == 'cast' and not details[0]:
+        raise NotModeled('source cast of a stand-in')
+    if name == 'cast':
+        return name, form, (details[0], details[1] if len(details) > 1 else form)
     if name in KEPT:
         return name, form, details[:KEPT[name]]
     if name not in WHOLE:
         raise NotModeled('source ' + name)
     if name.endswith('actorvalue'):
         return name.replace('force', 'set'), form, (value_name(details[0]), *details[1:])
-    if name in ('setghost', 'setdestroyed', 'setalert'):
+    if name in ('setghost', 'setdestroyed', 'setalert', 'setactorsai'):
         return name, form, (bool(details and details[0]),)
     return name, form, details
