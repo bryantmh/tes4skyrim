@@ -95,6 +95,20 @@ BLOCK_TYPE_GUARDS = {'onalarm': 'aeCombatState != 0',
                      **FALLOUT_COMBAT_STATE_GUARDS}
 
 
+#: The death of an actor somebody killed, or that had health to lose.
+_KILLED_GUARD = '(akKiller || GetBaseActorValue("Health") > 0.0)'
+
+
+def body_guard(conv, block_type: str) -> str:
+    """The OnDeath guard of a script an Oblivion body carries, else '': lying there dead is no death.
+
+    See: docs/commentary/script_convert.md#a-body-does-not-die
+    """
+    if block_type != 'ondeath' or conv.fallout_source or not conv.xref:
+        return ''
+    return _KILLED_GUARD if conv.xref.owner_starts_dead(conv.sc.edid or '') else ''
+
+
 def _filter_property_type(param_type: str, rtype: str) -> 'str | None':
     """The Papyrus type to bind the filter's property at, or None if unusable.
 

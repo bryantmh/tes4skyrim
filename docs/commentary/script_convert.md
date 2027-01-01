@@ -8376,6 +8376,20 @@ may be its parameters. Seen in game on switch 0004D48F in Vahtacen02.
 of their trap triggers (56 places in Oblivion). Seen in game on gate 0004A1BF: trigger 0008EC19 is enabled after the
 gate is unlocked.
 
+<a id="a-body-does-not-die"></a>
+### A body that lies there dead does not die (2027-01-01)
+
+**Code:** `blocks.body_guard`, `CrossRefGraph.owner_starts_dead`. Oblivion and Nehrim only: a Fallout body keeps its health.
+
+Skyrim sends OnDeath when a Starts Dead actor loads (`death: 05055878 state 1, killer 00000000`). In Oblivion that is no
+death: reanimating Syl's double and killing it is a listed bug because only that moves SE07A to 30 (UESP, Ritual of
+Dementia), and Nehrim's `DaromithBestiariumMinotaurusScript` opens its gates and gives 300 experience on a death that
+comes after the script resurrects the body. So an OnDeath block of a script that a 0-health base carries runs when there
+is a killer, or when the actor has base health. 2 bodies in Oblivion and 31 in Nehrim carry such a script.
+
+At Syl's bed the event moved SE07A to 30 in the same moment the room set 22, so Kithlan's ambush (stage below 28) was off
+and nobody told the player of the decoy.
+
 <a id="door-scripts-that-name-an-npc-user"></a>
 ### A door script that names an NPC user runs for NPCs
 

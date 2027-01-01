@@ -1816,3 +1816,4 @@
 {"run": true, "from": "mq15_shield", "to": "mq15_shield", "finished": true, "cases": [["mq15_shield", true, "bdc8649d3635"]], "build": "337ae2bbde86a6414705175ddbb9cc1e72270818", "at": "2026-12-31T23:16:36"}
 {"run": true, "from": "mq21_border", "to": "mq21_border", "finished": true, "cases": [["mq21_border", true, "642d0d1b8669"]], "build": "337ae2bbde86a6414705175ddbb9cc1e72270818", "at": "2026-12-31T23:18:35"}
 {"run": true, "from": "mq30_sword", "to": "mq30_sword", "finished": true, "cases": [["mq30_sword", true, "dddefa10c1b2"]], "build": "337ae2bbde86a6414705175ddbb9cc1e72270818", "at": "2026-12-31T23:19:15"}
+{"run": true, "from": "mq27_cannons", "to": "mq27_cannons", "finished": true, "cases": [["mq27_cannons", true, "f3de4058c81c"]], "build": "da2499520ef2e376a53f65ac84a24357c4fc632e", "at": "2027-01-01T00:24:54"}

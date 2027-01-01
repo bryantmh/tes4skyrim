@@ -14,7 +14,7 @@ import re
 from dataclasses import replace
 
 from script_convert.blocks import (BLOCK_MAP, BLOCK_TYPE_GUARDS,
-                                   block_filter_guard)
+                                   block_filter_guard, body_guard)
 from script_convert.constants import (
     CONV_WALK_VAR, HALTED_VAR, LAST_ACTIVATOR_VAR, MENU_ID_NAMES, UDF_CALLER_PARAM, UDF_RESULT_VAR,
     POLL_BLOCKS, REF_SPECIFICITY, SLEEP_STATE_READS, TYPE_MAP,
@@ -1472,7 +1472,7 @@ def _guarded(conv, block, body: list) -> list:
     """
     btype = block.btype.lower()
     guard = block_filter_guard(conv, btype, block.filter or '')
-    state = BLOCK_TYPE_GUARDS.get(btype)
+    state = body_guard(conv, btype) or BLOCK_TYPE_GUARDS.get(btype)
     if state and guard is not None:
         guard = f'{state} && {guard}' if guard else state
 

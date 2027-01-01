@@ -479,13 +479,15 @@ Run ids below are the ledger rows (case = harness/case fix, conv = converter fix
   mq09_first_blade, mq16_to_temple_district, mq15_orthe_eldamil; `inn_patrons_talk` 3/3.
 
 ## OPEN items
-- (12-31) `se07a_chambers`, CAUSE KNOWN, NOT FIXED (the same stop as full_run 1 and 2 of 12-06): Kithlan never comes to Syl's bed.
-  The body there, SE07ASylDoubleRef (00055878), starts dead and carries SESylScript, whose OnDeath sets SE07A 30 when the stage is 22 or
-  more. Skyrim sends OnDeath when the body loads; the room's entrance is 10 units from the marker that sets 22, so the two race. At 30
-  Kithlan's ambush (stage < 28) is off. A player can meet it. Authored: 25 is "I've been duped", 30 is "I've slain Syl". Proposed
-  fix: in Oblivion and Nehrim an OnDeath block whose script a 0-health base carries runs only when there is a killer or
-  `GetBaseActorValue("Health") > 0` (2 such refs in Oblivion, 31 in Nehrim). Side effect to weigh: Nehrim's BardeJahrmarktTot can
-  only be searched because that event runs today.
+- (01-01) `se07a_chambers` FIXED, CONVERSION (the stop of full_run 1 and 2 of 12-06 too): Syl's double starts dead and carries Syl's script;
+  Skyrim sends OnDeath as the body loads, which set SE07A 30 and switched Kithlan's ambush off
+  ([rule](../commentary/script_convert.md#a-body-does-not-die)). Forced by setting 22 before entering from the se07a_court save: 30 on the old
+  build, 22 on the new. Case 3/3; `se07a_syl` (her real death still sets 30) and Nehrim `mq27_cannons` pass. Proof `temp/decoy_body_is_no_kill/proof`.
+  Nehrim: the minotaur of Daromith's bestiary opened its gates and gave 300 experience on loading, and bodies gave experience; the dead bard
+  BardeJahrmarktTot can no longer be searched, as its script needs a death Oblivion does not count.
+- (01-01) OPEN, found by `script_compare`, none tried in game: a whole-number command divided (`GetRandomPercent / 5`) is cut in Papyrus and not in
+  Oblivion (HackdirtCellDoorScript, ARTrapGasEmitterRANDOM01SCRIPT); MS10UlrichScript's `stage == 44 || stage == 45` got a latch for 44 only;
+  `IsSwimming` is a fixed 0 though SKSE has it (7 Oblivion scripts, 3 Nehrim: baliwogs never regenerate in water).
 - (12-31) Sweeps after the script rules below: Shivering Isles 59 passed, stopped at `se07a_chambers`, 32 not run; Nehrim main 124 passed,
   0 failed, ended by hand after mq13_trimack.
 - (12-31) The cases in which a script changed by those rules is in play, each run alone from its checkpoint, 11 of 11: se08_escape, se09_ceremony,

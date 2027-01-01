@@ -5,7 +5,7 @@ See: docs/commentary/script_convert.md#text-after-else-is-dropped
 import pytest
 
 from script_convert.converter import ScriptConverter
-from script_convert.cross_ref import CrossRefGraph
+from script_convert.cross_ref import CrossRefGraph, _new_scan_out, _scan_actor
 
 
 def _convert(body: str, variables: str = 'short a\nshort b\n', extends: str = 'ObjectReference', xref=None) -> str:
@@ -75,3 +75,21 @@ def test_an_object_whose_record_holds_no_script_is_not_bound_by_one():
     assert xref.get_record_script_type('GemRef') == ''
     xref.record_type['00000001'] = 'MISC'
     assert xref.get_record_script_type('GemRef') == 'TES4_GemScript'
+
+
+def _carried_by(health: str) -> CrossRefGraph:
+    """A script graph in which one NPC of this authored health carries the script T."""
+    out = _new_scan_out()
+    _scan_actor({'DATA.Health': health}, '00000001', 'Body', out)
+    xref = CrossRefGraph()
+    xref.dead_bases |= out['dead_bases']
+    xref.record_scri['00000001'] = '00000003'
+    xref.script_formid_to_edid['00000003'] = 'T'
+    return xref
+
+
+@pytest.mark.parametrize('health, guarded', [('0', True), ('50', False)])
+def test_a_body_lying_dead_does_not_run_its_death_block(health, guarded):
+    """Syl's double starts dead and carries Syl's script; Skyrim sends OnDeath as the body loads."""
+    out = _convert('begin ondeath\nset b to 1\nend', extends='Actor', xref=_carried_by(health))
+    assert ('If (akKiller || GetBaseActorValue("Health") > 0.0)' in out) is guarded
