@@ -174,6 +174,9 @@ from output_layout import asset_cache_chain, assets_for
 from .pipeline_records import run_record_phases
 from .pipeline_finalize import run_finalize_phases
 
+#: Record types whose effect slots name an MGEF.
+_EFFECT_SIGS = ('SPEL', 'ENCH', 'ALCH', 'INGR', 'SGST')
+
 #: Record types an MGEF Assoc. Item can name; LVLC covers summon indirection.
 _ASSOC_ITEM_SIGS = ('CREA', 'NPC_', 'WEAP', 'ARMO', 'CLOT', 'LIGH', 'LVLC')
 
@@ -888,9 +891,11 @@ def _prescan_magic_effects(by_type: dict, ctx, writer, xref, fid_to_edid: dict,
         n_perks = register_effect_perks(writer, getattr(ctx, 'master_index', None))
         print(f"  Morrowind effect perks and faction: {n_perks} written")
 
-    _effect_recs = [r for sig in ('SPEL', 'ENCH', 'ALCH', 'INGR', 'SGST')
+    _effect_recs = [r for sig in _EFFECT_SIGS
                     for r in by_type.get(sig, [])]
-    n_bound = index_conjured_weapons(by_type.get('MGEF', []), _effect_recs)
+    _masters = getattr(ctx, 'master_export', None)
+    n_bound = index_conjured_weapons(_mgefs, values_of(_masters, *_EFFECT_SIGS) + _effect_recs,
+                                     {get_formid(r, 'FormID'): r for r in masters_then_own(by_type, _masters, 'WEAP')})
     n_av = build_av_variants(_mgefs, _effect_recs, writer, spellmaking_stats(by_type.get('MGEF', [])))
     n_mescript = build_magic_effect_script_plan(by_type, xref, fid_to_edid,
                                                 _scpt_master_export)

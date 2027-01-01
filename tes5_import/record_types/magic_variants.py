@@ -445,12 +445,12 @@ _BOUND_WEAPON_FLAGS = 0x08 | 0x80
 #: WEAP DNAM Flags2 Bound Weapon, by which the engine takes the weapon back when its effect ends.
 _BOUND_WEAPON_FLAGS2 = 0x2000
 
-#: FormIDs of the weapons this plugin's own effects conjure on a cast.
-_conjured_weapons: set = set()
+#: {FormID: WEAP export record} of the weapons this plugin's effects, or its masters', conjure on a cast.
+_conjured_weapons: dict = {}
 
 
-def index_conjured_weapons(mgef_records: list, effect_records: list) -> int:
-    """Record the weapon of each bound effect something casts; returns the count.
+def index_conjured_weapons(mgef_records: list, effect_records: list, weapons: dict) -> int:
+    """Record the weapon, out of `weapons` ({FormID: record}), of each bound effect something casts; returns the count.
 
     A weapon only an ability holds out is a real one, which its script takes back.
     See: docs/commentary/tes5_import_magic.md#bound-items
@@ -462,13 +462,18 @@ def index_conjured_weapons(mgef_records: list, effect_records: list) -> int:
     for rec in mgef_records:
         code, item = get_str(rec, 'EditorID'), get_formid(rec, 'DATA.AssocItem')
         if code in cast and known_sigs.get(item) == 'WEAP' and get_archetype(code, rec) == A_BOUND_WEAPON:
-            _conjured_weapons.add(item)
+            _conjured_weapons[item] = weapons.get(item, {})
     return len(_conjured_weapons)
 
 
 def bound_weapon_flags(weapon_fid: int) -> tuple:
     """The DNAM (Flags, Flags2) a conjured weapon carries; zeros for any other."""
     return (_BOUND_WEAPON_FLAGS, _BOUND_WEAPON_FLAGS2) if weapon_fid in _conjured_weapons else (0, 0)
+
+
+def conjured_weapon(weapon_fid: int) -> dict:
+    """The export record of a weapon a cast conjures; empty for any other."""
+    return _conjured_weapons.get(weapon_fid) or {}
 
 
 def bound_item_assoc(mgef_fid: int) -> int:
@@ -485,8 +490,10 @@ def bound_assoc_is_armor(mgef_fid: int) -> bool:
     return (master_signature(assoc) or known_sigs.get(assoc)) in ('ARMO', 'CLOT')
 
 
-def bound_script_variant(mgef_fid: int, assoc_item: int, writer) -> int:
+def bound_script_variant(mgef_fid: int, assoc_item: int, writer, held: int = 0) -> int:
     """FormID of the Script clone of a bound effect carrying TES4_BoundItemEffect (0 if impossible).
+
+    It hands out `held`, or else the effect's own `assoc_item`.
 
     Skyrim has no bound armor and archetype 17 fires only on a cast, so bound
     armor, and any bound item on an ability or lesser power, runs as a script.
@@ -505,7 +512,7 @@ def bound_script_variant(mgef_fid: int, assoc_item: int, writer) -> int:
         fit_delivery(data, 1, 0)
 
     vmad = pack_subrecord('VMAD', build_vmad_object_script(
-        BOUND_ITEM_SCRIPT, {'BoundItem': assoc_item}))
+        BOUND_ITEM_SCRIPT, {'BoundItem': held or assoc_item}))
     return clone(mgef_fid, 'MGEF_BOUND', (mgef_fid, assoc_item),
                  f'TES4{src[0]}Scripted', patch, writer, head=vmad + src[1])
 

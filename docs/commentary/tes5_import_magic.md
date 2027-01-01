@@ -550,6 +550,15 @@ Ability holds out stays an ordinary one, since it may be real loot too: the Orde
 Knights' swords (`BW01`-`BW06`) lie in leveled lists, and `BW07` is the Staff of
 Sheogorath, a quest reward.
 
+<a id="held-weapon"></a>**An ability holds out an unflagged copy (2027-01-01).** **Code:** `equipment._held_weapon`.
+Players met prison assassins who wore the conjured armor and fought with bare fists. The engine takes back a weapon with
+Flags2 `0x2000` that no archetype 17 effect holds (the exact call was not traced). The assassins hold the Bound Mace
+through an Ability, whose effect is the script, while a spell conjures the same mace, so it was flagged (since 0.700).
+Of 10 assassins spawned one at a time, 4 had the mace; with only that flag cleared in the running game's memory, 10 of
+10, and 10 of 10 with the fix built. The script now hands out a copy of the weapon without the flags, `<EditorID>Held`.
+Oblivion.esm has three weapons that both a cast conjures and an ability or lesser power holds out: mace (3 spells), dagger
+(3), sword (1). Nehrim.esm, its and Oblivion's add-ons, and the three Morrowind masters have none.
+
 **Names.** The script clone keeps its source's `FULL` and `MDOB`. A clone of a vanilla
 stand-in (the zero-magnitude fillers a record without enough effects gets) has no name
 to show and does nothing, so it is Hide in UI.
