@@ -279,7 +279,8 @@ def _skse_headers() -> 'Missing | None':
         "SKSE's script files (UI.psc and friends)",
         'Compiling converted scripts that call SKSE functions',
         'Install SKSE from https://skse.silverlock.org/ by copying ALL of its\n'
-        'files, the Data folder included, straight into your Skyrim folder',
+        'files, the Data folder included, straight into your Skyrim folder\n'
+        '(with Mod Organizer 2, its script files may be a mod that is switched on)',
     )
 
 

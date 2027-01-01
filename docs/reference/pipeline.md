@@ -541,13 +541,16 @@ phase then fails to find them:
 1. `Data/Source/Scripts/` — the modern layout.
 2. `Data/Scripts/Source/` — an older one. Note that on some installs this
    exists but is a *partial mirror* with no `Debug.psc`; every check tests for
-   `Debug.psc`, not just `isdir`, so a partial mirror is correctly rejected.
+   three files of the set, not just `isdir`, so a partial mirror is correctly rejected.
 3. **`Data/Scripts.zip` only.** Newer CK builds ship the sources solely as this
    archive and never unpack it, so an install with a perfectly good CK has no
    header directory at all. The pipeline extracts it in place (entries are
    already rooted at `Source/Scripts/`, so it lands exactly where the CK itself
    would have put it — where the CK and every other Papyrus tool on the machine
    already look). ~14,300 `.psc` plus `TESV_Papyrus_Flags.flg`, ~6 s, once.
+
+With Mod Organizer 2 the same three places are then tried in its own folders
+([headers in MO2](../commentary/script_convert.md#headers-in-mo2)).
 
 Only `.psc`/`.flg` are taken (the archive also holds DialogueViews XML),
 entries are flattened to basenames, and **existing files are never

@@ -6998,7 +6998,8 @@ def _fake_compiler_install(tmp_path):
     data = tmp_path / 'Skyrim' / 'Data'
     headers = data / 'Source' / 'Scripts'
     headers.mkdir(parents=True)
-    (headers / 'Debug.psc').write_text('Scriptname Debug\n')
+    for name in ('Debug', 'Actor', 'ObjectReference', 'UI', 'SKSE', 'StringUtil'):
+        (headers / f'{name}.psc').write_text(f'Scriptname {name}\n')
     return data
 
 

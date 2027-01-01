@@ -7533,6 +7533,15 @@ that master's SCRI, and those `.psc` live in the master's own output — 198 of
 Translation.esp's scripts fail with "undefined type" without them. They are
 headers only; the master's own run compiles and ships the `.pex`.
 
+<a id="headers-in-mo2"></a>**With Mod Organizer 2 (2027-01-01).** Users reported that TESRACT can't find Skyrim's scripts with MO2. Both lookups
+(vanilla's and SKSE's) read only the game's real Data folder, and MO2 never puts anything there: SKSE's sources installed
+as a mod stay in `mods/<name>/Scripts/Source`, what the Creation Kit unpacks when MO2 starts it lands in Overwrite, and a
+mod list with its own copy of Skyrim has them in that copy. Dependencies said "Missing" and the Scripts step was held.
+`papyrus_compile._header_roots` now goes on, after Data, to Overwrite, the profile's switched-on mods (the winner first)
+and the Data folder of the game MO2 starts. It asks MO2 whatever "Install with" says, since that is only how converted mods
+are installed. A folder counts only with three files of the set (`_VANILLA_MARKS`, `_SKSE_MARKS`): a mod may ship one
+edited `Debug.psc` or `UI.psc`. The setup `mo2_scripts` of `gui_setups` shows it in the window.
+
 <a id="the-last-header-wins"></a>**The last header folder wins (2026-12-27).** Given one script name in two `-h` folders,
 `papyrus.exe` compiles against the last. The folders were passed newest first, so a script a DLC overrides was read from
 the oldest master: Broken Steel's `RadioGNRScript` adds `MQ11Clear`, and every quest of `TaleOfTwoWastelands.esm` that sets

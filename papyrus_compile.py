@@ -18,6 +18,8 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 
 from asset_convert.sources import output_files
+from core.gui.destinations import SKYRIM
+from core.mo2 import find_mo2
 from core.plugin_masters import master_chain
 from core.subprocess_flags import POPEN_FLAGS as _POPEN_FLAGS, windows_cmd
 from core.worker_budget import worker_count
@@ -43,34 +45,43 @@ _IMPORTS = DATA_ROOT / "temp" / "papyrus_imports"
 
 #: CK vanilla-source layouts, modern first. See: docs/commentary/script_convert.md#vanilla-headers
 _HEADER_DIRS = (("Source", "Scripts"), ("Scripts", "Source"))
+#: Files only a whole set of headers has together, so a mod shipping one edited header is not taken for the set.
+_VANILLA_MARKS = ("Debug.psc", "Actor.psc", "ObjectReference.psc")
+_SKSE_MARKS = ("UI.psc", "SKSE.psc", "StringUtil.psc")
 
 
 # ---------------------------------------------------------------------------
 # Locating the vanilla headers
 # ---------------------------------------------------------------------------
 
-def _is_header_dir(d: Path) -> bool:
-    """A directory holding the vanilla headers, identified by Debug.psc."""
-    return d.is_dir() and (d / "Debug.psc").is_file()
+def _header_roots(config: dict):
+    """The folders laid out like Data that may hold headers: the game's, then those of the user's MO2, winner first.
 
-
-def find_skse_source_scripts(config: dict) -> str:
-    """SKSE's own header directory, or '' when it is not installed.
-
-    SKSE installs alongside the vanilla headers rather than into them (vanilla
-    holds Debug.psc, SKSE holds UI.psc), so a build that calls an SKSE native
-    needs BOTH on the compiler's include path.
-    See: docs/commentary/script_convert.md#menumode-with-a-menu-id
+    See: docs/commentary/script_convert.md#headers-in-mo2
     """
     data = find_game_path("skyrimse", config)
     if not data:
-        return ""
-    data_dir = Path(data)
-    for parts in _HEADER_DIRS:
-        cand = data_dir.joinpath(*parts)
-        if cand.is_dir() and (cand / "UI.psc").is_file():
-            return str(cand)
-    return ""
+        return
+    yield Path(data)
+    mo2 = find_mo2(config.get(SKYRIM.mo2_key, ""), SKYRIM.instances)
+    if mo2:
+        yield from mo2.folders()
+        if mo2.data_dir():
+            yield Path(mo2.data_dir())
+
+
+def _loose_headers(root: Path, marks: tuple) -> str:
+    """The header directory of `root` that holds every file of `marks`, or ''."""
+    found = (root.joinpath(*parts) for parts in _HEADER_DIRS)
+    return next((str(d) for d in found if all((d / name).is_file() for name in marks)), "")
+
+
+def find_skse_source_scripts(config: dict) -> str:
+    """SKSE's header directory, which adds to the vanilla one, or ''.
+
+    See: docs/commentary/script_convert.md#menumode-with-a-menu-id
+    """
+    return next(filter(None, (_loose_headers(root, _SKSE_MARKS) for root in _header_roots(config))), "")
 
 
 def _extract_scripts_zip(zip_path: Path, data_dir: Path) -> str:
@@ -96,7 +107,7 @@ def _extract_scripts_zip(zip_path: Path, data_dir: Path) -> str:
     except (OSError, zipfile.BadZipFile) as e:
         print(f"  WARNING: could not read {zip_path}: {e}")
         return ""
-    return str(dest) if _is_header_dir(dest) else ""
+    return _loose_headers(data_dir, _VANILLA_MARKS)
 
 
 def find_skyrim_source_scripts(config: dict) -> str:
@@ -107,17 +118,10 @@ def find_skyrim_source_scripts(config: dict) -> str:
     sit in a SEPARATE directory; `find_skse_source_scripts` finds those.
     See: docs/commentary/script_convert.md#vanilla-headers
     """
-    data = find_game_path("skyrimse", config)
-    if not data:
-        return ""
-    data_dir = Path(data)
-    for parts in _HEADER_DIRS:
-        cand = data_dir.joinpath(*parts)
-        if _is_header_dir(cand):
-            return str(cand)
-    zip_path = data_dir / "Scripts.zip"
-    if zip_path.is_file():
-        found = _extract_scripts_zip(zip_path, data_dir)
+    for root in _header_roots(config):
+        found = _loose_headers(root, _VANILLA_MARKS)
+        if not found and (root / "Scripts.zip").is_file():
+            found = _extract_scripts_zip(root / "Scripts.zip", root)
         if found:
             return found
     return ""

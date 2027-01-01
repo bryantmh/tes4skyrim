@@ -9,11 +9,13 @@ import os
 import stat
 import threading
 import time
+import zipfile
 from pathlib import Path
 
 import pytest
 
 import convert_pipeline
+import papyrus_compile
 import version
 from asset_convert.audio import audio_converter
 from asset_convert.sources import source_registry
@@ -166,6 +168,46 @@ def test_the_picked_mo2_instance_is_the_one_used(tmp_path):
     mo2, _data = _mo2(tmp_path)
     (mo2 / "ModOrganizer.exe").unlink()
     assert find_mo2(str(mo2)).dir == mo2
+
+
+def _sources(folder, names):
+    """Empty script sources `names` in `folder`, whose path is returned as text."""
+    folder.mkdir(parents=True, exist_ok=True)
+    for name in names:
+        (folder / f"{name}.psc").write_bytes(b"")
+    return str(folder)
+
+
+SKSE_SET, VANILLA_SET = ("UI", "SKSE", "StringUtil"), ("Debug", "Actor", "ObjectReference")
+
+
+@pytest.mark.parametrize("way", ["mo2", "vortex", "manual"])
+def test_script_sources_kept_in_mo2_are_found(tmp_path, way):
+    """SKSE's sources in a switched-on mod and the Creation Kit's in Overwrite are found, however mods are installed."""
+    mo2, data = _mo2(tmp_path)
+    cfg = {"tes5DataPath": str(data), "mo2Path": str(mo2), "modManager": way}
+    _sources(mo2 / "mods" / "Off" / "Scripts" / "Source", SKSE_SET)
+    _sources(mo2 / "mods" / "High" / "Scripts" / "Source", ("UI", "Debug"))
+    assert papyrus_compile.find_skse_source_scripts(cfg) == papyrus_compile.find_skyrim_source_scripts(cfg) == ""
+    skse = _sources(mo2 / "mods" / "Low" / "Scripts" / "Source", SKSE_SET)
+    vanilla = _sources(mo2 / "overwrite" / "Source" / "Scripts", VANILLA_SET)
+    assert papyrus_compile.find_skse_source_scripts(cfg) == skse
+    assert papyrus_compile.find_skyrim_source_scripts(cfg) == vanilla
+    own = _sources(data / "Source" / "Scripts", SKSE_SET + VANILLA_SET)
+    assert papyrus_compile.find_skse_source_scripts(cfg) == papyrus_compile.find_skyrim_source_scripts(cfg) == own
+
+
+def test_script_sources_of_the_game_copy_mo2_starts_are_found(tmp_path):
+    """A mod list with its own copy of Skyrim has the sources there, zipped or loose, not in the Steam install."""
+    mo2, copy = _mo2(tmp_path)
+    steam = tmp_path / "Steam" / "Data"
+    steam.mkdir(parents=True)
+    with zipfile.ZipFile(copy / "Scripts.zip", "w") as zf:
+        for name in VANILLA_SET:
+            zf.writestr(f"Source/Scripts/{name}.psc", "")
+    cfg = {"tes5DataPath": str(steam), "mo2Path": str(mo2)}
+    assert papyrus_compile.find_skyrim_source_scripts(cfg) == str(copy / "Source" / "Scripts")
+    assert list(steam.iterdir()) == []
 
 
 def test_thousands_of_plugins_fit_a_command_line(tmp_path):

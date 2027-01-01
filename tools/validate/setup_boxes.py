@@ -348,6 +348,23 @@ def mo2_plugins(box):
     box.save(tes5DataPath=str(skyrim))
 
 
+def mo2_scripts(box):
+    """Mod Organizer 2 holds every script source: SKSE's in a mod, the Creation Kit's in Overwrite; the game has none."""
+    skyrim = box.root / "Skyrim" / "Data"
+    skyrim.mkdir(parents=True)
+    (skyrim / "Skyrim.esm").write_bytes(plugin_bytes())
+    (skyrim.parent / "skse64_loader.exe").write_bytes(b"")
+    box.make_mo2(b"[General]\ngameName=Skyrim Special Edition\nselected_profile=" + qt_bytes("Default")
+                 + b"\ngamePath=" + qt_bytes(str(skyrim.parent)) + b"\n")
+    skse, kit = box.mo2 / "mods" / "SKSE64" / "Scripts" / "Source", box.mo2 / "overwrite" / "Source" / "Scripts"
+    for folder, names in ((skse, ("SKSE", "StringUtil", "UI", "Actor")), (kit, ("Debug", "Actor", "ObjectReference"))):
+        folder.mkdir(parents=True)
+        for name in names:
+            (folder / f"{name}.psc").write_text(f"Scriptname {name} Hidden\n", encoding="utf-8")
+    (box.mo2 / "profiles" / "Default" / "modlist.txt").write_text("+SKSE64\n", encoding="utf-8")
+    box.save(tes5DataPath=str(skyrim))
+
+
 def vortex_garbage(box):
     """Vortex's state database is damaged."""
     state = box.roaming / "Vortex" / "state.v2"
@@ -473,6 +490,7 @@ SETUPS = {f.__name__: (f, *rest) for f, *rest in (
     (mo2_other_codepage, (*RAIL, "Small Mod.esp")),
     (mo2_drive_gone, (*RAIL, "Small Mod.esp")),
     (mo2_plugins, RAIL, ("Shared mods", ("Distant LOD",)), ("Plugins", ("Body slot patch", "SkyUI_SE.esp", "Armor Pack.esp"))),
+    (mo2_scripts, RAIL, ("Dependencies", ("script sources installed", "!Skyrim Papyrus source headers"))),
     (vortex_garbage, (*RAIL, "Small Mod.esp")),
     (deep_folder, (*RAIL, "Oblivion.esm"), ("Convert 1", ("Folder path too long", "Move TESRACT"))),
     (first_questions, (*RAIL, "Keep these", "!Pick a class and birthsign"),
